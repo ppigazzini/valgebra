@@ -79,6 +79,34 @@ def test_a_validator_field_is_no_qualifier_as_get_origin_reads_it() -> None:
     assert Validator({"a?": inner}) == Validator({"a?": list[int]})
 
 
+class _Plain(dict):
+    """A dict subclass carrying nothing of its own."""
+
+
+class _Claiming(dict):
+    """A dict subclass carrying the two names an `Annotated` form carries."""
+
+    __metadata__ = ("meta",)
+    __origin__ = int
+
+
+def test_an_exact_dict_is_a_record_and_a_subclass_is_asked_what_it_is() -> None:
+    """An exact `dict` is read as the literal it is before the introspection.
+
+    It carries no `__metadata__` or `__supertype__`, and `get_origin` answers
+    `None` for it, so every arm before the dict literal's own lets it through,
+    and the frontend reads it by its type alone. A subclass may carry either
+    name, and is asked what it is: one carrying an `Annotated` form's two
+    names reads as that form, and one carrying neither as the record.
+    """
+    literal = {"a": str}
+    assert getattr(literal, "__metadata__", None) is None
+    assert getattr(literal, "__supertype__", None) is None
+    assert typing.get_origin(literal) is None
+    assert Validator(_Plain(literal)) == Validator(literal)
+    assert Validator(_Claiming(literal)) == Validator(Annotated[int, "meta"])
+
+
 # BOUND: MAX_QUALIFIER_DEPTH
 def test_a_field_wrapping_itself_is_refused_by_depth() -> None:
     """Reading through a field's wrappers for a qualifier ends.

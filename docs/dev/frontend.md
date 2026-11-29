@@ -253,7 +253,8 @@ symmetry:
    the first composed into a pool and a table that hold nothing -- is the
    handle it holds (`Placed::Kept`), with no walk of its nodes. Both after
    the type branch, because a record's fields are types and a type
-   is answered there for a flag test.
+   is answered there for a flag test. Then **an exact `dict`**, the dict
+   literal step 11 reads, read there by its type alone.
 8. **An alias of a builtin container, and a union written with `|`** — read off
    the object's `__origin__` and `__args__` (`builtin_alias` in `build.rs`).
 9. `Annotated[T, ...]` — the refinement metadata.
@@ -278,6 +279,13 @@ through; a validator has no subclass and matches no arm before its own. Taken
 last, each pays an attribute read, a call into `typing` and a dozen tests
 first, which measures at three quarters of compiling a two-thousand-constant
 `Literal` and two thirds of a `union` of five hundred validators. An exact
+`dict` lets every arm through for the same reasons -- it carries neither name,
+`get_origin` answers `None` for it, and it is no alias, no list, tuple, set or
+frozen set and no `frozendict` -- so it reaches the dict literal's arm whatever
+it holds; a dict subclass may carry `__metadata__` and `__origin__`, and takes
+the arms between, which read it as the `Annotated` form it claims to be.
+`test_an_exact_dict_is_a_record_and_a_subclass_is_asked_what_it_is` in
+`tests/test_records.py` holds both readings. An exact
 `types.GenericAlias` hands `__metadata__` on to its origin, and a builtin container
 is a static type no assignment reaches, as `types.UnionType` is, so neither form
 carries that name; `typing.get_origin` and `typing.get_args` have no other branch

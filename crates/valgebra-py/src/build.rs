@@ -1243,6 +1243,16 @@ fn read_annotation(
         hold_whole(&schema);
         return Ok(schema);
     }
+    // An exact `dict` is the dict literal, read by the arm at the end of this
+    // dispatch, and every arm between lets it through: a `dict` carries no
+    // `__metadata__` or `__supertype__`, `get_origin` answers `None` for it, and
+    // it is no alias, no list, tuple, set or frozen set and no `frozendict`. So
+    // it is read here, without the two attribute misses and the call into
+    // `typing` those arms pay first. A subclass may carry either name, and
+    // takes the arms below.
+    if let Ok(dict) = obj.cast_exact::<PyDict>() {
+        return build_dict(dict, lits, defs);
+    }
 
     // `list[int]` and `int | str`, which the typing introspection below answers
     // after an exception built and cleared and three Python calls.
