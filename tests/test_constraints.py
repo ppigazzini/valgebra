@@ -292,6 +292,19 @@ def test_unrecognized_marker_is_ignored_per_spec() -> None:
     assert repr(v) == "int"
 
 
+def test_a_display_in_metadata_is_metadata_and_a_validator_there_narrows() -> None:
+    # A dict display spells a record where a type goes; in metadata it is
+    # metadata valgebra does not recognize, ignored as the typing spec directs,
+    # as a documentation record is. The record written as a validator narrows.
+    shown = Validator(Annotated[dict, {"a": int}])
+    assert repr(shown) == repr(Validator(dict))
+    assert shown.is_valid({})
+    assert Validator(Annotated[int, {"description": "a count"}]).is_valid(1)
+    narrowed = Validator(Annotated[dict, Validator({"a": int})])
+    assert not narrowed.is_valid({})
+    assert narrowed.is_valid({"a": 1})
+
+
 def test_predicate_passes_and_fails() -> None:
     v = Validator(Annotated[int, at.Predicate(lambda x: x % 2 == 0)])
     assert v.is_valid(4)

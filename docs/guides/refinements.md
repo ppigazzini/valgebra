@@ -1004,7 +1004,9 @@ ignored — so non-constraint `Annotated` metadata, such as a documentation stri
 is harmless and carries no membership meaning. The carve-out is the
 `annotated_types` vocabulary itself: a marker from there was written to narrow
 *this* schema, so one valgebra does not check is refused rather than ignored. A
-validator is not unrecognized metadata at all: it narrows by its set, above.
+validator is not unrecognized metadata at all: it narrows by its set, above. A dict display
+is: it spells a record where a type goes, so `Annotated[dict, {"a": int}]` reads as `dict`,
+and the record narrows written as `Annotated[dict, Validator({"a": int})]`.
 
 A constraint is read off the vocabulary's markers, `Regex` and a compiled
 `re.Pattern`, and off nothing else, whatever its attributes are called.

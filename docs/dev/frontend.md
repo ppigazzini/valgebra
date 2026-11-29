@@ -935,6 +935,17 @@ the standard library's predicates, and by name it is a list without end.
 `tests/test_refinements.py` holds `math.isfinite` and `str.isdigit` to the
 predicates they are, beside `typing.final` read the same way.
 
+**Reading a display in metadata as the record it spells, or refusing it.**
+`Annotated[dict, {"a": int}]` reads as `dict`: a dict display spells a record where a type
+goes, and in metadata it is metadata valgebra does not recognize, which the typing spec says to
+ignore. Read as its record, it would narrow every schema a documentation record annotates:
+vtjson, which reads metadata as schemas, refuses `1` against
+`Annotated[int, {"description": "a count"}]`. Refused, it would refuse metadata pydantic,
+msgspec, beartype and typeguard each ignore. The record narrows written as a validator,
+`Annotated[dict, Validator({"a": int})]`.
+`test_a_display_in_metadata_is_metadata_and_a_validator_there_narrows` in
+`tests/test_constraints.py` holds the display ignored beside the validator narrowing.
+
 **Reading a callable where a schema goes, as its constant or as a predicate.**
 As its constant -- the fallthrough's reading of any object -- the schema a
 caller meant by `intersection(record, check)`, the record narrowed by the check,
