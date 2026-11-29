@@ -802,7 +802,15 @@ most of what they cost, and each asks the test directly:
   either mode: a list of dataclasses costs 8% fewer, and 19% under `validate`.
   A scalar attribute asks its type test in the record's own loop, with the
   level read once for the record, and any other attribute asks
-  `admitted_quietly`, which is out of line and would be a call a field.
+  `admitted_quietly`, which is out of line and would be a call a field. A
+  refused `TypedDict` is explained from the field its deciding walk refused on
+  (`keyed_map_explain`), and each field from there is read the same way: one
+  the walk would admit quietly is its test, with no location pushed, so the
+  binding gate's fifty-field record refused at its thirty-second field costs
+  10% fewer instructions to explain (`--binding-explain`).
+  `a_record_explains_each_field_as_the_field_walked_at_its_key` holds the
+  report to each field walked alone at its key, at free levels and at the
+  bound.
 
 The two readings agree because the fast walk answers a scalar as three
 questions: whether a level is free under it, whether a fatal signal has been

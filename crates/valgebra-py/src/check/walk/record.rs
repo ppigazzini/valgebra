@@ -1634,6 +1634,8 @@ pub(super) fn keyed_map_explain(
     // Read once: the full report, which stops at no field, then tests a bit a
     // field and reads no report's length ([`reported_enough`]).
     let may_stop = ctx.mode.may_stop();
+    // Whether a level is free under the record, which no field's walk moves.
+    let room = ctx.room_to_descend();
     for (position, field) in fields.iter().enumerate().skip(from) {
         let key = interned.and_then(|plan| plan.keys.get(position));
         let found = match key {
@@ -1643,9 +1645,23 @@ pub(super) fn keyed_map_explain(
         match found {
             Ok(Some(item)) => {
                 present += 1;
-                frame.path.push(PathSegment::Key(Arc::clone(&field.name)));
-                member(&field.schema, &Value::Py(&item), frame);
-                frame.path.pop();
+                // A value the walk would admit without recording anything -- a
+                // scalar that passes its test, a union of scalars one of whose
+                // tests does -- is answered by the test before its location is
+                // pushed, as a dataclass's attribute is ([`check_attr_record`]).
+                // The fields after the one that failed are mostly that, and
+                // each would otherwise pay a clone of its name, a push and a pop
+                // and `member`'s dispatch around one type test.
+                let item = Value::Py(&item);
+                let quiet = match scalar_member(&field.schema, &item, ctx, room) {
+                    Some(admits) => admits,
+                    None => admitted_quietly(&field.schema, &item, ctx),
+                };
+                if !quiet {
+                    frame.path.push(PathSegment::Key(Arc::clone(&field.name)));
+                    member(&field.schema, &item, frame);
+                    frame.path.pop();
+                }
             }
             Ok(None) if field.required => frame.out.push(located(
                 frame.path,

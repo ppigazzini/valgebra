@@ -4383,6 +4383,114 @@ fn an_explaining_walk_resumes_where_the_deciding_one_stopped() {
     });
 }
 
+/// An explaining walk of a record reports what each field walked alone at its
+/// key reports: the same violations, in the same order, in the full report and
+/// fail-fast, and at the walk's bound.
+///
+/// The fields from the one the deciding walk refused on are read by the
+/// explaining walk, and one it would admit without recording anything -- a
+/// scalar that passes its test, a union of scalars one of whose tests does --
+/// is answered by the test, with no location pushed and no `member` dispatch.
+/// The general reading is `member` on each field's value at the field's key,
+/// one level below the record, which is what the explaining walk did with every
+/// field before. The bound separates the two readings: a record walked with one
+/// level left has none for its fields, so each is refused at the bound, and a
+/// quiet admission that did not read the level would pass a scalar the walk
+/// refuses.
+#[test]
+fn a_record_explains_each_field_as_the_field_walked_at_its_key() {
+    Python::attach(|py| {
+        let nullable = Schema::union([Schema::Int, Schema::NoneType]);
+        let of_ints = Schema::list(SeqShape::homogeneous(Schema::Int));
+        // Named in the order `Schema::keyed_map` sorts them into, so the
+        // position each row means is the order written.
+        let fields = vec![
+            field("a0", Schema::Int, true),
+            field("a1", Schema::Int, true),
+            field("a2", nullable.clone(), true),
+            field("a3", Schema::Str, true),
+            field("a4", nullable, true),
+            field("a5", of_ints.clone(), true),
+            field("a6", of_ints, true),
+            field("a7", Schema::Float, false),
+        ];
+        let schema = Schema::keyed_map(fields.clone(), Vec::new());
+        // `a0` is refused first, so the explaining walk reads every field;
+        // `a1`, `a2` and `a7` pass by their tests, `a5` by its walk, and `a3`,
+        // `a4` and `a6` fail.
+        let value = py
+            .eval(
+                c"{'a0': 'x', 'a1': 1, 'a2': None, 'a3': 3, 'a4': 'y', \
+                  'a5': [1, 2], 'a6': [1, 'z'], 'a7': 1.5}",
+                None,
+                None,
+            )
+            .expect("the value evaluates");
+        let dict = value.cast::<PyDict>().expect("the value is a dict");
+        let index = build_index(py, &schema, &[], &[]);
+        let said = |violations: &[Violation]| -> Vec<(String, Vec<PathSegment>, String, String)> {
+            violations
+                .iter()
+                .map(|v| {
+                    (
+                        v.code.to_owned(),
+                        v.path.clone(),
+                        v.expected.clone(),
+                        v.value_summary.clone(),
+                    )
+                })
+                .collect()
+        };
+        for mode in [WalkMode::Explain, WalkMode::ExplainFailFast] {
+            for depth in [0, MAX_WALK_DEPTH - 1] {
+                let state = WalkState::new();
+                let ctx = Ctx {
+                    pool: &[],
+                    defs: &[],
+                    index: &index,
+                    state: &state,
+                    mode,
+                };
+                state.depth.set(depth);
+                let mut whole = Vec::new();
+                let held = member(
+                    &schema,
+                    &Value::Py(&value),
+                    &mut Frame::new(&mut Vec::new(), &mut whole, ctx),
+                );
+                assert!(!held, "{mode:?} at {depth}");
+                let apart = WalkState::new();
+                apart.depth.set(depth + 1);
+                let mut each = Vec::new();
+                for field in &fields {
+                    let item = dict
+                        .get_item(&*field.name)
+                        .expect("a lookup by a str key does not raise")
+                        .expect("every field is present");
+                    let mut path = vec![PathSegment::Key(Arc::clone(&field.name))];
+                    member(
+                        &field.schema,
+                        &Value::Py(&item),
+                        &mut Frame::new(
+                            &mut path,
+                            &mut each,
+                            Ctx {
+                                state: &apart,
+                                ..ctx
+                            },
+                        ),
+                    );
+                    if mode == WalkMode::ExplainFailFast && !each.is_empty() {
+                        break;
+                    }
+                }
+                assert!(each.len() >= 4 || mode == WalkMode::ExplainFailFast);
+                assert_eq!(said(&whole), said(&each), "{mode:?} at {depth}");
+            }
+        }
+    });
+}
+
 /// The count a resumption carries is the count the deciding walk had, and an
 /// absent optional field is not in it.
 ///
