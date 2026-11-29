@@ -95,7 +95,7 @@
   "~int&~str": true,
   "~~int": true
  },
- "commit": "0060bbdc8bef075bd2abc7bc64549d28a48d428a",
+ "commit": "f9a9bab15443d9e6496dab1a561823519288f489",
  "decisions": {
   "(int|str)&(str|none) <= (int|str)&(str|none)": "s",
   "(int|str)&(str|none) <= (int|str)&~str": "n",
@@ -8381,5 +8381,5 @@
   "~~int @ tuple-1-2": "n",
   "~~int @ tuple-1-a": "n"
  },
- "version": "0.0.37"
+ "version": "0.0.38"
 }

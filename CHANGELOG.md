@@ -40,6 +40,22 @@ and 0.07% with 4,096 bytes of padding, the heap its run starts from rather than 
 parsed records 0.82% in jiter's string cache, and the deep JSON document 24% in jiter 0.19's
 allocations.
 
+PyPI's wheels for CPython 3.11 to 3.15 on Linux x86_64, read against 0.0.37's (release step 9, an
+AMD Ryzen 7 PRO 7840U), count on every shape the instructions step 1 read. The build of a union
+reads 10% to 17% fewer cycles in both of 0.0.38's environments on every interpreter, on 10.5% to
+11.4% fewer instructions, and the relation between two dataclasses 8% to 11% fewer on CPython 3.12
+to 3.15, on 16% to 17% fewer instructions. A list of a scalar kind moves 6% to 33% either way in
+both of 0.0.38's environments and on the same instructions, where 0.0.37's second environment reads
+it within 5%: a list of `None` 31% slower on 3.14 and 3.15 and 17% faster on 3.12, a list of a union
+of scalars 9% to 33% slower on 3.11 to 3.13 and 3.15 and 12% faster on 3.14, a list of floats 12% to
+17% slower on 3.11 and 3.12 and 16% faster on 3.15, a list of booleans 11% and 17% faster on 3.11
+and 3.12, a list of strings 14% faster on 3.14 and 3.15, ten thousand integers 18% slower on 3.15,
+and a guarded list 8% faster on 3.12 and 6% slower on 3.13: moves of where the profiled builds
+placed each loop, charged to no change. On 3.11, 0.0.37's second environment reads `literal` 9% and
+`protocol` 6% off its first, so neither is read there, nor is the relation, which reads 7% and 4%
+beside a control at 5%. Every other shape on every interpreter reads within 5% in both of 0.0.38's
+environments.
+
 <!-- changelog-roll
 
 Every feat/fix commit this section accounts for, oldest first; held to
