@@ -22,6 +22,15 @@ variants a second time, and none of them adds a shape: what a node denotes
 is settled here, and a rewrite carries the denotation across a renumbering
 rather than changing it.
 
+`pruned` walks the tree only until it has reached every definition, since past
+the last one the walk finds nothing a pruning reads: a validator holding no
+definition is not walked at all. Every validator `Validator::checked` makes
+passes through it, beside the measure that does walk the whole tree, so the
+walk past the last reference would be a second pass that answers alike, and
+only its cost tells it apart. `pruning_stops_once_every_definition_is_reached`
+in `schema_tests.rs` holds the bound: a reference beside a tree of `2^64` nodes
+held in sixty-four is pruned under a deadline.
+
 ## A node denotes a set of Python values
 
 That is the whole frame, and every variant's doc comment states its set.

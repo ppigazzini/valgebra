@@ -1953,6 +1953,34 @@ fn pruning_keeps_what_is_reached_and_renumbers_the_rest_in_order() {
     );
 }
 
+/// Pruning stops at the last definition it reaches: a meet whose reference
+/// the walk takes first, beside a tuple of two copies of the level below
+/// sixty-four levels deep -- a tree of `2^64` nodes held in sixty-four -- is
+/// answered without the tuple, and with every definition kept. A walk of the
+/// tree would not end, so the pruning runs on a thread of its own under a
+/// deadline, and the answer is compared rather than printed: equality reads
+/// the shared children by pointer, a printout would walk them.
+#[test]
+fn pruning_stops_once_every_definition_is_reached() {
+    let mut tree = Schema::Int;
+    for _ in 0..64 {
+        tree = Schema::tuple(SeqShape::fixed([tree.clone(), tree.clone()]));
+    }
+    // Raw, so no constructor reorders the members: the walk's stack takes the
+    // last member first.
+    let schema = Schema::Intersection(vec![tree, Schema::Ref(DefIx::new(0))].into());
+    let (sent, received) = std::sync::mpsc::channel();
+    let asked = schema.clone();
+    std::thread::spawn(move || {
+        let _ = sent.send(pruned(asked, vec![Schema::Int]));
+    });
+    let answer = received.recv_timeout(std::time::Duration::from_secs(10));
+    assert!(
+        answer.is_ok_and(|(kept, definitions)| kept == schema && definitions == [Schema::Int]),
+        "pruning walked past the last definition it reached"
+    );
+}
+
 /// Two spellings of one record, and of one map, are one term: fields are
 /// ordered by name and clauses by their own order, with a repeat dropped.
 #[test]

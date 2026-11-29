@@ -737,12 +737,24 @@ impl Constraint {
 /// nothing else.
 ///
 /// The traversal is the reachability of a graph whose edges are `Ref` nodes:
-/// what the schema names, what those name, and no further.
+/// what the schema names, what those name, and no further. It stops at the
+/// last definition it reaches, since a walk that has reached every one has
+/// nothing left to find: a validator holding no definition, which is most of
+/// them, is not walked at all, and one whose references sit near the root is
+/// walked that far. Every validator a build or a composition makes passes
+/// through here and then through the measure, which walks the whole tree, so a
+/// walk past the last reference would be a second pass that answers alike.
 #[must_use]
 pub fn pruned(schema: Schema, definitions: Vec<Schema>) -> (Schema, Vec<Schema>) {
-    let mut reachable = vec![false; definitions.len()];
-    let mut pending = vec![&schema];
-    while let Some(node) = pending.pop() {
+    let mut unreached = definitions.len();
+    let mut reachable = vec![false; unreached];
+    // The root is held apart from the stack, so a schema holding no definition
+    // allocates none.
+    let mut pending = Vec::new();
+    let mut next = Some(&schema);
+    while unreached > 0
+        && let Some(node) = next
+    {
         // A definition's body may name another, so reaching one puts its body on
         // the stack and the walk continues from there.
         if let Schema::Ref(index) = node
@@ -750,11 +762,13 @@ pub fn pruned(schema: Schema, definitions: Vec<Schema>) -> (Schema, Vec<Schema>)
             && !*seen
         {
             *seen = true;
+            unreached -= 1;
             if let Some(body) = definitions.get(index.get()) {
                 pending.push(body);
             }
         }
         node.push_children(&mut pending);
+        next = pending.pop();
     }
     if reachable.iter().all(|kept| *kept) {
         return (schema, definitions);
