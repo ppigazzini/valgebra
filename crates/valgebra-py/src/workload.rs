@@ -36,6 +36,8 @@
     reason = "a workload that cannot build its fixed value has measured nothing"
 )]
 
+use std::sync::Arc;
+
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 use valgebra_core::{Constraint, DefIx, Field, MapClause, Schema, SeqKind, SeqShape};
@@ -286,6 +288,14 @@ pub enum BindingShape {
     /// a list of a kind, so without this one what `validate` spends on a
     /// refined list a caller hands it whole is measured by nothing.
     RefinedExplain,
+    /// Sixty-four words against a list of the meet of `str` and its length
+    /// refinements, the spelling a JSON Schema translation gives `minLength`
+    /// beside `maxLength`, in the explaining walk `validate` takes: a list of
+    /// a meet that belongs, which a reader takes in both modes. No annotation
+    /// spells the meet, so the schema is built as the translation builds it,
+    /// and without this shape what `validate` spends on such a list is
+    /// measured by nothing.
+    TextMeetExplain,
     /// A `dict[str, int]` of sixty-four entries: a mapping, read entry by entry
     /// through its clause. Every record shape names its keys and asks the dict
     /// for each; a mapping declares none, so each entry is iterated and asked
@@ -364,6 +374,7 @@ impl BindingShape {
             "narrowed-key" => BindingShape::NarrowedKey,
             "refined-float" => BindingShape::RefinedFloat,
             "refined-explain" => BindingShape::RefinedExplain,
+            "text-meet-explain" => BindingShape::TextMeetExplain,
             "record-list" => BindingShape::RecordList,
             "nullable" => BindingShape::Nullable,
             "set" => BindingShape::Set,
@@ -830,6 +841,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::Refined => spelled_walk(py, iters, REFINED),
         BindingShape::RefinedFloat => spelled_walk(py, iters, REFINED_FLOAT),
         BindingShape::RefinedExplain => spelled_explain(py, iters, REFINED),
+        BindingShape::TextMeetExplain => text_meet_explain(py, iters),
         BindingShape::Mapping => spelled_walk(py, iters, MAPPING),
         BindingShape::MappingLists => spelled_walk(py, iters, MAPPING_LISTS),
         BindingShape::NarrowedKey => spelled_walk(py, iters, NARROWED_KEY),
@@ -1135,6 +1147,49 @@ fn spelled_explain(py: Python<'_>, iters: usize, source: &str) -> u64 {
         .expect("a walk shape's spelling always builds");
     let validator = Validator::checked(schema, literals.into_items(), definitions)
         .expect("a walk shape's schema is within every limit");
+    let value = module.getattr("VALUE").expect("the value is defined");
+    let work = digest(validator.schema.node_count(), shown(&value));
+    settle_the_heap(py);
+    let mut checksum: u64 = 0;
+    for _ in 0..iters {
+        let state = WalkState::new();
+        let mut out = Vec::new();
+        let ok = member(
+            std::hint::black_box(&validator.schema),
+            &Value::Py(std::hint::black_box(&value)),
+            &mut Frame::new(
+                &mut Vec::new(),
+                &mut out,
+                validator.context(py, &state, WalkMode::Explain),
+            ),
+        );
+        checksum = checksum
+            .wrapping_add(u64::from(ok) + work)
+            .wrapping_add(out.len() as u64);
+    }
+    checksum
+}
+
+/// [`BindingShape::TextMeetExplain`]: the meet of `str`, `minLength` 1 and
+/// `maxLength` 16 over sixty-four words, each a member, explained as
+/// [`spelled_explain`] explains a spelled shape.
+fn text_meet_explain(py: Python<'_>, iters: usize) -> u64 {
+    let lengths = |constraint: Constraint| Schema::Refine {
+        base: Arc::new(Schema::Str),
+        constraints: vec![constraint].into(),
+    };
+    let element = Schema::Intersection(
+        vec![
+            Schema::Str,
+            lengths(Constraint::MinLen(1)),
+            lengths(Constraint::MaxLen(16)),
+        ]
+        .into(),
+    );
+    let schema = Schema::list(SeqShape::homogeneous(element));
+    let validator = Validator::checked(schema, Vec::new(), Vec::new())
+        .expect("a list of a meet of lengths is within every limit");
+    let module = spelled_module(py, "VALUE = [f'word{i}' for i in range(64)]\n");
     let value = module.getattr("VALUE").expect("the value is defined");
     let work = digest(validator.schema.node_count(), shown(&value));
     settle_the_heap(py);

@@ -11650,8 +11650,8 @@ fn a_list_of_a_meet_of_lengths_is_read_as_the_walk_reads_it() {
 }
 
 /// The reader of a list of a meet of lengths reads where the three levels to
-/// its base's type test are free below the list's, in a walk that explains
-/// nothing and with no prefix, and declines elsewhere.
+/// its base's type test are free below the list's, with no prefix, in every
+/// mode, and declines elsewhere.
 #[test]
 fn a_list_of_a_meet_of_lengths_is_read_where_its_levels_are_free() {
     use super::sequence::element_list_matches;
@@ -11682,13 +11682,13 @@ fn a_list_of_a_meet_of_lengths_is_read_where_its_levels_are_free() {
         };
         assert_eq!(read_at(0, WalkMode::Fast, &[]), Some(false));
         assert_eq!(read_at(0, WalkMode::Settle, &[]), Some(false));
-        assert_eq!(read_at(0, WalkMode::Explain, &[]), None);
+        assert_eq!(read_at(0, WalkMode::Explain, &[]), Some(false));
         assert_eq!(read_at(0, WalkMode::Fast, &[Schema::Str]), None);
-        assert_eq!(
-            read_at(MAX_WALK_DEPTH - 3, WalkMode::Fast, &[]),
-            Some(false)
-        );
-        assert_eq!(read_at(MAX_WALK_DEPTH - 2, WalkMode::Fast, &[]), None);
+        assert_eq!(read_at(0, WalkMode::Explain, &[Schema::Str]), None);
+        for mode in [WalkMode::Fast, WalkMode::Explain] {
+            assert_eq!(read_at(MAX_WALK_DEPTH - 3, mode, &[]), Some(false));
+            assert_eq!(read_at(MAX_WALK_DEPTH - 2, mode, &[]), None);
+        }
         // Alone, the list's index holds no reading, and the meet is read all the
         // same.
         let alone = build_index(
@@ -11734,6 +11734,128 @@ fn a_list_of_a_meet_of_lengths_is_read_where_its_levels_are_free() {
         let mut frame = Frame::new(&mut path, &mut out, ctx);
         let read = element_list_matches(list, &[], &bytes, &Value::Py(&value), &mut frame);
         assert_eq!(read, None);
+    });
+}
+
+/// An explaining walk reads a list of a meet of lengths by each exact `str`'s
+/// length, and reports what it reports of a tuple of the same values, which it
+/// walks element by element: each value of the text corpus alone and all of
+/// them in one list, alone and beside a list of a leaf, in the full report, the
+/// first failure and a count of two, with each failure's location, code,
+/// expectation and summary.
+#[test]
+fn an_explained_list_of_a_meet_of_lengths_reports_as_the_walk_does() {
+    Python::attach(|py| {
+        let module = PyModule::from_code(py, TEXT_VALUES, c"text_values.py", c"text_values")
+            .expect("the corpus compiles");
+        let values: Vec<Bound<'_, PyAny>> = module
+            .getattr("VALUES")
+            .expect("the corpus")
+            .try_iter()
+            .expect("a list")
+            .map(|item| item.expect("an element"))
+            .collect();
+        let report = |schema: &Schema, value: &Bound<'_, PyAny>, reported: usize| {
+            let index = build_index(py, schema, &[], &[]);
+            let mode = WalkMode::explaining(reported);
+            let mut state = WalkState::new();
+            if mode == WalkMode::ExplainLimited {
+                state.limit_to(NonZeroUsize::new(reported).expect("a limited walk counts two"));
+            }
+            let ctx = Ctx {
+                pool: &[],
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode,
+            };
+            let mut out = Vec::new();
+            let ok = member(
+                schema,
+                &Value::Py(value),
+                &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+            );
+            let fields: Vec<_> = out
+                .into_iter()
+                .map(|v| (v.path, v.code, v.expected, v.value_summary))
+                .collect();
+            (ok, fields)
+        };
+        let leaves = Schema::list(SeqShape::homogeneous(Schema::Complement(Arc::new(
+            Schema::Bytes,
+        ))));
+        let empty = PyList::empty(py).into_any();
+        let mut cases: Vec<Vec<&Bound<'_, PyAny>>> = values.iter().map(|v| vec![v]).collect();
+        cases.push(values.iter().collect());
+        for beside in [false, true] {
+            let root = |inner: Schema| {
+                if beside {
+                    Schema::tuple(SeqShape::fixed([inner, leaves.clone()]))
+                } else {
+                    inner
+                }
+            };
+            let listed_root = root(Schema::list(SeqShape::homogeneous(text_meet())));
+            let tupled_root = root(Schema::tuple(SeqShape::homogeneous(text_meet())));
+            for case in &cases {
+                let listed = PyList::new(py, case).expect("a list").into_any();
+                let tupled = PyTuple::new(py, case).expect("a tuple").into_any();
+                let (listed, tupled) = if beside {
+                    let pair = |inner| PyTuple::new(py, [inner, empty.clone()]).expect("a tuple");
+                    (pair(listed).into_any(), pair(tupled).into_any())
+                } else {
+                    (listed, tupled)
+                };
+                for reported in [usize::MAX, 1, 2] {
+                    assert_eq!(
+                        report(&listed_root, &listed, reported),
+                        report(&tupled_root, &tupled, reported),
+                        "{listed:?}, reporting {reported}"
+                    );
+                }
+            }
+        }
+    });
+}
+
+/// The explaining reader of a list of a meet of lengths answers by the range
+/// alone. Read with a fatal signal recorded, an element the range does not
+/// admit is walked and refused at its base, so the reader admits each string
+/// inside the range, its ends among them, and no value outside it: a difference
+/// the report cannot show, since the walk admits what the reader leaves it.
+#[test]
+fn an_explained_list_of_a_meet_of_lengths_is_read_by_its_range() {
+    use super::sequence::element_list_matches;
+    Python::attach(|py| {
+        let module = PyModule::from_code(py, TEXT_VALUES, c"text_values.py", c"text_values")
+            .expect("the corpus compiles");
+        let element = text_meet();
+        let index = build_index(
+            py,
+            &Schema::list(SeqShape::homogeneous(element.clone())),
+            &[],
+            &[],
+        );
+        let reading = |source: &str| {
+            let value = evaluated(&module, source);
+            let list = value.cast::<PyList>().expect("a list");
+            let state = WalkState::new();
+            state.signals.fatal_seen.set(true);
+            let ctx = Ctx {
+                pool: &[],
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode: WalkMode::Explain,
+            };
+            let (mut path, mut out) = (Vec::new(), Vec::new());
+            let mut frame = Frame::new(&mut path, &mut out, ctx);
+            element_list_matches(list, &[], &element, &Value::Py(&value), &mut frame)
+        };
+        assert_eq!(reading("['x', 'ab', '\\ud800\\ud800']"), Some(true));
+        for refused in ["['']", "['abc']", "[S('ab')]", "[b'ab']", "[1]"] {
+            assert_eq!(reading(refused), Some(false), "{refused}");
+        }
     });
 }
 

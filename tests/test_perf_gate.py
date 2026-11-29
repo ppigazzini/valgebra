@@ -647,6 +647,7 @@ def test_the_usage_names_every_binding_shape_and_counts_them() -> None:
         33: "thirty-three",
         34: "thirty-four",
         35: "thirty-five",
+        36: "thirty-six",
     }
     want = words.get(len(named))
     assert want, f"no spelling for {len(named)} shapes; add one above"

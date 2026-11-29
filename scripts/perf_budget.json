@@ -138,5 +138,8 @@
   "decision_below_workload_irefs": 49900093,
   "_binding_refined_explain_comment": "The sixty-four integers of the refined shape against `list[Annotated[int, Ge(1000)]]`, in the explaining walk `validate` takes, per iteration: a refined list that belongs, read by its range where every other refined shape decides. Read with valgrind 3.26.0 on glibc 2.43.",
   "binding_refined_explain_workload_checksum": 8000769,
-  "binding_refined_explain_workload_irefs": 63315045
+  "binding_refined_explain_workload_irefs": 63315045,
+  "_binding_text_meet_explain_comment": "Sixty-four words against a list of the meet of `str`, `minLength` 1 and `maxLength` 16 that a JSON Schema translation writes, in the explaining walk `validate` takes, per iteration: a list of a meet that belongs, read by its one range where the walk went through the meet and each refinement at every element. No annotation spells the meet, so the workload builds it. Read with valgrind 3.26.0 on glibc 2.43.",
+  "binding_text_meet_explain_workload_checksum": 18001261,
+  "binding_text_meet_explain_workload_irefs": 55200031
 }

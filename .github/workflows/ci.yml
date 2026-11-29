@@ -995,7 +995,7 @@ jobs:
               --binding-json-open --binding-json-bounded --binding-json-deep \
               --binding-deep \
               --binding-refined --binding-refined-float \
-              --binding-refined-explain \
+              --binding-refined-explain --binding-text-meet-explain \
               --binding-mapping --binding-mapping-lists \
               --binding-narrowed-key \
               --binding-record-list --binding-nullable --binding-set \

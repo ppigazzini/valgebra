@@ -1101,7 +1101,10 @@ program that builds validators per request, and to no validation call.
   -- integers in a machine word, floats, string lengths and one pattern -- is
   read the same way, each element its reading and a refused one its own check
   (`refined_list_explained`): `validate` on sixty-four bounded integers that
-  belong costs 83% fewer instructions (`--binding-refined-explain`).
+  belong costs 83% fewer instructions (`--binding-refined-explain`). A list of
+  a meet of `str` and its length refinements is read so by its one range
+  (`text_meet_list`): `validate` on sixty-four words that belong costs 92% fewer
+  instructions (`--binding-text-meet-explain`).
 - **A refused list is read once up to where it fails.** Where the explaining
   walk reads a list through a snapshot, the snapshot's test stops at the first
   element it refuses, and the walk reads the list in place from that element

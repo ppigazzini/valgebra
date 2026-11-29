@@ -982,15 +982,18 @@ fn text_lengths(members: &[Schema]) -> Option<(usize, usize)> {
 }
 
 /// A list of a meet of `str` and its length refinements ([`text_lengths`]),
-/// each exact `str` read against the one range, or `None` where the walk
-/// explains, behind a prefix, or where the three levels below the list's to
-/// the base's type test -- the meet's, the refinement's and the base's -- are
-/// not free.
+/// each exact `str` read against the one range, or `None` behind a prefix, or
+/// where the three levels below the list's to the base's type test -- the
+/// meet's, the refinement's and the base's -- are not free.
 ///
 /// The general loop walks each element through the meet and each refinement,
 /// reading the string's length once a bound. Here an exact `str` is its length
 /// against the range, which runs no Python and records nothing, and any other
-/// element is walked whole from the list's level, where the loop walks it.
+/// element is walked whole from the list's level, where the loop walks it. A
+/// walk that explains reads the list through [`list_explained`] with the same
+/// test: an element it admits is one the meet admits with nothing recorded,
+/// and one it refuses is walked at its index, which records why. `validate`
+/// explains as it decides, so this is how it reads such a list that belongs.
 #[inline(never)]
 fn text_meet_list(
     list: &Bound<'_, PyList>,
@@ -1001,8 +1004,15 @@ fn text_meet_list(
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
     let ctx = frame.ctx;
-    if !prefix.is_empty() || ctx.mode.explains() || ctx.state.depth.get() + 3 > MAX_WALK_DEPTH {
+    if !prefix.is_empty() || ctx.state.depth.get() + 3 > MAX_WALK_DEPTH {
         return None;
+    }
+    if ctx.mode.explains() {
+        let admits = |item: &Value<'_, '_>| {
+            matches!(item, Value::Py(item) if exact_text_length(item)
+                .is_some_and(|length| least <= length && length <= most))
+        };
+        return Some(list_explained(list, element, admits, value, frame));
     }
     let mut ok = true;
     let scan = scan_list(list, |_, item| {

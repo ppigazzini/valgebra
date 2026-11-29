@@ -327,7 +327,7 @@ gate only catches what it exercises, and the wheel a release ships:
   `--binding-subclass`, `--binding-recursive`, `--binding-memo`,
   `--binding-deep`,
   `--binding-refined`, `--binding-refined-float`, `--binding-refined-explain`,
-  `--binding-nullable`, `--binding-set`,
+  `--binding-text-meet-explain`, `--binding-nullable`, `--binding-set`,
   `--binding-json`, `--binding-json-reject`, `--binding-json-union`,
   `--binding-json-open`, `--binding-json-bounded`, `--binding-json-deep`,
   `--binding-pattern`,
@@ -342,7 +342,8 @@ gate only catches what it exercises, and the wheel a release ships:
   walking a `NamedTuple`, a recursive schema's descent, a value nested
   twenty-five deep, elements that each read a refinement's bound, the same
   elements explained as `validate` explains a list that belongs, a list of
-  `int | None`, a `set[str]`, parsing and walking a JSON document -- accepted,
+  strings under the meet of `str` and its length bounds explained the same way,
+  a list of `int | None`, a `set[str]`, parsing and walking a JSON document -- accepted,
   rejected halfway, as a union of two record kinds, read through a key-type
   clause, the same under a length bound, and against a recursive schema --
   matching a string against a compiled

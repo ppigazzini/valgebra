@@ -130,6 +130,14 @@ UNTRAINED: dict[str, str] = {
         "keys a parsed object holds: no call here validates a JSON document "
         "against a bounded mapping. " + _JSON_UNTRAINED
     ),
+    "binding-text-meet-explain": (
+        "A list of the meet of `str` and its length refinements a JSON Schema "
+        "translation writes, explained as `validate` explains a list that "
+        "belongs: no call here validates a list of such a meet. Training a "
+        "reading re-weights the profile every timed shape is laid out by, so "
+        "it is read on the comparison gate before and after rather than added "
+        "here."
+    ),
     "binding-memo": (
         "A definition two list branches read at each level of a chain, whose "
         "second reading the walk's memo answers: no call here validates a "
