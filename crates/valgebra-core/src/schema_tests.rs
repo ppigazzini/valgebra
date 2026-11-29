@@ -2299,6 +2299,27 @@ proptest::proptest! {
         proptest::prop_assert_eq!(measure.nodes, tree.node_count());
         proptest::prop_assert_eq!(measure.escaped_self_ref, escapes(&tree, is_open));
     }
+
+    /// A record's fields are sorted by `str`'s own order: the byte loop
+    /// `canonical_fields` compares names with answers every pair as `str::cmp`
+    /// does -- names parting at any byte, a name before a longer one it
+    /// begins, one name with itself, and names past the ASCII range, whose
+    /// bytes order as their code points do.
+    #[test]
+    fn field_names_are_ordered_as_str_orders_them(
+        a in "[ab\u{e9}\u{1f600}]{0,5}",
+        b in "[ab\u{e9}\u{1f600}]{0,5}",
+        tail in "[ab\u{e9}]{1,3}",
+    ) {
+        let longer = format!("{a}{tail}");
+        proptest::prop_assert_eq!(crate::ir::name_order(&a, &b), a.cmp(&b));
+        proptest::prop_assert_eq!(crate::ir::name_order(&a, &longer), a.cmp(&longer));
+        proptest::prop_assert_eq!(crate::ir::name_order(&longer, &a), longer.cmp(&a));
+        proptest::prop_assert_eq!(
+            crate::ir::name_order(&a, &a),
+            core::cmp::Ordering::Equal
+        );
+    }
 }
 
 /// The complement laws read a member the constructor flattened into the list.

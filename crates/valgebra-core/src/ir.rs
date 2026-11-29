@@ -1573,7 +1573,25 @@ impl Schema {
 /// frontend refuses it, and a dict literal cannot express it), so the order is
 /// total and the sort is stable in the only way it needs to be.
 fn canonical_fields(fields: &mut [Field]) {
-    fields.sort_by(|a, b| a.name.cmp(&b.name));
+    fields.sort_by(|a, b| name_order(&a.name, &b.name));
+}
+
+/// The order of two field names, which is `str`'s own: byte by byte, and a name
+/// before every longer name it begins.
+///
+/// Read as the loop the order is rather than through `str::cmp`, which hands
+/// every comparison to the C library's `memcmp`: a field name is a few bytes,
+/// and two of them part within the first few, so the call and the vector
+/// set-up around it cost more than the bytes it reads. Two names sharing a
+/// long prefix are read a byte at a time, which a record's names seldom do.
+/// `field_names_are_ordered_as_str_orders_them` holds the two orders to one.
+#[inline]
+pub(crate) fn name_order(a: &str, b: &str) -> core::cmp::Ordering {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    match a.iter().zip(b).find(|(x, y)| x != y) {
+        Some((x, y)) => x.cmp(y),
+        None => a.len().cmp(&b.len()),
+    }
 }
 
 /// Put a map's catch-all clauses in the order two spellings agree on.

@@ -607,6 +607,13 @@ key without asking (`keys_joined` and `key_read` in `ir.rs`): it is every key ov
 an atom answering one way for a key, and an atom answering two ways gives the list
 no set for a rewrite to move, so a class rewrites as a kind does.
 
+**A record's fields are ordered by name**, as `str` orders two names, so two
+spellings of one record are one term. `canonical_fields` in `ir.rs` compares
+the names a byte at a time rather than handing each comparison to `memcmp`: a
+field name is a few bytes, and the call costs more than reading them does.
+`field_names_are_ordered_as_str_orders_them` in
+`crates/valgebra-core/src/schema_tests.rs` holds the two orders to one.
+
 **Deduplication is `A & A = A` and `A | A = A` for every member, a predicate
 included.** Two equal members are one term, so `intersection(P, P)` is `P`, and
 `Annotated[int, f, f]` holds `f` once and calls it once a value. It asks no
