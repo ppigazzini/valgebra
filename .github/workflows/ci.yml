@@ -61,7 +61,7 @@ env:
   # the monthly maintenance pass (Dependabot does not pin toolchains). The
   # scheduled libFuzzer soak stays on floating `nightly` so it still warns about
   # future nightly/fuzzer breakage.
-  FUZZ_NIGHTLY: nightly-2026-11-26
+  FUZZ_NIGHTLY: nightly-2026-11-29
   # The oldest release the package supports. The python matrix runs it as a
   # leg, and the steps that answer once for every release -- the linters, the
   # type checkers, the stub, the repository audit -- run on that leg and name
@@ -2658,7 +2658,7 @@ jobs:
           persist-credentials: false
       - uses: taiki-e/install-action@v2.90.11
         with:
-          tool: cargo-deny@0.22.1
+          tool: cargo-deny@0.22.2
       - uses: $/.github/actions/setup-uv
         with:
           python-version: "3.15"
