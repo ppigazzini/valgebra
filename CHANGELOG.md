@@ -13,6 +13,8 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- fix: an equivalence is the two inclusions where its first asking declines -- internal
+
 -->
 
 ## [0.0.37] - 2026-11-27

@@ -18578,6 +18578,52 @@ fn a_meet_of_unions_is_below_what_each_clause_is_below() {
     );
 }
 
+/// Equivalence is mutual inclusion where only the relation's further asking
+/// proves an inclusion: the meet of unions above is equivalent to `a`, though the
+/// first asking, both directions on one budget, declines it. The fuzz target
+/// found the pair's like, and `fuzz/seeds/decision/` keeps its input.
+// THEORY: subtyping-is-inclusion
+#[test]
+fn a_pair_only_the_further_asking_relates_is_equivalent_by_its_two_inclusions() {
+    let defs = [Schema::union([
+        Schema::NoneType,
+        Schema::list(SeqShape::homogeneous(Schema::Ref(DefIx::new(0)))),
+    ])];
+    let a = Schema::Ref(DefIx::new(0));
+    let subject = Schema::meet([
+        Schema::union([a.clone(), Schema::Str]),
+        Schema::union([a.clone(), Schema::Bytes]),
+    ]);
+    assert_eq!(
+        subject.equivalence_relation(&a, &NoLeafRelations, &defs, &Budget::new(DECISION_BUDGET)),
+        Relation::Unknown,
+        "the first asking decides the pair, so the test reads no further asking"
+    );
+    assert!(subject.is_equivalent_under(&a, &NoLeafRelations, &defs));
+    assert!(a.is_equivalent_under(&subject, &NoLeafRelations, &defs));
+    // And a pair the first asking declines, one inclusion of which the further
+    // asking proves and the other fails, is not equivalent.
+    let wider = Schema::union([a.clone(), Schema::Int]);
+    assert_eq!(
+        subject.equivalence_relation(
+            &wider,
+            &NoLeafRelations,
+            &defs,
+            &Budget::new(DECISION_BUDGET)
+        ),
+        Relation::Unknown
+    );
+    assert_eq!(
+        subject.subtype_relation_under(&wider, &NoLeafRelations, &defs),
+        Relation::Holds
+    );
+    assert_ne!(
+        wider.subtype_relation_under(&subject, &NoLeafRelations, &defs),
+        Relation::Holds
+    );
+    assert!(!subject.is_equivalent_under(&wider, &NoLeafRelations, &defs));
+}
+
 /// The deeper reading is asked only of a subject holding a reference, with the
 /// definitions it names: an undecided pair naming none reads the sets as often
 /// beside a definition as without one.

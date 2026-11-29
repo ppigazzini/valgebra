@@ -1693,8 +1693,13 @@ soundness argument, and that is not about keys: an answer reached under
 the coinductive hypothesis the trail carries is not an answer without it, so
 what may be remembered is a goal decided with an empty trail and nothing else.
 The procedure bounds its own work with a counter, threaded through a whole
-top-level query so the two directions of an equivalence share it and no rule
-spends a second one. A lowering is the one cost it does not count: where the
+top-level query so no rule spends a second one. The two directions of an
+equivalence share one in its first asking, and where that asking declines each
+inclusion is asked as the relation asks it, its second and further askings among
+them, so a pair both of whose inclusions the relation proves is equivalent:
+`a_pair_only_the_further_asking_relates_is_equivalent_by_its_two_inclusions` in
+`decision/tests.rs` holds the page's meet of unions to `a`, and
+`fuzz/seeds/decision/` keeps the input that found its like. A lowering is the one cost it does not count: where the
 rules can neither prove nor refute `A <= ~B`, the `Complement` arm of
 `subtype_by_shape` asks the set representation whether `B` is empty, and that
 question is bounded by the lowering's own `Bounds` -- nodes read, nesting

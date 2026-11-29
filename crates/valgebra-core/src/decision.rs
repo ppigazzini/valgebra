@@ -3513,6 +3513,11 @@ impl Schema {
 
     /// [`is_equivalent`](Self::is_equivalent) under a [`LeafRelations`] oracle and
     /// the recursive definitions.
+    ///
+    /// It holds exactly where
+    /// [`subtype_relation_under`](Self::subtype_relation_under) proves both
+    /// inclusions: a first asking reads the two on one budget, and where it
+    /// declines each is asked as the relation asks it.
     #[must_use]
     pub fn is_equivalent_under(
         &self,
@@ -3520,17 +3525,21 @@ impl Schema {
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> bool {
-        // Both inclusion directions share one budget, so equivalence cannot spend
-        // twice the ceiling, and its verdict does not depend on which direction
-        // happened to allocate a fresh allowance first.
-        let met = bounds_met();
-        let budget = Budget::new(DECISION_BUDGET);
-        let first = self.equivalence_relation(other, oracle, defs, &budget);
-        if first == Relation::Unknown && asks_again(met, &budget) {
-            return asked_again(|budget| self.equivalence_relation(other, oracle, defs, budget))
-                .holds();
+        // The first asking puts both inclusions to the rules and the sets on one
+        // budget, so a pair they decide spends one ceiling, and its verdict does
+        // not depend on which direction happened to allocate a fresh allowance
+        // first.
+        let first = self.equivalence_relation(other, oracle, defs, &Budget::new(DECISION_BUDGET));
+        if first != Relation::Unknown {
+            return first.holds();
         }
-        first.holds()
+        // Where it declines, each inclusion is asked as the inclusion asks it:
+        // the second asking, the narrowing deeper and the further asking are
+        // the inclusion's, and a pair both of whose inclusions it proves is one
+        // set. `(a | str) & (a | bytes)` and `a` for `a` the nested lists are
+        // equivalent by the further asking alone.
+        self.subtype_relation_under(other, oracle, defs).holds()
+            && other.subtype_relation_under(self, oracle, defs).holds()
     }
 
     /// The three-valued form of
