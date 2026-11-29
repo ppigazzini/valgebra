@@ -13,8 +13,41 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
-- fix: an equivalence is the two inclusions where its first asking declines -- internal
+-->
 
+## [0.0.38] - 2026-11-29
+
+A release of nine readings that answer as before at fewer instructions, and one fix to the core's
+equivalence that no answer through Python reads, with no node. `validate` reads a refined list that
+belongs by each element's reading that runs no Python, 83% fewer instructions on sixty-four bounded
+integers, and a list of a meet of `str` and its length bounds by its range, 92% fewer; a dict whose
+keys one pattern narrows reads the pattern once for the dict, 35% fewer; an explanation of a refused
+record answers a field that passes its scalar test by that test, 10% fewer; and a build reads a
+validator and an exact `dict` in a dict literal by their types, prunes no further than the last
+definition it reaches, and reuses a composed validator's node count, which together cut the nested
+composition 12% to 19% at each step, and a record's field names are ordered by a byte loop, 4.5%
+fewer on a record's build. The relation between two dataclasses reads 17% fewer instructions than
+0.0.37 and the build of a union 11% fewer, as `scripts/perf_inspect.py count` reads the two on
+CPython 3.15.2, where the gate reads the relation at eight placements of its memory, since CPython's
+type attribute cache moved its count 3% with where a build's memory lay. Read the same way, eight
+shapes read dearer than 0.0.37 by 1 to 49 instructions a call, in `check_refine`,
+`check_keyed_map_apart`, `memcmp`, the allocator and the record explanation's test of a quiet field:
+`refined_fields` 0.39%, `explain_record` 0.29% on a record no field of which passes,
+`explain_scalar` 0.13%, `json_records` 0.12%, `wide_record` 0.10%, `record` 0.09%, `validate` 0.08%
+and `explain_list` 0.06%, the price of the readings above. The text JSON document reads 2.75% dearer
+and 0.07% with 4,096 bytes of padding, the heap its run starts from rather than its code. ahash
+0.8.15, jiter 0.19.0, PyO3 0.30.1 and num-bigint 0.5.1 are held back by what they cost a caller: the
+parsed records 0.82% in jiter's string cache, and the deep JSON document 24% in jiter 0.19's
+allocations.
+
+<!-- changelog-roll
+
+Every feat/fix commit this section accounts for, oldest first; held to
+`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
+a caller cannot see: a step of the set representation that changed no
+answer of its own, or a repair to a change not yet released.
+
+- fix: an equivalence is the two inclusions where its first asking declines -- internal
 -->
 
 ## [0.0.37] - 2026-11-27
@@ -5657,7 +5690,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.37...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.38...HEAD
+[0.0.38]: https://github.com/ppigazzini/valgebra/compare/v0.0.37...v0.0.38
 [0.0.37]: https://github.com/ppigazzini/valgebra/compare/v0.0.36...v0.0.37
 [0.0.36]: https://github.com/ppigazzini/valgebra/compare/v0.0.35...v0.0.36
 [0.0.35]: https://github.com/ppigazzini/valgebra/compare/v0.0.34...v0.0.35
