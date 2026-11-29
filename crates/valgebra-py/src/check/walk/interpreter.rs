@@ -7149,6 +7149,248 @@ fn a_list_of_refinements_answers_as_the_walk_does() {
     });
 }
 
+/// The corpus the explaining readings of refined lists are held to: values of
+/// every kind, an `int` whose comparisons answer `False`, and a `str` whose
+/// `__len__` lies.
+const EXPLAINED_REFINEMENTS: &std::ffi::CStr = c"class Int(int):\n\
+    \x20   def __ge__(self, other):\n\
+    \x20       return False\n\
+    \x20   __gt__ = __le__ = __lt__ = __ge__\n\
+    class Lying(str):\n\
+    \x20   def __len__(self):\n\
+    \x20       return 99\n\
+    VALUES = [0, 1, 9, 10, 11, -1, 2 ** 63 - 1, True, False, Int(3), 2 ** 63, 5,\n\
+    \x20         2 ** 200, 1.5, 1.25, 2.0, 10.0, 10.5, float('nan'), float('inf'),\n\
+    \x20         -0.0, '', 'a', 'ab', 'abc', 'b', 'ba', '\\ud800', Lying('ab'),\n\
+    \x20         b'ab', None, [1]]\n";
+
+/// The operands the refinements below bound by: two `int`s, two `float`s and
+/// a `nan`.
+fn explained_operands(py: Python<'_>) -> Vec<Py<PyAny>> {
+    vec![
+        PyInt::new(py, 0).into_any().unbind(),
+        PyInt::new(py, 10).into_any().unbind(),
+        PyFloat::new(py, 1.5).into_any().unbind(),
+        PyFloat::new(py, 10.0).into_any().unbind(),
+        PyFloat::new(py, f64::NAN).into_any().unbind(),
+    ]
+}
+
+/// A refinement of `base` by `constraints`.
+fn refined_by(base: Schema, constraints: Vec<Constraint>) -> Schema {
+    Schema::Refine {
+        base: Arc::new(base),
+        constraints: constraints.into(),
+    }
+}
+
+/// Each refinement an explaining walk reads a list of by a reading, over
+/// [`explained_operands`], with values that reading admits alone and values
+/// it does not, each of which is left to the element's own check.
+fn explained_readings() -> Vec<(Schema, &'static str, &'static [&'static str])> {
+    let at = OperandIx::new;
+    let pattern = |text: &str| Constraint::Regex(text.to_owned());
+    vec![
+        (
+            refined_by(
+                Schema::Int,
+                vec![Constraint::Ge(at(0)), Constraint::Le(at(1))],
+            ),
+            "[0, 5, 10]",
+            &["[-1]", "[11]", "[True]", "[Int(5)]", "[2 ** 63]"],
+        ),
+        (
+            refined_by(
+                Schema::Int,
+                vec![Constraint::Gt(at(0)), Constraint::Lt(at(1))],
+            ),
+            "[1, 9]",
+            &["[0]", "[10]"],
+        ),
+        (
+            refined_by(Schema::Float, vec![Constraint::Ge(at(2))]),
+            "[1.5, 2.0, float('inf')]",
+            &["[1.25]", "[float('nan')]", "[2]"],
+        ),
+        (
+            refined_by(
+                Schema::Float,
+                vec![Constraint::Gt(at(2)), Constraint::Le(at(3))],
+            ),
+            "[1.75, 10.0]",
+            &["[1.5]", "[10.5]"],
+        ),
+        (
+            refined_by(
+                Schema::Str,
+                vec![Constraint::MinLen(1), Constraint::MaxLen(2)],
+            ),
+            "['a', 'ab']",
+            &["['']", "['abc']", "[Lying('a')]", "[b'a']"],
+        ),
+        (
+            refined_by(Schema::Str, vec![pattern("[ab]+")]),
+            "['a', 'ba']",
+            &["['c']", "['\\ud800']", "[Lying('a')]"],
+        ),
+        (
+            refined_by(
+                Schema::Str,
+                vec![Constraint::MinLen(2), pattern("a.*"), Constraint::MaxLen(2)],
+            ),
+            "['ab', 'aa']",
+            &["['a']", "['abc']", "['ba']"],
+        ),
+    ]
+}
+
+/// An explaining walk reads a list of refinements whose constraints have a
+/// reading that runs no Python -- integers in a machine word, floats under
+/// float bounds, strings under length bounds and one pattern -- by that reading,
+/// and reports what it reports of a tuple of the same values, which it walks
+/// element by element: each value of a corpus of every kind alone and all of
+/// them in one list, in the full report, the first failure and a count of two,
+/// with each failure's location, code, expectation and summary.
+#[test]
+fn an_explained_list_of_refinements_reports_as_the_walk_does() {
+    Python::attach(|py| {
+        let module = PyModule::from_code(
+            py,
+            EXPLAINED_REFINEMENTS,
+            c"explained_refinements.py",
+            c"explained_refinements",
+        )
+        .expect("the corpus compiles");
+        let values: Vec<Bound<'_, PyAny>> = module
+            .getattr("VALUES")
+            .expect("the corpus")
+            .try_iter()
+            .expect("a list")
+            .map(|item| item.expect("an element"))
+            .collect();
+        let pool = explained_operands(py);
+        let report = |schema: &Schema, value: &Bound<'_, PyAny>, reported: usize| {
+            let index = build_index(py, schema, &[], &pool);
+            let mode = WalkMode::explaining(reported);
+            let mut state = WalkState::new();
+            if mode == WalkMode::ExplainLimited {
+                state.limit_to(NonZeroUsize::new(reported).expect("a limited walk counts two"));
+            }
+            let ctx = Ctx {
+                pool: &pool,
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode,
+            };
+            let mut out = Vec::new();
+            let ok = member(
+                schema,
+                &Value::Py(value),
+                &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+            );
+            let fields: Vec<_> = out
+                .into_iter()
+                .map(|v| (v.path, v.code, v.expected, v.value_summary))
+                .collect();
+            (ok, fields)
+        };
+        for (element, ..) in explained_readings() {
+            let list = Schema::list(SeqShape::homogeneous(element.clone()));
+            let tuple = Schema::tuple(SeqShape::homogeneous(element.clone()));
+            for reported in [usize::MAX, 1, 2] {
+                for value in &values {
+                    let listed = PyList::new(py, [value]).expect("a list").into_any();
+                    let tupled = PyTuple::new(py, [value]).expect("a tuple").into_any();
+                    assert_eq!(
+                        report(&list, &listed, reported),
+                        report(&tuple, &tupled, reported),
+                        "{element:?} over {value:?}, reporting {reported}"
+                    );
+                }
+                let mixed = PyList::new(py, &values).expect("a list").into_any();
+                let tupled = PyTuple::new(py, &values).expect("a tuple").into_any();
+                assert_eq!(
+                    report(&list, &mixed, reported),
+                    report(&tuple, &tupled, reported),
+                    "{element:?} over the corpus, reporting {reported}"
+                );
+            }
+        }
+    });
+}
+
+/// Each reading of an explained list of refinements answers by its bounds
+/// alone. Read with a fatal signal recorded, an element the reading does not
+/// admit is walked and refused at its base, so the reading admits each value
+/// inside its bounds, the ends among them, and no value outside them: a
+/// difference the report cannot show, since the walk admits what the reading
+/// leaves it. Any other refinement is not a reading's.
+#[test]
+fn an_explained_list_of_refinements_is_read_by_its_bounds() {
+    use super::sequence::refined_list_explained;
+    Python::attach(|py| {
+        let module = PyModule::from_code(
+            py,
+            EXPLAINED_REFINEMENTS,
+            c"explained_refinements.py",
+            c"explained_refinements",
+        )
+        .expect("the corpus compiles");
+        let pool = explained_operands(py);
+        let reading = |element: &Schema, source: &str| {
+            let Schema::Refine { base, constraints } = element else {
+                unreachable!("every case is a refinement")
+            };
+            let value = evaluated(&module, source);
+            let listed = value.cast::<PyList>().expect("a list");
+            let index = build_index(py, element, &[], &pool);
+            let state = WalkState::new();
+            state.signals.fatal_seen.set(true);
+            let ctx = Ctx {
+                pool: &pool,
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode: WalkMode::Explain,
+            };
+            let (mut path, mut out) = (Vec::new(), Vec::new());
+            let mut frame = Frame::new(&mut path, &mut out, ctx);
+            refined_list_explained(listed, base, constraints, &Value::Py(&value), &mut frame)
+        };
+        for (element, admitted, refused) in explained_readings() {
+            assert_eq!(
+                reading(&element, admitted),
+                Some(true),
+                "{element:?} over {admitted}"
+            );
+            for source in refused {
+                assert_eq!(
+                    reading(&element, source),
+                    Some(false),
+                    "{element:?} over {source}"
+                );
+            }
+        }
+        let at = OperandIx::new;
+        let pattern = |text: &str| Constraint::Regex(text.to_owned());
+        for element in [
+            refined_by(Schema::Int, vec![Constraint::Ge(at(2))]),
+            refined_by(Schema::Int, vec![Constraint::MultipleOf(at(1))]),
+            refined_by(Schema::Float, vec![Constraint::Le(at(4))]),
+            refined_by(Schema::Str, vec![pattern("a.*"), pattern(".*b")]),
+            refined_by(Schema::Str, vec![Constraint::Ge(at(0))]),
+            refined_by(Schema::Bytes, vec![Constraint::MinLen(1)]),
+        ] {
+            assert_eq!(
+                reading(&element, "[1]"),
+                None,
+                "{element:?} is the general loop's"
+            );
+        }
+    });
+}
+
 /// Order bounds a machine word holds answer, over a list, what the comparisons
 /// answer over a tuple of the same values, at every edge of the word, for a value
 /// of every kind, and for a bound of every kind the range declines.

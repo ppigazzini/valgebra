@@ -30,7 +30,8 @@ fn main() {
              pattern, object, object-walk, recursive, memo, json-reject, \
              json-union, \
              json-open, \
-             json-bounded, json-deep, deep, refined, refined-float, protocol, \
+             json-bounded, json-deep, deep, refined, refined-float, \
+             refined-explain, protocol, \
              mapping, narrowed-key, nullable, set"
         );
         std::process::exit(2);

@@ -280,6 +280,12 @@ pub enum BindingShape {
     /// [`Refined`](BindingShape::Refined) reads of an integer, read of a float,
     /// whose bound takes a reading of its own at every check.
     RefinedFloat,
+    /// The values and schema of [`Refined`](BindingShape::Refined) in an
+    /// explaining walk: `validate` over a refined list that belongs. Every
+    /// other refined shape decides, and the one explaining list shape refuses
+    /// a list of a kind, so without this one what `validate` spends on a
+    /// refined list a caller hands it whole is measured by nothing.
+    RefinedExplain,
     /// A `dict[str, int]` of sixty-four entries: a mapping, read entry by entry
     /// through its clause. Every record shape names its keys and asks the dict
     /// for each; a mapping declares none, so each entry is iterated and asked
@@ -357,6 +363,7 @@ impl BindingShape {
             "mapping-lists" => BindingShape::MappingLists,
             "narrowed-key" => BindingShape::NarrowedKey,
             "refined-float" => BindingShape::RefinedFloat,
+            "refined-explain" => BindingShape::RefinedExplain,
             "record-list" => BindingShape::RecordList,
             "nullable" => BindingShape::Nullable,
             "set" => BindingShape::Set,
@@ -822,6 +829,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::Deep => spelled_walk(py, iters, DEEP),
         BindingShape::Refined => spelled_walk(py, iters, REFINED),
         BindingShape::RefinedFloat => spelled_walk(py, iters, REFINED_FLOAT),
+        BindingShape::RefinedExplain => spelled_explain(py, iters, REFINED),
         BindingShape::Mapping => spelled_walk(py, iters, MAPPING),
         BindingShape::MappingLists => spelled_walk(py, iters, MAPPING_LISTS),
         BindingShape::NarrowedKey => spelled_walk(py, iters, NARROWED_KEY),
@@ -1112,6 +1120,40 @@ fn spelled_walk(py: Python<'_>, iters: usize, source: &str) -> u64 {
             &mut Unwritten::default().frame(validator.context(py, &state, WalkMode::Fast)),
         );
         checksum = checksum.wrapping_add(u64::from(ok) + work);
+    }
+    checksum
+}
+
+/// [`spelled_walk`] in an explaining walk, the mode `validate` takes, with
+/// the length of the report folded beside the answer.
+fn spelled_explain(py: Python<'_>, iters: usize, source: &str) -> u64 {
+    let module = spelled_module(py, source);
+    let mut literals = Pool::default();
+    let mut definitions = Vec::new();
+    let spelling = module.getattr("SPELLING").expect("the spelling is defined");
+    let schema = build_root(&spelling, &mut literals, &mut definitions)
+        .expect("a walk shape's spelling always builds");
+    let validator = Validator::checked(schema, literals.into_items(), definitions)
+        .expect("a walk shape's schema is within every limit");
+    let value = module.getattr("VALUE").expect("the value is defined");
+    let work = digest(validator.schema.node_count(), shown(&value));
+    settle_the_heap(py);
+    let mut checksum: u64 = 0;
+    for _ in 0..iters {
+        let state = WalkState::new();
+        let mut out = Vec::new();
+        let ok = member(
+            std::hint::black_box(&validator.schema),
+            &Value::Py(std::hint::black_box(&value)),
+            &mut Frame::new(
+                &mut Vec::new(),
+                &mut out,
+                validator.context(py, &state, WalkMode::Explain),
+            ),
+        );
+        checksum = checksum
+            .wrapping_add(u64::from(ok) + work)
+            .wrapping_add(out.len() as u64);
     }
     checksum
 }

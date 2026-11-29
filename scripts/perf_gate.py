@@ -46,7 +46,7 @@ Three workloads, and the shapes each is read in:
   question by its two procedures, whose two counts are what each route costs.
 * The **binding** workload measures live Python values through the shipped
   entry points -- the hot path the pure-Rust workloads do not reach -- in
-  thirty-four shapes: the membership walk (`--binding`), the call boundary
+  thirty-five shapes: the membership walk (`--binding`), the call boundary
   alone (`--binding-boundary`), the walk over a wide record
   (`--binding-record`), the same walk over a value whose keys are interned
   (`--binding-keys`), the same fields declared by an open record
@@ -60,7 +60,8 @@ Three workloads, and the shapes each is read in:
   which the walk's memo keeps (`--binding-memo`), walking a value nested
   twenty-five deep
   (`--binding-deep`), walking refined elements (`--binding-refined`), walking
-  refined floats (`--binding-refined-float`),
+  refined floats (`--binding-refined-float`), explaining a refined list that
+  belongs (`--binding-refined-explain`),
   walking elements of a union of scalars (`--binding-nullable`), walking a set
   (`--binding-set`), parsing and walking a JSON document (`--binding-json`),
   the same document rejected halfway (`--binding-json-reject`), a document of
@@ -357,7 +358,9 @@ def record_budget(budget: dict) -> None:
     BUDGET_FILE.write_text(json.dumps(budget, indent=2) + "\n", encoding="utf-8")
 
 
-def measure(binary: Path, *args: str, branches: bool = False) -> Measurement:
+def measure(
+    binary: Path, *args: str, branches: bool = False, floor: int | None = None
+) -> Measurement:
     """Count the instructions one run of a workload executes.
 
     The count of a given binary is deterministic, which is the whole premise of
@@ -374,6 +377,9 @@ def measure(binary: Path, *args: str, branches: bool = False) -> Measurement:
     So the seed is fixed here, in the one place every measurement passes through,
     rather than left to the caller's environment -- and the rest of that
     environment is left behind with it (`workload_environment`).
+
+    `floor`, where given, is the lowest address valgrind maps the run's memory
+    at, which places every mapping above it (`PLACEMENTS`).
     """
     valgrind = shutil.which("valgrind")
     if valgrind is None:
@@ -385,6 +391,7 @@ def measure(binary: Path, *args: str, branches: bool = False) -> Measurement:
             "--tool=cachegrind",
             "--cachegrind-out-file=/dev/null",
             *(["--branch-sim=yes"] if branches else []),
+            *([f"--aspace-minaddr={floor:#x}"] if floor is not None else []),
             str(binary),
             *args,
         ],
@@ -516,6 +523,7 @@ MODES = {
     "binding-deep": ("binding_workload", "binding deep nesting walk"),
     "binding-refined": ("binding_workload", "binding refined element walk"),
     "binding-refined-float": ("binding_workload", "binding refined float walk"),
+    "binding-refined-explain": ("binding_workload", "binding refined explain accept"),
     "binding-mapping": ("binding_workload", "binding mapping walk"),
     "binding-mapping-lists": ("binding_workload", "binding mapping of lists walk"),
     "binding-narrowed-key": ("binding_workload", "binding narrowed key walk"),
@@ -578,6 +586,7 @@ BINDING_ITERATIONS = {
     "binding-deep": (50_000, 15_000),
     "binding-refined": (20_000, 5_000),
     "binding-refined-float": (20_000, 5_000),
+    "binding-refined-explain": (20_000, 5_000),
     "binding-mapping": (20_000, 5_000),
     "binding-mapping-lists": (20_000, 5_000),
     "binding-narrowed-key": (20_000, 5_000),
@@ -586,6 +595,34 @@ BINDING_ITERATIONS = {
     "binding-set": (150_000, 50_000),
     "binding-compose": (400, 100),
 }
+
+#: The binding shapes whose count moves with where the run's memory lies, each
+#: read once at every floor of `PLACEMENTS`, the pair of its iterations split
+#: evenly among them, and the counts summed.
+#:
+#: CPython's type attribute cache finds a lookup's entry by the type's version
+#: and the name's address, bits 3 to 14 of it (`MCACHE_HASH_METHOD`, 4,096
+#: entries), so two lookups a call makes can share an entry and evict each other
+#: at every call where their names lie at some addresses and not at others. The
+#: version is a counter and reads alike in every run; the address is wherever
+#: the interpreter's data and its object arenas were mapped. Relating two
+#: dataclasses asks the cache for each type attribute the class reading takes,
+#: and one build of that shape read 18,492, 17,938, 17,971 and 17,957
+#: instructions a relation with its memory a page apart, a cycle that repeats
+#: every four pages; a build whose changes lay elsewhere, five kilobytes longer,
+#: read the same four a page later. Read at one place, the two were 3.2% apart
+#: with no instruction of this tree's moved, all of it in
+#: `_Py_dict_lookup_threadsafe_stackref`, the lookup a miss in the cache takes.
+#:
+#: The sum over eight floors a page apart takes every value the address's bits
+#: 12 to 14 take, so it is one sum wherever the cycle starts, which is where a
+#: build's length and the runner's address space put it.
+PLACED = frozenset({"binding-relation"})
+
+#: The floors a placed shape is read at: the lowest address valgrind maps the
+#: run's memory at, eight of them a page apart. Where none is given, valgrind
+#: guesses the floor from the host's address space, so each is named.
+PLACEMENTS = tuple(0x100_0000 + page * 0x1000 for page in range(8))
 
 #: Where every binding shape's work is written: the example the gate builds
 #: names a shape, and calls this module to run it.
@@ -619,6 +656,7 @@ BINDING_SHAPES = {
     "binding-deep": "deep",
     "binding-refined": "refined",
     "binding-refined-float": "refined-float",
+    "binding-refined-explain": "refined-explain",
     "binding-mapping": "mapping",
     "binding-mapping-lists": "mapping-lists",
     "binding-narrowed-key": "narrowed-key",
@@ -675,19 +713,28 @@ def measure_mode(
     build_binding_workload(root, target)
     binary = (target or root / "target") / "release" / "examples" / example
     warm_the_interpreter(binary, shape)
-    high = measure(binary, str(hi), shape)
-    low = measure(binary, str(lo), shape)
-    # Every iteration folds the same figure, so a checksum is a multiple of the
-    # iteration count. The rig check is that both runs agree on that multiple,
-    # which a run ignoring its argument cannot do: it would report the same
-    # checksum twice.
-    scale = per_iteration(high.checksum, hi, subject)
-    if scale is None:
-        raise SystemExit(EXIT_FAIL)
-    for result, iters in ((high, hi), (low, lo)):
-        if check_checksum(result.checksum, iters * scale, f"{subject} x{iters:,}"):
+    floors: tuple[int | None, ...] = (None,)
+    if mode in PLACED:
+        floors = PLACEMENTS
+        hi, lo = hi // len(PLACEMENTS), lo // len(PLACEMENTS)
+    irefs = 0
+    scale = 0
+    for floor in floors:
+        high = measure(binary, str(hi), shape, floor=floor)
+        low = measure(binary, str(lo), shape, floor=floor)
+        # Every iteration folds the same figure, so a checksum is a multiple of
+        # the iteration count. The rig check is that both runs agree on that
+        # multiple, which a run ignoring its argument cannot do: it would report
+        # the same checksum twice.
+        read = per_iteration(high.checksum, hi, subject)
+        if read is None:
             raise SystemExit(EXIT_FAIL)
-    return Measurement(high.irefs - low.irefs, scale)
+        scale = read
+        for result, iters in ((high, hi), (low, lo)):
+            if check_checksum(result.checksum, iters * scale, f"{subject} x{iters:,}"):
+                raise SystemExit(EXIT_FAIL)
+        irefs += high.irefs - low.irefs
+    return Measurement(irefs, scale)
 
 
 def resolve_rev(rev: str) -> str:

@@ -1097,7 +1097,11 @@ program that builds validators per request, and to no validation call.
   scalar kind takes a test per kind the same way
   (`homogeneous_tuple_explained`), and `validate` on a thousand-element
   `tuple[int, ...]` costs 46% fewer instructions than through the reading of
-  each position's schema.
+  each position's schema. A list of refinements whose bounds a reading holds
+  -- integers in a machine word, floats, string lengths and one pattern -- is
+  read the same way, each element its reading and a refused one its own check
+  (`refined_list_explained`): `validate` on sixty-four bounded integers that
+  belong costs 83% fewer instructions (`--binding-refined-explain`).
 - **A refused list is read once up to where it fails.** Where the explaining
   walk reads a list through a snapshot, the snapshot's test stops at the first
   element it refuses, and the walk reads the list in place from that element

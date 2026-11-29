@@ -244,7 +244,10 @@ def test_a_binding_shape_is_compared_by_what_one_iteration_folds(
     hi, lo = gate.BINDING_ITERATIONS["binding-set"]
     folded = 4000877
 
-    def measure(_binary: object, iterations: str, _shape: str) -> object:
+    def measure(
+        _binary: object, iterations: str, _shape: str, *, floor: int | None
+    ) -> object:
+        assert floor is None, "a shape no placement moves is read where it lands"
         count = int(iterations)
         return gate.Measurement(irefs=1000 * count, checksum=folded * count)
 
@@ -254,6 +257,58 @@ def test_a_binding_shape_is_compared_by_what_one_iteration_folds(
     read = gate.measure_mode("binding-set")
     assert read.checksum == folded
     assert read.irefs == 1000 * (hi - lo)
+
+
+def test_a_placed_shape_reads_every_page_the_type_cache_tells_apart() -> None:
+    """The floors cover the address bits the type cache's index reads.
+
+    The index reads a name's address from bit 3 to bit 14, and a page moves
+    bits 12 to 14 alone, so eight floors a page apart take each value those
+    bits hold once: the sum is the same wherever the run's memory starts. Each
+    placed shape is a binding shape whose iterations split evenly among them.
+    """
+    pages = [floor // 0x1000 for floor in gate.PLACEMENTS]
+    assert all(floor % 0x1000 == 0 for floor in gate.PLACEMENTS)
+    assert pages == list(range(pages[0], pages[0] + 8))
+    assert {page % 8 for page in pages} == set(range(8))
+    for mode in gate.PLACED:
+        assert mode in gate.BINDING_SHAPES, f"{mode} is no binding shape"
+        hi, lo = gate.BINDING_ITERATIONS[mode]
+        assert hi % len(gate.PLACEMENTS) == 0, f"{mode}'s high count does not split"
+        assert lo % len(gate.PLACEMENTS) == 0, f"{mode}'s low count does not split"
+
+
+def test_a_placed_shape_is_the_sum_of_its_floors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A placed shape is read once at every floor, and its counts summed.
+
+    Each floor reads its share of the iteration pair, so the sum differences as
+    many iterations as one reading of the whole pair, and a count that moves
+    with the floor -- a miss in the type cache at one page and not another --
+    is read at every page.
+    """
+    (mode,) = sorted(gate.PLACED)
+    hi, lo = gate.BINDING_ITERATIONS[mode]
+    folded = 10000009
+    floors: list[int | None] = []
+
+    def measure(
+        _binary: object, iterations: str, _shape: str, *, floor: int | None
+    ) -> object:
+        floors.append(floor)
+        count = int(iterations)
+        missed = 7 * count if floor is not None and floor % 0x4000 == 0 else 0
+        return gate.Measurement(irefs=1000 * count + missed, checksum=folded * count)
+
+    monkeypatch.setattr(gate, "build_binding_workload", lambda *_: None)
+    monkeypatch.setattr(gate, "warm_the_interpreter", lambda *_: None)
+    monkeypatch.setattr(gate, "measure", measure)
+    read = gate.measure_mode(mode)
+    share = len(gate.PLACEMENTS)
+    assert floors == [floor for floor in gate.PLACEMENTS for _ in range(2)]
+    assert read.checksum == folded
+    assert read.irefs == 1000 * (hi - lo) + 2 * 7 * (hi - lo) // share
 
 
 def test_the_head_is_measured_where_it_was_built(
@@ -591,6 +646,7 @@ def test_the_usage_names_every_binding_shape_and_counts_them() -> None:
         32: "thirty-two",
         33: "thirty-three",
         34: "thirty-four",
+        35: "thirty-five",
     }
     want = words.get(len(named))
     assert want, f"no spelling for {len(named)} shapes; add one above"

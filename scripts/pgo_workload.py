@@ -87,6 +87,7 @@ TRAINED: dict[str, tuple[str, ...]] = {
     "binding-deep": ("_containers",),
     "binding-refined": ("_lists_with_readers",),
     "binding-refined-float": ("_lists_with_readers",),
+    "binding-refined-explain": ("_lists_with_readers",),
     "binding-mapping": ("_mappings",),
     "binding-record-list": ("_containers",),
     "binding-nullable": ("_lists_with_readers",),

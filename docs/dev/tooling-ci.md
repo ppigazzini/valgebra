@@ -326,8 +326,8 @@ gate only catches what it exercises, and the wheel a release ships:
   `--binding-narrowed-key`,
   `--binding-subclass`, `--binding-recursive`, `--binding-memo`,
   `--binding-deep`,
-  `--binding-refined`, `--binding-refined-float`, `--binding-nullable`,
-  `--binding-set`,
+  `--binding-refined`, `--binding-refined-float`, `--binding-refined-explain`,
+  `--binding-nullable`, `--binding-set`,
   `--binding-json`, `--binding-json-reject`, `--binding-json-union`,
   `--binding-json-open`, `--binding-json-bounded`, `--binding-json-deep`,
   `--binding-pattern`,
@@ -340,7 +340,8 @@ gate only catches what it exercises, and the wheel a release ships:
   record open the way a `TypedDict` is, a list of records, a `dict[str, int]`
   read through its clause, a `dict[str, list[int]]` whose values are walked,
   walking a `NamedTuple`, a recursive schema's descent, a value nested
-  twenty-five deep, elements that each read a refinement's bound, a list of
+  twenty-five deep, elements that each read a refinement's bound, the same
+  elements explained as `validate` explains a list that belongs, a list of
   `int | None`, a `set[str]`, parsing and walking a JSON document -- accepted,
   rejected halfway, as a union of two record kinds, read through a key-type
   clause, the same under a length bound, and against a recursive schema --
@@ -528,6 +529,29 @@ verdict:
   write: without it the side measured first reads a colder cache than the side
   after it, since building the base runs the interpreter in between, and a
   cold start leaves the loop a different heap.
+- **A shape whose count moves with the address space is read at every page
+  of the move.** CPython's type attribute cache finds an entry by the type's
+  version and the name's address, bits 3 to 14 of it, so two type lookups a
+  call makes can share an entry and evict each other at every call where the
+  interpreter's memory lies at some pages and not at others. Relating two
+  dataclasses (`--binding-relation`) asks the cache for each type attribute
+  its class reading takes: one build read four counts a relation with its
+  memory a page apart, a cycle of four pages, and a build five kilobytes longer
+  whose changes lay elsewhere read the same four a page later, 3.2% above the
+  first where each was read at one place. The difference was all in
+  `_Py_dict_lookup_threadsafe_stackref`, the lookup a miss takes, and no
+  function of this tree moved. valgrind guesses where to map the client from
+  the host's address space, so the runner's address space moves it too: the
+  bench lane read the change that explains a refined list that belongs 3.05%
+  above `cd40885f` where a local run read the two 0.07% apart. The shapes
+  `PLACED` names in `perf_gate.py` are read once at
+  each of eight floors a page apart (`PLACEMENTS`, passed as valgrind's
+  `--aspace-minaddr`), each floor reading its share of the iteration pair, and
+  the eight counts summed. The eight pages take every value the address bits
+  the cache reads above a page take, so the sum is one sum wherever a build's
+  length or the runner starts the cycle. A shape is added to `PLACED` when its
+  profile shows a count that moves with the floor and no function of this tree
+  moving; a change that moves a function of this tree is the change's.
 - **Branch mispredicts are read beside the decision shapes, and not gated.**
   The decision path dispatches on a node's kind through jump tables taken
   several times per goal, so a change can trade instructions for predicted

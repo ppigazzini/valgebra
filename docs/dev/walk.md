@@ -969,7 +969,17 @@ surrogate, which has no text to match, a subclass and a value of another type
 are the element's own check, and so are two patterns, or a pattern beside a
 bound of another kind.
 `a_list_of_patterned_strings_reads_as_its_constraints_read_it` holds the list
-to the walk of a tuple of the same elements. A meet of `str` and its length refinements, the spelling a JSON Schema
+to the walk of a tuple of the same elements. A walk that explains asks the same
+four readings first (`refined_list_explained`), since `validate` reads a list
+that belongs in that mode: an element a reading admits is one its own check
+admits, which runs no Python and records nothing, so it is read no further, as
+a scalar list's explaining reader reads an element its test admits
+(`list_explained`), and any other element is its own check at its index, which
+records why it is refused. Sixty-four integers under one bound cost `validate`
+83% fewer instructions (`--binding-refined-explain`).
+`an_explained_list_of_refinements_reports_as_the_walk_does` holds each report to
+the walk of a tuple of the same elements in the full report, the first failure
+and a count of two, and each reading's own answer to its bounds. A meet of `str` and its length refinements, the spelling a JSON Schema
 translation gives `minLength` beside `maxLength`, is that one range too
 (`text_lengths`, read by `text_meet_list` where the three levels below the list's
 to the base's type test are free, in a walk that explains nothing, whatever

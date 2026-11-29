@@ -1197,7 +1197,8 @@ pub(super) fn instance_list_matches(
 /// readers: a constraint may run Python, through an order bound whose operand
 /// is a class of its own or through a predicate, so each element is checked
 /// once, in the walk's own mode, and an explaining walk names it at its index
-/// as the walk does.
+/// as the walk does. Where every constraint has a reading that runs no Python,
+/// an explaining walk asks that reading first ([`refined_list_explained`]).
 #[inline(never)]
 fn refined_list_matches(
     list: &Bound<'_, PyList>,
@@ -1213,11 +1214,15 @@ fn refined_list_matches(
     }
     let _element = ctx.descend()?;
     let explains = ctx.mode.explains();
-    if !explains
-        && ctx.room_to_descend()
-        && let Some(answer) = refined_scalar_list(list, base, constraints, value, frame)
-    {
-        return Some(answer);
+    if ctx.room_to_descend() {
+        let read = if explains {
+            refined_list_explained(list, base, constraints, value, frame)
+        } else {
+            refined_scalar_list(list, base, constraints, value, frame)
+        };
+        if let Some(answer) = read {
+            return Some(answer);
+        }
     }
     let mut ok = true;
     let scan = scan_list(list, |at, item| {
@@ -1499,6 +1504,131 @@ fn float_range_list(
         Scan::Complete => ok,
         Scan::Stopped => false,
         Scan::Unreadable => mutated(value, frame),
+    }
+}
+
+/// [`refined_list_matches`] in an explaining walk, where every constraint has
+/// a reading that runs no Python -- the readings [`refined_scalar_list`] takes
+/// for integers in a machine word, floats under float bounds, and strings under
+/// length bounds and one pattern -- and `None` for any other refinement.
+///
+/// `validate` explains as it decides, so this is how it reads a refined list
+/// that belongs. An element the reading admits is one [`check_refine`] admits,
+/// running no Python and recording nothing, so it is read no further, as
+/// [`list_explained`] reads an element its test admits. Any other element is
+/// walked by that check at its own index, which records why it is refused, and
+/// asks the comparisons where the reading did not settle it. The scan is the
+/// general loop's, so a list that moves reports the move as that loop does. A
+/// fatal signal a walked element records fails the list there, and every later
+/// element the check would refuse at its base without a record: one the reading
+/// admits adds nothing to that answer.
+#[inline(never)]
+pub(super) fn refined_list_explained(
+    list: &Bound<'_, PyList>,
+    base: &Schema,
+    constraints: &[Constraint],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
+    Some(match base {
+        Schema::Int => {
+            let (least, most) = machine_range(constraints, frame.ctx, value.py())?;
+            let mut in_words = true;
+            let admits = |item: &Bound<'_, PyAny>| {
+                in_words
+                    && if let Ok(word) = machine_word(item) {
+                        word.is_some_and(|word| least <= word && word <= most)
+                    } else {
+                        in_words = false;
+                        false
+                    }
+            };
+            refined_explained_scan(list, admits, base, constraints, value, frame)
+        }
+        Schema::Float => {
+            let range = float_range(constraints, frame.ctx)?;
+            let admits = |item: &Bound<'_, PyAny>| {
+                item.cast_exact::<PyFloat>()
+                    .is_ok_and(|float| range.holds(float.value()))
+            };
+            refined_explained_scan(list, admits, base, constraints, value, frame)
+        }
+        Schema::Str => {
+            if let Some((least, most)) = length_range(constraints) {
+                let admits = |item: &Bound<'_, PyAny>| {
+                    exact_text_length(item).is_some_and(|len| least <= len && len <= most)
+                };
+                return Some(refined_explained_scan(
+                    list,
+                    admits,
+                    base,
+                    constraints,
+                    value,
+                    frame,
+                ));
+            }
+            let (program, (least, most)) = pattern_range(constraints, &frame.ctx)?;
+            let bounded = (least, most) != (0, usize::MAX);
+            let admits = |item: &Bound<'_, PyAny>| {
+                exact_text(item).is_some_and(|text| {
+                    (!bounded
+                        || exact_text_length(item).is_some_and(|len| least <= len && len <= most))
+                        && program.is_match(text)
+                })
+            };
+            refined_explained_scan(list, admits, base, constraints, value, frame)
+        }
+        _ => return None,
+    })
+}
+
+/// The scan of [`refined_list_explained`]: `admits` asked of each element, and
+/// one it does not admit walked at its index ([`refined_element_refused`]).
+#[inline]
+fn refined_explained_scan(
+    list: &Bound<'_, PyList>,
+    mut admits: impl FnMut(&Bound<'_, PyAny>) -> bool,
+    base: &Schema,
+    constraints: &[Constraint],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    let mut ok = true;
+    let scan = scan_list(list, |at, item| {
+        if admits(item) {
+            return ControlFlow::Continue(());
+        }
+        refined_element_refused(base, constraints, at, item, &mut ok, frame)
+    });
+    match scan {
+        Scan::Complete => ok,
+        Scan::Stopped => false,
+        Scan::Unreadable => mutated(value, frame),
+    }
+}
+
+/// Walk an element [`refined_list_explained`]'s reading did not admit by its
+/// refinement's check at its index, fold its answer into `ok`, and say whether
+/// the scan stops after it: what the general loop of [`refined_list_matches`]
+/// does with every element. Out of line and cold, as [`element_refused`] is, so
+/// the scan's loop holds the reading and a call.
+#[cold]
+#[inline(never)]
+fn refined_element_refused(
+    base: &Schema,
+    constraints: &[Constraint],
+    at: usize,
+    item: &Bound<'_, PyAny>,
+    ok: &mut bool,
+    frame: &mut Frame<'_, '_>,
+) -> ControlFlow<()> {
+    frame.path.push(PathSegment::Index(at));
+    let held = check_refine(base, constraints, &Value::Py(item), frame);
+    frame.path.pop();
+    if child_stops(held, ok, frame) {
+        ControlFlow::Break(())
+    } else {
+        ControlFlow::Continue(())
     }
 }
 
