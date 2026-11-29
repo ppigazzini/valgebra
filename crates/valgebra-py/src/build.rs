@@ -680,10 +680,10 @@ fn too_large(held: usize) -> PyErr {
 }
 
 /// Hold a schema a descent brings whole as nodes of that descent: every one of
-/// them, the top included. A compiled validator named in an annotation is one,
-/// and a `Literal`'s callable constant ([`build_constant`]) another.
-fn hold_whole(schema: &Schema) {
-    let nodes = schema.node_count();
+/// them, the top included, `nodes` being what [`Schema::node_count`] counts of
+/// it. A compiled validator named in an annotation is one ([`compose`] counts
+/// it), and a `Literal`'s callable constant ([`build_constant`]) another.
+fn hold_whole(nodes: usize) {
     BUILD.with(|build| build.held.set(build.held.get() + nodes));
 }
 
@@ -1239,8 +1239,8 @@ fn read_annotation(
     // Asked exactly, which a class with no subclass answers as `cast` would,
     // without the walk of the object's `__mro__` a subclass test takes.
     if let Ok(compiled) = obj.cast_exact::<Validator>() {
-        let schema = compose(py, compiled.get(), lits, defs);
-        hold_whole(&schema);
+        let (schema, nodes) = compose(py, compiled.get(), lits, defs);
+        hold_whole(nodes);
         return Ok(schema);
     }
     // An exact `dict` is the dict literal, read by the arm at the end of this
@@ -1398,7 +1398,18 @@ pub(crate) fn is_builtin_scalar(obj: &Bound<'_, PyAny>) -> bool {
 /// value for an exact builtin scalar and by identity otherwise, keeps that
 /// index, which keeps structurally-equal schemas equal across a merge), its
 /// definitions appended, and its schema's indices remapped.
-fn compose(py: Python<'_>, inner: &Validator, lits: &mut Pool, defs: &mut Vec<Schema>) -> Schema {
+///
+/// Answered beside the nodes the schema spans, as [`Schema::node_count`]
+/// counts them. Where nothing moves the schema is the operand's own handle,
+/// whose count its validator holds ([`Validator::root_nodes`]); a schema the
+/// remap rebuilt is counted by a walk, since a set whose indices move is sorted
+/// and deduplicated again, and the count is the rebuilt schema's.
+fn compose(
+    py: Python<'_>,
+    inner: &Validator,
+    lits: &mut Pool,
+    defs: &mut Vec<Schema>,
+) -> (Schema, usize) {
     // Keys a relation already read for this validator are read again from the
     // cache rather than from the interpreter; composing validators reads them
     // fresh and caches nothing.
@@ -1419,14 +1430,16 @@ fn compose(py: Python<'_>, inner: &Validator, lits: &mut Pool, defs: &mut Vec<Sc
     // their places, is the handle it holds, where a remap would walk each of
     // its nodes to find that none moves.
     let kept = lit_map.iter().enumerate().all(|(at, &to)| at == to);
-    match place_definitions(&inner.definitions, &lit_map, kept, defs) {
-        Placed::Kept => inner.schema.clone(),
+    let moved = match place_definitions(&inner.definitions, &lit_map, kept, defs) {
+        Placed::Kept => return (inner.schema.clone(), inner.root_nodes()),
         Placed::Shifted(offset) => inner.schema.reindexed(&lit_map, DefShift::new(offset)),
         Placed::Renamed(table) => inner
             .schema
             .reindexed(&lit_map, DefShift::new(0))
             .renumbered(&table),
-    }
+    };
+    let nodes = moved.node_count();
+    (moved, nodes)
 }
 
 /// Where a merged validator's definitions went.
@@ -1536,7 +1549,7 @@ pub(super) fn build_constant(
 ) -> PyResult<Schema> {
     if obj.is_callable() && !is_class_factory(obj)? && !is_typing_construct(obj)? {
         let constant = Schema::Literal(lits.intern_const(obj));
-        hold_whole(&constant);
+        hold_whole(constant.node_count());
         return Ok(constant);
     }
     build_schema(obj, lits, defs)

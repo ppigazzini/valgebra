@@ -121,18 +121,43 @@ fn a_composed_operand_is_kept_only_where_no_index_moves() {
         let body = inner.definitions.first().expect("a definition");
 
         let (mut pool, mut defs) = (Pool::default(), Vec::new());
-        let kept = compose(py, &inner, &mut pool, &mut defs);
+        let (kept, nodes) = compose(py, &inner, &mut pool, &mut defs);
+        assert_eq!(nodes, kept.node_count());
         assert_eq!((&kept, &defs), (&inner.schema, &inner.definitions));
 
         let (mut pool, mut defs) = (Pool::default(), Vec::new());
         pool.intern(&other);
-        let moved = compose(py, &inner, &mut pool, &mut defs);
+        let (moved, nodes) = compose(py, &inner, &mut pool, &mut defs);
+        assert_eq!(nodes, moved.node_count());
         assert_eq!((moved, defs), (at_one(&inner.schema), vec![at_one(body)]));
 
         let (mut pool, mut defs) = (Pool::default(), vec![at_one(body)]);
         pool.intern(&other);
-        let moved = compose(py, &inner, &mut pool, &mut defs);
+        let (moved, nodes) = compose(py, &inner, &mut pool, &mut defs);
+        assert_eq!(nodes, moved.node_count());
         assert_eq!((moved, defs), (at_one(&inner.schema), vec![at_one(body)]));
+    });
+}
+
+/// A validator counts its root's nodes as `node_count` does: read off the
+/// measure `checked` takes of the root alone, its definitions left out, and
+/// counted by a walk where the validator was assembled without that measure.
+#[test]
+fn a_validator_counts_its_root_as_node_count_does() {
+    Python::attach(|py| {
+        let named = PyString::new(py, "a").into_any().unbind();
+        let itself = || Schema::Ref(DefIx::new(0));
+        let root = Schema::union([Schema::Literal(ConstIx::new(0)), itself()]);
+        let body = Schema::union([
+            Schema::Literal(ConstIx::new(0)),
+            Schema::list(SeqShape::homogeneous(itself())),
+        ]);
+        let checked =
+            Validator::checked(root.clone(), vec![named.clone_ref(py)], vec![body.clone()])
+                .expect("one definition is within every limit");
+        let assembled = Validator::new(root.clone(), vec![named], vec![body]);
+        assert_eq!(checked.root_nodes(), root.node_count());
+        assert_eq!(assembled.root_nodes(), root.node_count());
     });
 }
 

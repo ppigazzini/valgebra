@@ -185,23 +185,29 @@ pub struct Validator {
     /// The digest `__hash__` computed, kept once it has been: the validator is
     /// immutable, so its hash is too.
     hash: OnceLock<u64>,
+    /// The nodes the root schema spans, as [`Schema::node_count`] counts them,
+    /// where [`checked`](Self::checked) measured the root; `None` for a
+    /// validator assembled without it ([`root_nodes`](Self::root_nodes)).
+    root_nodes: Option<usize>,
 }
 
 impl Validator {
     /// Assemble a validator from its parts with no pattern compiled, its index
     /// finding its own ([`holding`](Self::holding)).
     pub(crate) fn new(schema: Schema, literals: Vec<Py<PyAny>>, definitions: Vec<Schema>) -> Self {
-        Self::holding(schema, literals, definitions, RegexIndex::default())
+        Self::holding(schema, literals, definitions, RegexIndex::default(), None)
     }
 
-    /// Assemble a validator from its parts and the `patterns` compiled for it,
-    /// deferring the precompute to first use. Every construction path goes
-    /// through here so the index is never copied between validators.
+    /// Assemble a validator from its parts, the `patterns` compiled for it and
+    /// the nodes its root spans where they were measured, deferring the
+    /// precompute to first use. Every construction path goes through here so
+    /// the index is never copied between validators.
     fn holding(
         schema: Schema,
         literals: Vec<Py<PyAny>>,
         definitions: Vec<Schema>,
         patterns: RegexIndex,
+        root_nodes: Option<usize>,
     ) -> Self {
         Validator {
             schema,
@@ -211,7 +217,18 @@ impl Validator {
             patterns,
             keys: PyOnceLock::new(),
             hash: OnceLock::new(),
+            root_nodes,
         }
+    }
+
+    /// The nodes the root schema spans, as [`Schema::node_count`] counts them.
+    ///
+    /// Read off the measure [`checked`](Self::checked) took of the root, which
+    /// counts what `node_count` counts, so a validator named in an annotation
+    /// is not walked a second time for the frontend's node bound; counted
+    /// where the validator was assembled without that measure.
+    pub(crate) fn root_nodes(&self) -> usize {
+        self.root_nodes.unwrap_or_else(|| self.schema.node_count())
     }
 
     /// The keys of this validator's pool, read once and shared after.
@@ -288,25 +305,21 @@ impl Validator {
         //
         // One walk per tree reads all three facts the checks below are asked
         // on; the checks keep their order, so the error a caller sees is the
-        // same whichever of them a schema breaks first.
+        // same whichever of them a schema breaks first. The root's is taken
+        // first and kept, since its count is the one a build naming this
+        // validator holds ([`root_nodes`](Self::root_nodes)).
         let is_open: &dyn Fn(u64) -> bool = &definition_is_open;
-        let whole = std::iter::once(&schema)
-            .chain(&definitions)
-            .map(|tree| tree.measure(is_open))
-            .fold(
-                Measure {
-                    depth: 0,
-                    nodes: 0,
-                    escaped_self_ref: false,
-                    holds_a_pattern: false,
-                },
-                |whole, tree| Measure {
+        let root = schema.measure(is_open);
+        let whole =
+            definitions
+                .iter()
+                .map(|tree| tree.measure(is_open))
+                .fold(root, |whole, tree| Measure {
                     depth: whole.depth.max(tree.depth),
                     nodes: whole.nodes.saturating_add(tree.nodes),
                     escaped_self_ref: whole.escaped_self_ref || tree.escaped_self_ref,
                     holds_a_pattern: whole.holds_a_pattern || tree.holds_a_pattern,
-                },
-            );
+                });
         let depth = whole.depth;
         if depth > MAX_SCHEMA_DEPTH {
             return Err(PyValueError::new_err(format!(
@@ -350,7 +363,13 @@ impl Validator {
         } else {
             RegexIndex::default()
         };
-        Ok(Validator::holding(schema, literals, definitions, patterns))
+        Ok(Validator::holding(
+            schema,
+            literals,
+            definitions,
+            patterns,
+            Some(root.nodes),
+        ))
     }
 
     /// Rebuild this validator with `f` applied to the root schema and to every

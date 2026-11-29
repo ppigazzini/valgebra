@@ -851,7 +851,11 @@ result counts for is chosen so the count never passes what `checked` counts:
   so an alias or `NotRequired[...]`, which passes its one part through, does
   not count it twice -- a count of one per descent would, and would refuse a
   wide record of them that the bound admits. A compiled validator named in an
-  annotation is one descent and counts every node of its schema.
+  annotation is one descent and counts every node of its schema: where its
+  constants and definitions keep their places the schema is the operand's own
+  handle, and the count is the one `Validator::checked` took of its root
+  (`Validator::root_nodes`), so a validator nested into another is not walked
+  again for it; a schema the composition remapped is counted by a walk.
 - **Its nodes, past as many descents as the bound.** A count of leaves leaves
   out the containers above them, and a chain of containers named from many
   places builds many more nodes than leaves; from that point each result is
