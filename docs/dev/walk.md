@@ -923,8 +923,11 @@ holds the level the walk opens for an element across the whole list. Each
 element is checked once, in the walk's own mode, and named at its index as the
 walk names it. Without a call into `member`, its depth guard and its dispatch at
 every element, a thousand integers under two bounds cost 12% fewer instructions
-on 3.12 and 3.15, 13% to 14% under `validate`, and a thousand strings under two
-length bounds 19%. A deciding walk over a base of `int`, `float` or `str` reads
+on 3.12 and 3.15, and a thousand strings under two length bounds 19%. `validate`,
+which explains as it decides, reads such a list by each element's reading first
+(`refined_list_explained`, below): sixty-four bounded integers that belong cost
+83% fewer instructions than through each element's check
+(`--binding-refined-explain`). A deciding walk over a base of `int`, `float` or `str` reads
 the base's kind once for the list (`refined_scalar_list`), and each kind has a
 loop of its own, whose element is its type test and then its constraints
 (`constraints_hold`). Where every constraint of an `int` is an order bound whose
