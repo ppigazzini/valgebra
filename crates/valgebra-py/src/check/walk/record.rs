@@ -21,8 +21,8 @@ use rustc_hash::FxHashMap;
 use valgebra_core::{Attribute, Field, MapClause, PathSegment, Schema, Violation, quoted};
 
 use super::scalar::{
-    Scalar, admitted_quietly, exact_of, leaf_reads_here, scalar_admits, scalar_member, scalar_of,
-    tree_leaf_admits,
+    Scalar, admitted_quietly, exact_of, exact_text, exact_text_length, leaf_reads_here,
+    pattern_range, scalar_admits, scalar_member, scalar_of, tree_leaf_admits,
 };
 use super::tree::tree_dict_read;
 #[cfg(PyPy)]
@@ -1106,7 +1106,7 @@ pub(super) fn leaf_dict_read(
         },
     ] = defaults
     else {
-        return None;
+        return narrowed_key_read(defaults, dict, frame);
     };
     let plan = ctx.index.leaf(schema)?;
     if ctx.mode.explains()
@@ -1121,6 +1121,83 @@ pub(super) fn leaf_dict_read(
                 .and_then(|exact| tree_leaf_admits(plan, item, exact))
                 .unwrap_or_else(|| member(schema, &Value::Py(item), frame));
         if admitted {
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        }
+    });
+    Some(read_whole(&scan, ctx))
+}
+
+/// A mapping of one clause whose key is a `str` narrowed by one pattern, beside
+/// any length bounds, and whose value is a scalar kind --
+/// `dict[Annotated[str, re.compile(...)], int]` -- or `None` where the clause
+/// is not that, the index holds no program for the pattern, the two levels a
+/// key's check takes are not free, a fatal signal is recorded, or the walk
+/// explains.
+///
+/// The scan asks each key as a field ([`covered`]): `member`'s dispatch, the
+/// refinement's base, and the pattern found in the index by its address, at
+/// every entry. Here the program and the length range are read once for the
+/// dict ([`pattern_range`]), and an exact `str` key is its length and its
+/// text matched, as a list of such strings reads each element
+/// (`pattern_list`), which answers as the refinement's check does. A key that
+/// is no exact `str`, or holds a lone surrogate, which has no text to match,
+/// is walked through its clause from the mapping's level, as the scan walks
+/// it; that walk can run Python, so a signal it records refuses the entry, as
+/// the value's test in the scan reads it. A value is its type test. What a
+/// union's deciding pass keeps is kept in a walk that explains, which this
+/// declines to the scan.
+///
+/// Reached where [`leaf_dict_read`] declines a clause whose key is no `str`,
+/// so the record's check, which inlines the readings before the scan, is laid
+/// out as it was: every other mapping pays the clause's tag test, out of line.
+fn narrowed_key_read(
+    defaults: &[MapClause],
+    dict: &Bound<'_, PyDict>,
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
+    let ctx = frame.ctx;
+    let [
+        MapClause {
+            key: key_schema @ Schema::Refine { base, constraints },
+            value,
+        },
+    ] = defaults
+    else {
+        return None;
+    };
+    if !matches!(**base, Schema::Str) || ctx.mode.explains() {
+        return None;
+    }
+    let value_kind = scalar_of(value)?;
+    let (program, (least, most)) = pattern_range(constraints, &ctx)?;
+    // A key's check takes the refinement's level, and its base's test the one
+    // below it: both free here is both free at every key, since no entry's
+    // check moves the walk's depth.
+    {
+        let _key = ctx.descend()?;
+        if !ctx.room_to_descend() {
+            return None;
+        }
+    }
+    if ctx.state.signals.fatal_seen.get() {
+        return None;
+    }
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::NarrowedKeyMap);
+    let bounded = (least, most) != (0, usize::MAX);
+    let scan = scan_dict(dict, ctx.state, |key, item| {
+        let key_holds = match exact_text(key) {
+            Some(text) => {
+                (!bounded || exact_text_length(key).is_some_and(|len| least <= len && len <= most))
+                    && program.is_match(text)
+            }
+            None => {
+                member(key_schema, &Value::Py(key), frame) && !ctx.state.signals.fatal_seen.get()
+            }
+        };
+        if key_holds && scalar_admits(value_kind, &Value::Py(item)) {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())

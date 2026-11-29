@@ -11767,6 +11767,149 @@ fn a_list_of_patterned_strings_reads_as_its_constraints_read_it() {
     });
 }
 
+/// A mapping whose keys a pattern narrows reads an exact `str` key's text
+/// against the program its index compiled, and answers as the scan does, which
+/// the explaining walk's verdict is, since the reading declines a walk that
+/// explains: each key of the patterned list's corpus that a dict can hold,
+/// under a pattern alone and beside bounds around the corpus's lengths, with a
+/// value its type test admits and one it refuses, alone and all in one dict;
+/// and two patterns, or a pattern beside a bound of another kind, which the
+/// scan reads. A key belongs exactly where the list's element reading admits
+/// it.
+#[test]
+fn a_mapping_of_patterned_keys_reads_as_its_scan_reads_it() {
+    Python::attach(|py| {
+        let module = PyModule::from_code(
+            py,
+            c"class Lying(str):\n\
+              \x20   def __len__(self):\n\
+              \x20       return 99\n\
+              KEYS = ['', 'a', 'ab', 'abc', 'abd', 'b', '\\ud800', '\\U0001F600', 'a\\U0001F600',\n\
+              \x20       Lying('ab'), Lying('x'), b'ab', 2, None]\n",
+            c"patterned_keys.py",
+            c"patterned_keys",
+        )
+        .expect("the corpus compiles");
+        let keys: Vec<Bound<'_, PyAny>> = module
+            .getattr("KEYS")
+            .expect("the corpus")
+            .try_iter()
+            .expect("a list")
+            .map(|item| item.expect("a key"))
+            .collect();
+        let mut read = vec![
+            vec![
+                Constraint::Regex("a.*".into()),
+                Constraint::Regex(".*b".into()),
+            ],
+            vec![
+                Constraint::Regex("a.*".into()),
+                Constraint::Ge(OperandIx::new(0)),
+            ],
+        ];
+        for pattern in ["a.*", "[ab]+", "", "\\p{Emoji}*a?"] {
+            read.push(vec![Constraint::Regex(pattern.into())]);
+            for least in 0..3 {
+                for most in 1..4 {
+                    read.push(vec![
+                        Constraint::MinLen(least),
+                        Constraint::Regex(pattern.into()),
+                        Constraint::MaxLen(most),
+                    ]);
+                }
+            }
+        }
+        let pool = [PyString::new(py, "a").into_any().unbind()];
+        let one = PyInt::new(py, 1i64).into_any();
+        let text = PyString::new(py, "x").into_any();
+        for constraints in read {
+            let narrowed = Schema::Refine {
+                base: Arc::new(Schema::Str),
+                constraints: constraints.into(),
+            };
+            let list = Schema::list(SeqShape::homogeneous(narrowed.clone()));
+            let mapping = Schema::mapping(MapClause {
+                key: narrowed,
+                value: Schema::Int,
+            });
+            let whole = PyDict::new(py);
+            for key in &keys {
+                let listed = PyList::new(py, [key]).expect("a list").into_any();
+                let admitted = decide(py, &list, &listed, &pool, &[]);
+                for (value, held) in [(&one, admitted), (&text, false)] {
+                    let dict = PyDict::new(py);
+                    dict.set_item(key, value).expect("every key hashes");
+                    assert_eq!(
+                        decide(py, &mapping, dict.as_any(), &pool, &[]),
+                        held,
+                        "{mapping:?} over {key:?}: {value:?}"
+                    );
+                }
+                whole.set_item(key, &one).expect("every key hashes");
+            }
+            let every = keys.iter().all(|key| {
+                let listed = PyList::new(py, [key]).expect("a list").into_any();
+                decide(py, &list, &listed, &pool, &[])
+            });
+            assert_eq!(
+                decide(py, &mapping, whole.as_any(), &pool, &[]),
+                every,
+                "{mapping:?} over the corpus"
+            );
+        }
+    });
+}
+
+/// A mapping whose keys a pattern narrows is read apart only where the two
+/// levels a key's check takes are free, and at the walk's bound the fast walk
+/// refuses it where the scan does: the mapping at each depth from three levels
+/// short of the bound, which leaves a key its two, to the bound itself, read
+/// fast and explaining.
+#[test]
+fn a_mapping_of_patterned_keys_is_refused_at_the_bound_as_its_scan_is() {
+    Python::attach(|py| {
+        let pool = [PyString::new(py, "a").into_any().unbind()];
+        let mapping = Schema::mapping(MapClause {
+            key: Schema::Refine {
+                base: Arc::new(Schema::Str),
+                constraints: vec![Constraint::Regex("a.*".into())].into(),
+            },
+            value: Schema::Int,
+        });
+        let index = build_index(py, &mapping, &[], &pool);
+        let dict = PyDict::new(py);
+        dict.set_item("ab", 1).expect("a str key hashes");
+        for depth in MAX_WALK_DEPTH - 3..=MAX_WALK_DEPTH {
+            let verdict = |mode| {
+                let state = WalkState::new();
+                state.depth.set(depth);
+                let ctx = Ctx {
+                    pool: &pool,
+                    defs: &[],
+                    index: &index,
+                    state: &state,
+                    mode,
+                };
+                member(
+                    &mapping,
+                    &Value::Py(dict.as_any()),
+                    &mut Frame::new(&mut Vec::new(), &mut Vec::new(), ctx),
+                )
+            };
+            assert_eq!(
+                verdict(WalkMode::Fast),
+                verdict(WalkMode::Explain),
+                "at {depth}"
+            );
+            assert_eq!(
+                verdict(WalkMode::Fast),
+                depth + 3 <= MAX_WALK_DEPTH,
+                "at {depth}"
+            );
+        }
+    });
+}
+
 /// The pattern's reading takes one pattern its index holds and length bounds,
 /// and a string's text is read off an exact `str` holding no lone surrogate.
 #[test]

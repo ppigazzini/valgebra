@@ -21,6 +21,9 @@ pub(super) enum Reading {
     /// A mapping of `str` keys to `int` values read by the loop over those
     /// two type tests.
     StrIntMap,
+    /// A mapping whose `str` keys a pattern narrows read with the program
+    /// found once for the dict.
+    NarrowedKeyMap,
     /// A parsed object read as a record through the record's plan rather than
     /// by a search of the object per field.
     PlannedRecord,

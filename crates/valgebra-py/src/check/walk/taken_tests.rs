@@ -154,6 +154,70 @@ fn a_mapping_of_str_to_int_takes_the_loop_written_for_it() {
     });
 }
 
+/// A mapping whose `str` keys a pattern narrows, holding scalar values, is
+/// read with the program found once for the dict, which the instruction gate's
+/// narrowed key shape measures, admitted or refused; a walk that explains, a
+/// key read by two patterns and a value that is no scalar take the scan.
+#[test]
+fn a_mapping_of_patterned_keys_takes_the_reading_written_for_it() {
+    Python::attach(|py| {
+        let narrowed = |constraints: Vec<Constraint>| Schema::Refine {
+            base: Arc::new(Schema::Str),
+            constraints: constraints.into(),
+        };
+        let pattern = |text: &str| Constraint::Regex(text.into());
+        let mapping = |key, value| Schema::mapping(MapClause { key, value });
+        let of_ints = Schema::list(SeqShape::homogeneous(Schema::Int));
+        for (schema, source, mode, admitted, written) in [
+            (
+                mapping(narrowed(vec![pattern("k.*")]), Schema::Int),
+                "{'k1': 1, 'k2': 2}",
+                WalkMode::Fast,
+                true,
+                1,
+            ),
+            (
+                mapping(narrowed(vec![pattern("k.*")]), Schema::Int),
+                "{'k1': 1, 'x': 2}",
+                WalkMode::Fast,
+                false,
+                1,
+            ),
+            (
+                mapping(narrowed(vec![pattern("k.*")]), Schema::Int),
+                "{'k1': 1, 'k2': 2}",
+                WalkMode::Explain,
+                true,
+                0,
+            ),
+            (
+                mapping(narrowed(vec![pattern("k.*"), pattern(".*1")]), Schema::Int),
+                "{'k1': 1}",
+                WalkMode::Fast,
+                true,
+                0,
+            ),
+            (
+                mapping(narrowed(vec![pattern("k.*")]), of_ints),
+                "{'k1': [1]}",
+                WalkMode::Fast,
+                true,
+                0,
+            ),
+        ] {
+            let index = build_index(py, &schema, &[], &[]);
+            let value = evaluated(py, None, source);
+            assert!(value.is_instance_of::<PyDict>());
+            let walk = (&schema, &[][..], &[][..]);
+            assert_eq!(
+                taken(Reading::NarrowedKeyMap, walk, &index, &value, mode),
+                (admitted, written),
+                "{schema:?} at {source} in {mode:?}"
+            );
+        }
+    });
+}
+
 /// A parsed object is read through its record's plan, except by a record
 /// whose clause reads keys and declares no more fields than a small object
 /// holds, which searches the object for each field instead.

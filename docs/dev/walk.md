@@ -752,9 +752,19 @@ most of what they cost, and each asks the test directly:
   walk's bound and a recorded signal decline to the scan, which asks both halves
   of each entry in `covered` as a record asks a field. A key narrowed by a pattern
   or a length is such a clause, since a refinement is no scalar: its text is read
-  once an entry, where the type test it narrows reads none, and sixty-four entries
-  cost about 640 instructions an entry where `dict[str, int]` costs 90
-  (`--binding-narrowed-key`).
+  once an entry, where the type test it narrows reads none. One pattern, beside
+  any length bounds, over a scalar value is read apart (`narrowed_key_read`): the
+  program and the lengths are found once for the dict, and an exact `str` key is
+  its length and its text matched, as a list of such strings reads its elements,
+  where the scan walks each key through the refinement and finds the pattern by
+  its address. Sixty-four entries cost about 415 instructions an entry, against
+  640 through the scan and 90 for `dict[str, int]` (`--binding-narrowed-key`). A
+  key that is no exact `str`, or holds a lone surrogate, is walked through its
+  clause as the scan walks it, and
+  `a_mapping_of_patterned_keys_reads_as_its_scan_reads_it` holds the two
+  readings to one over the patterned list's corpus, and
+  `a_mapping_of_patterned_keys_is_refused_at_the_bound_as_its_scan_is` at the
+  bound.
 - **A tuple whose every position is a scalar.** `tuple[int, str, float]`, and a
   `NamedTuple` of builtin fields, is a type test a position
   (`scalar_positions_tuple_matches`): a thousand such tuples cost 37% fewer
