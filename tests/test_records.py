@@ -65,6 +65,20 @@ def test_a_presence_qualifier_on_a_literal_field_is_refused() -> None:
     assert Validator({str: extensions.NotRequired[int]}) == Validator({str: int})
 
 
+def test_a_validator_field_is_no_qualifier_as_get_origin_reads_it() -> None:
+    """A validator in a dict literal is told from a qualifier by its type.
+
+    The frontend answers a compiled validator without the `get_origin` call a
+    qualifier needs, so the call's own answer for one is what the reading
+    stands on: `None`, the answer for no qualifier. The record built is the
+    one the validator's own schema builds.
+    """
+    inner = Validator(list[int])
+    assert typing.get_origin(inner) is None
+    assert Validator({"a": inner}) == Validator({"a": list[int]})
+    assert Validator({"a?": inner}) == Validator({"a?": list[int]})
+
+
 # BOUND: MAX_QUALIFIER_DEPTH
 def test_a_field_wrapping_itself_is_refused_by_depth() -> None:
     """Reading through a field's wrappers for a qualifier ends.

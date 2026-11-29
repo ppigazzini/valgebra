@@ -458,7 +458,8 @@ fn field_qualifier(origin: &Bound<'_, PyAny>) -> PyResult<Option<Qualifier>> {
 /// read through, as `Annotated` is, to the qualifier under it.
 ///
 /// A class is no qualifier, and most fields are one, so they are answered by
-/// the caller before this asks anything.
+/// the caller before this asks anything; a compiled validator is answered by
+/// its exact type before `typing.get_origin` is called.
 fn refuse_a_presence_qualifier(key: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = value.py();
     let forms = forms(py)?;
@@ -469,9 +470,15 @@ fn refuse_a_presence_qualifier(key: &str, value: &Bound<'_, PyAny>) -> PyResult<
     // `list[int]` and an `X | Y` are never a qualifier, and are told by their
     // exact type rather than by the `get_origin` call each qualifier needs:
     // with the call per field, a fifty-field literal of `list[int]` builds 15%
-    // slower.
+    // slower. A compiled validator is none either: its type, which has no
+    // subclass, is none of the alias types `get_origin` asks for, so the call
+    // answers `None`, and asked by its type a literal composing validators
+    // pays no Python frame per field.
     for _ in 0..MAX_QUALIFIER_DEPTH {
         if value.is_instance_of::<PyType>() {
+            return Ok(());
+        }
+        if value.cast_exact::<Validator>().is_ok() {
             return Ok(());
         }
         let ty = value.get_type();

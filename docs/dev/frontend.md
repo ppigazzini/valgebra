@@ -621,9 +621,11 @@ read through `Annotated` and `ReadOnly`, is refused naming the key's spelling
 `{"a": NotRequired[int]}` would require `a`. The reading stops at
 `MAX_QUALIFIER_DEPTH` wrappers and refuses the field there as nesting too deep,
 since built, the field would drop a qualifier it did not reach. A class, a
-builtin alias and an
-`X | Y` are no qualifier, and are told by their exact type before the
-`get_origin` call a qualifier needs. A tuple literal
+builtin alias, an `X | Y` and a compiled validator are no qualifier, and are
+told by their exact type before the `get_origin` call a qualifier needs: that
+call answers `None` for each of them, which
+`test_a_validator_field_is_no_qualifier_as_get_origin_reads_it` in
+`tests/test_records.py` holds for the validator. A tuple literal
 and a set literal are refused rather than accepted, since `tuple[A, B]` and
 `set[T]` already spell them and two spellings for one set is a fork. The frozen
 siblings need arms of their own: a `frozenset` is not a `set` and, on 3.15, a
