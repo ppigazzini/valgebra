@@ -296,6 +296,23 @@ def test_a_placeholder_is_not_read_as_a_later_definition_self_reference() -> Non
         recursive(lambda _fresh: union(None, [escaped]))
 
 
+def test_a_placeholder_kept_past_its_builder_is_refused_in_a_definition() -> None:
+    # A later body read whole, its own placeholder beside the kept one, is the
+    # definition the root names by reference: the kept marker lies in that
+    # definition alone, and the refusal reads every tree the validator holds.
+    kept: list[Validator] = []
+
+    def keep(placeholder: Validator) -> object:
+        kept.append(placeholder)
+        return union(None, [placeholder])
+
+    recursive(keep)
+    escaped = kept[0]
+
+    with pytest.raises(ValueError, match="unresolved recursive placeholder"):
+        recursive(lambda fresh: list[fresh] | list[escaped] | None)  # ty: ignore[invalid-type-form]
+
+
 def test_a_placeholder_does_not_cross_a_thread_into_another_definition() -> None:
     # The same claim where a per-thread marker would break it. Two threads each
     # opening their first definition would be handed the same marker, and this

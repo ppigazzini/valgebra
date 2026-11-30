@@ -283,6 +283,21 @@ def test_a_marker_group_at_the_node_bound_builds_and_one_past_is_refused() -> No
         Validator(Annotated[int, Group(MAX_SCHEMA_NODES + 1)])
 
 
+def test_a_validator_named_in_an_annotation_is_held_at_the_nodes_its_root_spans() -> (
+    None
+):
+    """Two halves of the node bound named in one tuple are refused as it is read.
+
+    The frontend holds a validator it composes at the nodes its root spans, so
+    the descent after the second half finds the bound passed and refuses; a
+    count of none would leave the refusal to the measure of the finished
+    validator, which names the nodes it spans.
+    """
+    half = Validator(Literal[tuple(range(MAX_SCHEMA_NODES // 2))])  # ty: ignore[invalid-type-form]
+    with pytest.raises(ValueError, match="reading this annotation counts"):
+        Validator(tuple[half, half, int])  # ty: ignore[invalid-type-form]
+
+
 def test_chained_definitions_reject_before_overflowing_render() -> None:
     # A chain of distinct recursive definitions is invisible to the per-tree depth
     # measure (a Ref is a leaf) but overflows the render/decision walk one frame

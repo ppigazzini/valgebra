@@ -15,7 +15,7 @@ from typing import Annotated
 import annotated_types as at
 import pytest
 
-from valgebra import Regex, ValidationError, Validator, intersection, union
+from valgebra import Regex, ValidationError, Validator, intersection, recursive, union
 
 
 def test_pattern_fullmatch_anchored() -> None:
@@ -241,3 +241,12 @@ def test_a_meet_of_a_pattern_with_a_bound_it_keeps_to_is_the_pattern(
     meet = intersection(hex24, Validator(Annotated[str, at.MaxLen(bound)]))
     assert (meet.relation_to(hex24), hex24.relation_to(meet)) == ("subset", "subset")
     assert meet.relation_to(searched) == "subset"
+
+
+def test_a_pattern_held_in_a_definition_alone_is_compiled_where_it_is_built() -> None:
+    # A recursive body read whole is the definition its root names by
+    # reference, so the pattern lies in the definition alone; the validator
+    # compiles the patterns of every tree it holds, and refuses there the one
+    # whose program passes the bound.
+    with pytest.raises(ValueError, match="invalid regular expression"):
+        recursive(lambda w: list[w] | Annotated[str, Regex(r"\w{1,1000}")])  # ty: ignore[invalid-type-form]
