@@ -2298,8 +2298,10 @@ jobs:
     # Round-robin shards, merged and ratcheted by the job after them, as the
     # core and pytest sweeps are. The slower of the runner classes builds and
     # tests a mutant at half the speed of the other, and an eighth of the
-    # binding's mutants is 34 to 59 minutes there, at the ceiling. The
-    # matrix's cut, a sixteenth, is half that a shard, beside one baseline
+    # binding's mutants was 34 to 59 minutes there, at the ceiling, and a
+    # sixteenth read 30 to 60 on 2026-11-29 and 30, one cut at the ceiling
+    # with its sweep done: the binding grew to 308 mutants a sixteenth. The
+    # matrix's cut, a thirty-second, is half that a shard, beside one baseline
     # build apiece, which leaves the ceiling twice a shard's reading with room
     # for the binding to grow.
     timeout-minutes: 60
@@ -2331,7 +2333,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -2393,7 +2396,7 @@ jobs:
           set +e
           cargo mutants --package valgebra-py "${files[@]}" \
             --features interpreter-tests -j 4 --timeout-multiplier 20 \
-            --shard "${{ matrix.shard }}/16" --sharding round-robin \
+            --shard "${{ matrix.shard }}/32" --sharding round-robin \
             --output walk-mutants \
             -- -- --skip recursion_deeper_than_the_bound_is_refused \
             --skip the_two_readings_agree_at_the_walks_depth_bound
@@ -2435,7 +2438,7 @@ jobs:
       - name: Merge the shards into one sweep
         env:
           # The sweep's shard matrix, held to it by tests/test_required_jobs.py.
-          SHARDS: "16"
+          SHARDS: "32"
         run: |
           # A whole sweep, or none -- the argument the core sweep's merge
           # carries: the ratchet's expiry direction reads a mutant's absence as
