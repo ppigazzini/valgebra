@@ -16,7 +16,11 @@ updates:
     # under the reference-pool cfgs `.cargo/config.toml` sets, which
     # `a_validator_dropped_while_detached_leaks_its_pool` holds; a later 0.30
     # is proposed, and that test decides it. jiter 0.18 needs PyO3 0.30, so it
-    # is held with them: lift it with PyO3's.
+    # is held with them: lift it with PyO3's. num-bigint stays on the line
+    # PyO3's `num-bigint` feature converts, 0.4 through PyO3 0.30.1: a later
+    # line is a second `BigInt`, which PyO3 neither builds into Python nor
+    # extracts, and the binding's `oracle.rs` does both, so it does not
+    # compile. Lift it when PyO3's feature moves.
     ignore:
       - dependency-name: "pyo3"
         versions: ["0.30.0", "0.30.1"]
@@ -24,10 +28,14 @@ updates:
         versions: ["0.30.0", "0.30.1"]
       - dependency-name: "jiter"
         versions: ["0.18.x"]
+      - dependency-name: "num-bigint"
+        versions: [">= 0.5"]
 
   # The fuzz workspace is a detached crate with its own lockfile (libfuzzer-sys,
   # arbitrary), outside the root workspace, so it needs its own registration or
-  # it rots unmonitored.
+  # it rots unmonitored. Its num-bigint comes through `valgebra-core` from the
+  # root workspace's requirement, which a bump here rewrites, so the hold above
+  # is repeated.
   - package-ecosystem: cargo
     directory: "/fuzz"
     schedule:
@@ -37,6 +45,9 @@ updates:
     groups:
       fuzz:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "num-bigint"
+        versions: [">= 0.5"]
 
   - package-ecosystem: github-actions
     directory: "/"
