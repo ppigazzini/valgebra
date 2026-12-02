@@ -465,6 +465,32 @@ answers `"undecided"`.
     assert Validator(dict[str, int]).relation_to(dict[Literal["a"], int]) == "not_subset"
     ```
 
+    A clause keyed by a **language** of `str` keys -- a pattern or a length,
+    met with `str` or complemented -- reads a field by its name, under what
+    [the trust base](soundness.md#what-this-argument-assumes) assumes of a `str`
+    key: a field the mapping does not name is read against the clause whose
+    language holds its name. So
+    a record is decided against the split a translation writes for `properties`
+    beside `patternProperties` and `additionalProperties` where the values
+    recur, which the set representation alone leaves undecided, since it reads
+    a reference under a complement as nothing. A key holding a literal or a
+    class is not read that way, as above.
+
+    ```python
+    from typing import Annotated
+
+    from valgebra import Regex, Validator, complement, intersection, recursive, union
+
+    tree = recursive(lambda t: union(int, [t]))
+    starts_a = Annotated[str, Regex("a.*")]
+    split = {
+        intersection(str, starts_a): [tree],
+        intersection(str, complement(starts_a)): tree,
+    }
+    assert Validator({"ab": [tree], "b": tree}).relation_to(split) == "subset"
+    assert Validator({"ab": tree}).relation_to(split) == "not_subset"
+    ```
+
 - **A difference written as one complemented union.** `a ∧ ¬(b ∨ c)` and
   `a ∧ ¬b ∧ ¬c` are one set, and both are decided where either is: no spelling
   of a difference is the harder one by construction. That is worth stating

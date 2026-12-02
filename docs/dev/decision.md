@@ -2468,6 +2468,24 @@ translates to. A clause it reads makes a witness impossible, so the first unprov
 the reading: asked of them all, a record of 1,024 optional fields below a recursion over 16
 languages declined in 95 ms against 3.9 ms, and stopped there it takes 7.6 ms.
 
+**A key is read by its text where each of its atoms is** (`reads_a_word_by_its_text`), so
+the name's reading takes a meet and a complement of languages as it takes a pattern:
+`{"b": t}` is below `{str & P: t, str & ~P: t}` for a recursion `t`, which is the split a
+translation writes for `properties` beside `patternProperties` and `additionalProperties`.
+An atom is read by its text where it is `str`, a pattern or a length over it, or a node of
+another kind, which holds no `str`, and a union, a meet and a complement keep the reading.
+A `Literal` pins its constant's type, a class may hold a subclass's instance and not the
+plain text, and a predicate or a reference reads what the text does not show, so a key
+holding one of them is not read and the pair declines: under the assumption, a `str`
+subclass keeping `str`'s hash and `==` is a key the field reads and the literal refuses.
+Over 2,000 drawn pairs of a record and a map split by languages it moved 24 answers from
+undecided to subset and no other, at 10% more instructions on the pairs whose record names a
+field and none on the rest, the sets now asked of a key the rule refused at its kind. A
+record of 64 optional fields, each named by one of 4 languages, is proved below the languages
+met with `str` in 12 ms, as below the bare patterns, where it declined in 1.8 ms; at 1,024
+fields and 16 languages the query's steps end both readings, in 55 ms and 56 ms, where the met
+one declined in 2.5 ms.
+
 **A meet of refinements of one base is read as the one they are**
 (`one_refinement_of_its_members`): first in the readings a meet left undecided hands
 on, and only where every member is a refinement of that base, so a meet beside anything

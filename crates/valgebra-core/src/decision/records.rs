@@ -800,15 +800,23 @@ pub(super) fn leaves_the_name_out_of_a_table(
         .is_some_and(|(labels, parts)| parts.is_empty() && !labels.contains(&Label::str(name)))
 }
 
-/// Whether the sets read `name` as a word of this key, in the last asking: a field
-/// reads a key by its hash and `==`, a language by its text, and a `str` key's are one
-/// (`docs/explanation/soundness.md`). So `{"a": int}` is below a recursion over
+/// Whether the sets read `name` as a word of this key, in the last asking. A field reads
+/// a key by its hash and `==`, a language by its text, and a `str` key's are one
+/// (`docs/explanation/soundness.md`), so the field is read against the clause's value, as
+/// a label the other map does not name is read against the default of the part holding
+/// it [Cas23, Lem. 4.7]. `{"a": int}` is then below a recursion over
 /// `Annotated[str, MaxLen(1)]` keys, as it is below one such mapping, which the sets
-/// read whole where no reference stands in the way. Charged a goal's reading
-/// ([`LEAF_READING`]), asked of each field under each clause: a record of 4,096 fields
-/// below a recursion over 64 languages stops at the query's steps.
+/// read whole where no reference stands in the way, and `{"b": t}` below `{P: t, ~P:
+/// t}` for a pattern `P` and a recursion `t`, a clause keyed by the complement holding
+/// the name as one keyed by `P` holds a word of it. Charged a goal's reading
+/// ([`LEAF_READING`]), asked of each field under each clause whose key holds a word: a
+/// record of 4,096 fields below a recursion over 64 languages stops at the query's
+/// steps.
 pub(super) fn holds_the_name_as_a_word(key: &Schema, name: &str, cx: &Cx<'_>) -> bool {
-    if !cx.reads_leaves || key.type_tag() != Some(Kind::Str) {
+    if !cx.reads_leaves
+        || key.holds_no_value_of(Kind::Str, cx.oracle)
+        || !reads_a_word_by_its_text(key)
+    {
         return false;
     }
     if !spend_at_once(cx.budget, LEAF_READING) {
@@ -831,6 +839,40 @@ pub(super) fn holds_the_name_as_a_word(key: &Schema, name: &str, cx: &Cx<'_>) ->
         }],
     );
     named.descriptor_contained_in(&keyed, cx.oracle, cx.defs) == Relation::Holds
+}
+
+/// Whether this key holds a `str` exactly where it holds the plain `str` of its text,
+/// so that the part of the key partition [Cas23, Def. 4.6] holding the name as a word
+/// holds every key the field reads: each is a `str` whose hash and `==` are its text's
+/// (`docs/explanation/soundness.md`). `str` and a pattern or a length over it read a key
+/// by its text, a node of another kind holds no `str` at all, and a union, a meet or a
+/// complement of such keys keeps the reading. A `Literal` pins its constant's type, so
+/// its text holds a subclass's instance the literal does not; a class may hold a
+/// subclass's instance and not the text; and a predicate or a reference reads what the
+/// text does not show. Each of those keeps the field out of the clause's reading, which
+/// then declines.
+pub(super) fn reads_a_word_by_its_text(key: &Schema) -> bool {
+    match key {
+        Schema::Anything(_) | Schema::Nothing => true,
+        Schema::Union(members) | Schema::Intersection(members) => {
+            members.iter().all(reads_a_word_by_its_text)
+        }
+        Schema::Complement(inner) => reads_a_word_by_its_text(inner),
+        // A refinement of another kind holds no `str`, whatever it constrains.
+        Schema::Refine { base, constraints } => match base.type_tag() {
+            Some(kind) if kind != Kind::Str => true,
+            _ => {
+                reads_a_word_by_its_text(base)
+                    && constraints.iter().all(|constraint| {
+                        matches!(
+                            constraint,
+                            Constraint::Regex(_) | Constraint::MinLen(_) | Constraint::MaxLen(_)
+                        )
+                    })
+            }
+        },
+        other => other.type_tag().is_some(),
+    }
 }
 
 /// `Fails` where `mine`'s key is a language holding a word the keys of `b` do not, read

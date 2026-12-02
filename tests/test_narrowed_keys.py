@@ -23,6 +23,7 @@ from valgebra import (
     Validator,
     anything,
     complement,
+    instance_of,
     intersection,
     nothing,
     recursive,
@@ -293,6 +294,161 @@ def test_a_relation_over_narrowed_keys_answers_as_the_walk_does(
         assert answer != "subset", (a, b)
     if a.is_empty():
         assert not held, a
+
+
+#: The JSON value and an integer tree: values a recursion holds at every depth.
+_JSON = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
+_TREE = recursive(lambda t: union(int, [t]))
+#: The words a pattern holds, met with `str`, and the rest of `str`.
+_P = intersection(str, A)
+_NOT_P = intersection(str, complement(A))
+
+
+@pytest.mark.parametrize(
+    ("record", "split", "expected"),
+    [
+        pytest.param(
+            {"a?": _JSON, str: _JSON},
+            {_P: _JSON, _NOT_P: _JSON},
+            "subset",
+            id="the-universe-split-by-a-language",
+        ),
+        pytest.param(
+            {"a": [_JSON]},
+            {_P: [_JSON], _NOT_P: _JSON},
+            "subset",
+            id="a-name-the-language-holds",
+        ),
+        pytest.param({"b": _TREE}, {_NOT_P: _TREE}, "subset", id="its-complement"),
+        pytest.param(
+            {"b": _TREE}, {complement(A): _TREE}, "subset", id="unmet-with-str"
+        ),
+        pytest.param(
+            {"": _TREE},
+            {Annotated[str, at.MaxLen(0)]: _TREE},
+            "subset",
+            id="a-language-of-one-word",
+        ),
+        pytest.param(
+            {"a": str},
+            {_P: [_JSON], _NOT_P: _JSON},
+            "not_subset",
+            id="a-value-the-clause-refuses",
+        ),
+        pytest.param({"a": _TREE}, {_NOT_P: _TREE}, "not_subset", id="no-clause"),
+    ],
+)
+def test_a_field_a_recursion_holds_is_read_through_the_language_holding_its_name(
+    record: dict[object, object], split: dict[object, object], expected: str
+) -> None:
+    # The sets cut a recursion under a complement to nothing, so the field is read
+    # by the clause whose language holds its name, its value against the clause's.
+    assert Validator(record).relation_to(split) == expected
+
+
+class _Kept(str):
+    """A `str` subclass keeping `str`'s hash and `==`, which a literal refuses."""
+
+    __slots__ = ()
+
+
+_SPLIT_LANGUAGES = [
+    A,
+    _P,
+    _NOT_P,
+    complement(A),
+    Annotated[str, Regex("a")],
+    Annotated[str, at.MaxLen(0)],
+    intersection(A, complement(A)),
+    intersection(str, complement(Annotated[str, Regex("a")])),
+    # Keys that read past a key's text: a literal pins the type, a class holds a
+    # subclass's instance and not the plain text.
+    Literal["a"],
+    intersection(str, Literal["a"]),
+    complement(Literal["a"]),
+    instance_of(_Kept),
+]
+_SPLIT_VALUES = [int, str, _TREE, _JSON, [_JSON]]
+#: Dicts over the names the languages part, holding values a recursion reaches.
+_SPLIT_KEYS = ("", "a", "b", "ab", "ba", _Kept("a"))
+_SPLIT_ITEMS = (0, "s", None, 1.5, [], [0, [1]], [0, "s"], {"k": [0]})
+_SPLIT_DICTS: list[dict[object, object]] = [
+    dict(zip(keys, values, strict=True))
+    for size in (0, 1, 2)
+    for keys in itertools.combinations(_SPLIT_KEYS, size)
+    for values in itertools.product(_SPLIT_ITEMS, repeat=size)
+]
+
+
+@st.composite
+def _split_records(draw: st.DrawFn) -> Validator[Any]:
+    fields = draw(
+        st.dictionaries(
+            st.sampled_from(("a", "b", "ab")),
+            st.tuples(st.booleans(), st.sampled_from(_SPLIT_VALUES)),
+            max_size=2,
+        )
+    )
+    written: dict[object, object] = {
+        (name if required else f"{name}?"): value
+        for name, (required, value) in fields.items()
+    }
+    if draw(st.booleans()):
+        written[str] = draw(st.sampled_from(_SPLIT_VALUES))
+    return Validator(written)
+
+
+@st.composite
+def _split_maps(draw: st.DrawFn) -> Validator[Any]:
+    clauses = draw(
+        st.lists(
+            st.tuples(
+                st.sampled_from(_SPLIT_LANGUAGES), st.sampled_from(_SPLIT_VALUES)
+            ),
+            min_size=1,
+            max_size=3,
+        )
+    )
+    written: dict[object, object] = {}
+    for key, value in clauses:
+        written.setdefault(key, value)
+    return Validator(written)
+
+
+# THEORY: records-maps-and-structs, the-str-keys-split-by-languages
+@given(_split_records(), _split_maps())
+def test_a_record_is_proved_below_a_split_by_languages_only_where_the_walk_agrees(
+    a: Validator[Any], b: Validator[Any]
+) -> None:
+    held = [value for value in _SPLIT_DICTS if a.is_valid(value)]
+    if a.relation_to(b) == "subset":
+        assert all(b.is_valid(value) for value in held), (a, b)
+
+
+@pytest.mark.parametrize(
+    "split",
+    [
+        pytest.param({Literal["a"]: _TREE, _NOT_P: _TREE}, id="a-literal"),
+        pytest.param(
+            {intersection(str, Literal["a"]): _TREE, _NOT_P: _TREE},
+            id="a-meet-with-one",
+        ),
+        pytest.param({instance_of(_Kept): _TREE, _NOT_P: _TREE}, id="a-class"),
+    ],
+)
+def test_a_name_is_not_read_through_a_key_that_reads_past_its_text(
+    split: dict[object, object],
+) -> None:
+    # Beside a language the first asking declines, and the last one would read the
+    # name through the literal or the class: the field reads a key each refuses.
+    record = Validator({"a": _TREE})
+    witness = next(
+        value
+        for value in ({_Kept("a"): 0}, {"a": 0})
+        if not Validator(split).is_valid(value)
+    )
+    assert record.is_valid(witness)
+    assert record.relation_to(split) != "subset"
 
 
 class _Apart(str):

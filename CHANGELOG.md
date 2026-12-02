@@ -6,6 +6,22 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A record is decided against a mapping split by a language of its keys.** A mapping whose
+  clauses are keyed by a pattern met with `str` and by its complement, the split a translation of
+  JSON Schema's `properties` beside `patternProperties` and `additionalProperties` writes, left a
+  record below it `"undecided"` where the values recur, since the set representation reads a
+  reference under a complement as nothing. A field is read against the clause whose key holds its
+  name now, where the key is `str`, a pattern or a length bound over it, or a union, a meet or a
+  complement of such keys, under what the trust base assumes of a `str` key:
+  `Validator({"ab": [tree], "b": tree}).relation_to(split)` answers `"subset"` for
+  `split = {intersection(str, starts_a): [tree], intersection(str, complement(starts_a)): tree}`,
+  `starts_a = Annotated[str, Regex("a.*")]`. A key holding a `Literal`, a class, a predicate or a
+  reference is not read that way, since a `str` subclass keeping `str`'s hash and equality is a
+  key the field reads and `Literal["a"]` refuses. The reading adds proofs only: over 2,000 drawn
+  pairs of a record and a split mapping, 24 answers moved, each from `"undecided"` to `"subset"`.
+
 <!-- changelog-roll
 
 Every feat/fix commit this section accounts for, oldest first; held to
@@ -13,6 +29,7 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- feat: a field is read through a meet or a complement of languages
 -->
 
 ## [0.0.38] - 2026-11-29

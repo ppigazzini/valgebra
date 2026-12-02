@@ -15947,6 +15947,113 @@ mod a_name_as_a_word {
         assert_ne!(below(&record(&["a"]), vec![pattern]), Relation::Holds);
     }
 
+    fn pattern(regex: &str) -> Schema {
+        Schema::refine(Schema::Str, vec![Constraint::Regex(regex.into())])
+    }
+
+    fn meet(members: Vec<Schema>) -> Schema {
+        Schema::Intersection(members.into())
+    }
+
+    /// A key spelled as a meet or a complement of languages holds a name as the
+    /// languages do, so a recursion keyed by `str & P` and `str & ~P` reads every
+    /// field through the one holding its name.
+    #[test]
+    fn a_name_a_meet_or_a_complement_of_languages_holds_is_read() {
+        let a = pattern("a");
+        assert_eq!(
+            below(&record(&["a"]), vec![meet(vec![Schema::Str, short()])]),
+            Relation::Holds
+        );
+        assert_eq!(
+            below(&record(&["b"]), vec![a.clone().complement()]),
+            Relation::Holds
+        );
+        let split = vec![
+            meet(vec![Schema::Str, a.clone()]),
+            meet(vec![Schema::Str, a.clone().complement()]),
+        ];
+        assert_eq!(below(&record(&["a", "b"]), split.clone()), Relation::Holds);
+        let nested = Schema::keyed_map(vec![field("b", record(&["a"]), true)], Vec::new());
+        assert_eq!(below(&nested, split), Relation::Holds);
+        assert_ne!(
+            below(&record(&["a"]), vec![a.clone().complement()]),
+            Relation::Holds
+        );
+        assert_ne!(
+            below(
+                &record(&["a"]),
+                vec![meet(vec![Schema::Str, a.complement()])]
+            ),
+            Relation::Holds
+        );
+    }
+
+    /// A key reads a `str` by its text where each of its atoms does: a word, a length
+    /// or a pattern over one, a node of another kind, the top and the bottom, and
+    /// their unions, meets and complements. A literal pins a type, a class may hold a
+    /// subclass, and a predicate or a reference reads past the text.
+    #[test]
+    fn a_key_reads_a_word_by_its_text_where_each_of_its_atoms_does() {
+        use super::records::reads_a_word_by_its_text as by_text;
+        let literal = Schema::Literal(ConstIx::new(0));
+        let class = Schema::Instance(ClassIx::new(0));
+        let predicate = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+        let ordered = |base| Schema::refine(base, vec![Constraint::Ge(OperandIx::new(0))]);
+        let by_their_text = [
+            Schema::ANYTHING,
+            Schema::Nothing,
+            Schema::Str,
+            Schema::Int,
+            short(),
+            pattern("a"),
+            Schema::refine(Schema::ANYTHING, vec![Constraint::MinLen(2)]),
+            ordered(Schema::Int),
+            meet(vec![Schema::Str, pattern("a")]),
+            Schema::Union(vec![Schema::Bytes, pattern("a")].into()),
+            pattern("a").complement(),
+        ];
+        for key in &by_their_text {
+            assert!(by_text(key), "{key:?}");
+        }
+        let past_their_text = [
+            literal.clone(),
+            class.clone(),
+            Schema::Ref(DefIx::new(0)),
+            predicate.clone(),
+            ordered(Schema::ANYTHING),
+            meet(vec![Schema::Str, literal.clone()]),
+            Schema::Union(vec![Schema::Str, class].into()),
+            Schema::Complement(Arc::new(predicate)),
+            Schema::Complement(Arc::new(literal)),
+        ];
+        for key in &past_their_text {
+            assert!(!by_text(key), "{key:?}");
+        }
+    }
+
+    /// A literal is read by the sets as every key equal to its word, which holds a
+    /// `str` subclass's instance the literal does not, so the name is not read
+    /// through it.
+    #[test]
+    fn a_name_is_not_read_through_a_literal() {
+        use super::a_plain_value::{Table, WORD};
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&Table, &[], &budget);
+        cx.reads_leaves = true;
+        assert!(!holds_the_name_as_a_word(&Schema::Literal(WORD), "a", &cx));
+        assert!(!holds_the_name_as_a_word(
+            &meet(vec![Schema::Str, Schema::Literal(WORD)]),
+            "a",
+            &cx
+        ));
+        assert!(holds_the_name_as_a_word(
+            &meet(vec![Schema::Str, short()]),
+            "a",
+            &cx
+        ));
+    }
+
     /// A narrowed clause leaves the fields only proofs, so the first unproved settles
     /// them: the fields after it read nothing, whatever their number.
     #[test]

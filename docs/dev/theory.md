@@ -334,7 +334,7 @@ SOURCE: §3 "The model behind `Schema::KeyedMap`"; §13.3 "**The representation 
 
 IMPLEMENTED-BY: decision.rs::Schema::holds_a_value_shallowly, decision/emptiness.rs::Schema::a_value_the_leaves_read, decision/emptiness.rs::Schema::a_component_read_empty, decision/readings.rs::Schema::holds_its_prefix_alone_within, decision/emptiness.rs::intersection_verdict, decision/records.rs::keyed_map_meet_verdict, decision/records.rs::keyed_map_subtype, decision/records.rs::covered_between_them, decision/records.rs::entered, decision/records.rs::Labels::of, descr/maps.rs, descr/maps.rs::Wanted, descr/maps.rs::Search::assign, descr/maps.rs::MapAtom::absorbed, descr/maps.rs::MapAtom::emptiness, descr/maps.rs::MapAtom::meet, descr/maps.rs::MapAtom::complement, descr/maps.rs::MapLattice::narrowed_record, descr/records.rs, descr/records.rs::Atom::meet, descr/records.rs::Atom::emptiness, descr/records.rs::Atom::complement, descr/records.rs::Atom::tidy, descr/records.rs::RecordLattice::attribute, descr/values.rs::Field::top, descr/values.rs::Field::meet, descr/values.rs::Field::join, descr/values.rs::Field::complement, descr/values.rs::Field::emptiness, descr/lower.rs::map, ir.rs::Schema::record, ir.rs::canonical_fields, ir.rs::already_said, valgebra-py/src/check/walk/record.rs::keyed_map_scan, valgebra-py/src/check/walk/record.rs::keyed_map_asks_for_its_keys, valgebra-py/src/check/walk/record.rs::keyed_map_matches_json, descr/values.rs::Field, decision/readings.rs::Schema::admits_the_empty, decision/readings.rs::Schema::disjoint_with, decision/readings.rs::tagged_unions_disjoint
 
-HELD-BY: the_lattice_laws_hold_of_the_dicts, the_lattice_laws_hold_of_the_dicts_over_drawn_dicts, a_meet_of_maps_holds_only_the_dicts_of_both, a_meet_holds_the_dicts_of_both_over_drawn_dicts, an_emptiness_holds_no_drawn_dict, a_map_constrains_one_part_of_the_key_partition, a_key_of_whole_kinds_opens_the_parts_it_holds, a_product_beside_a_component_past_the_bounds_holds_a_value_by_its_components, a_product_beside_a_component_past_the_bounds_is_empty_by_its_components, a_meet_among_a_key_s_types_is_spliced_into_theirs
+HELD-BY: the_lattice_laws_hold_of_the_dicts, the_lattice_laws_hold_of_the_dicts_over_drawn_dicts, test_a_record_is_proved_below_a_split_by_languages_only_where_the_walk_agrees, a_meet_of_maps_holds_only_the_dicts_of_both, a_meet_holds_the_dicts_of_both_over_drawn_dicts, an_emptiness_holds_no_drawn_dict, a_map_constrains_one_part_of_the_key_partition, a_key_of_whole_kinds_opens_the_parts_it_holds, a_product_beside_a_component_past_the_bounds_holds_a_value_by_its_components, a_product_beside_a_component_past_the_bounds_is_empty_by_its_components, a_meet_among_a_key_s_types_is_spliced_into_theirs
 
 **A gradual type is two static types** in Castagna & Duboc's implementation
 [CD24, §7.1]. Every gradual `t` is `t_down ∨ (? ∧ t_up)` and is represented by
@@ -1366,9 +1366,9 @@ The property the emptiness rests on asks a key type to be infinite
 one left for each constraint, and the keys of a smaller cell are pinned as a finite
 part's are. **[DEVIATION: the-str-keys-split-by-languages]**
 
-IMPLEMENTED-BY: descr/maps.rs, descr/maps.rs::Narrowed, descr/maps.rs::Narrowed::meet, descr/maps.rs::MapAtom::over_a_split, descr/lower.rs::narrowed_cover
+IMPLEMENTED-BY: descr/maps.rs, descr/maps.rs::Narrowed, descr/maps.rs::Narrowed::meet, descr/maps.rs::MapAtom::over_a_split, descr/lower.rs::narrowed_cover, decision/records.rs::holds_the_name_as_a_word, decision/records.rs::reads_a_word_by_its_text
 
-HELD-BY: the_laws_hold_over_a_split_of_the_str_keys, emptiness_over_a_split_is_the_dicts_it_holds, a_cell_of_few_keys_is_pinned_and_a_wide_one_is_not, test_a_relation_over_narrowed_keys_answers_as_the_walk_does
+HELD-BY: the_laws_hold_over_a_split_of_the_str_keys, emptiness_over_a_split_is_the_dicts_it_holds, a_cell_of_few_keys_is_pinned_and_a_wide_one_is_not, test_a_relation_over_narrowed_keys_answers_as_the_walk_does, test_a_record_is_proved_below_a_split_by_languages_only_where_the_walk_agrees
 
 **Clauses may overlap where the source forbids it.** A key belongs when
 *some* clause admits it and its value, in the walk and in subtyping alike, and
