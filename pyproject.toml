@@ -288,7 +288,7 @@ python-version = "3.15"
 
 [tool.ty.rules]
 # Every stable rule ty leaves off by default that the tree passes, raised to an
-# error; `ty explain rule` gives each rule's default level. Three stay at
+# error; `ty explain rule` gives each rule's default level. Six stay at
 # ty's default:
 #
 # - `missing-override-decorator`: every method it reports overrides one of
@@ -297,16 +297,20 @@ python-version = "3.15"
 #   is this tree's to change. In `_markers.py` it would also cost an import
 #   at runtime: from `typing_extensions` below 3.12, a dependency the package
 #   does not have, or from `typing`, which that module is written to avoid;
-# - `missing-type-argument`, and `unsound-return-statement` with its
-#   `unsound-yield` and `unsound-assignment` siblings: each reports across the
-#   tests and scripts -- a bare generic, or a value read from JSON, YAML or a
-#   module loaded by path flowing into a declared type -- and raising one is a
-#   change of its own, with the readings typed.
+# - `missing-type-argument`, `truthiness-test-of-none-union`, and
+#   `unsound-return` with its `unsound-yield` and `unsound-assignment`
+#   siblings: each reports across the tests and scripts alone -- a bare
+#   generic, an optional string or mapping tested for truth, or a value read
+#   from JSON, YAML or a module loaded by path flowing into a declared type --
+#   and raising one is a change of its own, with the readings typed.
 blanket-ignore-comment = "error"
 disjoint-cast = "error"
 division-by-zero = "error"
 dynamic-function-decorator-return = "error"
 invalid-legacy-positional-parameter = "error"
+mismatched-enum-name = "error"
+mismatched-namedtuple-name = "error"
+mismatched-sentinel-name = "error"
 possibly-missing-attribute = "error"
 possibly-missing-import = "error"
 possibly-unresolved-reference = "error"
