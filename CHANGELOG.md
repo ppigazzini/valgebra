@@ -6,6 +6,33 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+<!-- changelog-roll
+
+Every feat/fix commit this section accounts for, oldest first; held to
+`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
+a caller cannot see: a step of the set representation that changed no
+answer of its own, or a repair to a change not yet released.
+
+-->
+
+## [0.0.39] - 2026-12-02
+
+A release of one feature, with no node: a record is decided against a mapping whose clauses split
+`str` by a pattern and its complement, the split a translation of JSON Schema's `properties` beside
+`patternProperties` and `additionalProperties` writes, where the values recur and 0.0.38 answered
+`"undecided"`. The reading adds proofs only. Read against 0.0.38's recording, the metamorphic gate
+moves no membership, loses no decision, contradicts none and takes none slower;
+valgebra-jsonschema's suite, corpus and containment studies read the same on this release's wheel as
+on 0.0.38's, and valgebra-vtjson's differential suite passes on it. The reading runs in a relation
+alone, where a record's field the mapping does not name meets one of its clauses, and no shape of
+`scripts/perf_shapes.py` and no mode of `scripts/perf_gate.py` reaches it, so no shape is counted
+against 0.0.38 before the upload or read after it. Over 2,000 drawn pairs of a record and a split
+mapping, the pairs whose record names a field read 10% more instructions than on 0.0.38, where the
+sets are asked of a key the rule refused at its kind, and the rest none more; a record of 64
+optional fields below four languages met with `str` is proved in 12 ms, where 0.0.38 declined it in
+1.8 ms. ahash 0.8.15, jiter 0.19.0, PyO3 0.30.1 and num-bigint 0.5.1 are held back, for the costs
+0.0.38's section names.
+
 ### Added
 
 - **A record is decided against a mapping split by a language of its keys.** A mapping whose
@@ -5723,7 +5750,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.38...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.39...HEAD
+[0.0.39]: https://github.com/ppigazzini/valgebra/compare/v0.0.38...v0.0.39
 [0.0.38]: https://github.com/ppigazzini/valgebra/compare/v0.0.37...v0.0.38
 [0.0.37]: https://github.com/ppigazzini/valgebra/compare/v0.0.36...v0.0.37
 [0.0.36]: https://github.com/ppigazzini/valgebra/compare/v0.0.35...v0.0.36
