@@ -2478,14 +2478,20 @@ jobs:
     # -- which is a price a merge must never pay.
     if: inputs.nightly || github.event_name == 'schedule'
     runs-on: ubuntu-26.04
-    # Six shards of a sweep whose mutants cost a minute apiece on two cores.
-    # The slowest shard reads under 19 minutes, so the ceiling is 40, twice
-    # that, as the core sweep's ceiling is twice its slowest shard.
+    # Sixteen shards of a sweep of 704 mutants. The 145 that build cost a
+    # rebuild and a suite run, 82 to 104 seconds on average a night on two
+    # cores, and the rest fail to build in three. Each mutant's slowest time
+    # over five nights' sweeps, replayed through sixteen round-robin shards,
+    # puts the slowest shard at 17 minutes with its baseline, so the ceiling is
+    # 40, more than twice that, as the core sweep's ceiling is twice its
+    # slowest shard. Six shards read up to 40 minutes, and twelve replay at
+    # 27: a multiple of six cuts each of the six shards in place rather than
+    # mixing them.
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -2538,7 +2544,7 @@ jobs:
           cargo mutants --config .cargo/mutants-pytest.toml \
             --package valgebra-py --features pytest-sweep \
             -j 2 --timeout-multiplier 20 \
-            --shard "${{ matrix.shard }}/6" --sharding round-robin \
+            --shard "${{ matrix.shard }}/16" --sharding round-robin \
             --output pytest-mutants
           status=$?
           set -e
@@ -2578,7 +2584,7 @@ jobs:
       - name: Merge the shards into one sweep
         env:
           # The sweep's shard matrix, held to it by tests/test_required_jobs.py.
-          SHARDS: "6"
+          SHARDS: "16"
         run: |
           # A whole sweep, or none -- the argument the core sweep's merge
           # carries: the ratchet's expiry direction reads a mutant's absence as

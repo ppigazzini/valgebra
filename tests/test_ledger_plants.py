@@ -3199,8 +3199,8 @@ PLANTS = (
             tree,
             ".github/workflows/ci.yml",
             "    if: inputs.nightly || github.event_name == 'schedule'\n"
-            "    runs-on: ubuntu-26.04\n    # Six shards",
-            "    runs-on: ubuntu-26.04\n    # Six shards",
+            "    runs-on: ubuntu-26.04\n    # Sixteen shards",
+            "    runs-on: ubuntu-26.04\n    # Sixteen shards",
         ),
         trips=("test_a_lane_runs_the_sweep_off_the_merge_path",),
     ),
@@ -3549,8 +3549,8 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             ".github/workflows/ci.yml",
-            '          SHARDS: "6"',
-            '          SHARDS: "5"',
+            '          SHARDS: "16"',
+            '          SHARDS: "15"',
         ),
         trips=("test_every_merge_counts_the_shards_its_sweep_is_cut_into",),
     ),
