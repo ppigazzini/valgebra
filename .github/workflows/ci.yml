@@ -1775,15 +1775,25 @@ jobs:
     # lane, and its first red is a seed pinned as a row rather than a revert.
     if: inputs.nightly || github.event_name == 'schedule'
     runs-on: ubuntu-26.04
-    # Eight times the push lanes' depth. A passing run takes most of the hour
-    # on a shared runner, so the ceiling is the hour: a run past it is a red
-    # to read as growth, not a limit to raise.
+    # Eight times the push lanes' depth. The ceiling is the hour, twice what a
+    # run may read on the slower runner, the factor of two a sharded sweep's
+    # ceiling keeps for the same reason: the runners differ, and one tree's
+    # properties run 1.2 to 1.6 times as long on one as on another. A run past
+    # it is a red to read as growth, not a limit to raise.
     timeout-minutes: 60
     env:
       # Eight times what the merge gate draws. The number is what the budget
       # buys rather than a target: the automaton suites take a quarter of it,
       # which is what keeps the product-heavy ones inside the hour.
       PROPTEST_CASES: "8192"
+      # Optimized, with the dev profile's debug assertions and overflow checks
+      # kept, so the lane runs the push lanes' tests with the same traps, only
+      # deeper. Unoptimized, the suite runs past the hour on the slower runner,
+      # where the slowest property, a reference against its definition, runs
+      # past 29 minutes alone. At `opt-level=3` the eight slowest laws take 0.45
+      # to 0.9 of their time and the automaton, set and dict suites 0.08 to
+      # 0.17, each read alone at 256 cases.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "3"
     steps:
       - uses: actions/checkout@v7.0.1
         with:

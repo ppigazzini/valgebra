@@ -233,10 +233,12 @@ each layer is blind to beside it.
   the tracked seeds.
 
 Run the Rust property suites with `cargo test`; raise the example count with
-`PROPTEST_CASES=30000`. Run the Python suites with `uv run --no-sync pytest`;
-the example count there is a **profile** rather than a number, selected by
-`HYPOTHESIS_PROFILE` and registered in `tests/conftest.py`, which owns the
-budgets:
+`PROPTEST_CASES=30000`, and build them optimized with
+`CARGO_PROFILE_DEV_OPT_LEVEL=3`, as the nightly deep lane does, which keeps the
+dev profile's debug assertions and overflow checks. Run the Python suites with
+`uv run --no-sync pytest`; the example count there is a **profile** rather than
+a number, selected by `HYPOTHESIS_PROFILE` and registered in
+`tests/conftest.py`, which owns the budgets:
 
 ```bash
 HYPOTHESIS_PROFILE=nightly uv run --no-sync pytest tests/test_laws.py
