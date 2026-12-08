@@ -20,7 +20,10 @@ updates:
     # PyO3's `num-bigint` feature converts, 0.4 through PyO3 0.30.1: a later
     # line is a second `BigInt`, which PyO3 neither builds into Python nor
     # extracts, and the binding's `oracle.rs` does both, so it does not
-    # compile. Lift it when PyO3's feature moves.
+    # compile. Lift it when PyO3's feature moves. ahash 0.8.15 reads the parsed
+    # records 0.82% dearer in jiter's string cache, the cost 0.0.38's changelog
+    # section names; a later ahash is proposed, and a reading against the last
+    # release decides it.
     ignore:
       - dependency-name: "pyo3"
         versions: ["0.30.0", "0.30.1"]
@@ -30,6 +33,8 @@ updates:
         versions: ["0.18.x"]
       - dependency-name: "num-bigint"
         versions: [">= 0.5"]
+      - dependency-name: "ahash"
+        versions: ["0.8.15"]
 
   # The fuzz workspace is a detached crate with its own lockfile (libfuzzer-sys,
   # arbitrary), outside the root workspace, so it needs its own registration or
