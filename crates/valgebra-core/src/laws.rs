@@ -5437,6 +5437,36 @@ fn a_length_bound_over_a_refinement_is_met_by_what_it_refines_grown_to_it() {
     );
 }
 
+/// A length bound over a meet is met by a member of the meet grown to it.
+///
+/// The pair: a list of two, a list of at least three floats under a bound over
+/// a meet whose one member is a list of floats, and a reference, against
+/// `None`. It is refuted by `[[1.0, 1.0, 1.0], 1]`, and the universe holds that
+/// value only where the floats are read off the meet's member: the meet names
+/// no element to grow, and three integers are no floats.
+#[test]
+fn a_length_bound_over_a_meet_is_met_by_a_member_of_the_meet_grown_to_it() {
+    let defs = fixpoint_defs();
+    let floats = Schema::list(SeqShape::homogeneous(Schema::Float));
+    let bounded = Schema::Refine {
+        base: Arc::new(Schema::Intersection(vec![floats].into())),
+        constraints: vec![Constraint::MinLen(3)].into(),
+    };
+    let a = Schema::list(SeqShape::fixed([bounded, Schema::Ref(DefIx::new(1))]));
+    let b = Schema::NoneType;
+    assert_eq!(
+        a.subtype_relation_under(&b, &NoLeafRelations, &defs),
+        Relation::Fails,
+        "the pair is not refuted"
+    );
+    let subject = unfold_for_oracle(&a, &defs, ORACLE_UNFOLDS);
+    let other = unfold_for_oracle(&b, &defs, ORACLE_UNFOLDS);
+    assert!(
+        a_value_parts(&subject, &other),
+        "no value of a list of three floats and an integer is built"
+    );
+}
+
 /// A map with a catch-all is separated from a closed record by a key neither
 /// declares.
 ///
@@ -5560,12 +5590,14 @@ fn unrefined(schema: &Schema) -> &Schema {
 /// A set holds its members once, so its `len` members are *distinct*: padding
 /// one with a repeat would claim a value the interpreter reads as shorter. Where
 /// the element cannot supply that many, there is no such set and none is built.
-/// A union names no element of its own, so each of its members is grown. A
-/// refinement grows the schema it refines ([`unrefined`]), and its bounds are
-/// the callers': each keeps only the members of the schema it asked about.
+/// A union names no element of its own, and neither does a meet, so each of
+/// their members is grown. A refinement grows the schema it refines
+/// ([`unrefined`]), and its bounds are the callers': each keeps only the
+/// members of the schema it asked about, so a value grown from one member of a
+/// meet is kept where the others hold it too.
 fn sized_like(schema: &Schema, len: usize, fuel: usize) -> Vec<Obj> {
     let schema = unrefined(schema);
-    if let Schema::Union(members) = schema {
+    if let Schema::Union(members) | Schema::Intersection(members) = schema {
         return members
             .iter()
             .flat_map(|member| sized_like(member, len, fuel))
