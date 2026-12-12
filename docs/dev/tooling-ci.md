@@ -521,9 +521,17 @@ verdict:
   `workload_environment` in `perf_gate.py` passes a workload the loader path,
   `PYTHONHOME` and `VALGRIND_LIB` where the caller has them, and sets the fixed
   seed, the allocator tunable and `PYTHONDONTWRITEBYTECODE`, and nothing else; valgrind is resolved to an absolute path first. The same
-  binary then reads the same count from any shell. `--update` writes the
-  valgrind and C library a count was recorded with under `measured_with` in
-  `scripts/perf_budget.json`, since both move a count with the tree unchanged.
+  binary then reads the same count from any shell. Both the valgrind and the C
+  library move a count with the tree unchanged, so `scripts/perf_budget.json`
+  names the pair each count was read with: the file's under `measured_with`,
+  and a shape read with another pair names it beside its count, under
+  `<shape>_workload_measured_with`. `--update` writes that name for every shape
+  it records (`stamp_toolchain`). By default it keeps the file's pair and names
+  this machine's beside each shape it reads where the two differ, so
+  re-recording one shape locally leaves every other count's name alone.
+  `--stamp file` makes this machine's pair the file's, for a re-record of every
+  shape on a new toolchain, and first names the old pair beside each shape
+  read with it.
 - **No run writes bytecode.** A binding shape is the difference of two runs,
   which cancels the interpreter's start-up only while both runs start alike. An
   interpreter compiles a module the first time it imports it and writes the

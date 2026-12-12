@@ -1178,7 +1178,7 @@ decides costs about a microsecond: the rules recurse over the two schemas and
 answer from their shapes. A pair the rules decline goes to the **set
 representation**, which lowers both sides into automata and takes tens to
 hundreds of microseconds. Inside the core the two answers to one question are
-about three orders of magnitude apart -- `scripts/perf_gate.py
+about two orders of magnitude apart -- `scripts/perf_gate.py
 --decision-rules` and `--decision-sets` ask one corpus of each, and
 `scripts/perf_budget.json` holds both counts -- and a call through
 `relation_to` adds its own fixed cost to either. That gap is the reason a rule

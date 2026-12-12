@@ -359,9 +359,66 @@ def measuring_toolchain() -> dict[str, str]:
     return {"valgrind": valgrind or "unknown", "libc": libc}
 
 
-def record_budget(budget: dict) -> None:
-    """Write the budget file, with the toolchain the counts in it were taken with."""
-    budget["measured_with"] = measuring_toolchain()
+#: Where `--update` names the toolchain it read a count with (`--stamp`): beside
+#: each shape it records, or as the file's own.
+STAMPS = ("shape", "file")
+
+
+def toolchain_key(mode: str) -> str:
+    """Name the key a shape's own toolchain is recorded under, where it has one.
+
+    A shape without one was read with the file's, under `measured_with`.
+    """
+    return f"{mode.replace('-', '_')}_workload_measured_with"
+
+
+def stamp_toolchain(
+    budget: dict, mode: str, here: dict[str, str], *, stamp: str
+) -> None:
+    """Name the toolchain `mode`'s count was just read with, and keep every other.
+
+    Each count in the file was read with its shape's own toolchain where the
+    file names one (`toolchain_key`), and with the file's (`measured_with`)
+    where it does not. Re-recording one shape on another machine reads it with
+    another valgrind and C library than the counts beside it, so `shape` keeps
+    the file's and names this one beside the shape where the two differ. `file`
+    makes this one the file's, and first names the old one beside every other
+    shape that was read with it: no count is credited to a toolchain it was
+    not read with, whichever is the file's.
+    """
+    if stamp == "file" and budget.get("measured_with") != here:
+        old = budget.get("measured_with")
+        if old is not None:
+            for key in [key for key in budget if key.endswith("_workload_irefs")]:
+                shape = key.removesuffix("_workload_irefs")
+                _keep_beside(budget, key, f"{shape}_workload_measured_with", old)
+        budget["measured_with"] = here
+    budget.setdefault("measured_with", here)
+    # This shape's count is this run's, whatever named it before.
+    budget.pop(toolchain_key(mode), None)
+    for key in [key for key in budget if key.endswith("_workload_measured_with")]:
+        if budget[key] == budget["measured_with"]:
+            del budget[key]
+    if here != budget["measured_with"]:
+        _keep_beside(budget, record_key(mode), toolchain_key(mode), here)
+
+
+def _keep_beside(budget: dict, after: str, key: str, value: object) -> None:
+    """Write `key` after the key `after`, unless the file holds it already."""
+    if key in budget:
+        return
+    items = list(budget.items())
+    at = next((i + 1 for i, (name, _) in enumerate(items) if name == after), None)
+    if at is None:
+        budget[key] = value
+        return
+    budget.clear()
+    budget.update([*items[:at], (key, value), *items[at:]])
+
+
+def record_budget(budget: dict, mode: str, *, stamp: str) -> None:
+    """Write the budget file, naming the toolchain `mode`'s count was read with."""
+    stamp_toolchain(budget, mode, measuring_toolchain(), stamp=stamp)
     BUDGET_FILE.write_text(json.dumps(budget, indent=2) + "\n", encoding="utf-8")
 
 
@@ -1256,8 +1313,8 @@ def checksum_key(mode: str) -> str:
     return f"{mode.replace('-', '_')}_workload_checksum"
 
 
-def record_mode(budget: dict, mode: str) -> None:
-    """Measure one shape and write its count and its checksum."""
+def record_mode(budget: dict, mode: str, *, stamp: str) -> None:
+    """Measure one shape and write its count, its checksum and its toolchain."""
     measured = measure_mode(mode)
     subject = MODES[mode][1]
     if mode in BINDING_SHAPES:
@@ -1272,7 +1329,7 @@ def record_mode(budget: dict, mode: str) -> None:
             "(simulated, read and not gated)"
         )
     budget[record_key(mode)] = measured.irefs
-    record_budget(budget)
+    record_budget(budget, mode, stamp=stamp)
     print(f"recorded {subject}: {measured.irefs:,} instructions")
 
 
@@ -1539,7 +1596,22 @@ def _arguments(argv: Sequence[str]) -> argparse.Namespace:
     action.add_argument(
         "--update", action="store_true", help="record each shape's count"
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--stamp",
+        choices=STAMPS,
+        help=(
+            "where --update names the valgrind and C library it read with: "
+            "beside each shape it records where they are not the file's "
+            "(shape, the default), or as the file's, every other shape keeping "
+            "its own (file)"
+        ),
+    )
+    args = parser.parse_args(argv)
+    # A comparison records nothing, so a stamp beside one would name a choice
+    # that does nothing; refused with exit 2 like any command line that does.
+    if args.stamp is not None and not args.update:
+        parser.error("--stamp names what --update records, and needs it")
+    return args
 
 
 def main(argv: Sequence[str] = ()) -> int:
@@ -1581,7 +1653,7 @@ def measure_flagged(args: argparse.Namespace) -> int:
     for mode in flagged:
         if len(flagged) > 1:
             print(f"\n--- {MODES[mode][1]}")
-        record_mode(budget, mode)
+        record_mode(budget, mode, stamp=args.stamp or "shape")
     return EXIT_OK
 
 

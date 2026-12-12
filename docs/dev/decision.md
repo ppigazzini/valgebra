@@ -33,7 +33,7 @@ reach the third, and the pair gives whichever of them decides. Neither is an
 optimization of the other: every recursive schema, predicate and hooked class
 is the rules' alone ("Why every rule stays", below), and a pair the rules
 decline is the descriptor's. Where both reach, the rules go first because
-building a set representation costs about three orders of magnitude more than a
+building a set representation costs about two orders of magnitude more than a
 rule that already answers (under "The bounds, each measured"), which is what a
 relation the rules *refute* stops paying. `tests/test_completeness_probe.py`
 asks both of every pair of one corpus and holds the pairs they answer apart --
@@ -80,7 +80,7 @@ everything, and one whose subject is undecided becomes a decline rather than a
 `Fails`, which the descriptor is asked about as it is about any other. The
 **descriptor** is reached only from a decline -- a pair the rules
 refuted is never lowered, because a sound second reading cannot overturn a
-proof, and lowering one costs about three orders of magnitude more than the rule
+proof, and lowering one costs about two orders of magnitude more than the rule
 that already answered. Its inhabited answer refutes only where no reference was
 cut: where one was, the difference was widened on the left and shrunk on the
 right, so a value found in it need be no value of the real difference -- at
@@ -1335,7 +1335,7 @@ is worth is a reading rather than a claim: `scripts/perf_gate.py
 
 Two of these carry the whole reason the fast path exists. `disjoint_with` and
 `outside_every_kind` answer from two nodes and an oracle call what the descriptor
-answers by building both sets and walking them — about three orders of
+answers by building both sets and walking them — about two orders of
 magnitude more (below). And they answer where the descriptor *declines*: a
 predicate is the constraint the sets will not read through, and a schema nested
 past the lowering's depth is one they give up on, so a pair carrying either is
@@ -1650,7 +1650,7 @@ starts from its first member, since met with every value it is itself, and a uni
 up to three holds no list. `a_difference_is_the_meet_with_the_complement` and
 `what_a_set_leaves_is_what_its_complement_holds` hold each to the reading it replaces.
 
-**Building a set costs about three orders of magnitude more than a rule that
+**Building a set costs about two orders of magnitude more than a rule that
 already answers**, which is the whole reason the rules are asked first and the
 descriptor second. `scripts/perf_gate.py --decision-rules` and
 `--decision-sets` measure it as one corpus asked of each -- nine relations a
@@ -1666,7 +1666,7 @@ the rules decline (`crates/valgebra-core/examples/decision_sets_workload.rs`).
 `tests/test_perf_gate.py` holds the phrase to the record: a re-recorded count
 that moves the ratio to another order fails it until the pages say so.
 
-**The three orders of magnitude are per relation, and a query is not one
+**The two orders of magnitude are per relation, and a query is not one
 relation.** On the workload whose shapes reach the descriptor at all
 (`scripts/perf_gate.py --decision-matrix`, whose count
 `scripts/perf_budget.json` owns) the instructions divide the other way: the

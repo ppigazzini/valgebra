@@ -148,6 +148,16 @@ def test_a_command_line_names_a_base_or_a_recording() -> None:
         assert excinfo.value.code == gate.EXIT_CANNOT_RUN, argv
     assert gate._arguments(["--against", "HEAD"]).against == "HEAD"  # noqa: SLF001
     assert gate._arguments(["--update", "--decision"]).update  # noqa: SLF001
+    # A stamp names what a re-record writes, and a comparison writes nothing.
+    for argv in (
+        ["--against", "HEAD", "--stamp", "file"],
+        ["--update", "--stamp", "x"],
+    ):
+        with pytest.raises(SystemExit) as excinfo:
+            gate._arguments(argv)  # noqa: SLF001
+        assert excinfo.value.code == gate.EXIT_CANNOT_RUN, argv
+    stamped = gate._arguments(["--update", "--stamp", "file"])  # noqa: SLF001
+    assert stamped.stamp == "file"
 
 
 def _record() -> dict:
@@ -407,6 +417,58 @@ def test_the_budget_file_names_the_toolchain_its_counts_were_taken_with() -> Non
         (ROOT / "scripts" / "perf_budget.json").read_text(encoding="utf-8")
     )
     assert set(budget["measured_with"]) == {"valgrind", "libc"}
+    # A shape read with another names it beside its count, and one read with
+    # the file's names nothing.
+    for key, toolchain in budget.items():
+        if key.endswith("_workload_measured_with"):
+            shape = key.removesuffix("_workload_measured_with")
+            assert f"{shape}_workload_irefs" in budget, key
+            assert set(toolchain) == {"valgrind", "libc"}, key
+            assert toolchain != budget["measured_with"], key
+
+
+def test_a_count_is_credited_to_the_toolchain_it_was_read_with() -> None:
+    """`--update` names each count's valgrind and C library, and no other's.
+
+    `shape` keeps the file's toolchain and names another beside the shape read
+    with it; `file` makes the new one the file's, every other shape keeping the
+    one it was read with, and a shape read with the file's names none.
+    """
+    ci = {"valgrind": "valgrind-3.22.0", "libc": "glibc 2.39"}
+    here = {"valgrind": "valgrind-3.26.0", "libc": "glibc 2.43"}
+
+    def recorded() -> dict:
+        return {
+            "core_workload_irefs": BUDGET,
+            "measured_with": ci,
+            "binding_set_workload_irefs": BUDGET,
+            "binding_json_workload_irefs": BUDGET,
+        }
+
+    budget = recorded()
+    gate.stamp_toolchain(budget, "binding-set", here, stamp="shape")
+    assert budget["measured_with"] == ci
+    assert budget["binding_set_workload_measured_with"] == here
+    keys = list(budget)
+    stamped = keys.index("binding_set_workload_measured_with")
+    assert keys[stamped - 1] == "binding_set_workload_irefs", "beside its count"
+    assert "core_workload_measured_with" not in budget
+    gate.stamp_toolchain(budget, "binding-set", ci, stamp="shape")
+    assert budget == recorded(), "read again with the file's, it names none"
+
+    budget = recorded()
+    gate.stamp_toolchain(budget, "binding-set", here, stamp="shape")
+    gate.stamp_toolchain(budget, "binding-json", here, stamp="file")
+    assert budget["measured_with"] == here
+    assert budget["core_workload_measured_with"] == ci, "read with the old one"
+    assert "binding_set_workload_measured_with" not in budget
+    assert "binding_json_workload_measured_with" not in budget
+    gate.stamp_toolchain(budget, "core", here, stamp="file")
+    assert "core_workload_measured_with" not in budget
+
+    budget = {"core_workload_irefs": BUDGET}
+    gate.stamp_toolchain(budget, "core", here, stamp="shape")
+    assert budget == {"core_workload_irefs": BUDGET, "measured_with": here}
 
 
 def test_a_branch_simulated_run_carries_its_mispredicts() -> None:

@@ -1005,7 +1005,7 @@ predicate and no class whose metaclass answers `isinstance`.
 
 The **structural rules** decide by shape, and reach what the descriptor cannot
 build: every recursive schema is theirs alone. Where both reach, building a
-descriptor costs about three orders of magnitude more than a rule that already
+descriptor costs about two orders of magnitude more than a rule that already
 answers, which [the decision page](decision.md) measures under "The bounds,
 each measured"; a shape the rules settle in nanoseconds is not worth a set
 representation. So the rules answer first, and the descriptor answers where

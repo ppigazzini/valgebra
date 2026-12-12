@@ -218,7 +218,7 @@ values -- proved, refuted, or neither: the structural rules in `decision.rs`
 recurse over the two trees, and the set representation in `descr/` builds the
 set each schema denotes and asks whether `a ∧ ¬b` admits a value. The rules are
 asked first and the descriptor only where they decline, because building a set
-costs about three orders of magnitude more than a rule that already answered
+costs about two orders of magnitude more than a rule that already answered
 (`scripts/perf_gate.py --decision-sets` against `--decision-rules`, one corpus
 asked of both); the rules alone reach a recursive schema, a predicate or a
 hooked class. A question about a class, a constant or a comparison operand is
@@ -499,7 +499,7 @@ an interpreter to run the instrumented build, and nothing about the ABI. Held by
 
 **One decider in place of two.** Each reaches what the other cannot: the
 descriptor builds no cycle, predicate or hooked class, and the rules decline
-pairs it decides. Where both reach, a set costs about three orders of magnitude
+pairs it decides. Where both reach, a set costs about two orders of magnitude
 more than a rule that answers (`scripts/perf_gate.py --decision-sets` against
 `--decision-rules`), and [the decision page](decision.md) owns both halves. Held
 by `test_the_pages_give_the_gap_between_the_deciders_the_record_holds` in
