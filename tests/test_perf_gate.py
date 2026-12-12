@@ -262,6 +262,7 @@ def test_a_binding_shape_is_compared_by_what_one_iteration_folds(
         return gate.Measurement(irefs=1000 * count, checksum=folded * count)
 
     monkeypatch.setattr(gate, "build_binding_workload", lambda *_: None)
+    monkeypatch.setattr(gate, "run_from", lambda binary: binary)
     monkeypatch.setattr(gate, "warm_the_interpreter", lambda *_: None)
     monkeypatch.setattr(gate, "measure", measure)
     read = gate.measure_mode("binding-set")
@@ -312,6 +313,7 @@ def test_a_placed_shape_is_the_sum_of_its_floors(
         return gate.Measurement(irefs=1000 * count + missed, checksum=folded * count)
 
     monkeypatch.setattr(gate, "build_binding_workload", lambda *_: None)
+    monkeypatch.setattr(gate, "run_from", lambda binary: binary)
     monkeypatch.setattr(gate, "warm_the_interpreter", lambda *_: None)
     monkeypatch.setattr(gate, "measure", measure)
     read = gate.measure_mode(mode)
@@ -331,23 +333,97 @@ def test_the_head_is_measured_where_it_was_built(
     older binary in `target` to be measured as the change.
     """
     monkeypatch.setenv("CARGO_TARGET_DIR", str(tmp_path / "elsewhere"))
+    example = gate.MODES["decision-matrix"][0]
     built: list[str] = []
-    read: list[Path] = []
+    read: list[bytes] = []
 
     def cargo(argv: list[str], **kwargs: object) -> None:
         env = kwargs["env"]
         assert isinstance(env, dict)
         built.append(env["CARGO_TARGET_DIR"])
+        binary = Path(env["CARGO_TARGET_DIR"], "release", "examples", example)
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(env["CARGO_TARGET_DIR"].encode())
 
     def measure(binary: Path, *_args: object, **_kwargs: object) -> object:
-        read.append(binary)
+        read.append(binary.read_bytes())
         return gate.Measurement(irefs=1, checksum=1)
 
     monkeypatch.setattr(gate.subprocess, "run", cargo)
     monkeypatch.setattr(gate, "measure", measure)
     gate.measure_mode("decision-matrix", tmp_path)
     assert built == [str(tmp_path / "target")]
-    assert read[0].is_relative_to(tmp_path / "target"), read
+    assert read == [str(tmp_path / "target").encode()], read
+
+
+def test_both_sides_of_a_comparison_run_from_one_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A workload binary runs from the run's one directory, wherever it was built.
+
+    A path of another length moves a count on its own, so the head, built in
+    the checkout, and the base, built in a worktree whose path is longer, each
+    run a copy of their own binary from the same place.
+    """
+    example = gate.MODES["decision-matrix"][0]
+    ran: list[tuple[Path, bytes]] = []
+
+    def cargo(argv: list[str], **kwargs: object) -> None:
+        env = kwargs["env"]
+        assert isinstance(env, dict)
+        binary = Path(env["CARGO_TARGET_DIR"], "release", "examples", example)
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(env["CARGO_TARGET_DIR"].encode())
+
+    def measure(binary: Path, *_args: object, **_kwargs: object) -> object:
+        ran.append((binary, binary.read_bytes()))
+        return gate.Measurement(irefs=1, checksum=1)
+
+    monkeypatch.setattr(gate.subprocess, "run", cargo)
+    monkeypatch.setattr(gate, "measure", measure)
+    head = tmp_path / "checkout"
+    base = tmp_path / "valgebra-perf-base-0123abcd"
+    gate.measure_mode("decision-matrix", head)
+    gate.measure_mode("decision-matrix", base / "tree", base / "target")
+    (at_head, built_head), (at_base, built_base) = ran
+    assert (built_head, built_base) == (
+        str(head / "target").encode(),
+        str(base / "target").encode(),
+    )
+    assert at_head == at_base == gate.run_directory() / example
+
+
+def test_a_profiled_shape_runs_its_environments_interpreter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A profiled shape runs the interpreter where its environment holds it.
+
+    Both sides run the one environment's interpreter, so there is no path to
+    even out, and a copy moved out of the environment runs without the wheel.
+    """
+    python = Path("/env/bin/python")
+    hi, lo = gate.PROFILED_CALLS["scalar"]
+    readings = iter(
+        [
+            gate.Measurement(irefs=hi, checksum=hi),
+            gate.Measurement(irefs=lo, checksum=lo),
+        ]
+    )
+    ran: list[list[str]] = []
+
+    def run(argv: list[str], **_kwargs: object) -> object:
+        ran.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(gate.shutil, "which", lambda _name: "/usr/bin/valgrind")
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    monkeypatch.setattr(gate, "parse_measurement", lambda *_: next(readings))
+    gate.measure_profiled(python, "scalar")
+    warm, *counted = ran
+    assert warm[0] == str(python), warm
+    assert len(counted) == 2, ran
+    for argv in counted:
+        assert argv[argv.index("--cachegrind-out-file=/dev/null") + 1] == str(python)
 
 
 def test_an_unreadable_instruction_count_is_not_a_pass() -> None:

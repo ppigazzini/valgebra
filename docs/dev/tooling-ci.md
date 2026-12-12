@@ -533,6 +533,18 @@ verdict:
   `--stamp file` makes this machine's pair the file's, for a re-record of every
   shape on a new toolchain, and first names the old pair beside each shape
   read with it.
+- **Both sides run from one path.** A binary's path is copied onto its stack
+  at start-up as its first argument and, by the embedded interpreter, onto its
+  heap, so a run from a longer path moves a count as a larger environment does:
+  one binary read the JSON union shape 0.24% apart between two directories
+  twenty-seven characters apart, and the gate read a tree 0.24% above itself,
+  its head built in the checkout and its base in a temporary worktree. The two
+  builds are identical byte for byte; the runs were not. `measure_mode` copies
+  each workload binary into one directory made once a run (`run_directory`)
+  and runs the copy, and the same tree now reads one count on both sides. A
+  profiled shape is not copied: both its sides run one environment's
+  interpreter from one path already, and an interpreter moved out of its
+  environment starts without the wheel installed there.
 - **No run writes bytecode.** A binding shape is the difference of two runs,
   which cancels the interpreter's start-up only while both runs start alike. An
   interpreter compiles a module the first time it imports it and writes the

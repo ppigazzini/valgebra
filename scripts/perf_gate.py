@@ -148,6 +148,8 @@ interpreter running this script.
 
 from __future__ import annotations
 
+import atexit
+import functools
 import json
 import os
 import re
@@ -765,6 +767,33 @@ BINDING_SHAPES = {
 }
 
 
+@functools.cache
+def run_directory() -> Path:
+    """Name the one directory every workload binary is run from, made once a run.
+
+    A binary's path is copied onto its stack at start-up as its first argument
+    and, by the embedded interpreter, onto its heap, so a run from a longer path
+    moves a count as a larger environment does (`workload_environment`): one
+    binary read the JSON union shape 0.24% apart between two directories
+    twenty-seven characters apart, and the gate read a tree 0.24% above itself
+    with the head built in the checkout and the base in a worktree. Each binary
+    is copied here and the copy run (`run_from`), so both sides run from one
+    path, and the directory is removed when the run ends. A profiled shape runs
+    the interpreter of one environment on both sides, and is not copied: an
+    interpreter moved out of its environment runs without the wheel.
+    """
+    where = Path(tempfile.mkdtemp(prefix="valgebra-perf-run-"))
+    atexit.register(shutil.rmtree, where, ignore_errors=True)
+    return where
+
+
+def run_from(binary: Path) -> Path:
+    """Copy a workload binary into `run_directory`, and name the copy to run."""
+    placed = run_directory() / binary.name
+    shutil.copy2(binary, placed)
+    return placed
+
+
 def warm_the_interpreter(binary: Path, shape: str) -> None:
     """Run one iteration of a shape, uncounted, so every module it imports is compiled.
 
@@ -802,14 +831,16 @@ def measure_mode(
     example, subject = MODES[mode]
     if mode not in BINDING_SHAPES:
         build_workload(example, root, target)
-        binary = (target or root / "target") / "release" / "examples" / example
+        binary = run_from(
+            (target or root / "target") / "release" / "examples" / example
+        )
         reading = (CORE_READINGS[mode],) if mode in CORE_READINGS else ()
         return measure(binary, *reading, branches=mode in BRANCH_MODES)
 
     shape = BINDING_SHAPES[mode]
     hi, lo = BINDING_ITERATIONS[mode]
     build_binding_workload(root, target)
-    binary = (target or root / "target") / "release" / "examples" / example
+    binary = run_from((target or root / "target") / "release" / "examples" / example)
     warm_the_interpreter(binary, shape)
     floors: tuple[int | None, ...] = (None,)
     if mode in PLACED:
@@ -1160,7 +1191,8 @@ def run_relative(modes: list[str], rev: str) -> int:
     The base is built in a throwaway worktree with its own target directory, so
     the two builds neither share nor overwrite each other's output, and both use
     whatever toolchain is on PATH -- which is the point: a recorded count is a
-    number taken on a machine that is not this one.
+    number taken on a machine that is not this one. Both binaries run from one
+    directory (`run_directory`), since the paths they were built at differ.
 
     Several shapes are measured against **one** base build. Building the base
     once per shape is what kept the gate to a single shape: the build is minutes
