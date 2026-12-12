@@ -1120,7 +1120,20 @@ program that builds validators per request, and to no validation call.
   check of its values alone. An object of up to `SMALL_OBJECT` entries is
   covered where it lies -- an entry is the one the document means exactly when
   no later entry repeats its key -- and a wider one through a table of last
-  values.
+  values. The entries a field declares come to that look forward as the
+  record's reading found them, so no key is compared with the field names
+  twice. A value is a field's question, so a scalar is its type test, and a
+  value that is no scalar is walked by a loop of its own, out of line, that
+  asks no test first. A wider object under a scalar clause is asked of every entry first: a scalar's
+  test runs no code, so an entry the document replaces is asked unseen, and
+  where all hold, the ones it means hold, and the table is built only for a
+  refusal. On the profiled 3.15 wheel a hundred-entry `dict[str, int]`
+  document reads 39.1% fewer instructions, and records of three long declared
+  names and two undeclared keys 12.1% fewer, and a document of JSON values read
+  from its text 1.3% fewer than in one loop asking the test first. On the
+  gate's build the records read by a clause read 3.7% fewer
+  (`--binding-json-open`), and 1.5% more again with the walk's loop out of
+  line, though they never reach it: a placement of that build.
 - **A length bound counts a parsed container where it lies.** An array's
   length is its item count, and an object's is its distinct keys, counted by
   the same two readings (`distinct_keys` in `check/walk/record.rs`), since the

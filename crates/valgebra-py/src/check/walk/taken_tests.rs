@@ -1020,6 +1020,192 @@ fn a_list_of_literals_stops_at_the_depth_its_union_stops_at() {
     });
 }
 
+/// A narrow parsed object under a clause whose value is no scalar walks the
+/// entries it means by a loop of their own, admitted or refused; one under a
+/// scalar's clause, and one wider than the look forward, is read otherwise.
+#[test]
+fn a_narrow_parsed_map_walks_a_value_no_scalar_test_reads() {
+    Python::attach(|py| {
+        let clause = |value: Schema| MapClause {
+            key: Schema::Str,
+            value,
+        };
+        let lists = Schema::keyed_map(
+            Vec::new(),
+            vec![clause(Schema::list(SeqShape::homogeneous(Schema::Int)))],
+        );
+        let ints = Schema::keyed_map(Vec::new(), vec![clause(Schema::Int)]);
+        let wide = (0..=SMALL_OBJECT)
+            .map(|i| format!("\"k{i}\": [1]"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let cases = [
+            (&lists, r#"{"a": [1], "b": [2]}"#.to_owned(), true, 1),
+            (&lists, r#"{"a": [1], "b": ["x"]}"#.to_owned(), false, 1),
+            (&lists, format!("{{{wide}}}"), true, 0),
+            (&ints, r#"{"a": 1, "b": 2}"#.to_owned(), true, 0),
+        ];
+        for (schema, text, admitted, taken) in cases {
+            let index = build_index(py, schema, &[], &[]);
+            let parsed = JsonValue::parse(text.as_bytes(), false).expect("the JSON parses");
+            let state = WalkState::new();
+            let ctx = Ctx {
+                pool: &[],
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode: WalkMode::Fast,
+            };
+            let mut out = Vec::new();
+            let answer = counted(Reading::WalkedEntries, || {
+                member(
+                    schema,
+                    &Value::Json(py, &parsed),
+                    &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+                )
+            });
+            assert_eq!(answer, (admitted, taken), "{text}");
+        }
+    });
+}
+
+/// A parsed object wider than a small one, under a clause whose value is a
+/// scalar, answers as the dict `json.loads` builds from it does: at every depth
+/// up to the bound, in both deciding modes, and after a fatal signal. Where
+/// every undeclared value holds and no signal is recorded, it is answered
+/// without the table of the entries it means. The rows hold a later entry
+/// replacing a refused one, one replacing an admitted one, a declared key the
+/// clause would refuse, a value that is no scalar and a union of scalars; the
+/// last two are the procedure's.
+#[test]
+fn a_wide_parsed_map_of_scalars_answers_as_the_dict_it_loads_to() {
+    Python::attach(|py| {
+        let cases = wide_map_cases();
+        // The two modes a parsed value is read in: `validate_json` explains the
+        // objects it parses into, which `loaded` is.
+        let modes = [WalkMode::Fast, WalkMode::Settle];
+        for (schema, text, admitted, taken) in &cases {
+            let (schema, admitted, taken) = (schema, *admitted, *taken);
+            let index = build_index(py, schema, &[], &[]);
+            let parsed = JsonValue::parse(text.as_bytes(), false).expect("the JSON parses");
+            let loaded = evaluated(py, None, &format!("__import__('json').loads({text:?})"));
+            for depth in MAX_WALK_DEPTH - 3..=MAX_WALK_DEPTH {
+                for (mode, fatal) in modes
+                    .into_iter()
+                    .flat_map(|mode| [(mode, false), (mode, true)])
+                {
+                    let walk = |value: &Value<'_, '_>| {
+                        let state = WalkState::new();
+                        state.depth.set(depth);
+                        state.signals.fatal_seen.set(fatal);
+                        let ctx = Ctx {
+                            pool: &[],
+                            defs: &[],
+                            index: &index,
+                            state: &state,
+                            mode,
+                        };
+                        let mut out = Vec::new();
+                        let (held, read) = counted(Reading::ScalarEntries, || {
+                            member(
+                                schema,
+                                value,
+                                &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+                            )
+                        });
+                        (
+                            (held, state.signals.stopped.get(), format!("{out:?}")),
+                            read,
+                        )
+                    };
+                    let at = format!("{text} at {depth} in {mode:?}, fatal {fatal}");
+                    let (answer, read) = walk(&Value::Json(py, &parsed));
+                    assert_eq!(answer, walk(&Value::Py(&loaded)).0, "{at}");
+                    if depth == MAX_WALK_DEPTH - 3 && mode == WalkMode::Fast && !fatal {
+                        assert_eq!((answer.0, read), (admitted, taken), "{at}");
+                    } else if depth == MAX_WALK_DEPTH || fatal {
+                        assert_eq!(read, 0, "{at}");
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// The rows of [`a_wide_parsed_map_of_scalars_answers_as_the_dict_it_loads_to`]:
+/// each map, an object wider than a small one, whether the map admits it, and
+/// how often the scalar entries answer it.
+fn wide_map_cases() -> Vec<(Schema, String, bool, usize)> {
+    let clause = |value: Schema| MapClause {
+        key: Schema::Str,
+        value,
+    };
+    let ints = Schema::keyed_map(Vec::new(), vec![clause(Schema::Int)]);
+    let record = Schema::keyed_map(
+        vec![Field {
+            name: "f0".into(),
+            schema: Schema::Int,
+            required: true,
+        }],
+        vec![clause(Schema::Str)],
+    );
+    let lists = Schema::keyed_map(
+        Vec::new(),
+        vec![clause(Schema::list(SeqShape::homogeneous(Schema::Int)))],
+    );
+    let either = Schema::keyed_map(
+        Vec::new(),
+        vec![clause(Schema::Union(vec![Schema::Int, Schema::Str].into()))],
+    );
+    let entries = |value: &str| {
+        (0..=SMALL_OBJECT)
+            .map(|at| format!(r#""k{at}": {value}"#))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    vec![
+        (ints.clone(), format!("{{{}}}", entries("1")), true, 1),
+        (
+            ints.clone(),
+            format!(r#"{{"k0": "x", {}}}"#, entries("1")),
+            true,
+            0,
+        ),
+        (
+            ints.clone(),
+            format!(r#"{{{}, "k0": "x"}}"#, entries("1")),
+            false,
+            0,
+        ),
+        (
+            ints.clone(),
+            format!(r#"{{"z": "x", {}}}"#, entries("1")),
+            false,
+            0,
+        ),
+        (
+            record.clone(),
+            format!(r#"{{"f0": 1, {}}}"#, entries(r#""s""#)),
+            true,
+            1,
+        ),
+        (
+            record.clone(),
+            format!(r#"{{"f0": "x", {}}}"#, entries(r#""s""#)),
+            false,
+            0,
+        ),
+        (
+            record.clone(),
+            format!("{{{}}}", entries(r#""s""#)),
+            false,
+            0,
+        ),
+        (lists.clone(), format!("{{{}}}", entries("[1]")), true, 0),
+        (either.clone(), format!("{{{}}}", entries("1")), true, 0),
+    ]
+}
+
 /// A parsed array of a tagged union reads each object at its tag, in the
 /// deciding walk, and answers as the scan with the plan forgotten answers and
 /// as the walk of the list `json.loads` builds of it does: the last of a

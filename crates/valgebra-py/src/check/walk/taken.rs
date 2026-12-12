@@ -54,6 +54,13 @@ pub(super) enum Reading {
     /// A parsed array of a union of literals read by the union's table, found
     /// once for the array, rather than each item walked to the union.
     ParsedLiteralArray,
+    /// A parsed object wider than the look forward, its every undeclared value
+    /// held by a scalar's test, answered without finding the entries it means.
+    ScalarEntries,
+    /// A narrow parsed object's undeclared values, under a clause whose value is
+    /// no scalar, walked by a loop of their own rather than asked a scalar's
+    /// test first.
+    WalkedEntries,
     /// A tagged union's record found by a parsed object's tag, rather than by
     /// walking the records in turn.
     ParsedTag,

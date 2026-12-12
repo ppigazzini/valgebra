@@ -1155,6 +1155,28 @@ never in what it answers -- which is why the rows that hold it run either side o
 the bound and across it, and why flipping the comparison is an equivalent mutant
 the sweep excuses with that argument.
 
+The look forward passes over the entries a field declares, and the record's own
+reading has already found them. A record that searches the object for each field
+keeps where each field's entry lies, and one that resolves the object's keys
+through its plan asks the plan's map of each key once (`named_entries`). Either
+way, the entries come to the look forward as a mask, bit `i` for entry `i`. No key
+is compared with the names a second time, and the loop that asks the clauses holds
+no comparison loop beside the value's test inlined in it. The search marks only
+the last entry of a repeated name, the one its value is read from, and an earlier
+one is a repeat the look forward passes over anyway, so the two marks answer alike
+(`a_parsed_object_reads_its_repeats_alike_at_every_width` asks both records).
+
+A clause whose value is no scalar takes a loop of its own, out of line
+(`walked_covered`, over `narrow_covered`'s body, which a scalar's test reads
+inline). It walks each value and asks no scalar's test first: the test declines
+such a value, and inlined beside the look forward it held the registers the
+walk's call keeps across it, so the loop saved and restored them around every
+call and read each key's length again. Inline, the walk's loop moved the layout
+of the functions around it, and the profiled wheel read Python records up to
+0.5% dearer, which out of line it does not.
+`a_narrow_parsed_map_walks_a_value_no_scalar_test_reads` holds which objects take
+that loop, and the repeat test above asks its rows of `dict[str, list[int]]` too.
+
 Past `SMALL_OBJECT` the table is filled by the document: its keys are the
 document's own, so it hashes them with `ahash`'s `RandomState`, keyed per process
 by the OS's randomness, where every other map in the walk uses `rustc-hash`.
@@ -1171,7 +1193,8 @@ A key is found among a record's names on the same bound. Up to `SMALL_OBJECT`
 fields it is compared with each name, its length first and its bytes in a loop
 rather than through `memcmp` (`found_by_name`, `same_name`), and past it the
 plan's map is asked, whose hash reads every byte; a record whose clause reads the
-keys it does not declare asks its names by the comparison too. A record declares
+keys it does not declare asks its names by the comparison too, of an object wider
+than `SMALL_OBJECT`, and reads a narrower one's off the search. A record declares
 no name twice, so the name a key equals is the position the map holds for it,
 and the bound shows in what a walk costs and never in what it answers: the
 `NamesScanned` reading names which way a record took, so the rows that hold it
@@ -1184,6 +1207,20 @@ is walked. That is a smaller saving than the table -- one key-schema walk per
 undeclared key rather than one allocation per object -- and the two compose.
 Both are on the comparison gate's JSON document (`scripts/compare_gate.py`),
 and `scripts/perf_compare.json` holds what it reads.
+
+The value half is a field's question (`field_holds`), so a scalar value is its
+type test, read from the level the map holds rather than through `member`'s
+dispatch. Past `SMALL_OBJECT`, a lone clause whose value is a scalar is first
+asked of every entry no field declares, the entries a later one replaces among
+them: a scalar's test runs no code, so asking it of an entry the document does
+not mean is unseen, and where every one holds, the ones the document means
+hold. The table is then not built; a refusal is read by the procedure above,
+which finds the entries the document means, so a crafted document pays one
+pass more and never a quadratic one. A predicate, or any value schema that
+could run code, is never asked of a replaced entry
+(`test_a_predicate_sees_only_what_a_parsed_document_holds`), and a map at the
+walk's bound, or after a fatal signal, is the procedure's
+(`a_wide_parsed_map_of_scalars_answers_as_the_dict_it_loads_to`).
 
 The two readings count a parsed object's keys for a length bound too
 (`distinct_keys`): the dict `json.loads` builds holds a repeated key once, so an

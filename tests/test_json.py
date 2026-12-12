@@ -154,6 +154,38 @@ def test_a_record_with_a_reading_clause_reads_json_as_the_object(
     assert v.is_valid_json(json.dumps(value)) == v.is_valid(value)
 
 
+# Values a wide parsed object's entries may hold: one of each scalar kind, a
+# list, and an integer past a machine word.
+_ENTRY_VALUES = ("1", '"s"', "1.5", "true", "null", "[1]", "100000000000000000000")
+
+
+@st.composite
+def _wide_objects(draw: st.DrawFn) -> str:
+    """Draw a JSON object wider than eight entries whose keys repeat.
+
+    Most entries hold one kind of value, so a map of that kind admits the
+    object often enough to reach the reading that answers without finding the
+    entries the object means; up to two entries are spoiled by any other.
+    """
+    keys = draw(st.lists(st.sampled_from("abcdefghijkl"), min_size=9, max_size=20))
+    values = [draw(st.sampled_from(_ENTRY_VALUES))] * len(keys)
+    for position in draw(st.lists(st.integers(0, len(keys) - 1), max_size=2)):
+        values[position] = draw(st.sampled_from(_ENTRY_VALUES))
+    pairs = zip(keys, values, strict=True)
+    return "{" + ", ".join(f'"{key}": {value}' for key, value in pairs) + "}"
+
+
+@given(doc=_wide_objects())
+def test_a_wide_document_map_agrees_with_its_object_path(doc: str) -> None:
+    # A parsed object wider than the look forward, under a clause whose value
+    # is a scalar, is admitted without finding the entries it means when every
+    # undeclared value holds; it must reach the verdict the json.loads of the
+    # same text reaches, a repeated key keeping its last value.
+    for spec in (dict[str, int], dict[str, str], dict[str, float], *_READING.values()):
+        v = Validator(spec)
+        assert v.is_valid_json(doc) == v.is_valid(json.loads(doc)), spec
+
+
 def test_many_duplicate_json_keys_validate_in_one_pass() -> None:
     # A document with thousands of repeated keys against an open mapping is covered
     # without a per-key tail rescan; this finishes promptly rather than quadratically.

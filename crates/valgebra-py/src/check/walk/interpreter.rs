@@ -4014,6 +4014,51 @@ fn a_record_whose_clause_reads_a_key_is_scanned_for_every_rule() {
     });
 }
 
+/// The rows `a_parsed_object_reads_its_repeats_alike_at_every_width` asks of a
+/// clause at one width: `width` entries whose values `good` makes hold, one
+/// more of `bad` is refused, and a repeated key is the last one the document
+/// means, both ways round, so the earlier entry decides nothing.
+fn assert_repeats_at_width(
+    py: Python<'_>,
+    schema: &Schema,
+    names: &[String],
+    width: usize,
+    good: &dyn Fn() -> JsonValue<'static>,
+    bad: &dyn Fn() -> JsonValue<'static>,
+) {
+    let filler = || -> Vec<(&str, JsonValue<'_>)> {
+        names
+            .iter()
+            .take(width)
+            .map(|name| (name.as_str(), good()))
+            .collect()
+    };
+    assert!(
+        holds_json(py, schema, &json_object(filler())),
+        "width {width}"
+    );
+    let mut wrong = filler();
+    wrong.push(("bad", bad()));
+    assert!(
+        !holds_json(py, schema, &json_object(wrong)),
+        "width {width}"
+    );
+    let mut last_wins = filler();
+    last_wins.push(("r", bad()));
+    last_wins.push(("r", good()));
+    assert!(
+        holds_json(py, schema, &json_object(last_wins)),
+        "width {width}"
+    );
+    let mut last_loses = filler();
+    last_loses.push(("r", good()));
+    last_loses.push(("r", bad()));
+    assert!(
+        !holds_json(py, schema, &json_object(last_loses)),
+        "width {width}"
+    );
+}
+
 /// Both readings of a parsed object's undeclared keys answer alike.
 ///
 /// A narrow object is covered where it lies -- an entry is the one the document
@@ -4026,6 +4071,15 @@ fn a_record_whose_clause_reads_a_key_is_scanned_for_every_rule() {
 /// only way a bound can be held: a suite that asks one width cannot tell the
 /// bound from a constant, and one that never repeats a key cannot tell the look
 /// forward from a walk that ignores repeats.
+///
+/// A narrow object's declared entries come from the record's reading, so the
+/// declared rows are asked of two records: one that searches the object for
+/// each field and one wider than `SMALL_OBJECT` that resolves the object's keys
+/// through its plan. A declared key repeated is passed over in each, the
+/// earlier entry as a repeat and the last as the field's.
+///
+/// A clause whose value is no scalar is read by a loop of its own where the
+/// object is narrow, so its rows are asked of `dict[str, list[int]]` too.
 #[test]
 fn a_parsed_object_reads_its_repeats_alike_at_every_width() {
     Python::attach(|py| {
@@ -4037,9 +4091,27 @@ fn a_parsed_object_reads_its_repeats_alike_at_every_width() {
             }]
             .into(),
         };
+        let lists = Schema::KeyedMap {
+            fields: Vec::new().into(),
+            defaults: vec![MapClause {
+                key: Schema::Str,
+                value: Schema::list(SeqShape::homogeneous(Schema::Int)),
+            }]
+            .into(),
+        };
         // An open record whose one field takes a string the clause refuses.
         let open = Schema::keyed_map(
             vec![field("d", Schema::Str, false)],
+            vec![MapClause {
+                key: Schema::Str,
+                value: Schema::Int,
+            }],
+        );
+        // The same field among enough others that the record takes its plan.
+        let planned = Schema::keyed_map(
+            std::iter::once(field("d", Schema::Str, false))
+                .chain((0..SMALL_OBJECT).map(|i| field(&format!("p{i}"), Schema::Str, false)))
+                .collect(),
             vec![MapClause {
                 key: Schema::Str,
                 value: Schema::Int,
@@ -4056,48 +4128,46 @@ fn a_parsed_object_reads_its_repeats_alike_at_every_width() {
 
         // Every width either side of the bound, and across it.
         for width in [0, 1, 2, 7, 8, 9, 10, 24] {
-            let good = json_object(filler(width));
-            assert!(holds_json(py, &mapping, &good), "width {width}");
-
-            // One entry of the wrong type refuses at every width.
-            let mut wrong = filler(width);
-            wrong.push(("bad", JsonValue::Str("a".into())));
-            assert!(
-                !holds_json(py, &mapping, &json_object(wrong)),
-                "width {width}"
+            assert_repeats_at_width(py, &mapping, &names, width, &|| JsonValue::Int(1), &|| {
+                JsonValue::Str("a".into())
+            });
+            // The same rows of a clause whose value is walked rather than
+            // tested: an array of integers, refused for a string in it.
+            assert_repeats_at_width(
+                py,
+                &lists,
+                &names,
+                width,
+                &|| JsonValue::Array(Arc::new(vec![JsonValue::Int(1)])),
+                &|| JsonValue::Array(Arc::new(vec![JsonValue::Str("a".into())])),
             );
 
-            // A repeated key is the last one the document means, both ways
-            // round, at every width: the earlier entry decides nothing.
-            let mut last_wins = filler(width);
-            last_wins.push(("r", JsonValue::Str("a".into())));
-            last_wins.push(("r", JsonValue::Int(1)));
-            assert!(
-                holds_json(py, &mapping, &json_object(last_wins)),
-                "width {width}"
-            );
-
-            let mut last_loses = filler(width);
-            last_loses.push(("r", JsonValue::Int(1)));
-            last_loses.push(("r", JsonValue::Str("a".into())));
-            assert!(
-                !holds_json(py, &mapping, &json_object(last_loses)),
-                "width {width}"
-            );
-
-            // A key a field declares is the field's, never the clause's.
-            let mut declared = filler(width);
-            declared.push(("d", JsonValue::Str("a".into())));
-            assert!(
-                holds_json(py, &open, &json_object(declared)),
-                "width {width}"
-            );
-            let mut misdeclared = filler(width);
-            misdeclared.push(("d", JsonValue::Int(1)));
-            assert!(
-                !holds_json(py, &open, &json_object(misdeclared)),
-                "width {width}"
-            );
+            // A key a field declares is the field's, never the clause's, first
+            // or last, and repeated.
+            for record in [&open, &planned] {
+                let mut declared = filler(width);
+                declared.push(("d", JsonValue::Str("a".into())));
+                assert!(
+                    holds_json(py, record, &json_object(declared)),
+                    "width {width}"
+                );
+                let mut first = vec![("d", JsonValue::Str("a".into()))];
+                first.extend(filler(width));
+                assert!(holds_json(py, record, &json_object(first)), "width {width}");
+                let mut repeated = filler(width);
+                repeated.push(("d", JsonValue::Str("a".into())));
+                repeated.push(("d", JsonValue::Str("b".into())));
+                assert!(
+                    holds_json(py, record, &json_object(repeated)),
+                    "width {width}"
+                );
+                let mut misdeclared = filler(width);
+                misdeclared.push(("d", JsonValue::Int(1)));
+                assert!(
+                    !holds_json(py, record, &json_object(misdeclared)),
+                    "width {width}"
+                );
+            }
         }
     });
 }

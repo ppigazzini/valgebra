@@ -1490,19 +1490,29 @@ pub(super) fn keyed_map_matches_json(
         // memory and copies the whole context in at every node -- a nested list
         // on the profiled wheel reads 2.2% dearer by count.
         if undeclared == Undeclared::Read {
-            return undeclared_covered(defaults, py, entries, sub.ctx, |name| {
-                plan.by_name.contains_key(name)
-            });
+            let declares = |name: &str| plan.by_name.contains_key(name);
+            let named = named_entries(entries, &declares);
+            return undeclared_covered(defaults, py, entries, sub.ctx, named, declares);
         }
         return true;
     }
+    // Where each field's entry lies, kept for an object narrow enough that its
+    // undeclared entries are covered where they lie ([`undeclared_covered`]):
+    // the search has found the entries the fields declare, so no key is
+    // compared with the names a second time.
+    let narrow = entries.len() <= SMALL_OBJECT;
+    let mut named = 0;
     for field in fields {
         match entries
             .iter()
+            .enumerate()
             .rev()
-            .find(|(key, _)| &*field.name == key.as_ref())
+            .find(|(_, (key, _))| &*field.name == key.as_ref())
         {
-            Some((_, val)) => {
+            Some((position, (_, val))) => {
+                if narrow {
+                    named |= 1 << position;
+                }
                 if !field_holds(&field.schema, &Value::Json(py, val), room, &mut sub) {
                     return false;
                 }
@@ -1514,21 +1524,20 @@ pub(super) fn keyed_map_matches_json(
     // Every key that is not a declared field must be covered by a default clause,
     // testing each key's last value (json.loads semantics).
     //
-    // Whether a key is a declared field is asked of the field list. A record is
+    // Where the object is wider than `SMALL_OBJECT`, or the record closed,
+    // whether a key is a declared field is asked of the field list. A record is
     // read here only where the plan does not resolve it: one the index holds no
     // plan for, or one at most `SMALL_OBJECT` wide whose clause reads keys
     // ([`resolves_through_the_plan`]), a record declaring no name twice. Over so
     // few names the comparison, which reads a key's length before its bytes,
-    // costs less than the plan's map, which hashes every byte and probes: a
-    // record of one field and a clause, over five keys an object, reads 7.6%
-    // fewer instructions a document.
+    // costs less than the plan's map, which hashes every byte and probes.
     let declares = |name: &str| fields.iter().any(|f| same_name(&f.name, name));
     // A closed record has no clause to cover an undeclared key with, so the first
     // one decides and there is nothing to collapse.
     if defaults.is_empty() {
         return entries.iter().all(|(key, _)| declares(key.as_ref()));
     }
-    undeclared_covered(defaults, py, entries, ctx, declares)
+    undeclared_covered(defaults, py, entries, ctx, named, declares)
 }
 
 /// Gather into `found` the document's value for each of `fields`, the last of a
@@ -1600,19 +1609,76 @@ pub(super) fn resolves_through_the_plan(undeclared: Undeclared, fields: usize) -
     undeclared != Undeclared::Read || fields > SMALL_OBJECT
 }
 
+/// Whether every entry of an object at most [`SMALL_OBJECT`] wide that the
+/// document means, and that no field declares, `covers`: an entry is the one the
+/// document means by its key exactly when no entry after it repeats the key, and
+/// `named` holds the entries a field declares, bit `i` for entry `i`
+/// ([`undeclared_covered`]). One body, laid out once for each reading of the
+/// value it is given: inline for a scalar's test, and out of line for the walk
+/// ([`walked_covered`]).
+#[inline]
+fn narrow_covered(
+    entries: &[(Cow<'_, str>, JsonValue<'_>)],
+    named: u32,
+    mut covers: impl FnMut(&str, &JsonValue<'_>) -> bool,
+) -> bool {
+    for (position, (key, val)) in entries.iter().enumerate() {
+        if named & (1 << position) != 0
+            || entries
+                .iter()
+                .skip(position + 1)
+                .any(|(later, _)| later.as_ref() == key.as_ref())
+        {
+            continue;
+        }
+        if !covers(key.as_ref(), val) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether every value of an object at most [`SMALL_OBJECT`] wide that the
+/// document means, and that no field declares, belongs to `schema`, a value
+/// schema that is no scalar, as the walk in `sub` answers ([`narrow_covered`]).
+///
+/// Out of line, so the loop of a scalar's test keeps the registers and the
+/// layout it has where this one is not beside it.
+#[inline(never)]
+fn walked_covered(
+    schema: &Schema,
+    py: Python<'_>,
+    entries: &[(Cow<'_, str>, JsonValue<'_>)],
+    named: u32,
+    sub: &mut Frame<'_, '_>,
+) -> bool {
+    narrow_covered(entries, named, |_, val| {
+        member(schema, &Value::Json(py, val), sub)
+    })
+}
+
 /// Whether every key of a parsed object that no field declares is covered by a
 /// default clause, testing each key's last value (`json.loads` semantics).
 ///
 /// Split from [`keyed_map_matches_json`] because it is the half with two
 /// readings of its own -- which clause question to ask, and where to answer the
 /// duplicate-key question -- and the caller is the field walk.
+///
+/// Which entries a field declares is the record's reading's to say. In an object
+/// at most [`SMALL_OBJECT`] wide, `named` holds them, bit `i` for entry `i`,
+/// as that reading found them: a record that searches its names marks the entry
+/// each field's value is read from, the last of a repeated name, and an earlier
+/// one is a repeat the look forward passes over anyway. A wider object's
+/// entries are asked of `declares` one at a time.
 fn undeclared_covered(
     defaults: &[MapClause],
     py: Python<'_>,
     entries: &[(Cow<'_, str>, JsonValue<'_>)],
     ctx: Ctx<'_>,
+    named: u32,
     declares: impl Fn(&str) -> bool,
 ) -> bool {
+    const _: () = assert!(SMALL_OBJECT <= u32::BITS as usize);
     // A parsed object's keys are strings by construction, so a lone clause whose
     // key schema admits every string governs every undeclared key by its value
     // alone: the key half of the coverage question is already answered, and
@@ -1625,9 +1691,13 @@ fn undeclared_covered(
     };
     let mut unwritten = Unwritten::default();
     let mut sub = unwritten.frame(ctx);
+    // Whether a level is free under the map, which no value's walk moves: a
+    // value is a field's question, so a scalar is its type test
+    // ([`field_holds`]), as each half of a clause is in [`covered`].
+    let room = sub.ctx.room_to_descend();
     let mut covers = |key: &str, val: &JsonValue<'_>| {
         if let Some(schema) = value_only {
-            return member(schema, &Value::Json(py, val), &mut sub);
+            return field_holds(schema, &Value::Json(py, val), room, &mut sub);
         }
         let key_value = JsonValue::Str(Cow::Borrowed(key));
         covered(
@@ -1643,21 +1713,35 @@ fn undeclared_covered(
     // object. The map below answers the same question by allocating a table and
     // hashing every key into it, and a mapping of one or two keys pays that in
     // full: the free-form section of a record is written `dict[str, V]` and
-    // usually carries a handful.
+    // usually carries a handful. An entry a field declares is read off
+    // `named`, where the record's reading left it. A value schema that is no
+    // scalar takes a loop of its own, out of line, which walks each value and
+    // asks no test first: the test declines it, and inlined beside the look
+    // forward it held the registers the walk's call keeps across it.
     if entries.len() <= SMALL_OBJECT {
-        for (position, (key, val)) in entries.iter().enumerate() {
-            if declares(key.as_ref())
-                || entries
-                    .iter()
-                    .skip(position + 1)
-                    .any(|(later, _)| later.as_ref() == key.as_ref())
-            {
-                continue;
-            }
-            if !covers(key.as_ref(), val) {
-                return false;
-            }
+        if let Some(schema) = value_only
+            && scalar_of(schema).is_none()
+        {
+            #[cfg(test)]
+            super::taken::note(super::taken::Reading::WalkedEntries);
+            return walked_covered(schema, py, entries, named, &mut sub);
         }
+        return narrow_covered(entries, named, covers);
+    }
+    // A scalar's test runs no code, so asking it of every undeclared entry, a
+    // repeated key's earlier ones too, is unseen, and where every one holds,
+    // the entries the document means -- among them -- hold. The table below
+    // is then built only for a refusal, which it reads as before, so a crafted
+    // document pays one pass more and never a quadratic one. A value schema
+    // that is no scalar (`scalar_of`), which could run a predicate, is never
+    // asked of an entry the document replaces, and a map at the walk's bound,
+    // or after a fatal signal, is the procedure's, as `field_holds` leaves a
+    // scalar there to `member`.
+    if let Some(kind) = value_only.and_then(scalar_of)
+        && room
+        && !ctx.state.signals.fatal_seen.get()
+        && scalar_entries_hold(kind, py, entries, &declares)
+    {
         return true;
     }
     // Which entries the document means, found in one pass, so a document with
@@ -1689,6 +1773,42 @@ fn undeclared_covered(
         .iter()
         .zip(&skipped)
         .all(|((key, val), &skipped)| skipped || covers(key.as_ref(), val))
+}
+
+/// Whether every entry of `entries` that `declares` does not name holds the
+/// scalar `kind`, each asked by its test alone ([`undeclared_covered`]).
+fn scalar_entries_hold(
+    kind: Scalar,
+    py: Python<'_>,
+    entries: &[(Cow<'_, str>, JsonValue<'_>)],
+    declares: &impl Fn(&str) -> bool,
+) -> bool {
+    let hold = entries
+        .iter()
+        .all(|(key, val)| declares(key.as_ref()) || scalar_admits(kind, &Value::Json(py, val)));
+    #[cfg(test)]
+    if hold {
+        super::taken::note(super::taken::Reading::ScalarEntries);
+    }
+    hold
+}
+
+/// The entries among the first [`SMALL_OBJECT`] of a parsed object whose key
+/// `declares` names, bit `i` for entry `i`: for a record resolved through its
+/// plan, which finds a field's value by its key rather than a key by its
+/// field. The first `SMALL_OBJECT` are every entry of an object narrow enough
+/// for the mask to be read ([`undeclared_covered`]).
+fn named_entries(
+    entries: &[(Cow<'_, str>, JsonValue<'_>)],
+    declares: &impl Fn(&str) -> bool,
+) -> u32 {
+    let mut named = 0;
+    for (position, (key, _)) in entries.iter().enumerate().take(SMALL_OBJECT) {
+        if declares(key.as_ref()) {
+            named |= 1 << position;
+        }
+    }
+    named
 }
 
 /// How many entries an object may carry and still be covered where it lies.
