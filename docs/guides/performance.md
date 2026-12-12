@@ -1097,12 +1097,20 @@ program that builds validators per request, and to no validation call.
   refinement's comparison or predicate. The two sources run one walk and stay
   equivalent by construction, which a property test holds over random schemas
   and documents ([the JSON page](json.md) has the figures).
-- **A closed record reads a document's keys through its plan, once.** Each key
-  of the parsed object is resolved through the record's name-to-position plan
-  and every declared field's value gathered before any is checked, because a
-  repeated key means the document's last entry, as `json.loads` has it. The
-  gathered table sits on the stack for a record of up to `FOUND_ON_STACK`
-  fields.
+- **A closed record reads a document's keys once, each found among its
+  names.** Every declared field's value is gathered before any is checked,
+  because a repeated key means the document's last entry, as `json.loads` has
+  it. A record of up to `SMALL_OBJECT` fields compares a key with each name,
+  its length before its bytes and the bytes in a loop rather than through
+  `memcmp` (`found_by_name` and `same_name` in `check/walk/record.rs`), and a
+  wider one asks its plan's name-to-position map, whose hash reads every byte
+  of the key. On the wheel built with the release's profile, `is_valid_json`
+  over two hundred records of three fields reads 5.6% fewer instructions than
+  through the map, and over two hundred of a union of three tagged records
+  2.6% fewer. A record whose clause reads the keys it does not declare asks its
+  names the same way: one field beside a `str` clause, over objects of five
+  keys, reads 7.6% fewer on the gate's build. The gathered table sits on the
+  stack for a record of up to `FOUND_ON_STACK` fields.
 - **A parsed object's keys are strings.** A clause keyed by `str` therefore
   admits every key of a parsed object, and covering a free-form section is a
   check of its values alone. An object of up to `SMALL_OBJECT` entries is

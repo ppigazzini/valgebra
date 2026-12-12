@@ -32,6 +32,9 @@ pub(super) enum Reading {
     PlannedRecord,
     /// An explained record's scan for the keys it does not declare.
     UndeclaredScan,
+    /// A parsed object's keys found among a small record's names by comparing
+    /// them in turn, rather than through the plan's map.
+    NamesScanned,
     /// The reader of a list of leaves, asked.
     LeafList,
     /// The reader of a list of a tree's reference, asked.

@@ -1455,21 +1455,8 @@ pub(super) fn keyed_map_matches_json(
                 on_heap = vec![None; fields.len()];
                 &mut on_heap
             };
-        for (key, value) in entries {
-            match plan.by_name.get(key.as_ref()) {
-                Some(&at) => match found.get_mut(at) {
-                    Some(slot) => *slot = Some(value),
-                    // The plan and the field list disagree about a position,
-                    // which the filter above rules out; answer conservatively
-                    // rather than indexing.
-                    None => return false,
-                },
-                // A closed record has no clause to cover an undeclared key; an
-                // open one's top clause covers it by definition, and a clause
-                // that reads keys is asked below.
-                None if undeclared == Undeclared::Refused => return false,
-                None => {}
-            }
+        if !found_by_name(plan, fields, entries, found, undeclared) {
+            return false;
         }
         // The early fields first, as the object path reads them.
         for &position in &plan.early {
@@ -1527,21 +1514,79 @@ pub(super) fn keyed_map_matches_json(
     // Every key that is not a declared field must be covered by a default clause,
     // testing each key's last value (json.loads semantics).
     //
-    // Whether a key is a declared field is a question about the *schema*, so it
-    // is answered from the record plan built once per validator rather than from
-    // a name set rebuilt per object. A schema absent from the plan falls back to
-    // scanning the field list, so correctness never depends on the plan being
-    // complete.
-    let declares = |name: &str| match plan {
-        Some(plan) => plan.by_name.contains_key(name),
-        None => fields.iter().any(|f| &*f.name == name),
-    };
+    // Whether a key is a declared field is asked of the field list. A record is
+    // read here only where the plan does not resolve it: one the index holds no
+    // plan for, or one at most `SMALL_OBJECT` wide whose clause reads keys
+    // ([`resolves_through_the_plan`]), a record declaring no name twice. Over so
+    // few names the comparison, which reads a key's length before its bytes,
+    // costs less than the plan's map, which hashes every byte and probes: a
+    // record of one field and a clause, over five keys an object, reads 7.6%
+    // fewer instructions a document.
+    let declares = |name: &str| fields.iter().any(|f| same_name(&f.name, name));
     // A closed record has no clause to cover an undeclared key with, so the first
     // one decides and there is nothing to collapse.
     if defaults.is_empty() {
         return entries.iter().all(|(key, _)| declares(key.as_ref()));
     }
     undeclared_covered(defaults, py, entries, ctx, declares)
+}
+
+/// Gather into `found` the document's value for each of `fields`, the last of a
+/// repeated key's winning as `json.loads` keeps it, and whether no key the
+/// record refuses is among `entries`: a closed record refuses an undeclared
+/// key, and an open one leaves it to its clause.
+///
+/// A key is found among a record at most `SMALL_OBJECT` wide by comparing it
+/// with each name ([`same_name`]), and among a wider one's through the plan's
+/// map: over so few names the comparisons, which read a key's length before its
+/// bytes, cost less than the map's hash of every byte and its probe. The names
+/// are distinct, so the name a key equals is the position the map holds for
+/// it. Out of line, called once an object: [`member`] inlines the record's
+/// reading, and the loop inlined there moved the register allocation of a list
+/// of literals on the profile-guided build, an instruction an element.
+#[inline(never)]
+fn found_by_name<'a, 's>(
+    plan: &RecordPlan,
+    fields: &[Field],
+    entries: &'a [(Cow<'s, str>, JsonValue<'s>)],
+    found: &mut [Option<&'a JsonValue<'s>>],
+    undeclared: Undeclared,
+) -> bool {
+    let small = fields.len() <= SMALL_OBJECT;
+    #[cfg(test)]
+    if small {
+        super::taken::note(super::taken::Reading::NamesScanned);
+    }
+    for (key, value) in entries {
+        let at = if small {
+            fields.iter().position(|field| same_name(&field.name, key))
+        } else {
+            plan.by_name.get(key.as_ref()).copied()
+        };
+        match at {
+            Some(at) => match found.get_mut(at) {
+                Some(slot) => *slot = Some(value),
+                // The plan and the field list disagree about a position, which
+                // the filter in [`keyed_map_matches_json`] rules out; answer
+                // conservatively rather than indexing.
+                None => return false,
+            },
+            // A closed record has no clause to cover an undeclared key; an open
+            // one's top clause covers it by definition, and a clause that reads
+            // keys is asked once the fields are read.
+            None if undeclared == Undeclared::Refused => return false,
+            None => {}
+        }
+    }
+    true
+}
+
+/// Whether a key is a field's name, read as the loop the equality is rather than
+/// through `str`'s, which hands the bytes to the C library's `memcmp`: a name is
+/// a few bytes, and the call costs more than reading them.
+#[inline]
+fn same_name(name: &str, key: &str) -> bool {
+    name.len() == key.len() && name.bytes().zip(key.bytes()).all(|(x, y)| x == y)
 }
 
 /// Whether a parsed object meets a record of `fields` declared fields through

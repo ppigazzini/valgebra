@@ -307,6 +307,100 @@ fn a_record_reading_its_keys_searches_a_small_parsed_object() {
     });
 }
 
+/// A parsed object's entries, as jiter holds them.
+type Entries<'a> = Vec<(std::borrow::Cow<'a, str>, JsonValue<'a>)>;
+
+/// A parsed object's keys are found among a record's names by comparing them in
+/// turn where the record is at most `SMALL_OBJECT` wide and through the plan's
+/// map where it is wider, and among a small record's names where its clause
+/// reads the keys left over; each finds a key as the others do: a key the
+/// length of a name and not it, a key a name begins, and a repeated key's last
+/// value.
+#[test]
+fn a_small_record_finds_a_parsed_key_among_its_names() {
+    Python::attach(|py| {
+        let reads_keys = vec![MapClause {
+            key: Schema::Str,
+            value: Schema::Str,
+        }];
+        for (width, defaults, scanned) in [
+            (1, Vec::new(), 1),
+            (SMALL_OBJECT, Vec::new(), 1),
+            (SMALL_OBJECT + 1, Vec::new(), 0),
+            (2, reads_keys.clone(), 0),
+            (SMALL_OBJECT + 1, reads_keys, 0),
+        ] {
+            let fields = (0..width)
+                .map(|at| Field {
+                    name: format!("f{at}").into(),
+                    schema: Schema::Int,
+                    required: at == 0,
+                })
+                .collect();
+            let schema = Schema::keyed_map(fields, defaults);
+            let Schema::KeyedMap { fields, defaults } = &schema else {
+                unreachable!("a keyed map")
+            };
+            let index = build_index(py, &schema, &[], &[]);
+            let state = WalkState::new();
+            let ctx = Ctx {
+                pool: &[],
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode: WalkMode::Fast,
+            };
+            let reading = RecordReading::of(fields, defaults, &ctx);
+            let reads = !defaults.is_empty();
+            let last = format!("f{}", width - 1);
+            let word = || JsonValue::Str("s".into());
+            let cases: [(Entries<'_>, bool); 7] = [
+                (
+                    vec![
+                        (last.clone().into(), JsonValue::Int(2)),
+                        ("f0".into(), JsonValue::Int(1)),
+                    ],
+                    true,
+                ),
+                (
+                    vec![
+                        ("f0".into(), JsonValue::Int(1)),
+                        ("g0".into(), JsonValue::Int(1)),
+                    ],
+                    false,
+                ),
+                (
+                    vec![("f0".into(), JsonValue::Int(1)), ("g0".into(), word())],
+                    reads,
+                ),
+                (
+                    vec![("f0".into(), JsonValue::Int(1)), ("f".into(), word())],
+                    reads,
+                ),
+                (
+                    vec![("f0".into(), word()), ("f0".into(), JsonValue::Int(1))],
+                    true,
+                ),
+                (
+                    vec![("f0".into(), JsonValue::Int(1)), ("f0".into(), word())],
+                    false,
+                ),
+                (vec![(last.clone().into(), JsonValue::Int(2))], width == 1),
+            ];
+            for (object, admits) in cases {
+                assert_eq!(
+                    counted(Reading::NamesScanned, || {
+                        keyed_map_matches_json(&reading, py, &object, ctx)
+                    }),
+                    (admits, scanned),
+                    "{object:?} against {width} fields beside {} clauses",
+                    defaults.len()
+                );
+            }
+        }
+    });
+}
+
 /// An explained record that holds exactly the keys it declares has no
 /// undeclared key to report, which the count of the fields it found shows, and
 /// is explained without the scan for them; one holding a key more is scanned.

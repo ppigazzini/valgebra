@@ -1161,6 +1161,16 @@ the document does not mean -- so each key is hashed once. The entries are then
 covered in the document's order, so the order the clauses are asked in is the
 document's, not the seed's.
 
+A key is found among a record's names on the same bound. Up to `SMALL_OBJECT`
+fields it is compared with each name, its length first and its bytes in a loop
+rather than through `memcmp` (`found_by_name`, `same_name`), and past it the
+plan's map is asked, whose hash reads every byte; a record whose clause reads the
+keys it does not declare asks its names by the comparison too. A record declares
+no name twice, so the name a key equals is the position the map holds for it,
+and the bound shows in what a walk costs and never in what it answers: the
+`NamesScanned` reading names which way a record took, so the rows that hold it
+run either side of the bound and its comparison is a mutant a test kills.
+
 The key half of the question is settled before it is asked where a *lone* clause
 is keyed by `str` or by anything: a parsed object's keys are strings by
 construction, so such a clause admits every one of them and only its value schema
