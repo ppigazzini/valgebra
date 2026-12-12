@@ -8648,10 +8648,16 @@ fn a_tuple_of_each_scalar_kind_is_explained_by_its_own_test() {
 /// second dataclass of the same fields, and instances of each the
 /// dataclass-list tests read, under the name its test gives, for the reason
 /// `union_classes` takes one.
+///
+/// It imports `typing` before its first dataclass, as every module these tests
+/// build a dataclass in does: `dataclasses` reads `typing` out of `sys.modules`
+/// without the import lock, so a test thread still importing it leaves a
+/// module without `ClassVar` for the decorator to read, where the import waits
+/// for the one under way.
 fn dataclasses_listed<'py>(py: Python<'py>, name: &std::ffi::CStr) -> Bound<'py, PyModule> {
     PyModule::from_code(
         py,
-        c"import dataclasses\n\
+        c"import dataclasses, typing\n\
           @dataclasses.dataclass\n\
           class Pair:\n\
           \x20   x: int\n\
