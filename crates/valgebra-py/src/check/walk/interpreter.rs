@@ -6846,10 +6846,11 @@ fn a_set_of_each_scalar_kind_is_scanned_by_its_own_test() {
 }
 
 /// A list whose element is a union of literals is read by the union's table,
-/// found once for the list, where a level is free under it: an element the
-/// table decides is its answer, one it does not decide is walked, and the
-/// verdict is the walk's in both modes. The reading declines behind a fixed
-/// prefix, at the bound, and for a union without a table.
+/// found once for the list, where the union's level and its branch's are free
+/// under it: an element the table decides is its answer, one it does not decide
+/// is walked, and the verdict is the walk's in both modes. The reading declines
+/// behind a fixed prefix, where the branch's level is the bound's, and for a
+/// union without a table.
 #[test]
 fn a_list_of_literals_is_read_by_its_table() {
     use super::sequence::literal_list_matches;
@@ -6932,9 +6933,11 @@ fn a_list_of_literals_is_read_by_its_table() {
         );
         let unplanned = [Schema::Literal(ConstIx::new(0)), Schema::Str];
         assert_eq!(read("['a']", &[], &unplanned, WalkMode::Fast), (None, 0));
-        state.depth.set(MAX_WALK_DEPTH - 1);
+        // The union's level and its branch's: free two below the bound, and
+        // one below it the branch's is the bound's.
+        state.depth.set(MAX_WALK_DEPTH - 2);
         assert_eq!(read("['a']", &[], members, WalkMode::Fast), (Some(true), 0));
-        state.depth.set(MAX_WALK_DEPTH);
+        state.depth.set(MAX_WALK_DEPTH - 1);
         assert_eq!(read("['a']", &[], members, WalkMode::Fast), (None, 0));
         state.depth.set(0);
     });

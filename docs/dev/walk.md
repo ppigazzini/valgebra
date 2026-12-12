@@ -184,9 +184,11 @@ every `dict[K, V]`, would pay a call an entry for a case it never meets.
 walk would open asks whether the level is free first (`room_to_descend`), so a
 deciding walk and an explaining one refuse at one depth. The literal-union
 table is such a shortcut, in `check_union` and in `literal_list_matches`
-alike, so a value whose union of literals sits one level past the bound is
-refused by `is_valid` and `validate` alike, though the union's table would ask
-nothing. A shortcut that cannot open the level declines to the walk rather
+alike, and it answers for the union's branches, so it asks for the branch's
+level too: the list's reader, which the union's level is not open for yet,
+asks for both (`room_for_a_union`). A list whose union of literals sits at the
+bound, its branches one level past it, is refused by `is_valid` and `validate`
+alike, as the scan refuses it, though the union's table would ask nothing. A shortcut that cannot open the level declines to the walk rather
 than refusing: `scalar_member`, the type test a union's scalar branch and a
 record's scalar field are asked, answers nothing where no level is free, and a
 mapping of scalars declines to the scan there (`scalar_map_matches`), so

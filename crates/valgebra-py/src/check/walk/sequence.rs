@@ -1977,9 +1977,10 @@ pub(super) fn named_tuple_list_matches(
 /// dispatch and a lookup of the table around an answer the table gives alone,
 /// 208 instructions an element against 30 for a `list[str]`. The table answers
 /// exactly what the union's walk answers, wherever it answers -- an exact
-/// `int` or `str` -- and needs the level the walk would take for the union;
-/// an element it does not decide is walked, which may run Python, so a list
-/// is read in place unless a snapshot the table admits entirely settles it.
+/// `int` or `str` -- and needs the two levels the walk would take, the union's
+/// and its branch's ([`Ctx::room_for_a_union`]); an element it does not decide
+/// is walked, which may run Python, so a list is read in place unless a
+/// snapshot the table admits entirely settles it.
 pub(super) fn literal_list_matches(
     list: &Bound<'_, PyList>,
     prefix: &[Schema],
@@ -1989,7 +1990,7 @@ pub(super) fn literal_list_matches(
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
     let ctx = frame.ctx;
-    if !prefix.is_empty() || !ctx.room_to_descend() {
+    if !prefix.is_empty() || !ctx.room_for_a_union() {
         return None;
     }
     if !matches!(members.first(), Some(Schema::Literal(_))) {

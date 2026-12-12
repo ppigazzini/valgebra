@@ -1211,6 +1211,13 @@ impl ValidatorIndex {
         self.tagged.clear();
     }
 
+    /// Drop every union of literals' table, so the walk reads each such union
+    /// by its scan: what the tests hold the table's readings to.
+    #[cfg(all(test, feature = "interpreter-tests"))]
+    pub(crate) fn forget_literal_tables(&mut self) {
+        self.unions.clear();
+    }
+
     /// The float the order bound's operand at `slot` is exactly, where the index
     /// holds one.
     #[inline]

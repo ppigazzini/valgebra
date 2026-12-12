@@ -6,12 +6,23 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A list of literals at the walk's depth bound is refused as its union is.** A list of a
+  `Literal` union whose branch fell one level past the walk's bound of 384 levels was read by the
+  union's table, which asked whether the union's own level was free and not its branch's:
+  `is_valid` admitted a value the walk refuses with a `recursion_limit` stop, and `validate` raised
+  nothing for it. The table asks for both levels now, and the two readings answer alike in every
+  mode. The table has read lists so since 0.0.15.
+
 <!-- changelog-roll
 
 Every feat/fix commit this section accounts for, oldest first; held to
 `git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
+
+- fix: a list of literals at the walk's bound answers as its union does
 
 -->
 

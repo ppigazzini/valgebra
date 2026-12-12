@@ -939,6 +939,79 @@ fn a_parsed_word_under_a_union_of_literals_is_answered_by_its_table() {
     });
 }
 
+/// At the walk's depth bound a list of literals, live or parsed, answers as its
+/// union's walk does in every mode: the table answers for the union's branches
+/// only where both their levels are free, and a list whose union would open
+/// the last level is refused, with the stop recorded, as the scan refuses it.
+#[test]
+fn a_list_of_literals_stops_at_the_depth_its_union_stops_at() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = ["red", "blue"]
+            .iter()
+            .map(|text| pyo3::types::PyString::new(py, text).into_any().unbind())
+            .chain([7i64.into_pyobject(py).expect("an int").into_any().unbind()])
+            .collect();
+        let union = Schema::Union(
+            (0..pool.len())
+                .map(|at| Schema::Literal(ConstIx::new(at)))
+                .collect::<Vec<_>>()
+                .into(),
+        );
+        let words = Schema::list(SeqShape::homogeneous(union));
+        let read = build_index(py, &words, &[], &pool);
+        let mut scanned = build_index(py, &words, &[], &pool);
+        scanned.forget_literal_tables();
+        let object = evaluated(py, None, "['red', 7, 'blue']");
+        let parsed = JsonValue::parse(br#"["red", 7, "blue"]"#, false).expect("the JSON parses");
+        let modes = [
+            WalkMode::Fast,
+            WalkMode::Settle,
+            WalkMode::Explain,
+            WalkMode::ExplainFailFast,
+        ];
+        // The parsed words are answered by the table where the table answers,
+        // and never by the index without it, which the rows compare it with.
+        let (mut by_table, mut by_scan) = (0, 0);
+        for value in [Value::Py(&object), Value::Json(py, &parsed)] {
+            let mut admitted = Vec::new();
+            for depth in MAX_WALK_DEPTH - 4..=MAX_WALK_DEPTH {
+                for mode in modes {
+                    let walk = |index: &ValidatorIndex| {
+                        let state = WalkState::new();
+                        state.depth.set(depth);
+                        let ctx = Ctx {
+                            pool: &pool,
+                            defs: &[],
+                            index,
+                            state: &state,
+                            mode,
+                        };
+                        let mut out = Vec::new();
+                        let held = member(
+                            &words,
+                            &value,
+                            &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+                        );
+                        (held, state.signals.stopped.get(), format!("{out:?}"))
+                    };
+                    let (answer, tabled) = counted(Reading::ParsedLiteral, || walk(&read));
+                    let (scan, scanned_by_table) =
+                        counted(Reading::ParsedLiteral, || walk(&scanned));
+                    assert_eq!(answer, scan, "at {depth} in {mode:?}");
+                    by_table += tabled;
+                    by_scan += scanned_by_table;
+                    if mode == WalkMode::Fast {
+                        admitted.push(answer.0);
+                    }
+                }
+            }
+            assert_eq!(admitted, [true, true, false, false, false], "{admitted:?}");
+        }
+        assert!(by_table > 0, "the table answered no parsed word");
+        assert_eq!(by_scan, 0, "the index without tables read one by a table");
+    });
+}
+
 /// A parsed array of a tagged union reads each object at its tag, in the
 /// deciding walk, and answers as the scan with the plan forgotten answers and
 /// as the walk of the list `json.loads` builds of it does: the last of a
