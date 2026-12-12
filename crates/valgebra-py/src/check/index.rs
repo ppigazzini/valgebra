@@ -1,6 +1,7 @@
 //! The per-validator precompute: record-field lookups, literal-union decision
 //! tables, and compiled string patterns, built once and reused across calls.
 
+use jiter::JsonValue;
 use pyo3::basic::CompareOp;
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyInt, PyString};
@@ -130,12 +131,27 @@ impl UnionPlan {
     /// covers, else `None` to defer to the linear scan. Only an exact `int`
     /// matches `int` literals and only an exact `str` matches `str` literals
     /// (Python's cross-type equality is excluded by the same-type literal rule),
-    /// so the set lookup is authoritative for those two types. A boolean, float,
-    /// `None`, bytes, big integer, subclass instance, or JSON value returns `None`
-    /// and is scanned linearly, matching `literal_matches` exactly.
+    /// so the set lookup is authoritative for those two types. A boolean,
+    /// float, `None`, bytes, big integer, subclass instance, or JSON value
+    /// returns `None` and is scanned linearly, matching `literal_matches`
+    /// exactly; a parsed value is asked of [`UnionPlan::decide_parsed`] apart.
     pub(crate) fn decide(&self, value: &Value<'_, '_>) -> Option<bool> {
         let Value::Py(v) = value else { return None };
         self.decide_object(v)
+    }
+
+    /// [`UnionPlan::decide`] for a parsed JSON value. A string is the exact `str`
+    /// and an integer that fits a machine word the exact `int` that `json.loads`
+    /// builds of it, so the two sets answer for it as they answer for that
+    /// object: its text is valid UTF-8, so no literal the `str` set leaves out --
+    /// one holding a lone surrogate -- equals it, and no big-integer literal
+    /// equals a machine word. Any other parsed value is scanned.
+    pub(crate) fn decide_parsed(&self, json: &JsonValue<'_>) -> Option<bool> {
+        match json {
+            JsonValue::Str(text) => Some(self.strs.contains(text.as_ref())),
+            JsonValue::Int(number) => Some(self.ints.contains(number)),
+            _ => None,
+        }
     }
 
     /// [`UnionPlan::decide`] for a Python object, which a reader holding one

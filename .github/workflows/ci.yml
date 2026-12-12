@@ -992,6 +992,7 @@ jobs:
               --binding-open --binding-json --binding-pattern \
               --binding-recursive --binding-memo \
               --binding-json-reject --binding-json-union --binding-json-tagged \
+              --binding-json-literal \
               --binding-json-open --binding-json-bounded --binding-json-deep \
               --binding-deep \
               --binding-refined --binding-refined-float \

@@ -263,6 +263,10 @@ pub enum BindingShape {
     /// holds, compared with each record's literal, which no other JSON shape
     /// holds.
     JsonTagged,
+    /// Two hundred words of a `Literal` of four, parsed from a JSON document:
+    /// a parsed string against a union of literals, which no other JSON shape
+    /// holds.
+    JsonLiteral,
     /// A document of records read through a typed catch-all, `{"id": int, str:
     /// str}`: every key but one is covered by the clause rather than named by a
     /// field, which is the reading an open record takes in place.
@@ -393,6 +397,7 @@ impl BindingShape {
             "json-reject" => BindingShape::JsonReject,
             "json-union" => BindingShape::JsonUnion,
             "json-tagged" => BindingShape::JsonTagged,
+            "json-literal" => BindingShape::JsonLiteral,
             "json-open" => BindingShape::JsonOpen,
             "json-bounded" => BindingShape::JsonBounded,
             "json-deep" => BindingShape::JsonDeep,
@@ -773,6 +778,14 @@ const JSON_TAGGED: &str = json_shape!(
      for i in range(200)]).encode()\n"
 );
 
+/// The words of [`LITERAL`], two hundred of them, against the same list.
+const JSON_LITERAL: &str = json_shape!(
+    "from typing import Literal\n\
+     SPELLING = list[Literal['red', 'green', 'blue', 'cyan']]\n\
+     DOCUMENT = json.dumps([('red', 'green', 'blue', 'cyan')[i % 4] \
+     for i in range(200)]).encode()\n"
+);
+
 /// Records whose every key but `id` is read through the `str` clause.
 const JSON_OPEN: &str = json_shape!(
     "SPELLING = list[{'id': int, str: str}]\n\
@@ -864,6 +877,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::JsonReject => json_walk(py, iters, JSON_REJECT, Expect::NonMember),
         BindingShape::JsonUnion => json_walk(py, iters, JSON_UNION, Expect::Member),
         BindingShape::JsonTagged => json_walk(py, iters, JSON_TAGGED, Expect::Member),
+        BindingShape::JsonLiteral => json_walk(py, iters, JSON_LITERAL, Expect::Member),
         BindingShape::JsonOpen => json_walk(py, iters, JSON_OPEN, Expect::Member),
         BindingShape::JsonBounded => json_walk(py, iters, JSON_BOUNDED, Expect::Member),
         BindingShape::JsonDeep => json_deep_walk(py, iters),

@@ -1051,8 +1051,14 @@ program that builds validators per request, and to no validation call.
   literals (`UnionPlan` in `crates/valgebra-py/src/check/index.rs`). An exact
   `int` or `str` value is one set lookup, so the cost stops growing with the
   number of literals. The integer set is consulted only for an exact `int`
-  (never a `bool`) and the string set only for an exact `str`; any other value
-  -- a `bool`, a `float`, `None`, a subclass instance, a JSON value -- falls
+  (never a `bool`) and the string set only for an exact `str`. A parsed JSON
+  string or machine integer is the exact `str` or `int` `json.loads` would
+  build of it, and the same sets answer it, where the walk compared it with
+  each literal in turn: on the wheel built with the release's profile,
+  `is_valid_json` reads 54% fewer instructions over a thousand parsed words of
+  a `Literal` of four, 66% fewer over a thousand integers of one of six, and
+  18% fewer over two hundred records with a literal field. Any other value -- a
+  `bool`, a `float`, `None`, a subclass instance, another parsed value -- falls
   back to the scan, which remains the single source of truth, and tests hold
   the two to one verdict over the cross-type cases. The table also keeps its
   constants' addresses, so a value that is the constant itself is answered

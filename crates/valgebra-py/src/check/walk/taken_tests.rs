@@ -767,3 +767,80 @@ fn a_pooled_tag_is_found_by_its_address() {
         }
     });
 }
+
+/// A parsed string or machine integer under a union of literals is answered by
+/// the union's table in a deciding walk, once for each element the walk reads,
+/// and its answer is the walk's: in a list it stops at the first the table
+/// refuses. An explaining walk, a parsed value of another kind and a live
+/// object never take it.
+#[test]
+fn a_parsed_word_under_a_union_of_literals_is_answered_by_its_table() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = ["red", "blue"]
+            .iter()
+            .map(|text| pyo3::types::PyString::new(py, text).into_any().unbind())
+            .chain([7i64.into_pyobject(py).expect("an int").into_any().unbind()])
+            .collect();
+        let union = Schema::Union(
+            (0..pool.len())
+                .map(|at| Schema::Literal(ConstIx::new(at)))
+                .collect::<Vec<_>>()
+                .into(),
+        );
+        let words = Schema::list(SeqShape::homogeneous(union.clone()));
+        let walk = |schema: &Schema, source: &str, mode| {
+            let json = JsonValue::parse(source.as_bytes(), false).expect("the JSON parses");
+            let index = build_index(py, schema, &[], &pool);
+            let state = WalkState::new();
+            let ctx = Ctx {
+                pool: &pool,
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode,
+            };
+            counted(Reading::ParsedLiteral, || {
+                member(
+                    schema,
+                    &Value::Json(py, &json),
+                    &mut Frame::new(&mut Vec::new(), &mut Vec::new(), ctx),
+                )
+            })
+        };
+        for (schema, source, admitted, answered) in [
+            (&words, r#"["red", "blue", 7, "red"]"#, true, 4),
+            (&words, r#"["red", "green", "blue"]"#, false, 2),
+            (&words, r#"["red", 8]"#, false, 2),
+            (&words, r#"["red", 7.0]"#, false, 1),
+            (&words, r#"["red", null, true]"#, false, 1),
+            (&union, r#""blue""#, true, 1),
+            (&union, r#"{"red": 7}"#, false, 0),
+        ] {
+            assert_eq!(
+                walk(schema, source, WalkMode::Fast),
+                (admitted, answered),
+                "{source}"
+            );
+            assert_eq!(
+                walk(schema, source, WalkMode::Explain),
+                (admitted, 0),
+                "{source} explained"
+            );
+        }
+        let index = build_index(py, &words, &[], &pool);
+        let value = evaluated(py, None, "['red', 'blue', 7]");
+        for mode in [WalkMode::Fast, WalkMode::Explain] {
+            assert_eq!(
+                taken(
+                    Reading::ParsedLiteral,
+                    (&words, &[], &pool),
+                    &index,
+                    &value,
+                    mode
+                ),
+                (true, 0),
+                "a live list in {mode:?}"
+            );
+        }
+    });
+}

@@ -384,10 +384,14 @@ decided; one that refuses it keeps its refusal in that record's place, and the
 scan decides and reports the rest, so every report is the scan's. The literal plan's
 deciding walk takes its answer either way; the explaining walk takes only its
 *yes*, for the elements of a list of the union (`literal_list_matches`), and
-walks every other element. A non-literal union, another value type and a JSON
-value all fall through to the linear scan, which stays the one source of truth
-for behavior. A **report** does depend on one: a record the index holds a plan
-for is read by its keys, and one it holds none for by its entries, which
+walks every other element. A parsed JSON string, or integer that fits a
+machine word, is the exact `str` or `int` `json.loads` builds of it, so the
+deciding walk asks the literal plan's sets of it as of that object
+(`UnionPlan::decide_parsed`), and the explaining walk scans it. A non-literal
+union, another value type, any other parsed value and a parsed object under a
+tagged union all fall through to the linear scan, which stays the one source of
+truth for behavior. A **report** does depend on one: a record the index holds a
+plan for is read by its keys, and one it holds none for by its entries, which
 decides how far a deciding pass gets and so which branch of a union of records
 is explained ([the error model page](../guides/error-model.md)). So the traversal that
 builds the index descends into every node a record can sit under.

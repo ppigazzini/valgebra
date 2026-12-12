@@ -45,6 +45,9 @@ pub(super) enum Reading {
     /// A tagged union's tag found by its address among the plan's pooled
     /// constants, rather than by its text.
     PooledTag,
+    /// A parsed string or machine integer answered by a union of literals'
+    /// table, rather than built and compared with each literal.
+    ParsedLiteral,
 }
 
 thread_local! {

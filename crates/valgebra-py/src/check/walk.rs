@@ -35,6 +35,7 @@ use std::cmp::Reverse;
 use std::mem::ManuallyDrop;
 use std::ops::ControlFlow;
 
+use jiter::JsonValue;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -964,6 +965,26 @@ fn walk_declined(code: &str) -> bool {
     .any(|declined| declined.as_str() == code)
 }
 
+/// [`check_union`]'s table answer for a parsed value
+/// ([`UnionPlan::decide_parsed`](crate::check::index::UnionPlan::decide_parsed)),
+/// at a level the union's branches could open, or `None` for the scan.
+#[inline(never)]
+fn parsed_union_decides(members: &[Schema], json: &JsonValue<'_>, ctx: Ctx<'_>) -> Option<bool> {
+    if !ctx.room_to_descend() {
+        return None;
+    }
+    let decided = ctx
+        .index
+        .unions
+        .get(&(members.as_ptr() as usize))?
+        .decide_parsed(json);
+    #[cfg(test)]
+    if decided.is_some() {
+        taken::note(taken::Reading::ParsedLiteral);
+    }
+    decided
+}
+
 /// Whether `value` is a member of some branch, the union clause of the
 /// membership predicate [Cas24, Def. 3], read branch by branch until one
 /// admits.
@@ -978,19 +999,30 @@ fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, 
         return union_by_mode(members, value, frame);
     }
     // Fast path for an all-literal union: an exact int or str value is decided by
-    // a single set lookup. Only the membership decision uses it; the explain walk
-    // above, and every value type the plan does not cover, fall through to the
-    // linear scan, which stays the one source of truth for behavior. A plan is
-    // built only for a union whose every member is a literal, so a union whose
-    // first member is not one has none, and is not looked up. It answers for the
-    // branch walks, so it needs the level a branch would open: at the walk's
-    // bound the scan below reports the bound, as the explaining walk does.
-    if matches!(members.first(), Some(Schema::Literal(_)))
-        && ctx.room_to_descend()
-        && let Some(plan) = ctx.index.unions.get(&(members.as_ptr() as usize))
-        && let Some(decided) = plan.decide(value)
-    {
-        return decided;
+    // a single set lookup, and so is a parsed string or machine integer. Only the
+    // membership decision uses it; the explain walk above, and every value type
+    // the plan does not cover, fall through to the linear scan, which stays the
+    // one source of truth for behavior. A plan is built only for a union whose
+    // every member is a literal, so a union whose first member is not one has
+    // none, and is not looked up. It answers for the branch walks, so it needs
+    // the level a branch would open: at the walk's bound the scan below reports
+    // the bound, as the explaining walk does. A parsed value's lookup is a call
+    // of its own: made where an object's is, it is a call the table's pointer
+    // lives across, and a list of Python records with a literal field reads
+    // three instructions a record more where the walk keeps it on the stack.
+    if matches!(members.first(), Some(Schema::Literal(_))) {
+        if let Value::Py(object) = value {
+            if ctx.room_to_descend()
+                && let Some(plan) = ctx.index.unions.get(&(members.as_ptr() as usize))
+                && let Some(decided) = plan.decide_object(object)
+            {
+                return decided;
+            }
+        } else if let Value::Json(_, json) = value
+            && let Some(decided) = parsed_union_decides(members, json, ctx)
+        {
+            return decided;
+        }
     }
     // A union of records one key tags is read at that key, and the one record
     // it names is walked ([`TaggedPlan`]): one lookup where the scan makes one

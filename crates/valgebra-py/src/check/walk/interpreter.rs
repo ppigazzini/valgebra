@@ -9154,6 +9154,57 @@ fn both_walks_stop_at_one_depth_under_a_union_of_literals() {
     });
 }
 
+/// At the walk's depth bound the deciding and the explaining walk give one
+/// answer for a parsed word, too: the table answers it only where the level a
+/// branch takes is free, and at the bound the scan refuses it.
+#[test]
+fn both_walks_stop_at_one_depth_for_a_parsed_word() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = vec![
+            PyString::new(py, "a").into_any().unbind(),
+            PyString::new(py, "b").into_any().unbind(),
+        ];
+        let literals = Schema::Union(
+            vec![
+                Schema::Literal(ConstIx::new(0)),
+                Schema::Literal(ConstIx::new(1)),
+            ]
+            .into(),
+        );
+        let index = build_index(py, &literals, &[], &pool);
+        let word = JsonValue::Str("a".into());
+        let walked = |depth, mode| {
+            let state = WalkState::new();
+            state.depth.set(depth);
+            let ctx = Ctx {
+                pool: &pool,
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode,
+            };
+            let mut out = Vec::new();
+            let ok = member(
+                &literals,
+                &Value::Json(py, &word),
+                &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+            );
+            (ok, out.iter().map(|v| v.code).collect::<Vec<_>>())
+        };
+        for depth in MAX_WALK_DEPTH - 2..=MAX_WALK_DEPTH {
+            let (fast, _) = walked(depth, WalkMode::Fast);
+            let (explained, codes) = walked(depth, WalkMode::Explain);
+            assert_eq!(fast, explained, "the two walks disagree at {depth}");
+            assert_eq!(codes.is_empty(), fast, "at {depth}");
+        }
+        assert!(walked(MAX_WALK_DEPTH - 2, WalkMode::Fast).0);
+        assert_eq!(
+            walked(MAX_WALK_DEPTH, WalkMode::Explain),
+            (false, vec!["recursion_limit"])
+        );
+    });
+}
+
 /// Each violation's code beside where it sits, for comparing a report.
 fn codes_at(violations: &[Violation]) -> Vec<(&'static str, String)> {
     violations

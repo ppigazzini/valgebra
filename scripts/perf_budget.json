@@ -159,5 +159,7 @@
   "binding_mapping_text_workload_irefs": 92684975,
   "_binding_json_tagged_comment": "Two hundred values of a union of three `TypedDict`s each pinning `kind` to its own literal, parsed from a JSON document and walked, per iteration: the walk decides each record's branch by comparing the parsed tag with each literal where it lies (`parsed_literal_matches`).",
   "binding_json_tagged_workload_checksum": 34012461,
-  "binding_json_tagged_workload_irefs": 237259410
+  "binding_json_tagged_workload_irefs": 237259410,
+  "binding_json_literal_workload_checksum": 12003201,
+  "binding_json_literal_workload_irefs": 34582242
 }

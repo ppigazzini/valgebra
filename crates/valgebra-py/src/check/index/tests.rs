@@ -196,6 +196,75 @@ mod interpreter {
         });
     }
 
+    /// The table answers a parsed JSON string and machine integer as the scan
+    /// answers the object `json.loads` builds of it, against literals of every
+    /// kind the table buckets and every kind it leaves out: a `str` subclass,
+    /// the members of a `StrEnum` and an `IntEnum`, a `str` holding a lone
+    /// surrogate, a big integer, a boolean, `None` and a float. Every parsed
+    /// string and integer is answered, and every other parsed value is left to
+    /// the scan; the table's answer for a live object answers none of them.
+    #[test]
+    fn union_plan_decides_a_parsed_value_as_the_scan_does() {
+        use pyo3::types::{PyList, PyModule};
+        Python::attach(|py| {
+            let module = PyModule::from_code(
+                py,
+                c"import enum\n\
+                  class Text(str):\n\
+                  \x20   pass\n\
+                  class Color(enum.StrEnum):\n\
+                  \x20   RED = 'red'\n\
+                  class Level(enum.IntEnum):\n\
+                  \x20   THREE = 3\n\
+                  POOL = ['ok', '', '\\u00e9', Text('zz'), Color.RED, '\\ud800', 1, 7,\n\
+                  \x20   Level.THREE, 2**70, True, None, 1.5]\n",
+                c"pool.py",
+                c"pool",
+            )
+            .expect("the module compiles");
+            let pool: Vec<Py<PyAny>> = module
+                .getattr("POOL")
+                .expect("the pool is defined")
+                .cast_into::<PyList>()
+                .expect("a list")
+                .iter()
+                .map(Bound::unbind)
+                .collect();
+            let members: Vec<Schema> = (0..pool.len())
+                .map(|i| Schema::Literal(ConstIx::new(i)))
+                .collect();
+            let plan = literal_union_plan(py, &members, &pool).expect("every member is a literal");
+            let parsed = JsonValue::parse(
+                r#"["ok", "", "\u00e9", "zz", "red", "no", 1, 7, 3, 42, -1,
+                    1180591620717411303424, true, false, null, 1.5, [], {}]"#
+                    .as_bytes(),
+                false,
+            )
+            .expect("the JSON parses");
+            let JsonValue::Array(parsed) = parsed else {
+                panic!("an array")
+            };
+            let (mut committed, mut admitted) = (0, 0);
+            for json in parsed.iter() {
+                let built = Value::Json(py, json).to_python().expect("the value builds");
+                let scan = pool
+                    .iter()
+                    .any(|lit| literal_matches(&built, lit.bind(py)).unwrap_or(false));
+                assert_eq!(plan.decide(&Value::Json(py, json)), None, "{json:?}");
+                let decided = plan.decide_parsed(json);
+                let answerable = matches!(json, JsonValue::Str(_) | JsonValue::Int(_));
+                assert_eq!(decided.is_some(), answerable, "{json:?}");
+                if let Some(decided) = decided {
+                    assert_eq!(decided, scan, "{json:?}");
+                    committed += 1;
+                    admitted += usize::from(decided);
+                }
+            }
+            assert_eq!(committed, 11, "every parsed string and machine integer");
+            assert_eq!(admitted, 5, "\"ok\", \"\", \"\u{e9}\", 1 and 7");
+        });
+    }
+
     /// A record pinning `kind` to `tag`, beside an optional `v`.
     fn kind_record(tag: Schema) -> Schema {
         use valgebra_core::Field;

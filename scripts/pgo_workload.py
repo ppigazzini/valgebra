@@ -120,6 +120,9 @@ UNTRAINED: dict[str, str] = {
         "it read no faster, and took the list nested twenty-five deep from 5% "
         "faster than untrained to 3%."
     ),
+    "binding-json-literal": (
+        "Two hundred words of a `Literal` of four, parsed from JSON. " + _JSON_UNTRAINED
+    ),
     "binding-json-tagged": (
         "Two hundred values of a union of three records a literal tags, "
         "parsed from JSON. " + _JSON_UNTRAINED
