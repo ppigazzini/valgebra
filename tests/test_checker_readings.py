@@ -275,13 +275,20 @@ def _ty() -> dict[str, str]:
     return _join(revealed, diagnostics)
 
 
+#: mypy's arguments before the fixtures. No cache: under xdist every worker
+#: that draws a row of this ledger runs mypy, and mypy takes no lock on its
+#: cache, so two runs filling one cold cache read each other's half-written
+#: files and one of them reveals nothing. Eight runs at a time over one cache
+#: printed nothing in 10 of 48; without one, none did, and a run takes under a
+#: second.
+MYPY = ("-m", "mypy", "--strict", "--cache-dir", os.devnull)
+
+
 def _mypy() -> dict[str, str]:
     out = _run(
         [
             sys.executable,
-            "-m",
-            "mypy",
-            "--strict",
+            *MYPY,
             "--python-version",
             FLOOR,
             *map(str, _fixtures()),
@@ -339,6 +346,20 @@ def _pyright() -> dict[str, str]:
 def readings() -> dict[str, dict[str, str]]:
     """Give every checker's reading of every fixture, from one run each."""
     return {"ty": _ty(), "mypy": _mypy(), "pyright": _pyright()}
+
+
+def test_mypy_shares_no_cache_with_another_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each mypy run reads and writes no cache, so concurrent runs cannot meet."""
+    ran: list[list[str]] = []
+
+    def run(argv: list[str], **_env: str) -> str:
+        ran.append(argv)
+        return ""
+
+    monkeypatch.setattr(sys.modules[__name__], "_run", run)
+    _mypy()
+    (argv,) = ran
+    assert argv[argv.index("--cache-dir") + 1] == os.devnull, argv
 
 
 def test_the_fixtures_and_the_rows_are_the_same_set() -> None:

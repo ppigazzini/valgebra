@@ -2895,6 +2895,19 @@ PLANTS = (
         trips=("test_a_checker_read_every_fixture",),
     ),
     Plant(
+        # mypy back on the shared cache, where two runs under xdist filling one
+        # cold cache read each other's half-written files.
+        "tests/test_checker_readings.py",
+        ("tests/test_checker_readings.py",),
+        lambda tree: _edit(
+            tree,
+            "tests/test_checker_readings.py",
+            'MYPY = ("-m", "mypy", "--strict", "--cache-dir", os.devnull)',
+            'MYPY = ("-m", "mypy", "--strict")',
+        ),
+        trips=("test_mypy_shares_no_cache_with_another_run",),
+    ),
+    Plant(
         # A kind added to the partition, and no base for it here.
         "tests/test_constraint_matrix.py",
         ("crates/valgebra-core/src/kind.rs",),
