@@ -222,7 +222,10 @@ their own settles -- a union of literals, one class, a union of scalars, a tuple
 of scalars, a named tuple of them -- sit beside the general scan, and untrained,
 the readers for literals and classes move the PGO wheel's walk of a nested list
 by 6% in instructions. The workload reads a list of each kind, which takes that
-to 3%.
+to 3%. It explains a list of literals too: `validate` reads one in a loop of its
+own, which untrained calls the union's table out of line, and a thousand words
+that belong cost 29% fewer instructions trained, and 23% fewer where the last
+does not belong.
 
 And for a door the workload never calls. `x in v` reaches the check through a
 slot of its own, into which the build inlines a copy of it; untrained, that copy

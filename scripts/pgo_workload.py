@@ -91,6 +91,8 @@ TRAINED: dict[str, tuple[str, ...]] = {
     "binding-mapping": ("_mappings",),
     "binding-record-list": ("_containers",),
     "binding-nullable": ("_lists_with_readers",),
+    "binding-literal": ("_lists_with_readers",),
+    "binding-literal-explain": ("_lists_with_readers",),
     "json_document": ("_json_documents",),
     "binding-json": ("_json_documents",),
     "binding-json-reject": ("_json_documents",),
@@ -278,6 +280,10 @@ def _lists_with_readers() -> None:
     # out.
     statuses = Validator(list[Literal["new", "open", "done"]])
     _run(statuses.is_valid, [["new", "open", "done"] * 8, ["new", "gone"]], 2000)
+    # Explained, a list of literals is read by a loop of the explaining walk's
+    # own, which untrained calls the union's table out of line: a thousand
+    # words that belong cost `validate` 41% more instructions on 3.15.
+    _explain(statuses.validate, [["new", "open", "done"] * 8], 500)
     days = Validator(list[dt.date])
     _run(days.is_valid, [[dt.date(2020, 1, 1)] * 24, [1]], 2000)
     optional = Validator(list[int | None])

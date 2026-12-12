@@ -307,6 +307,15 @@ pub enum BindingShape {
     /// value, so without this one what `validate` spends on it is measured by
     /// nothing.
     TaggedExplain,
+    /// Sixty-four words against a list of a `Literal` of four, each word the
+    /// constant its literal holds, in the walk `is_valid` takes: a list of a
+    /// union of literals, which a reader of its own reads by the union's table.
+    /// No other shape reads a literal.
+    Literal,
+    /// The values and schema of [`Literal`](BindingShape::Literal) in the
+    /// explaining walk `validate` takes: a list of literals that belongs, read
+    /// by the table as the walk that decides reads it.
+    LiteralExplain,
     /// A `dict[str, int]` of sixty-four entries: a mapping, read entry by entry
     /// through its clause. Every record shape names its keys and asks the dict
     /// for each; a mapping declares none, so each entry is iterated and asked
@@ -387,6 +396,8 @@ impl BindingShape {
             "refined-explain" => BindingShape::RefinedExplain,
             "text-meet-explain" => BindingShape::TextMeetExplain,
             "tagged" => BindingShape::Tagged,
+            "literal" => BindingShape::Literal,
+            "literal-explain" => BindingShape::LiteralExplain,
             "tagged-explain" => BindingShape::TaggedExplain,
             "record-list" => BindingShape::RecordList,
             "nullable" => BindingShape::Nullable,
@@ -821,25 +832,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
             }
             checksum
         }
-        BindingShape::Build => {
-            let spelling = wide_spelling(py);
-            settle_the_heap(py);
-            let mut checksum: u64 = 0;
-            for _ in 0..iters {
-                let mut literals = Pool::default();
-                let mut definitions = Vec::new();
-                let schema = build_root(
-                    std::hint::black_box(&spelling).as_any(),
-                    &mut literals,
-                    &mut definitions,
-                )
-                .expect("fifty fields typed `int` always build");
-                let validator = Validator::checked(schema, literals.into_items(), definitions)
-                    .expect("a fifty-field record is within every limit");
-                checksum = checksum.wrapping_add(validator.schema.node_count() as u64);
-            }
-            checksum
-        }
+        BindingShape::Build => wide_build(py, iters),
         BindingShape::Recursive => recursive_walk(py, iters),
         BindingShape::Memo => memo_walk(py, iters),
         BindingShape::Compose => compose_walk(py, iters),
@@ -856,6 +849,8 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::RefinedExplain => spelled_explain(py, iters, REFINED),
         BindingShape::TextMeetExplain => text_meet_explain(py, iters),
         BindingShape::Tagged => spelled_walk(py, iters, TAGGED),
+        BindingShape::Literal => spelled_walk(py, iters, LITERAL),
+        BindingShape::LiteralExplain => spelled_explain(py, iters, LITERAL),
         BindingShape::TaggedExplain => spelled_explain(py, iters, TAGGED),
         BindingShape::Mapping => spelled_walk(py, iters, MAPPING),
         BindingShape::MappingLists => spelled_walk(py, iters, MAPPING_LISTS),
@@ -892,6 +887,27 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
             checksum
         }
     }
+}
+
+/// [`BindingShape::Build`]: the fifty-field record built from its spelling.
+fn wide_build(py: Python<'_>, iters: usize) -> u64 {
+    let spelling = wide_spelling(py);
+    settle_the_heap(py);
+    let mut checksum: u64 = 0;
+    for _ in 0..iters {
+        let mut literals = Pool::default();
+        let mut definitions = Vec::new();
+        let schema = build_root(
+            std::hint::black_box(&spelling).as_any(),
+            &mut literals,
+            &mut definitions,
+        )
+        .expect("fifty fields typed `int` always build");
+        let validator = Validator::checked(schema, literals.into_items(), definitions)
+            .expect("a fifty-field record is within every limit");
+        checksum = checksum.wrapping_add(validator.schema.node_count() as u64);
+    }
+    checksum
 }
 
 /// The walk over an instance of the fifty-field dataclass, one validator call
@@ -1126,6 +1142,11 @@ const TAGGED: &str = "from typing import Literal, TypedDict\n\
      SPELLING = list[Cat | Dog | Bird]\n\
      VALUE = [[{'kind': 'cat', 'lives': i}, {'kind': 'dog', 'bark': 'woof'}, \
      {'kind': 'bird', 'wings': 2}][i % 3] for i in range(64)]\n";
+
+/// Sixty-four words of a `Literal` of four, in turn.
+const LITERAL: &str = "from typing import Literal\n\
+     SPELLING = list[Literal['red', 'green', 'blue', 'cyan']]\n\
+     VALUE = [('red', 'green', 'blue', 'cyan')[i % 4] for i in range(64)]\n";
 
 /// Sixty-four integers and `None`, alternating.
 const NULLABLE: &str = "SPELLING = list[int | None]\n\
