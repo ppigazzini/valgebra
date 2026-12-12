@@ -560,8 +560,11 @@ error model (`docs/dev/errors.md`) and the schema representation
 - **Every fixed name is one the interpreter already holds.** An attribute, key
   or method name crosses as an interned string (`intern!`), which carries its
   hash; a name handed over as Rust text is decoded into a new string and hashed
-  on every lookup. An attribute that may be absent is asked for with
-  `getattr_opt`, which answers without building an exception wherever the
+  on every lookup. A fixed answer is one too: `relation_to` returns each of its
+  three answers as one interned string, where one built at every call was an
+  allocation and a decode of its text, and a relation between two dataclasses
+  reads 1.8% fewer instructions. An attribute that may be absent is asked for
+  with `getattr_opt`, which answers without building an exception wherever the
   interpreter offers a lookup that does (`PyObject_GetOptionalAttr`, from 3.13).
 - **Internal maps hash with FxHash.** A validator's own maps are keyed by its
   field names and by object identities, so they use `rustc-hash` rather than

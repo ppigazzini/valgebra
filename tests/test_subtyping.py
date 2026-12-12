@@ -11,6 +11,7 @@ asserted.
 """
 
 import math
+import sys
 from typing import Annotated, Literal, TypedDict
 
 import annotated_types as at
@@ -223,6 +224,25 @@ def test_two_schemas_each_below_the_other_are_equivalent() -> None:
         assert right.relation_to(left) == "subset"
         assert left.is_equivalent(right)
         assert right.is_equivalent(left)
+
+
+def test_each_answer_of_a_relation_is_one_interned_str() -> None:
+    """`relation_to` returns each of its three answers as one interned `str`.
+
+    An answer is read by `==`, and reads the same whichever `str` carries it;
+    returned as the interned object it costs a reference count rather than a
+    `str` built and decoded at every call.
+    """
+    pairs = {
+        "subset": (Validator(bool), int),
+        "not_subset": (Validator(int), bool),
+        "undecided": (Validator(int), Annotated[int, at.Predicate(lambda x: x > 0)]),
+    }
+    for expected, (left, right) in pairs.items():
+        answer = left.relation_to(right)
+        assert answer == expected
+        assert answer is sys.intern(expected), expected
+        assert left.relation_to(right) is answer, expected
 
 
 @given(a=specs, b=specs, vals=value_lists)

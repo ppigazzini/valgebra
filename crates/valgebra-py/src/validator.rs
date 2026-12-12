@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock};
 
 use jiter::JsonValue;
 use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::{OnceLockExt, PyOnceLock};
 use pyo3::types::{PyBool, PyString};
@@ -949,14 +950,16 @@ impl Validator {
         other: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyString>> {
         refused_memory_is_memory_error(|| {
+            // Each answer is one interned `str`, made on its first return and
+            // inside the catch rather than by the return's conversion, which runs
+            // past it. A `str` made at every call was an allocation and a decode
+            // of the text, whose cost turned on where the linker put the text.
             let answer = match self.relation_with(py, other)? {
-                Relation::Holds => "subset",
-                Relation::Fails => "not_subset",
-                Relation::Unknown => "undecided",
+                Relation::Holds => intern!(py, "subset"),
+                Relation::Fails => intern!(py, "not_subset"),
+                Relation::Unknown => intern!(py, "undecided"),
             };
-            // Made here rather than by the return's conversion, which runs past the
-            // catch.
-            Ok(PyString::new(py, answer))
+            Ok(answer.clone())
         })
     }
 
