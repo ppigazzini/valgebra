@@ -122,7 +122,9 @@ def build_wheel(tree: str, python: Path, *, lines: bool) -> Path:
     emptied target directory: the layout follows the length of the path a
     build reads its sources from, and a profile is a file the compiler flags
     name by path, so a reused directory would read one build's profile as
-    current to the next.
+    current to the next. Since no build reads it again, the target directory
+    is removed once the build ends and only the wheel is kept: left in place, a
+    hundred and nineteen builds held 75 GB.
     """
     if shutil.which("maturin") is None:
         _cannot_run("maturin is not on PATH, so no profiled wheel can be built")
@@ -163,21 +165,24 @@ def build_wheel(tree: str, python: Path, *, lines: bool) -> Path:
     }
     if lines:
         env["CARGO_PROFILE_RELEASE_DEBUG"] = "line-tables-only"
-    built = subprocess.run(
-        [
-            "maturin",
-            "build",
-            "--release",
-            "--pgo",
-            "-i",
-            str(python),
-            "--out",
-            str(out),
-        ],
-        cwd=source,
-        env=env,
-        check=False,
-    )
+    try:
+        built = subprocess.run(
+            [
+                "maturin",
+                "build",
+                "--release",
+                "--pgo",
+                "-i",
+                str(python),
+                "--out",
+                str(out),
+            ],
+            cwd=source,
+            env=env,
+            check=False,
+        )
+    finally:
+        shutil.rmtree(target, ignore_errors=True)
     wheels = sorted(out.glob("*.whl"))
     if built.returncode != 0 or len(wheels) != 1:
         _cannot_run(f"the profiled build of {tree[:12]} for {python} left no wheel")

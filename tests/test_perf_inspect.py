@@ -173,3 +173,42 @@ def test_the_performance_page_shows_each_reading() -> None:
     page = (ROOT / "docs" / "guides" / "performance.md").read_text(encoding="utf-8")
     for step in ("env", "count", "cycles", "symbols"):
         assert f"scripts/perf_inspect.py {step} " in page, step
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_a_profiled_build_keeps_its_wheel_and_not_its_target(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, status: int
+) -> None:
+    # A target directory is emptied before every build, so none is read twice:
+    # whether the build gives a wheel or fails, its target is gone after it, and
+    # a wheel it gave is kept.
+    targets: list[Any] = []
+
+    def run(command: Sequence[str], **kwargs: Any) -> Any:
+        if command[1] == "-c":
+            return inspect.subprocess.CompletedProcess(command, 0, "cpython-315\n", "")
+        target = inspect.Path(kwargs["env"]["CARGO_TARGET_DIR"])
+        (target / "release").mkdir(parents=True)
+        (target / "release" / "libvalgebra.so").write_bytes(b"x" * 64)
+        targets.append(target)
+        if status == 0:
+            out = inspect.Path(command[command.index("--out") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "valgebra-0-cp315-linux_x86_64.whl").write_bytes(b"wheel")
+        return inspect.subprocess.CompletedProcess(command, status, "", "")
+
+    monkeypatch.setattr(inspect, "WORK", tmp_path)
+    monkeypatch.setattr(inspect.shutil, "which", lambda tool: f"/usr/bin/{tool}")
+    monkeypatch.setattr(inspect.perf_gate, "unpack", lambda _tree, _where: None)
+    monkeypatch.setattr(inspect.page_figures, "build_environment", dict)
+    monkeypatch.setattr(inspect.subprocess, "run", run)
+    tree = "0123456789abcdef"
+    python = tmp_path / "python"
+    if status == 0:
+        wheel = inspect.build_wheel(tree, python, lines=False)
+        assert wheel.read_bytes() == b"wheel"
+    else:
+        with pytest.raises(SystemExit):
+            inspect.build_wheel(tree, python, lines=False)
+    assert len(targets) == 1
+    assert not targets[0].exists()

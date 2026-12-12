@@ -1746,7 +1746,8 @@ uv run --no-sync python scripts/perf_inspect.py symbols last head --shape deep -
 library and one valgebra; `--build` builds the checkout, or the revision it
 names, with the training's hash seed fixed, from a directory whose path is one
 length whatever the tree, so two builds differ in their sources and nothing
-else. Every reading is against the first environment named. `count` exits 1
+else. A build's target directory is emptied before it and removed after it,
+since no build reads another's, and only the wheel is kept. Every reading is against the first environment named. `count` exits 1
 where `--tolerance` is given and a shape rose past it; every reading exits 2
 where it cannot be taken. It needs valgrind, `uv` for `--release`, and for
 `--build` the `llvm-tools` component the PGO build needs.
