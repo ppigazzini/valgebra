@@ -135,6 +135,12 @@ impl UnionPlan {
     /// and is scanned linearly, matching `literal_matches` exactly.
     pub(crate) fn decide(&self, value: &Value<'_, '_>) -> Option<bool> {
         let Value::Py(v) = value else { return None };
+        self.decide_object(v)
+    }
+
+    /// [`UnionPlan::decide`] for a Python object, which a reader holding one
+    /// asks without making a [`Value`] of it.
+    pub(crate) fn decide_object(&self, v: &Bound<'_, PyAny>) -> Option<bool> {
         if v.is_exact_instance_of::<PyInt>() {
             if self.pooled.contains(&(v.as_ptr() as usize)) {
                 return Some(true);

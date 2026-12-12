@@ -1952,10 +1952,9 @@ pub(super) fn literal_list_matches(
     }
     let mut ok = true;
     let scan = scan_list(list, |_, item| {
-        let item = Value::Py(item);
-        let held = match plan.decide(&item) {
+        let held = match plan.decide_object(item) {
             Some(answer) => answer,
-            None => member(union, &item, frame),
+            None => member(union, &Value::Py(item), frame),
         };
         if child_stops(held, &mut ok, frame) {
             ControlFlow::Break(())

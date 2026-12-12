@@ -402,7 +402,11 @@ literal answers its own constant without the type reads and the comparison
 (`is_the_constant`): a thousand-element `list[Literal["a", "b", "c", "d"]]`
 costs 37% fewer instructions. A float is not among the types -- the same `nan`
 is not equal to itself -- and neither is a class with an `__eq__` of its own,
-whose answer is its own and whose running is a call.
+whose answer is its own and whose running is a call. The deciding walk's
+reader of a list of the union asks the plan of each element's object
+(`UnionPlan::decide_object`) and makes a `Value` of it only for an element the
+plan leaves to the walk: made for each, it was three stores an element and one
+more register the loop held.
 
 ## Where the walk lives
 
