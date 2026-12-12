@@ -1057,7 +1057,11 @@ program that builds validators per request, and to no validation call.
   each literal in turn: on the wheel built with the release's profile,
   `is_valid_json` reads 54% fewer instructions over a thousand parsed words of
   a `Literal` of four, 66% fewer over a thousand integers of one of six, and
-  18% fewer over two hundred records with a literal field. Any other value -- a
+  18% fewer over two hundred records with a literal field. A document's array
+  of such a union finds the table once for the array and asks it of each item,
+  where the general loop walked each item to the union (`literal_array_matches`):
+  on the same build a thousand parsed words read a further 27.6% fewer
+  instructions, and a thousand integers 31.6%. Any other value -- a
   `bool`, a `float`, `None`, a subclass instance, another parsed value -- falls
   back to the scan, which remains the single source of truth, and tests hold
   the two to one verdict over the cross-type cases. The table also keeps its

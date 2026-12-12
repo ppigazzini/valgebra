@@ -35,7 +35,7 @@ use super::{
     is_exactly_a, is_fatal, member, mutated, reads_its_elements, record_fatal, record_if_fatal,
     scalar_admits, scalar_of, stop,
 };
-use crate::check::ctx::{Ctx, MAX_WALK_DEPTH};
+use crate::check::ctx::{Ctx, MAX_WALK_DEPTH, WalkMode};
 use crate::check::index::{Exact, LeafPlan, Regex, Tagged};
 use crate::check::violation::{summarize_value, type_fail};
 use crate::codes::{
@@ -318,9 +318,10 @@ fn tree_leaf_array_read(
 
 /// Membership for a parsed array whose every element is a union of scalar
 /// kinds, a test a branch, where the levels their tests need are free, and
-/// `None` elsewhere or for an element that is not such a union. Out of line,
-/// and taking the element's schema, for the reason [`record_array_matches`]
-/// is.
+/// `None` elsewhere or for an element that is not such a union. A union of
+/// literals is [`literal_array_matches`] and one of tagged records
+/// [`tagged_array_matches`]. Out of line, and taking the element's schema, for
+/// the reason [`record_array_matches`] is.
 #[inline(never)]
 fn union_array_matches(
     element: &Schema,
@@ -332,6 +333,9 @@ fn union_array_matches(
         return None;
     };
     let Some(scalars) = homogeneous_scalar_union(&[], members, frame.ctx) else {
+        if matches!(members.first(), Some(Schema::Literal(_))) {
+            return literal_array_matches(element, members, py, items, frame);
+        }
         return tagged_array_matches(members, py, items, frame);
     };
     Some(
@@ -339,6 +343,52 @@ fn union_array_matches(
             .iter()
             .all(|item| scalar_union_admits(scalars, &Value::Json(py, item))),
     )
+}
+
+/// Membership for a parsed array whose every element is a union of literals,
+/// read by the union's table where it has one, the walk is the deciding one and
+/// the union's level and its branch's are free under the array
+/// ([`Ctx::room_for_a_union`]), and `None` elsewhere.
+///
+/// Each string or machine integer is the table's answer
+/// ([`UnionPlan::decide_parsed`](crate::check::index::UnionPlan::decide_parsed)),
+/// as [`literal_list_matches`] reads a list's elements, found once for the
+/// array: the general loop paid a call into [`member`], a level, the union's
+/// dispatch and a lookup of the table around each answer, 170 instructions an
+/// element on the profile-guided build against the 141 its parse costs. An
+/// item the table does not decide is the union's walk. A walk that settles a
+/// complement's inner walk declines, since the union reads its branches by
+/// mode there and asks no table, as [`check_union`] does.
+#[inline(never)]
+fn literal_array_matches(
+    union: &Schema,
+    members: &[Schema],
+    py: Python<'_>,
+    items: &[JsonValue<'_>],
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
+    let ctx = frame.ctx;
+    if ctx.mode != WalkMode::Fast || !ctx.room_for_a_union() {
+        return None;
+    }
+    let plan = ctx.index.unions.get(&(members.as_ptr() as usize))?;
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::ParsedLiteralArray);
+    let mut ok = true;
+    for item in items {
+        let held = match plan.decide_parsed(item) {
+            Some(answer) => {
+                #[cfg(test)]
+                super::taken::note(super::taken::Reading::ParsedLiteral);
+                answer
+            }
+            None => member(union, &Value::Json(py, item), frame),
+        };
+        if child_stops(held, &mut ok, frame) {
+            return Some(false);
+        }
+    }
+    Some(ok)
 }
 
 /// Membership for a parsed array whose every element is a union of records

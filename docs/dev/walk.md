@@ -389,7 +389,10 @@ deciding walk takes its answer either way; the explaining walk takes only its
 walks every other element. A parsed JSON string, or integer that fits a
 machine word, is the exact `str` or `int` `json.loads` builds of it, so the
 deciding walk asks the literal plan's sets of it as of that object
-(`UnionPlan::decide_parsed`), and the explaining walk scans it. A non-literal
+(`UnionPlan::decide_parsed`), and the explaining walk scans it; in a parsed
+array of the union the deciding walk finds the plan once for the array and
+asks it of each item (`literal_array_matches`), where the union's level and
+its branch's are free, and walks an item it does not decide. A non-literal
 union, another value type, any other parsed value and a parsed object under a
 tagged union all fall through to the linear scan, which stays the one source of
 truth for behavior, but for an element of a parsed array of a tagged union:
@@ -740,9 +743,10 @@ most of what they cost, and each asks the test directly:
   A set of a thousand strings costs 10% fewer instructions to accept that way,
   and 28% fewer to `validate` (`--binding-set`).
 - **A parsed array.** A document's array of one scalar kind, or of a union of
-  them, is one test an element, and an array of records is each record's check,
-  inlined, with the level the walk opens for an element held across the array
-  (`json_array_read`, `record_array_matches`). They are out of line behind a
+  them, is one test an element, an array of a union of literals the union's
+  table asked of each item (`literal_array_matches`), and an array of records is
+  each record's check, inlined, with the level the walk opens for an element
+  held across the array (`json_array_read`, `record_array_matches`). They are out of line behind a
   test of the element's tag in `json_array_matches`, which `member` inlines: a
   reading added there laid out its loop over scalars anew, two instructions an
   element of a `list[int]` document, and with the whole function out of line a

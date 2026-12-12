@@ -865,8 +865,10 @@ fn a_pooled_tag_is_found_by_its_address() {
 /// A parsed string or machine integer under a union of literals is answered by
 /// the union's table in a deciding walk, once for each element the walk reads,
 /// and its answer is the walk's: in a list it stops at the first the table
-/// refuses. An explaining walk, a parsed value of another kind and a live
-/// object never take it.
+/// refuses, and a list is read by the table found once for it. An item the
+/// table does not decide is walked. An explaining walk, one settling a
+/// complement, a parsed value of another kind and a live object never take
+/// it.
 #[test]
 fn a_parsed_word_under_a_union_of_literals_is_answered_by_its_table() {
     Python::attach(|py| {
@@ -893,33 +895,39 @@ fn a_parsed_word_under_a_union_of_literals_is_answered_by_its_table() {
                 state: &state,
                 mode,
             };
-            counted(Reading::ParsedLiteral, || {
-                member(
-                    schema,
-                    &Value::Json(py, &json),
-                    &mut Frame::new(&mut Vec::new(), &mut Vec::new(), ctx),
-                )
-            })
+            let (answered, arrays) = counted(Reading::ParsedLiteralArray, || {
+                counted(Reading::ParsedLiteral, || {
+                    member(
+                        schema,
+                        &Value::Json(py, &json),
+                        &mut Frame::new(&mut Vec::new(), &mut Vec::new(), ctx),
+                    )
+                })
+            });
+            (answered, arrays)
         };
-        for (schema, source, admitted, answered) in [
-            (&words, r#"["red", "blue", 7, "red"]"#, true, 4),
-            (&words, r#"["red", "green", "blue"]"#, false, 2),
-            (&words, r#"["red", 8]"#, false, 2),
-            (&words, r#"["red", 7.0]"#, false, 1),
-            (&words, r#"["red", null, true]"#, false, 1),
-            (&union, r#""blue""#, true, 1),
-            (&union, r#"{"red": 7}"#, false, 0),
+        for (schema, source, admitted, answered, arrays) in [
+            (&words, r#"["red", "blue", 7, "red"]"#, true, 4, 1),
+            (&words, r#"["red", "green", "blue"]"#, false, 2, 1),
+            (&words, r#"["red", 8]"#, false, 2, 1),
+            (&words, r#"["red", 7.0]"#, false, 1, 1),
+            (&words, r#"["red", null, true]"#, false, 1, 1),
+            (&words, "[]", true, 0, 1),
+            (&union, r#""blue""#, true, 1, 0),
+            (&union, r#"{"red": 7}"#, false, 0, 0),
         ] {
             assert_eq!(
                 walk(schema, source, WalkMode::Fast),
-                (admitted, answered),
+                ((admitted, answered), arrays),
                 "{source}"
             );
-            assert_eq!(
-                walk(schema, source, WalkMode::Explain),
-                (admitted, 0),
-                "{source} explained"
-            );
+            for mode in [WalkMode::Explain, WalkMode::Settle] {
+                assert_eq!(
+                    walk(schema, source, mode),
+                    ((admitted, 0), 0),
+                    "{source} in {mode:?}"
+                );
+            }
         }
         let index = build_index(py, &words, &[], &pool);
         let value = evaluated(py, None, "['red', 'blue', 7]");

@@ -385,6 +385,37 @@ def test_a_document_of_a_tagged_union_agrees_with_its_object_path(doc: str) -> N
     assert v.is_valid_json(doc) == v.is_valid(json.loads(doc))
 
 
+# Items a parsed array of literals may hold: each literal, one of each kind it
+# does not name, the literals' look-alikes of another type, and an integer past a
+# machine word.
+_LITERAL_ITEMS = (
+    '"a"',
+    '"b"',
+    '"z"',
+    "1",
+    "2",
+    "3",
+    "true",
+    "null",
+    "1.0",
+    "100000000000000000000",
+    '["a"]',
+    '{"a": 1}',
+)
+
+
+@given(items=st.lists(st.sampled_from(_LITERAL_ITEMS), max_size=6))
+def test_a_document_of_literals_agrees_with_its_object_path(items: list[str]) -> None:
+    # A parsed array of a union of literals is read by the union's table, found
+    # once for the array; it must reach the verdict the json.loads of the same
+    # text reaches on the object path, for an item the table answers and one it
+    # leaves to the walk alike.
+    doc = "[" + ", ".join(items) + "]"
+    for spec in (list[Literal["a", "b", 1, 2]], list[Literal["a", 1, True]]):
+        v = Validator(spec)
+        assert v.is_valid_json(doc) == v.is_valid(json.loads(doc)), spec
+
+
 def test_load_returns_the_parsed_value() -> None:
     # load parses, validates, and hands back the parsed object (no second parse).
     v = Validator({"name": str, "age?": int})

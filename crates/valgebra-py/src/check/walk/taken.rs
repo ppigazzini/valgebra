@@ -51,6 +51,9 @@ pub(super) enum Reading {
     /// A parsed string or machine integer answered by a union of literals'
     /// table, rather than built and compared with each literal.
     ParsedLiteral,
+    /// A parsed array of a union of literals read by the union's table, found
+    /// once for the array, rather than each item walked to the union.
+    ParsedLiteralArray,
     /// A tagged union's record found by a parsed object's tag, rather than by
     /// walking the records in turn.
     ParsedTag,
