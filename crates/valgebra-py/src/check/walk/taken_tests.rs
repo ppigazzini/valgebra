@@ -844,3 +844,186 @@ fn a_parsed_word_under_a_union_of_literals_is_answered_by_its_table() {
         }
     });
 }
+
+/// A parsed array of a tagged union reads each object at its tag, in the
+/// deciding walk, and answers as the scan with the plan forgotten answers and
+/// as the walk of the list `json.loads` builds of it does: the last of a
+/// repeated tag names the record, as `json.loads` keeps it; a string or machine
+/// integer naming no record, and a missing tag, are no record's; a tag of
+/// another kind, an integer past a machine word and an item that is no object
+/// are the union's own check. It stops at the first element refused. An
+/// explaining walk and a union outside an array are the scan's, and report
+/// what it reports, the predicate a record reads running as often.
+#[test]
+fn a_parsed_array_of_a_tagged_union_reads_the_record_each_last_tag_names() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "tagged_parsed",
+            "calls = 0\n\
+             def counted(value):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   return True\n",
+        );
+        let (union, pool) = tagged_by_t(py, &module);
+        let calls = || {
+            module
+                .getattr("calls")
+                .and_then(|calls| calls.extract::<usize>())
+                .expect("the count reads")
+        };
+        let loads = py.import("json").expect("the json module");
+        let list = Schema::list(SeqShape::homogeneous(union.clone()));
+        let cases: [(&Schema, &str, bool, usize); 15] = [
+            (&list, r#"[{"a": 1, "t": "a", "x": [1]}]"#, true, 1),
+            (&list, r#"[{"a": 1, "t": "c", "x": ["s"]}]"#, true, 1),
+            (&list, r#"[{"a": 1, "t": "b", "x": "s"}]"#, false, 1),
+            (
+                &list,
+                r#"[{"a": 1, "t": "b", "t": "a", "x": [1]}]"#,
+                true,
+                1,
+            ),
+            (
+                &list,
+                r#"[{"a": 1, "t": "a", "t": "c", "x": [1]}]"#,
+                false,
+                1,
+            ),
+            (&list, r#"[{"a": 1, "t": "d", "x": [1]}]"#, false, 1),
+            (&list, r#"[{"a": 1, "t": 1, "x": [1]}]"#, false, 1),
+            (&list, r#"[{"a": 1, "x": [1]}]"#, false, 1),
+            (&list, r#"[{"a": 1, "t": true, "x": [1]}]"#, false, 0),
+            (
+                &list,
+                r#"[{"a": 1, "t": 100000000000000000000, "x": [1]}]"#,
+                false,
+                0,
+            ),
+            (&list, "[[1]]", false, 0),
+            (
+                &list,
+                r#"[{"a": 1, "t": "b", "x": [2]}, {"a": 1, "t": "c", "x": ["s"]}]"#,
+                true,
+                2,
+            ),
+            (
+                &list,
+                r#"[{"a": 1, "t": "d", "x": [2]}, {"a": 1, "t": "c", "x": ["s"]}]"#,
+                false,
+                1,
+            ),
+            (&list, "[]", true, 0),
+            (&union, r#"{"a": 1, "t": "a", "x": [1]}"#, true, 0),
+        ];
+        for (schema, source, admits, tags) in cases {
+            let parsed = JsonValue::parse(source.as_bytes(), false).expect("the JSON parses");
+            let built = loads
+                .call_method1("loads", (source,))
+                .expect("json.loads reads it");
+            let read = build_index(py, schema, &[], &pool);
+            let mut scanned = build_index(py, schema, &[], &pool);
+            scanned.forget_tags();
+            for mode in [WalkMode::Fast, WalkMode::Explain, WalkMode::ExplainFailFast] {
+                let walked = |index: &ValidatorIndex, value: &Value<'_, '_>| {
+                    walked_counting_tags(schema, value, index, &pool, mode, 0, &calls)
+                };
+                let json = Value::Json(py, &parsed);
+                let (admitted, report, taken, ran) = walked(&read, &json);
+                let (scan_admitted, scan_report, scan_taken, scan_ran) = walked(&scanned, &json);
+                let (object_admitted, ..) = walked(&scanned, &Value::Py(&built));
+                assert_eq!(admitted, admits, "{source} in {mode:?}");
+                assert_eq!(object_admitted, admits, "{source} as json.loads builds it");
+                assert_eq!(
+                    (admitted, &report),
+                    (scan_admitted, &scan_report),
+                    "{source} in {mode:?}"
+                );
+                let read_tags = if mode == WalkMode::Fast { tags } else { 0 };
+                assert_eq!((taken, scan_taken), (read_tags, 0), "{source} in {mode:?}");
+                if mode.explains() {
+                    assert_eq!(ran, scan_ran, "{source} in {mode:?}: the predicate's runs");
+                }
+            }
+        }
+    });
+}
+
+/// At the walk's depth bound a parsed array of a tagged union answers as the
+/// scan does: the array holds the element's level only where it is free, and a
+/// record past the bound is refused as the scan refuses it.
+#[test]
+fn a_parsed_array_of_a_tagged_union_stops_at_the_depth_the_scan_stops_at() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "tagged_parsed_deep",
+            "def counted(value):\n\
+             \x20   return True\n",
+        );
+        let (union, pool) = tagged_by_t(py, &module);
+        let list = Schema::list(SeqShape::homogeneous(union));
+        let parsed =
+            JsonValue::parse(br#"[{"a": 1, "t": "a", "x": [1]}]"#, false).expect("the JSON parses");
+        let json = Value::Json(py, &parsed);
+        let read = build_index(py, &list, &[], &pool);
+        let mut scanned = build_index(py, &list, &[], &pool);
+        scanned.forget_tags();
+        let uncounted = || 0;
+        let mut answers = Vec::new();
+        for depth in MAX_WALK_DEPTH - 6..=MAX_WALK_DEPTH {
+            let walked = |index| {
+                walked_counting_tags(
+                    &list,
+                    &json,
+                    index,
+                    &pool,
+                    WalkMode::Fast,
+                    depth,
+                    &uncounted,
+                )
+            };
+            let (admitted, _, taken, _) = walked(&read);
+            let (scan_admitted, ..) = walked(&scanned);
+            assert_eq!(admitted, scan_admitted, "at {depth}");
+            answers.push((admitted, taken));
+        }
+        assert_eq!(answers.first(), Some(&(true, 1)), "{answers:?}");
+        assert_eq!(answers.last(), Some(&(false, 0)), "{answers:?}");
+        assert!(answers.contains(&(false, 1)), "{answers:?}");
+    });
+}
+
+/// Walk `value` against `schema` in `mode` with `index`, `depth` levels into the
+/// walk: whether it is admitted, the report it leaves, how often a parsed
+/// object's tag was read, and how often the predicate `calls` counts ran.
+fn walked_counting_tags(
+    schema: &Schema,
+    value: &Value<'_, '_>,
+    index: &ValidatorIndex,
+    pool: &[Py<PyAny>],
+    mode: WalkMode,
+    depth: usize,
+    calls: &dyn Fn() -> usize,
+) -> (bool, String, usize, usize) {
+    let state = WalkState::new();
+    state.depth.set(depth);
+    let ctx = Ctx {
+        pool,
+        defs: &[],
+        index,
+        state: &state,
+        mode,
+    };
+    let mut out = Vec::new();
+    let before = calls();
+    let (admitted, taken) = counted(Reading::ParsedTag, || {
+        member(
+            schema,
+            value,
+            &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+        )
+    });
+    (admitted, format!("{out:?}"), taken, calls() - before)
+}

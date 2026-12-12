@@ -396,6 +396,7 @@ mod interpreter {
             // A plan holding an address whose bit it does not hold never finds it.
             let unmasked = TaggedPlan {
                 key: PyString::intern(py, "kind").unbind(),
+                name: "kind".into(),
                 ints: FxHashMap::default(),
                 strs: FxHashMap::default(),
                 pooled: found.into(),

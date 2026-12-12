@@ -8,6 +8,7 @@ use pyo3::types::{PyFloat, PyInt, PyString};
 use regex_automata::util::syntax;
 use regex_automata::{MatchKind, meta};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
@@ -192,6 +193,8 @@ pub(crate) type UnionIndex = FxHashMap<usize, UnionPlan>;
 pub(crate) struct TaggedPlan {
     /// The key every record requires, interned.
     pub(crate) key: Py<PyString>,
+    /// The key's text, which a parsed JSON object's keys are compared with.
+    name: Arc<str>,
     ints: FxHashMap<i64, usize>,
     strs: FxHashMap<Box<str>, usize>,
     /// The address of each pooled `str` constant, with its record, so a tag
@@ -252,6 +255,27 @@ impl TaggedPlan {
             .iter()
             .find(|(at, _)| *at == address)
             .map(|(_, position)| *position)
+    }
+
+    /// [`TaggedPlan::branch`] for a parsed JSON object: the record its value at
+    /// the key names, the last of a repeated key's values as `json.loads` keeps
+    /// it, or `None` where the plan cannot say. A string tag is the exact `str`
+    /// and an integer tag that fits a machine word the exact `int` that
+    /// `json.loads` builds of it, so the tables answer it as they answer that
+    /// object. An object without the key is no record's, since every record
+    /// requires it, and any other tag is the scan's.
+    pub(crate) fn parsed_branch(
+        &self,
+        entries: &[(Cow<'_, str>, JsonValue<'_>)],
+    ) -> Option<Tagged> {
+        let Some((_, tag)) = entries.iter().rev().find(|(key, _)| **key == *self.name) else {
+            return Some(Tagged::Nothing);
+        };
+        match tag {
+            JsonValue::Str(text) => Some(Tagged::of(self.strs.get(text.as_ref()))),
+            JsonValue::Int(number) => Some(Tagged::of(self.ints.get(number))),
+            _ => None,
+        }
     }
 
     /// What `tag` says of the union's members, or `None` where it is no exact
@@ -1583,6 +1607,7 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
             }
             Some(TaggedPlan {
                 key: PyString::intern(py, &candidate.name).unbind(),
+                name: Arc::clone(&candidate.name),
                 ints,
                 strs,
                 pooled_bits: pooled

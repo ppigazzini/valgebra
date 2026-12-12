@@ -1073,6 +1073,16 @@ program that builds validators per request, and to no validation call.
   sixty-four values of a union of three `TypedDict`s costs 14% fewer
   instructions (`--binding-tagged`) and `validate` 13% fewer, and on the
   profile-guided build, over values `json.loads` parsed, 0.26% more.
+- **A document's array of a tagged union is read by the tag, too.** In a
+  parsed array whose element is a tagged union, each object's value at the key
+  -- the last of a repeated key's, as `json.loads` keeps it -- names its record
+  from the same tables, and the record alone is walked, the element's level
+  held across the array (`tagged_array_matches`). On the wheel built with the
+  release's profile, `is_valid_json` over two hundred records of a union of
+  three `TypedDict`s reads 18.5% fewer instructions, and every reading over
+  Python objects reads as before: the test of the value's kind sits in the
+  parsed array's own reader, where a test in the union's check would cost every
+  Python record a tagged union reads five instructions.
 - **The closest branch is searched within a bound.** A failing union reports
   the branch whose first failure lies deepest, and the search re-walks at most
   `CLOSEST_BRANCH_PROBE_LIMIT` branches, so a very wide union bounds the cost of

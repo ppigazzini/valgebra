@@ -31,12 +31,12 @@ use super::scalar::{
 };
 use super::tree::tree_list_read;
 use super::{
-    Base, Frame, Scan, child_stops, class_at, held_iter, homogeneous_scalar, is_exactly_a,
-    is_fatal, member, mutated, reads_its_elements, record_fatal, record_if_fatal, scalar_admits,
-    scalar_of, stop,
+    Base, Frame, Scan, check_union, child_stops, class_at, held_iter, homogeneous_scalar,
+    is_exactly_a, is_fatal, member, mutated, reads_its_elements, record_fatal, record_if_fatal,
+    scalar_admits, scalar_of, stop,
 };
 use crate::check::ctx::{Ctx, MAX_WALK_DEPTH};
-use crate::check::index::{Exact, LeafPlan, Regex};
+use crate::check::index::{Exact, LeafPlan, Regex, Tagged};
 use crate::check::violation::{summarize_value, type_fail};
 use crate::codes::{
     Code, FROZEN_SET_TYPE, LIST_LENGTH, LIST_TYPE, SET_TYPE, TUPLE_LENGTH, TUPLE_TYPE,
@@ -331,12 +331,65 @@ fn union_array_matches(
     let Schema::Union(members) = element else {
         return None;
     };
-    let members = homogeneous_scalar_union(&[], members, frame.ctx)?;
+    let Some(scalars) = homogeneous_scalar_union(&[], members, frame.ctx) else {
+        return tagged_array_matches(members, py, items, frame);
+    };
     Some(
         items
             .iter()
-            .all(|item| scalar_union_admits(members, &Value::Json(py, item))),
+            .all(|item| scalar_union_admits(scalars, &Value::Json(py, item))),
     )
+}
+
+/// Membership for a parsed array whose every element is a union of records
+/// one key tags ([`TaggedPlan`](crate::check::index::TaggedPlan)), where a
+/// level is free under the array, and `None` elsewhere.
+///
+/// Each object is read off its tag
+/// ([`TaggedPlan::parsed_branch`](crate::check::index::TaggedPlan::parsed_branch))
+/// and walked against the one record it names, as
+/// [`tagged_member`](super::tagged_member) reads a dict; an item the plan
+/// cannot say for is the union's own check. The level [`member`] opens for an
+/// element is held across the array and the fatal-signal flag read at every
+/// element, as [`record_array_matches`] holds them. Here rather than beside the
+/// dict's reading in [`check_union`], which every walk inlines: a test of the
+/// value's kind there costs every Python record a tagged union reads five
+/// instructions on the profile-guided build, and a parsed object reaches a
+/// tagged union through a document's array.
+#[inline(never)]
+fn tagged_array_matches(
+    members: &[Schema],
+    py: Python<'_>,
+    items: &[JsonValue<'_>],
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
+    let ctx = frame.ctx;
+    let plan = ctx.index.tagged.get(&(members.as_ptr() as usize))?;
+    let _element = ctx.descend()?;
+    let mut ok = true;
+    for item in items {
+        let value = Value::Json(py, item);
+        let tagged = match item {
+            JsonValue::Object(entries) => plan.parsed_branch(entries),
+            _ => None,
+        };
+        #[cfg(test)]
+        if tagged.is_some() {
+            super::taken::note(super::taken::Reading::ParsedTag);
+        }
+        let held = !ctx.state.signals.fatal_seen.get()
+            && match tagged {
+                Some(Tagged::Branch(position)) => members
+                    .get(position)
+                    .is_some_and(|record| member(record, &value, frame)),
+                Some(Tagged::Nothing) => false,
+                None => check_union(members, &value, frame),
+            };
+        if child_stops(held, &mut ok, frame) {
+            return Some(false);
+        }
+    }
+    Some(ok)
 }
 
 /// Membership for a parsed array whose every element is a keyed map, read as

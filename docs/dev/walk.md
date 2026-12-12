@@ -390,7 +390,11 @@ deciding walk asks the literal plan's sets of it as of that object
 (`UnionPlan::decide_parsed`), and the explaining walk scans it. A non-literal
 union, another value type, any other parsed value and a parsed object under a
 tagged union all fall through to the linear scan, which stays the one source of
-truth for behavior. A **report** does depend on one: a record the index holds a
+truth for behavior, but for an element of a parsed array of a tagged union:
+the deciding walk reads the array's objects at the key, the last of a repeated
+key's values winning as `json.loads` keeps it, and walks the one record each
+names (`tagged_array_matches`), and any item the plan cannot say for is the
+union's own check. A **report** does depend on one: a record the index holds a
 plan for is read by its keys, and one it holds none for by its entries, which
 decides how far a deciding pass gets and so which branch of a union of records
 is explained ([the error model page](../guides/error-model.md)). So the traversal that

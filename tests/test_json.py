@@ -328,6 +328,63 @@ def test_json_path_fuzz_agrees_with_object_path(spec: object, value: object) -> 
     assert v.is_valid_json(doc) == v.is_valid(json.loads(doc))
 
 
+# Tags a parsed object may carry: each record's, one naming no record, and one
+# of every other kind, an integer past a machine word among them.
+_TAGS = (
+    '"a"',
+    '"b"',
+    '"c"',
+    '"d"',
+    "1",
+    "true",
+    "null",
+    "1.5",
+    "100000000000000000000",
+)
+_PAYLOADS = ("1", '"s"', "[1]", "null")
+
+
+@st.composite
+def _tagged_documents(draw: st.DrawFn) -> str:
+    """Draw a JSON array of objects whose `t` may repeat, be missing or be any kind."""
+    items = []
+    for _ in range(draw(st.integers(min_value=0, max_value=4))):
+        if draw(st.integers(min_value=0, max_value=7)) == 0:
+            items.append(draw(st.sampled_from(["[1]", '"a"', "null"])))
+            continue
+        pairs = [
+            f'"t": {tag}' for tag in draw(st.lists(st.sampled_from(_TAGS), max_size=3))
+        ]
+        if draw(st.booleans()):
+            pairs.append(f'"x": {draw(st.sampled_from(_PAYLOADS))}')
+        items.append("{" + ", ".join(draw(st.permutations(pairs))) + "}")
+    return "[" + ", ".join(items) + "]"
+
+
+class _TagA(TypedDict):
+    t: Literal["a"]
+    x: int
+
+
+class _TagB(TypedDict):
+    t: Literal["b"]
+    x: str
+
+
+class _TagC(TypedDict):
+    t: Literal["c"]
+    x: list[int]
+
+
+@given(doc=_tagged_documents())
+def test_a_document_of_a_tagged_union_agrees_with_its_object_path(doc: str) -> None:
+    # A parsed array of a union of records one key tags is read off each
+    # object's tag; it must reach the verdict the json.loads of the same text
+    # reaches on the object path, a repeated tag keeping its last value.
+    v = Validator(list[_TagA | _TagB | _TagC])
+    assert v.is_valid_json(doc) == v.is_valid(json.loads(doc))
+
+
 def test_load_returns_the_parsed_value() -> None:
     # load parses, validates, and hands back the parsed object (no second parse).
     v = Validator({"name": str, "age?": int})
