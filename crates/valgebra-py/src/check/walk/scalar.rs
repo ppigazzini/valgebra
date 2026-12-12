@@ -400,24 +400,12 @@ pub(super) fn check_literal(
     };
     // A Python value is compared where it lies, as a refinement's bound is: the
     // walk holds it, so a comparison writes no reference count on it. A parsed
-    // JSON value is built into the object `json.loads` would have given. The
-    // comparison keeps one call site, which is what keeps it inlined here.
-    let built;
-    let obj = match value {
-        Value::Py(obj) => Ok(*obj),
-        Value::Json(..) => match value.to_python() {
-            Ok(obj) => {
-                built = obj;
-                Ok(&built)
-            }
-            Err(err) => Err(err),
-        },
+    // value is read out of line ([`parsed_literal_check`]), so the arm a Python
+    // value takes is the whole of this check's comparison.
+    let ok = match value {
+        Value::Py(obj) => fold(literal_matches(obj, literal), value.py(), ctx),
+        Value::Json(_, json) => parsed_literal_check(json, literal, value, ctx),
     };
-    let ok = fold(
-        obj.and_then(|obj| literal_matches(obj, literal)),
-        value.py(),
-        ctx,
-    );
     if !ok && ctx.mode.explains() {
         frame.out.push(Violation {
             code: LITERAL_ERROR.as_str(),
@@ -443,6 +431,16 @@ pub(super) fn check_literal(
 ///
 /// The constant itself is answered without the comparison where the answer is
 /// fixed: see [`is_the_constant`].
+///
+/// Inlined at both its call sites, a Python value's in [`check_literal`] and a
+/// built one's in [`parsed_literal_check`].
+#[expect(
+    clippy::inline_always,
+    reason = "measured: left to the compiler, the build without a profile calls \
+              it out of line from both sites, and a tagged union's walk reads \
+              1.5% more instructions"
+)]
+#[inline(always)]
 pub(crate) fn literal_matches(
     value: &Bound<'_, PyAny>,
     literal: &Bound<'_, PyAny>,
@@ -454,6 +452,62 @@ pub(crate) fn literal_matches(
     // `get_type`, each is a handle made and dropped, a reference count written
     // twice on a type every thread sharing the validator reads.
     Ok(std::ptr::eq(value.get_type_ptr(), literal.get_type_ptr()) && value.eq(literal)?)
+}
+
+/// [`check_literal`]'s comparison for a parsed JSON value: a string, an
+/// integer, a boolean or null compared where it lies
+/// ([`parsed_literal_matches`]), and any other value built into the object
+/// `json.loads` would have given and compared.
+#[inline(never)]
+fn parsed_literal_check(
+    json: &JsonValue<'_>,
+    literal: &Bound<'_, PyAny>,
+    value: &Value<'_, '_>,
+    ctx: Ctx<'_>,
+) -> bool {
+    if let Some(ok) = parsed_literal_matches(json, literal) {
+        return ok;
+    }
+    let built = value.to_python();
+    fold(
+        built.and_then(|obj| literal_matches(&obj, literal)),
+        value.py(),
+        ctx,
+    )
+}
+
+/// [`literal_matches`] for a parsed JSON value and the pooled `literal`,
+/// answered from the parsed value where the object `json.loads` would build of
+/// it has a builtin type whose equality is its content, or `None` where it is
+/// built and compared.
+///
+/// A JSON string builds an exact `str`, an integer that fits a machine word an
+/// exact `int`, `true` and `false` a `bool`, and `null` is `None`. So the
+/// literal's type is that type or the value is not its member, and within the
+/// type `==` is the text, the number, the truth or identity: no `__eq__` of the
+/// literal's runs, since an exact `str`, `int` or `bool` has none of its own,
+/// and no object is built to be compared and dropped. A literal `str` holding a
+/// lone surrogate has no UTF-8 text and equals no parsed string, which is
+/// valid UTF-8. A float, an integer past a machine word, an array and an object
+/// are built, as before.
+pub(super) fn parsed_literal_matches(
+    json: &JsonValue<'_>,
+    literal: &Bound<'_, PyAny>,
+) -> Option<bool> {
+    Some(match json {
+        JsonValue::Str(text) => literal
+            .cast_exact::<PyString>()
+            .is_ok_and(|constant| constant.to_str().is_ok_and(|own| own == text.as_ref())),
+        JsonValue::Int(number) => {
+            literal.is_exact_instance_of::<PyInt>()
+                && literal.extract::<i64>().is_ok_and(|own| own == *number)
+        }
+        JsonValue::Bool(truth) => literal
+            .cast_exact::<PyBool>()
+            .is_ok_and(|constant| constant.is_true() == *truth),
+        JsonValue::Null => literal.is_none(),
+        _ => return None,
+    })
 }
 
 /// Whether `value` is the pooled `literal` object itself, of a builtin type

@@ -724,10 +724,14 @@ program that builds validators per request, and to no validation call.
   `None` that *is* the pooled constant equals it, so `is_the_constant` answers
   without a comparison. A `float` is excluded, since a NaN is not equal to
   itself. Either way the value is compared where the walk holds it, writing no
-  reference count, and only a parsed JSON value is built into an object
-  (`check_literal`): a check against one `Literal` costs 2.4% fewer
-  instructions on CPython 3.14 and 4.1% fewer on 3.14t, where PyO3 reaches a
-  reference count through a call into the interpreter.
+  reference count (`check_literal`): a check against one `Literal` costs 2.4%
+  fewer instructions on CPython 3.14 and 4.1% fewer on 3.14t, where PyO3
+  reaches a reference count through a call into the interpreter. A parsed JSON
+  string, integer, boolean or null is compared where it lies too, its text,
+  number or truth against the constant's, rather than built into the object
+  `json.loads` would give, compared and dropped (`parsed_literal_matches`): on
+  CPython 3.15, `is_valid_json` costs 15.7% fewer instructions over two
+  hundred records a literal tags, and 54% fewer over a thousand literal words.
 - **A validator of one scalar kind is its type test.** A schema that is one kind at
   the root is answered before the walk's state and context are built
   (`root_scalar` in `check/walk/scalar.rs`): a walk that has not begun holds no

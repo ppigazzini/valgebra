@@ -28,7 +28,7 @@ fn main() {
             "unknown shape {name:?}: walk, boundary, record, keys, build, \
              annotated, explain, explain-accept, open, subclass, json, \
              pattern, object, object-walk, recursive, memo, json-reject, \
-             json-union, \
+             json-union, json-tagged, \
              json-open, \
              json-bounded, json-deep, deep, refined, refined-float, \
              refined-explain, text-meet-explain, tagged, tagged-explain, \

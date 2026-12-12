@@ -690,6 +690,31 @@ def _closing(raw: list[str], at: int) -> int:
     )
 
 
+def _doc_top(raw: list[str], at: int) -> int:
+    """Give the first line of the doc comment and attributes above line `at`.
+
+    An attribute too long for a line is laid out by `rustfmt` over several,
+    from its `#[name(` to its `)]`, and is read whole, so the doc comment above
+    it is still the item's.
+    """
+    top = at
+    while top > 0:
+        above = raw[top - 1]
+        if re.match(r"^\s*(?:///|#\[|#!\[)", above):
+            top -= 1
+            continue
+        if above.strip() != ")]":
+            break
+        opening = next(
+            (k for k in range(top - 2, -1, -1) if re.match(r"^\s*#!?\[", raw[k])),
+            None,
+        )
+        if opening is None:
+            break
+        top = opening
+    return top
+
+
 @functools.cache
 def _items(path: Path) -> tuple[Item, ...]:
     """Give the items of the Rust file `path`, read as `rustfmt` lays them out.
@@ -719,9 +744,7 @@ def _items(path: Path) -> tuple[Item, ...]:
             owner = f"<{block['owner']} as {trait}>" if trait else block["owner"]
         if name is None:
             continue
-        top = at
-        while top > 0 and re.match(r"^\s*(?:///|#\[|#!\[)", raw[top - 1]):
-            top -= 1
+        top = _doc_top(raw, at)
         doc = "\n".join(
             read[k] for k in range(top, at) if raw[k].lstrip().startswith("///")
         )
@@ -797,6 +820,23 @@ def test_every_implementing_entry_resolves_and_cites_its_claim() -> None:
                     f"{claim.identifier}: {entry} cites nothing the claim cites"
                 )
     assert not wrong, wrong
+
+
+def test_an_attribute_over_several_lines_keeps_the_doc_above_it() -> None:
+    """The doc comment above an attribute `rustfmt` split is its item's."""
+    raw = [
+        "/// The model's singleton [FCB08, §4.2].",
+        "#[expect(",
+        "    clippy::inline_always,",
+        '    reason = "measured"',
+        ")]",
+        "#[inline(always)]",
+        "fn literal_matches() {}",
+    ]
+    assert _doc_top(raw, 6) == 0
+    # A line that is no attribute's ends the doc, as before.
+    assert _doc_top(["/// Doc.", "let x = 1;", "fn f() {}"], 2) == 2
+    assert _doc_top(["/// Doc.", "#[inline]", "fn f() {}"], 2) == 0
 
 
 def test_every_citing_item_is_listed_under_a_claim_that_cites_it() -> None:

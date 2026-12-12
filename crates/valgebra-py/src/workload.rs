@@ -258,6 +258,11 @@ pub enum BindingShape {
     /// are asked again: the union over parsed objects, which no accepting record
     /// shape reaches.
     JsonUnion,
+    /// Two hundred values of a union of three `TypedDict`s each pinning `kind`
+    /// to its own literal, parsed from a JSON document: the tag a parsed value
+    /// holds, compared with each record's literal, which no other JSON shape
+    /// holds.
+    JsonTagged,
     /// A document of records read through a typed catch-all, `{"id": int, str:
     /// str}`: every key but one is covered by the clause rather than named by a
     /// field, which is the reading an open record takes in place.
@@ -387,6 +392,7 @@ impl BindingShape {
             "memo" => BindingShape::Memo,
             "json-reject" => BindingShape::JsonReject,
             "json-union" => BindingShape::JsonUnion,
+            "json-tagged" => BindingShape::JsonTagged,
             "json-open" => BindingShape::JsonOpen,
             "json-bounded" => BindingShape::JsonBounded,
             "json-deep" => BindingShape::JsonDeep,
@@ -754,6 +760,19 @@ const JSON_UNION: &str = json_shape!(
      {'kind': 'login', 'at': i, 'tags': ['x']} for i in range(200)]).encode()\n"
 );
 
+/// The values of [`TAGGED`], two hundred of them, against the union of the
+/// three records.
+const JSON_TAGGED: &str = json_shape!(
+    "from typing import Literal\n\
+     Cat = TypedDict('Cat', {'kind': Literal['cat'], 'lives': int})\n\
+     Dog = TypedDict('Dog', {'kind': Literal['dog'], 'bark': str})\n\
+     Bird = TypedDict('Bird', {'kind': Literal['bird'], 'wings': int})\n\
+     SPELLING = list[Cat | Dog | Bird]\n\
+     DOCUMENT = json.dumps([[{'kind': 'cat', 'lives': i}, \
+     {'kind': 'dog', 'bark': 'woof'}, {'kind': 'bird', 'wings': 2}][i % 3] \
+     for i in range(200)]).encode()\n"
+);
+
 /// Records whose every key but `id` is read through the `str` clause.
 const JSON_OPEN: &str = json_shape!(
     "SPELLING = list[{'id': int, str: str}]\n\
@@ -844,6 +863,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::Json => json_walk(py, iters, JSON_DOCUMENT, Expect::Member),
         BindingShape::JsonReject => json_walk(py, iters, JSON_REJECT, Expect::NonMember),
         BindingShape::JsonUnion => json_walk(py, iters, JSON_UNION, Expect::Member),
+        BindingShape::JsonTagged => json_walk(py, iters, JSON_TAGGED, Expect::Member),
         BindingShape::JsonOpen => json_walk(py, iters, JSON_OPEN, Expect::Member),
         BindingShape::JsonBounded => json_walk(py, iters, JSON_BOUNDED, Expect::Member),
         BindingShape::JsonDeep => json_deep_walk(py, iters),

@@ -120,6 +120,10 @@ UNTRAINED: dict[str, str] = {
         "it read no faster, and took the list nested twenty-five deep from 5% "
         "faster than untrained to 3%."
     ),
+    "binding-json-tagged": (
+        "Two hundred values of a union of three records a literal tags, "
+        "parsed from JSON. " + _JSON_UNTRAINED
+    ),
     "binding-json-open": (
         "JSON records read through a key-type clause. The records' training "
         "reaches it, 3% fewer instructions on CPython 3.14; trained beside them "

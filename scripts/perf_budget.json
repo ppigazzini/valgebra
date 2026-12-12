@@ -156,5 +156,8 @@
   "binding_literal_explain_workload_irefs": 82095104,
   "_binding_mapping_text_comment": "A `dict[str, str]` of sixty-four entries in the walk `is_valid` takes, per iteration: a mapping of two scalar kinds read by the loop of its own a `str` key and a `str` value take (`text_map_loop`), as the mapping shape's `str` keys and `int` values take theirs. Read with valgrind 3.26.0 on glibc 2.43.",
   "binding_mapping_text_workload_checksum": 6001753,
-  "binding_mapping_text_workload_irefs": 92684975
+  "binding_mapping_text_workload_irefs": 92684975,
+  "_binding_json_tagged_comment": "Two hundred values of a union of three `TypedDict`s each pinning `kind` to its own literal, parsed from a JSON document and walked, per iteration: the walk decides each record's branch by comparing the parsed tag with each literal where it lies (`parsed_literal_matches`). Read with valgrind 3.26.0 on glibc 2.43.",
+  "binding_json_tagged_workload_checksum": 34012461,
+  "binding_json_tagged_workload_irefs": 236677710
 }

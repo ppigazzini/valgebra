@@ -332,7 +332,7 @@ gate only catches what it exercises, and the wheel a release ships:
   `--binding-tagged-explain`, `--binding-literal`, `--binding-literal-explain`,
   `--binding-nullable`, `--binding-set`,
   `--binding-json`, `--binding-json-reject`, `--binding-json-union`,
-  `--binding-json-open`, `--binding-json-bounded`, `--binding-json-deep`,
+  `--binding-json-tagged`, `--binding-json-open`, `--binding-json-bounded`, `--binding-json-deep`,
   `--binding-pattern`,
   `--binding-build`, `--binding-compose`, `--binding-annotated`,
   `--binding-object`, `--binding-object-walk`, `--binding-protocol`,
@@ -350,7 +350,8 @@ gate only catches what it exercises, and the wheel a release ships:
   a list of a union of three records a key tags, walked and explained the same
   way, a list of a `Literal` of four words, walked and explained the same way,
   a list of `int | None`, a `set[str]`, parsing and walking a JSON document -- accepted,
-  rejected halfway, as a union of two record kinds, read through a key-type
+  rejected halfway, as a union of two record kinds, as a union of three records
+  a literal tags, read through a key-type
   clause, the same under a length bound, and against a recursive schema --
   matching a string against a compiled
   pattern, building a validator from its Python spelling, composing a record

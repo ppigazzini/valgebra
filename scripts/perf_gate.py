@@ -46,7 +46,7 @@ Three workloads, and the shapes each is read in:
   question by its two procedures, whose two counts are what each route costs.
 * The **binding** workload measures live Python values through the shipped
   entry points -- the hot path the pure-Rust workloads do not reach -- in
-  forty-one shapes: the membership walk (`--binding`), the call boundary
+  forty-two shapes: the membership walk (`--binding`), the call boundary
   alone (`--binding-boundary`), the walk over a wide record
   (`--binding-record`), the same walk over a value whose keys are interned
   (`--binding-keys`), the same fields declared by an open record
@@ -70,7 +70,9 @@ Three workloads, and the shapes each is read in:
   walking elements of a union of scalars (`--binding-nullable`), walking a set
   (`--binding-set`), parsing and walking a JSON document (`--binding-json`),
   the same document rejected halfway (`--binding-json-reject`), a document of
-  two record kinds against their union (`--binding-json-union`), records read
+  two record kinds against their union (`--binding-json-union`), a document
+  of three records a literal tags against their union (`--binding-json-tagged`),
+  records read
   through a key-type clause (`--binding-json-open`), the same records under a
   length bound (`--binding-json-bounded`), a recursive schema over a
   nested document (`--binding-json-deep`), building a validator from its
@@ -519,6 +521,7 @@ MODES = {
     "binding-memo": ("binding_workload", "binding memo walk"),
     "binding-json-reject": ("binding_workload", "binding JSON document rejected"),
     "binding-json-union": ("binding_workload", "binding JSON union of records"),
+    "binding-json-tagged": ("binding_workload", "binding JSON tagged union"),
     "binding-json-open": ("binding_workload", "binding JSON records read by clause"),
     "binding-json-bounded": (
         "binding_workload",
@@ -600,6 +603,7 @@ BINDING_ITERATIONS = {
     "binding-memo": (5_000, 1_500),
     "binding-json-reject": (500, 150),
     "binding-json-union": (500, 150),
+    "binding-json-tagged": (500, 150),
     "binding-json-open": (500, 150),
     "binding-json-bounded": (500, 150),
     "binding-json-deep": (1_000, 300),
@@ -676,6 +680,7 @@ BINDING_SHAPES = {
     "binding-memo": "memo",
     "binding-json-reject": "json-reject",
     "binding-json-union": "json-union",
+    "binding-json-tagged": "json-tagged",
     "binding-json-open": "json-open",
     "binding-json-bounded": "json-bounded",
     "binding-json-deep": "json-deep",

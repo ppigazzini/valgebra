@@ -6185,6 +6185,96 @@ fn the_constant_itself_is_its_literal() {
     });
 }
 
+/// A parsed JSON string, integer, boolean or null is compared with a literal
+/// where it lies, and answers as the object `json.loads` builds of it does:
+/// against a constant of its own type and of every other, a `str` subclass, a
+/// `str` holding a lone surrogate, an integer past a machine word and the
+/// members of a `StrEnum` and an `IntEnum`. A float, an integer past a machine
+/// word, an array and an object are left to be built. Walked to each constant
+/// as a `Literal`, deciding and explaining, every one of them answers as the
+/// built object does, and one the literal admits is reported nowhere.
+#[test]
+fn a_parsed_scalar_is_compared_with_its_literal_where_it_lies() {
+    use super::scalar::parsed_literal_matches;
+    Python::attach(|py| {
+        let module = PyModule::from_code(
+            py,
+            c"import enum\n\
+              class Text(str):\n\
+              \x20   pass\n\
+              class Color(enum.StrEnum):\n\
+              \x20   RED = 'red'\n\
+              class Level(enum.IntEnum):\n\
+              \x20   ONE = 1\n\
+              CONSTANTS = ['red', '', '\\u00e9', Text('red'), '\\ud800', 0, 1, -1,\n\
+              \x20   2**62, 2**70, True, False, None, 1.0, b'red', Color.RED, Level.ONE]\n",
+            c"constants.py",
+            c"constants",
+        )
+        .expect("the module compiles");
+        let constants: Vec<Bound<'_, PyAny>> = module
+            .getattr("CONSTANTS")
+            .expect("the constants are defined")
+            .cast_into::<PyList>()
+            .expect("a list")
+            .iter()
+            .collect();
+        let scalars = JsonValue::parse(
+            r#"["red", "", "\u00e9", 0, 1, -1, 4611686018427387904, true, false, null]"#.as_bytes(),
+            false,
+        )
+        .expect("the JSON parses");
+        let JsonValue::Array(scalars) = scalars else {
+            panic!("an array")
+        };
+        let pool: Vec<Py<PyAny>> = constants.iter().map(|c| c.clone().unbind()).collect();
+        let walked = |json: &JsonValue<'_>, at: usize, compared: bool| {
+            let literal = Schema::Literal(ConstIx::new(at));
+            for mode in [WalkMode::Fast, WalkMode::Explain] {
+                let (ok, violations) = walk_json(py, &literal, json, &pool, mode);
+                assert_eq!(
+                    ok, compared,
+                    "{json:?} walked to {} in {mode:?}",
+                    constants[at]
+                );
+                assert_eq!(violations.is_empty(), compared || mode == WalkMode::Fast);
+            }
+        };
+        let mut admitted = 0;
+        for json in scalars.iter() {
+            let built = Value::Json(py, json).to_python().expect("a scalar builds");
+            for (at, constant) in constants.iter().enumerate() {
+                let answered = parsed_literal_matches(json, constant)
+                    .expect("a parsed scalar is answered where it lies");
+                let compared = literal_matches(&built, constant).expect("no comparison raises");
+                assert_eq!(answered, compared, "{json:?} against {constant}");
+                walked(json, at, compared);
+                admitted += usize::from(answered);
+            }
+        }
+        assert_eq!(
+            admitted, 10,
+            "each scalar admitted by its own constant alone"
+        );
+        let built = JsonValue::parse(b"[1.0, 1.5, 100000000000000000000000, [], {}]", false)
+            .expect("the JSON parses");
+        let JsonValue::Array(built) = built else {
+            panic!("an array")
+        };
+        let mut admitted = 0;
+        for json in built.iter() {
+            let object = Value::Json(py, json).to_python().expect("the value builds");
+            for (at, constant) in constants.iter().enumerate() {
+                assert_eq!(parsed_literal_matches(json, constant), None, "{json:?}");
+                let compared = literal_matches(&object, constant).expect("no comparison raises");
+                walked(json, at, compared);
+                admitted += usize::from(compared);
+            }
+        }
+        assert_eq!(admitted, 1, "the float admitted by its own constant alone");
+    });
+}
+
 /// A tuple whose every position is a scalar is read as a type test a position
 /// where a level is free under it, whether the walk explains or not, and
 /// nowhere else: not at the bound, not where a position or the tail holds a
