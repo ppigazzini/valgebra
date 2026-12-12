@@ -138,6 +138,13 @@ UNTRAINED: dict[str, str] = {
         "it is read on the comparison gate before and after rather than added "
         "here."
     ),
+    "binding-tagged-explain": (
+        "A list of a union of three records a key tags, explained as "
+        "`validate` explains a list that belongs: no call here validates a "
+        "union of records. Training a reading re-weights the profile every "
+        "timed shape is laid out by, so it is read on the comparison gate "
+        "before and after rather than added here."
+    ),
     "binding-memo": (
         "A definition two list branches read at each level of a chain, whose "
         "second reading the walk's memo answers: no call here validates a "

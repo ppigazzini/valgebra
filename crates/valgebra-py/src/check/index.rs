@@ -1116,6 +1116,13 @@ impl ValidatorIndex {
         self.readings = None;
     }
 
+    /// Drop every tagged union's plan, so the walk reads each such union by
+    /// its scan: what the tests hold the tag's reading to.
+    #[cfg(all(test, feature = "interpreter-tests"))]
+    pub(crate) fn forget_tags(&mut self) {
+        self.tagged.clear();
+    }
+
     /// The float the order bound's operand at `slot` is exactly, where the index
     /// holds one.
     #[inline]

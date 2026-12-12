@@ -33,6 +33,7 @@
 
 use std::cmp::Reverse;
 use std::mem::ManuallyDrop;
+use std::ops::ControlFlow;
 
 use pyo3::intern;
 use pyo3::prelude::*;
@@ -1057,6 +1058,14 @@ fn tagged_member(
 /// A lookup that raises is the scan's, which reads it as the record walk does,
 /// unless what stopped it is a fatal signal, which is recorded and refuses,
 /// since the scan would not see it raised again.
+#[expect(
+    clippy::inline_always,
+    reason = "measured: a call of its own from the deciding walk's reading, \
+              which the profile-guided build leaves out of line once the \
+              explaining walk reads it too, `is_valid` over a tagged union \
+              1.85% more instructions"
+)]
+#[inline(always)]
 fn tagged_branch(plan: &TaggedPlan, value: &Value<'_, '_>, ctx: Ctx<'_>) -> Option<Tagged> {
     let Value::Py(value) = value else {
         return None;
@@ -1347,6 +1356,23 @@ fn refused_branches<'s>(
     ctx: Ctx<'_>,
 ) -> Option<Vec<Refused<'s>>> {
     const _: () = assert!(CLOSEST_BRANCH_PROBE_LIMIT <= u64::BITS as usize);
+    // Each walk below is one more of the union's, armed as the deciding scan
+    // arms it ([`again`]).
+    let node = members.as_ptr() as usize;
+    let entered = ctx.state.memo.entered();
+    // The record a tagged union's tag names is decided first, and one that
+    // admits the value answers for the union, as the deciding walk reads it.
+    // Two tests here, as in [`check_union`], and the reading out of line.
+    let mut named = None;
+    if matches!(members.first(), Some(Schema::KeyedMap { .. }))
+        && !ctx.index.tagged.is_empty()
+        && let Some(plan) = ctx.index.tagged.get(&node)
+    {
+        match named_record_decided(plan, members, value, node, entered, ctx) {
+            ControlFlow::Break(()) => return None,
+            ControlFlow::Continue(refused) => named = refused,
+        }
+    }
     let probed = members.get(..CLOSEST_BRANCH_PROBE_LIMIT).unwrap_or(members);
     // The probed branches a walk decides, one bit each.
     let mut walked = 0u64;
@@ -1365,15 +1391,15 @@ fn refused_branches<'s>(
         return Some(vec![Refused::Pending(alone)]);
     }
     let mut refused = Vec::new();
-    // Each walk below is one more of the union's, armed as the deciding scan
-    // arms it ([`again`]).
-    let node = members.as_ptr() as usize;
-    let entered = ctx.state.memo.entered();
     for (position, branch_schema) in members.iter().enumerate() {
         if position >= CLOSEST_BRANCH_PROBE_LIMIT {
             // Past the probe's width the branch is asked the cheap question
             // only: a union this wide reports the closest of the branches
-            // already walked, and the rest merely decide membership.
+            // already walked, and the rest merely decide membership. The record
+            // the tag named has refused already.
+            if named.take_if(|(at, _)| *at == position).is_some() {
+                continue;
+            }
             if again(node, entered, ctx, || {
                 member(branch_schema, value, &mut Unwritten::default().frame(ctx))
             }) {
@@ -1390,18 +1416,24 @@ fn refused_branches<'s>(
         if let Schema::KeyedMap { fields, defaults } = branch_schema
             && let Some(_level) = ctx.descend()
         {
-            let mut decided = Decided::default();
-            if again(node, entered, ctx, || {
-                keyed_map_matches(
-                    fields,
-                    defaults,
-                    value,
-                    &mut Unwritten::default().frame(ctx),
-                    Some(&mut decided),
-                )
-            }) {
-                return None;
-            }
+            // The record the tag named was decided first, and is not again.
+            let decided = if let Some((_, kept)) = named.take_if(|(at, _)| *at == position) {
+                kept
+            } else {
+                let mut decided = Decided::default();
+                if again(node, entered, ctx, || {
+                    keyed_map_matches(
+                        fields,
+                        defaults,
+                        value,
+                        &mut Unwritten::default().frame(ctx),
+                        Some(&mut decided),
+                    )
+                }) {
+                    return None;
+                }
+                decided
+            };
             refused.push(Refused::Record(fields, defaults, decided));
             continue;
         }
@@ -1413,6 +1445,61 @@ fn refused_branches<'s>(
         refused.push(Refused::Pending(branch_schema));
     }
     Some(refused)
+}
+
+/// The deciding pass of the record a tagged union's tag names, read by its
+/// `plan`, for a walk that explains ([`refused_branches`]): a break where it
+/// admits the value, which the union then admits with no branch explained, as
+/// [`check_union`]'s deciding walk reads the union; else the record's position
+/// and where its pass stopped, which the union keeps in that record's place
+/// rather than deciding it again; and nothing where the tag names no record,
+/// the plan cannot say, or no level is free, which leaves every branch to the
+/// scan.
+///
+/// Only the tag's *yes* is taken. Every branch but one refuses a dict the tag
+/// names that one for, since the plan is built where no two records share a
+/// constant, so a value the named record admits is one the union admits, and
+/// a value it refuses is decided and reported by the scan, so every report
+/// is the scan's. What a member costs the explaining walk is then what it
+/// costs the deciding walk: the tag and one record, where the scan decided
+/// each record before the one that admits it and kept each refusal in a
+/// table. Out of line, so the scan keeps its layout.
+#[inline(never)]
+fn named_record_decided(
+    plan: &TaggedPlan,
+    members: &[Schema],
+    value: &Value<'_, '_>,
+    node: usize,
+    entered: usize,
+    ctx: Ctx<'_>,
+) -> ControlFlow<(), Option<(usize, Decided)>> {
+    let Some(Tagged::Branch(position)) = tagged_branch(plan, value, ctx) else {
+        return ControlFlow::Continue(None);
+    };
+    let Some(Schema::KeyedMap { fields, defaults }) = members.get(position) else {
+        return ControlFlow::Continue(None);
+    };
+    // The level the record's own walk opens, held for its deciding pass, as
+    // the scan holds it; with none free the scan walks the record and reports
+    // the bound.
+    let Some(_level) = ctx.descend() else {
+        return ControlFlow::Continue(None);
+    };
+    #[cfg(test)]
+    taken::note(taken::Reading::NamedRecord);
+    let mut decided = Decided::default();
+    if again(node, entered, ctx, || {
+        keyed_map_matches(
+            fields,
+            defaults,
+            value,
+            &mut Unwritten::default().frame(ctx),
+            Some(&mut decided),
+        )
+    }) {
+        return ControlFlow::Break(());
+    }
+    ControlFlow::Continue(Some((position, decided)))
 }
 
 /// Which of a union's refused record branches is explained, as its position

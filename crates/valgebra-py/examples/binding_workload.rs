@@ -31,7 +31,7 @@ fn main() {
              json-union, \
              json-open, \
              json-bounded, json-deep, deep, refined, refined-float, \
-             refined-explain, text-meet-explain, protocol, \
+             refined-explain, text-meet-explain, tagged-explain, protocol, \
              mapping, narrowed-key, nullable, set"
         );
         std::process::exit(2);

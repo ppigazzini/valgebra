@@ -418,3 +418,252 @@ fn a_kept_list_of_a_tree_reads_its_scalars_by_their_type() {
         assert_eq!(read, (true, 3));
     });
 }
+
+/// A union of three records whose required `t` pins each to one of the pool's
+/// `"a"`, `"b"` and `"c"`, beside an `a` each reads through the pool's
+/// counting predicate and an `x` the third holds to a list of `str` and the
+/// others to a list of `int`: the plan tags it, and each record reads `t`
+/// before `a`, which is declared before it, and `x` after `a`, since neither
+/// is decided by its own value.
+fn tagged_by_t(py: Python<'_>, module: &Bound<'_, PyModule>) -> (Schema, Vec<Py<PyAny>>) {
+    let field = |name: &str, schema: Schema| valgebra_core::Field {
+        name: name.into(),
+        schema,
+        required: true,
+    };
+    let counted = Schema::Refine {
+        base: Arc::new(Schema::Int),
+        constraints: vec![Constraint::Predicate(PredIx::new(3))].into(),
+    };
+    let record = |tag: usize, x: Schema| {
+        Schema::record(
+            vec![
+                field("a", counted.clone()),
+                field("t", Schema::Literal(ConstIx::new(tag))),
+                field("x", x),
+            ],
+            valgebra_core::Openness::Closed,
+        )
+    };
+    let union = Schema::Union(
+        vec![
+            record(0, Schema::list(SeqShape::homogeneous(Schema::Int))),
+            record(1, Schema::list(SeqShape::homogeneous(Schema::Int))),
+            record(2, Schema::list(SeqShape::homogeneous(Schema::Str))),
+        ]
+        .into(),
+    );
+    let mut pool: Vec<Py<PyAny>> = ["a", "b", "c"]
+        .iter()
+        .map(|text| pyo3::types::PyString::new(py, text).into_any().unbind())
+        .collect();
+    pool.push(module.getattr("counted").expect("the predicate").unbind());
+    (union, pool)
+}
+
+/// An explaining walk of a tagged union decides the record the tag names before
+/// the others, and answers and reports as the scan does with the plan
+/// forgotten: a value that record admits, one it refuses, a tag naming no
+/// record, a tag of another type, a missing tag, and a value that is no dict,
+/// alone and in a list, in the full report and the first failure. The named
+/// record is decided once whether or not it admits, so the predicate it reads
+/// runs as often as the scan runs it.
+#[test]
+fn an_explained_tagged_union_decides_the_named_record_first() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "tagged_explained",
+            "calls = 0\n\
+             def counted(value):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   return True\n\
+             class S(str):\n\
+             \x20   pass\n",
+        );
+        let (union, pool) = tagged_by_t(py, &module);
+        let calls = || {
+            module
+                .getattr("calls")
+                .and_then(|calls| calls.extract::<usize>())
+                .expect("the count reads")
+        };
+        let list = Schema::list(SeqShape::homogeneous(union.clone()));
+        // How often each walk decides the named record first, in the full
+        // report and in the first failure, which stops a list at its first
+        // refused element.
+        let cases: [(&Schema, &str, bool, [usize; 2]); 12] = [
+            (&union, "{'a': 1, 't': 'a', 'x': [1]}", true, [1, 1]),
+            (&union, "{'a': 1, 't': 'c', 'x': ['s']}", true, [1, 1]),
+            (&union, "{'a': 1, 't': 'b', 'x': 's'}", false, [1, 1]),
+            (
+                &union,
+                "{'a': 1, 't': 'c', 'x': ['s'], 'y': 2}",
+                false,
+                [1, 1],
+            ),
+            (&union, "{'a': 1, 't': 'd', 'x': [1]}", false, [0, 0]),
+            (&union, "{'a': 1, 't': 1, 'x': [1]}", false, [0, 0]),
+            (&union, "{'a': 1, 't': S('a'), 'x': [1]}", false, [0, 0]),
+            (&union, "{'a': 1, 'x': [1]}", false, [0, 0]),
+            (&union, "[1]", false, [0, 0]),
+            (
+                &list,
+                "[{'a': 1, 't': 'b', 'x': [2]}, {'a': 1, 't': 'c', 'x': ['s']}]",
+                true,
+                [2, 2],
+            ),
+            (
+                &list,
+                "[{'a': 1, 't': 'a', 'x': ['s']}, {'a': 1, 't': 'c', 'x': [1]}]",
+                false,
+                [2, 1],
+            ),
+            (
+                &list,
+                "[{'t': 'z'}, {'a': 1, 't': 'a', 'x': [1]}]",
+                false,
+                [1, 0],
+            ),
+        ];
+        for (schema, source, admits, named) in cases {
+            let value = evaluated(py, Some(&module), source);
+            let read = build_index(py, schema, &[], &pool);
+            let mut scanned = build_index(py, schema, &[], &pool);
+            scanned.forget_tags();
+            for (mode, named) in [WalkMode::Explain, WalkMode::ExplainFailFast]
+                .into_iter()
+                .zip(named)
+            {
+                let explained = |index: &ValidatorIndex| {
+                    let state = WalkState::new();
+                    let ctx = Ctx {
+                        pool: &pool,
+                        defs: &[],
+                        index,
+                        state: &state,
+                        mode,
+                    };
+                    let mut out = Vec::new();
+                    let before = calls();
+                    let (admitted, taken) = counted(Reading::NamedRecord, || {
+                        member(
+                            schema,
+                            &Value::Py(&value),
+                            &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+                        )
+                    });
+                    (admitted, format!("{out:?}"), taken, calls() - before)
+                };
+                let (admitted, report, taken, ran) = explained(&read);
+                let (scan_admitted, scan_report, scan_taken, scan_ran) = explained(&scanned);
+                assert_eq!(admitted, admits, "{source} in {mode:?}");
+                assert_eq!(
+                    (admitted, &report),
+                    (scan_admitted, &scan_report),
+                    "{source}"
+                );
+                assert_eq!((taken, scan_taken), (named, 0), "{source} in {mode:?}");
+                assert_eq!(ran, scan_ran, "{source} in {mode:?}: the predicate's runs");
+            }
+        }
+    });
+}
+
+/// A tagged union wider than the closest-branch probe decides the record its
+/// tag names once, past the probe as within it, and answers and reports as the
+/// scan does with the plan forgotten: seventy records pinning `t` to the
+/// integers below seventy, each reading an `a` through a counting predicate
+/// before an `x` of a list of `int`.
+#[test]
+fn a_wide_tagged_union_decides_its_named_record_once() {
+    Python::attach(|py| {
+        const RECORDS: usize = 70;
+        let module = module(
+            py,
+            "wide_tagged_explained",
+            "calls = 0\n\
+             def counted(value):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   return True\n",
+        );
+        let field = |name: &str, schema: Schema| valgebra_core::Field {
+            name: name.into(),
+            schema,
+            required: true,
+        };
+        let counted_int = Schema::Refine {
+            base: Arc::new(Schema::Int),
+            constraints: vec![Constraint::Predicate(PredIx::new(RECORDS))].into(),
+        };
+        let union = Schema::Union(
+            (0..RECORDS)
+                .map(|tag| {
+                    Schema::record(
+                        vec![
+                            field("a", counted_int.clone()),
+                            field("t", Schema::Literal(ConstIx::new(tag))),
+                            field("x", Schema::list(SeqShape::homogeneous(Schema::Int))),
+                        ],
+                        valgebra_core::Openness::Closed,
+                    )
+                })
+                .collect::<Vec<_>>()
+                .into(),
+        );
+        let mut pool: Vec<Py<PyAny>> = (0..RECORDS)
+            .map(|tag| pyo3::types::PyInt::new(py, tag).into_any().unbind())
+            .collect();
+        pool.push(module.getattr("counted").expect("the predicate").unbind());
+        let calls = || {
+            module
+                .getattr("calls")
+                .and_then(|calls| calls.extract::<usize>())
+                .expect("the count reads")
+        };
+        let read = build_index(py, &union, &[], &pool);
+        let mut scanned = build_index(py, &union, &[], &pool);
+        scanned.forget_tags();
+        for (source, admits) in [
+            ("{'a': 1, 't': 66, 'x': [1]}", true),
+            ("{'a': 1, 't': 66, 'x': 's'}", false),
+            ("{'a': 1, 't': 3, 'x': 's'}", false),
+        ] {
+            let value = evaluated(py, Some(&module), source);
+            for mode in [WalkMode::Explain, WalkMode::ExplainFailFast] {
+                let explained = |index: &ValidatorIndex| {
+                    let state = WalkState::new();
+                    let ctx = Ctx {
+                        pool: &pool,
+                        defs: &[],
+                        index,
+                        state: &state,
+                        mode,
+                    };
+                    let mut out = Vec::new();
+                    let before = calls();
+                    let (admitted, taken) = counted(Reading::NamedRecord, || {
+                        member(
+                            &union,
+                            &Value::Py(&value),
+                            &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+                        )
+                    });
+                    (admitted, format!("{out:?}"), taken, calls() - before)
+                };
+                let (admitted, report, taken, ran) = explained(&read);
+                let (scan_admitted, scan_report, _, scan_ran) = explained(&scanned);
+                assert_eq!(admitted, admits, "{source} in {mode:?}");
+                assert_eq!(
+                    (admitted, &report),
+                    (scan_admitted, &scan_report),
+                    "{source}"
+                );
+                assert_eq!(taken, 1, "{source} in {mode:?}");
+                assert_eq!(ran, scan_ran, "{source} in {mode:?}: the predicate's runs");
+            }
+        }
+    });
+}

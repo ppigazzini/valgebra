@@ -141,5 +141,8 @@
   "binding_refined_explain_workload_irefs": 63315045,
   "_binding_text_meet_explain_comment": "Sixty-four words against a list of the meet of `str`, `minLength` 1 and `maxLength` 16 that a JSON Schema translation writes, in the explaining walk `validate` takes, per iteration: a list of a meet that belongs, read by its one range where the walk went through the meet and each refinement at every element. No annotation spells the meet, so the workload builds it. Read with valgrind 3.26.0 on glibc 2.43.",
   "binding_text_meet_explain_workload_checksum": 18001261,
-  "binding_text_meet_explain_workload_irefs": 55200031
+  "binding_text_meet_explain_workload_irefs": 55200031,
+  "_binding_tagged_explain_comment": "Sixty-four records of a union of three `TypedDict`s each pinning `kind` to its own literal, in the explaining walk `validate` takes, per iteration: a list of a tagged union that belongs, read by deciding the record its tag names first where the walk decided each record before it. Read with valgrind 3.26.0 on glibc 2.43.",
+  "binding_tagged_explain_workload_checksum": 34003959,
+  "binding_tagged_explain_workload_irefs": 1171590021
 }

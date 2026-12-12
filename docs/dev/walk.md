@@ -231,7 +231,12 @@ branch before it explains any (`refused_branches`) -- a record branch by its own
 deciding pass, which keeps where it stopped, and any other on the fast path --
 and a value one of them admits returns with no branch explained. A fatal signal
 a branch raises while they are decided unwinds the walk before any is
-explained. Explaining a branch renders the value, which runs its `__repr__`,
+explained. A tagged union's record that its tag names is decided before the
+rest (`named_record_decided`), so a member costs `validate` the tag and one
+record, as it costs `is_valid`, rather than each record before its own and a
+table of their refusals; a record it refuses is kept in its place, decided
+once (`an_explained_tagged_union_decides_the_named_record_first`).
+Explaining a branch renders the value, which runs its `__repr__`,
 so deciding first is what keeps a member from running one -- and a repr raising
 `MemoryError` from making `validate` raise for a member. What it costs a refused
 value is one fast walk of each branch that is not a record, beside the
@@ -372,7 +377,10 @@ is an exact int or str: the tag names the one record the dict can belong to,
 or none, and the deciding walk walks that record alone where the scan reads the
 tag once a record -- a lookup and then one branch, the shape of
 `pydantic-core`'s tagged union. The
-explaining walk scans, so every report is the scan's. The literal plan's
+explaining walk takes only its *yes*: the record the tag names is decided
+first, and one that admits the dict answers for the union with no other branch
+decided; one that refuses it keeps its refusal in that record's place, and the
+scan decides and reports the rest, so every report is the scan's. The literal plan's
 deciding walk takes its answer either way; the explaining walk takes only its
 *yes*, for the elements of a list of the union (`literal_list_matches`), and
 walks every other element. A non-literal union, another value type and a JSON

@@ -36,6 +36,9 @@ pub(super) enum Reading {
     /// A scalar of a list or a mapping of a tree, in a walk a memo keeps, read
     /// by its type.
     KeptScalar,
+    /// The record a tagged union's tag names, decided before the other
+    /// branches in a walk that explains.
+    NamedRecord,
 }
 
 thread_local! {

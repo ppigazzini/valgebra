@@ -296,6 +296,13 @@ pub enum BindingShape {
     /// and without this shape what `validate` spends on such a list is
     /// measured by nothing.
     TextMeetExplain,
+    /// Sixty-four records of a union of three `TypedDict`s each pinning `kind`
+    /// to its own literal, in the explaining walk `validate` takes: a list of
+    /// a tagged union that belongs. The deciding walk reads such a union at
+    /// its tag, and no other shape explains a union of records that admits
+    /// its value, so without this one what `validate` spends on it is
+    /// measured by nothing.
+    TaggedExplain,
     /// A `dict[str, int]` of sixty-four entries: a mapping, read entry by entry
     /// through its clause. Every record shape names its keys and asks the dict
     /// for each; a mapping declares none, so each entry is iterated and asked
@@ -375,6 +382,7 @@ impl BindingShape {
             "refined-float" => BindingShape::RefinedFloat,
             "refined-explain" => BindingShape::RefinedExplain,
             "text-meet-explain" => BindingShape::TextMeetExplain,
+            "tagged-explain" => BindingShape::TaggedExplain,
             "record-list" => BindingShape::RecordList,
             "nullable" => BindingShape::Nullable,
             "set" => BindingShape::Set,
@@ -842,6 +850,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::RefinedFloat => spelled_walk(py, iters, REFINED_FLOAT),
         BindingShape::RefinedExplain => spelled_explain(py, iters, REFINED),
         BindingShape::TextMeetExplain => text_meet_explain(py, iters),
+        BindingShape::TaggedExplain => spelled_explain(py, iters, TAGGED),
         BindingShape::Mapping => spelled_walk(py, iters, MAPPING),
         BindingShape::MappingLists => spelled_walk(py, iters, MAPPING_LISTS),
         BindingShape::NarrowedKey => spelled_walk(py, iters, NARROWED_KEY),
@@ -1101,6 +1110,16 @@ const RECORD_LIST: &str = "from typing import TypedDict\n\
      User = TypedDict('User', {'id': int, 'name': str, 'tags': list[str]})\n\
      SPELLING = list[User]\n\
      VALUE = [{'id': i, 'name': f'n{i}', 'tags': ['a', 'b']} for i in range(64)]\n";
+
+/// Sixty-four records of three kinds, each pinning `kind` to its own
+/// literal, in turn.
+const TAGGED: &str = "from typing import Literal, TypedDict\n\
+     Cat = TypedDict('Cat', {'kind': Literal['cat'], 'lives': int})\n\
+     Dog = TypedDict('Dog', {'kind': Literal['dog'], 'bark': str})\n\
+     Bird = TypedDict('Bird', {'kind': Literal['bird'], 'wings': int})\n\
+     SPELLING = list[Cat | Dog | Bird]\n\
+     VALUE = [[{'kind': 'cat', 'lives': i}, {'kind': 'dog', 'bark': 'woof'}, \
+     {'kind': 'bird', 'wings': 2}][i % 3] for i in range(64)]\n";
 
 /// Sixty-four integers and `None`, alternating.
 const NULLABLE: &str = "SPELLING = list[int | None]\n\

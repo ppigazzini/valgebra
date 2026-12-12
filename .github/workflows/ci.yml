@@ -996,6 +996,7 @@ jobs:
               --binding-deep \
               --binding-refined --binding-refined-float \
               --binding-refined-explain --binding-text-meet-explain \
+              --binding-tagged-explain \
               --binding-mapping --binding-mapping-lists \
               --binding-narrowed-key \
               --binding-record-list --binding-nullable --binding-set \

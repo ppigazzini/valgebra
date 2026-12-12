@@ -1131,7 +1131,11 @@ program that builds validators per request, and to no validation call.
   much, on CPython 3.12 and 3.14 alike: the report a refused branch builds
   summarizes the value, and a dataclass's summary is its `__repr__`, Python
   code. Tests count the reprs a member's report would run, and hold a refused
-  union's report to the one its chosen branch gives alone.
+  union's report to the one its chosen branch gives alone. A tagged union's
+  record that its tag names is decided before the others, so a member costs
+  `validate` its tag and that one record (`named_record_decided`): sixty-four
+  values of a union of three `TypedDict`s that belong cost 27% fewer
+  instructions (`--binding-tagged-explain`).
 - **The explaining walk resumes where the deciding walk stopped**, as
   [the closest races](#the-closest-races) describe: a field the first walk
   passed has no violation to report (`--binding-explain`).
