@@ -297,11 +297,15 @@ pub enum BindingShape {
     /// measured by nothing.
     TextMeetExplain,
     /// Sixty-four records of a union of three `TypedDict`s each pinning `kind`
-    /// to its own literal, in the explaining walk `validate` takes: a list of
-    /// a tagged union that belongs. The deciding walk reads such a union at
-    /// its tag, and no other shape explains a union of records that admits
-    /// its value, so without this one what `validate` spends on it is
-    /// measured by nothing.
+    /// to its own literal, each tag the constant its record pins: the walk
+    /// reads the tag and the one record it names. No other shape walks a
+    /// union of records wide enough to be tagged.
+    Tagged,
+    /// The values and schema of [`Tagged`](BindingShape::Tagged) in the
+    /// explaining walk `validate` takes: a list of a tagged union that
+    /// belongs. No other shape explains a union of records that admits its
+    /// value, so without this one what `validate` spends on it is measured by
+    /// nothing.
     TaggedExplain,
     /// A `dict[str, int]` of sixty-four entries: a mapping, read entry by entry
     /// through its clause. Every record shape names its keys and asks the dict
@@ -382,6 +386,7 @@ impl BindingShape {
             "refined-float" => BindingShape::RefinedFloat,
             "refined-explain" => BindingShape::RefinedExplain,
             "text-meet-explain" => BindingShape::TextMeetExplain,
+            "tagged" => BindingShape::Tagged,
             "tagged-explain" => BindingShape::TaggedExplain,
             "record-list" => BindingShape::RecordList,
             "nullable" => BindingShape::Nullable,
@@ -850,6 +855,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::RefinedFloat => spelled_walk(py, iters, REFINED_FLOAT),
         BindingShape::RefinedExplain => spelled_explain(py, iters, REFINED),
         BindingShape::TextMeetExplain => text_meet_explain(py, iters),
+        BindingShape::Tagged => spelled_walk(py, iters, TAGGED),
         BindingShape::TaggedExplain => spelled_explain(py, iters, TAGGED),
         BindingShape::Mapping => spelled_walk(py, iters, MAPPING),
         BindingShape::MappingLists => spelled_walk(py, iters, MAPPING_LISTS),

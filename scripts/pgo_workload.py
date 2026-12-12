@@ -138,6 +138,13 @@ UNTRAINED: dict[str, str] = {
         "it is read on the comparison gate before and after rather than added "
         "here."
     ),
+    "binding-tagged": (
+        "A list of a union of three records a key tags, each tag the constant "
+        "its record pins: no call here validates a union of records. Training "
+        "a reading re-weights the profile every timed shape is laid out by, so "
+        "it is read on the comparison gate before and after rather than added "
+        "here."
+    ),
     "binding-tagged-explain": (
         "A list of a union of three records a key tags, explained as "
         "`validate` explains a list that belongs: no call here validates a "

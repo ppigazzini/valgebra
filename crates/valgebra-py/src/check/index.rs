@@ -172,7 +172,35 @@ pub(crate) struct TaggedPlan {
     pub(crate) key: Py<PyString>,
     ints: FxHashMap<i64, usize>,
     strs: FxHashMap<Box<str>, usize>,
+    /// The address of each pooled `str` constant, with its record, so a tag
+    /// that is the constant itself -- what a program spelling the tag in its
+    /// own source holds -- is found without decoding or hashing its text, as
+    /// [`UnionPlan`] finds it ([`TaggedPlan::constant_at`]). Compared in turn,
+    /// and held only where there are at most [`TAGGED_POOLED_MAX`] of them.
+    pooled: Box<[(usize, usize)]>,
+    /// The bits [`address_bit`] sets for the addresses in `pooled`: a tag whose
+    /// bit is clear is none of them, and is read with no address compared.
+    pooled_bits: u64,
 }
+
+/// One of 64 bits for an object's address. An object `pymalloc` serves sits
+/// on a 16-byte boundary, so the four bits below carry nothing and the six
+/// above them tell neighbors apart.
+fn address_bit(address: usize) -> u64 {
+    1 << ((address >> 4) & 63)
+}
+
+/// The most `str` constants a [`TaggedPlan`] finds a tag among by address.
+///
+/// A tag that is none of them, as one parsed from JSON text is, costs the bit
+/// its address sets, and where another address sets that bit too, a comparison
+/// with each, so past this many the tag is read by its text alone. On the
+/// profile-guided build, `is_valid` over three hundred values of a union of
+/// `TypedDict`s that `json.loads` parsed read 0.26% more instructions with
+/// three kinds and 0.74% more with eight; compared in turn with no bit, 1.78%
+/// and 4.48% more, and looked up in a hash table of the addresses, 3.26% and
+/// 3.35% more.
+pub(crate) const TAGGED_POOLED_MAX: usize = 8;
 
 /// What a tag says of a tagged union's members.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,6 +218,20 @@ impl Tagged {
 }
 
 impl TaggedPlan {
+    /// The record whose pooled `str` constant is the object at `address`, if
+    /// one is. The pool holds each constant for as long as the validator lives,
+    /// so the object there is that constant, an exact `str`, and its record is
+    /// the one its text names.
+    pub(crate) fn constant_at(&self, address: usize) -> Option<usize> {
+        if self.pooled_bits & address_bit(address) == 0 {
+            return None;
+        }
+        self.pooled
+            .iter()
+            .find(|(at, _)| *at == address)
+            .map(|(_, position)| *position)
+    }
+
     /// What `tag` says of the union's members, or `None` where it is no exact
     /// `int` or `str`, which the scan reads.
     pub(crate) fn branch(&self, tag: &Bound<'_, PyAny>) -> Option<Tagged> {
@@ -1490,6 +1532,7 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
         .find_map(|candidate| {
             let mut ints = FxHashMap::default();
             let mut strs = FxHashMap::default();
+            let mut pooled = Vec::new();
             for (position, member) in members.iter().enumerate() {
                 let Schema::KeyedMap { fields, .. } = member else {
                     return None;
@@ -1503,6 +1546,7 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
                         ints.insert(constant.extract::<i64>().ok()?, position)
                     } else if constant.is_exact_instance_of::<PyString>() {
                         let text = constant.cast::<PyString>().ok()?.to_str().ok()?;
+                        pooled.push((constant.as_ptr() as usize, position));
                         strs.insert(text.into(), position)
                     } else {
                         return None;
@@ -1512,10 +1556,17 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
                     }
                 }
             }
+            if pooled.len() > TAGGED_POOLED_MAX {
+                pooled.clear();
+            }
             Some(TaggedPlan {
                 key: PyString::intern(py, &candidate.name).unbind(),
                 ints,
                 strs,
+                pooled_bits: pooled
+                    .iter()
+                    .fold(0, |bits, (address, _)| bits | address_bit(*address)),
+                pooled: pooled.into_boxed_slice(),
             })
         })
 }

@@ -1044,6 +1044,15 @@ program that builds validators per request, and to no validation call.
   constants' addresses, so a value that is the constant itself is answered
   without reading its text: a thousand-element list of four string literals
   costs 37% fewer instructions than reading each value's text.
+- **A tagged union's tag is found by its address, too.** A union of three or
+  more records that one required key pins to constants no two share reads that
+  key once and walks the record it names (`TaggedPlan`). Up to eight `str`
+  constants are kept by address beside a 64-bit mask of their addresses, so a
+  tag that is the constant itself names its record without its text read, and
+  one parsed from JSON text is turned away by the mask: `is_valid` on
+  sixty-four values of a union of three `TypedDict`s costs 14% fewer
+  instructions (`--binding-tagged`) and `validate` 13% fewer, and on the
+  profile-guided build, over values `json.loads` parsed, 0.26% more.
 - **The closest branch is searched within a bound.** A failing union reports
   the branch whose first failure lies deepest, and the search re-walks at most
   `CLOSEST_BRANCH_PROBE_LIMIT` branches, so a very wide union bounds the cost of

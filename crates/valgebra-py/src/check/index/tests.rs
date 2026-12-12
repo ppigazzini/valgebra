@@ -196,6 +196,28 @@ mod interpreter {
         });
     }
 
+    /// A record pinning `kind` to `tag`, beside an optional `v`.
+    fn kind_record(tag: Schema) -> Schema {
+        use valgebra_core::Field;
+
+        Schema::KeyedMap {
+            fields: vec![
+                Field {
+                    name: "v".into(),
+                    schema: Schema::Int,
+                    required: false,
+                },
+                Field {
+                    name: "kind".into(),
+                    schema: tag,
+                    required: true,
+                },
+            ]
+            .into(),
+            defaults: Vec::new().into(),
+        }
+    }
+
     /// A union of records one required key pins to constants no two share is
     /// tagged by it: an exact tag names its record or none, and any other tag
     /// is the scan's. Records sharing a constant, a key pinned to no constant,
@@ -203,8 +225,6 @@ mod interpreter {
     /// union.
     #[test]
     fn a_tagged_plan_names_the_record_its_tag_pins() {
-        use valgebra_core::Field;
-
         Python::attach(|py| {
             let pool: Vec<Py<PyAny>> = vec![
                 PyString::new(py, "a").into_any().unbind(),
@@ -212,22 +232,7 @@ mod interpreter {
                 PyString::new(py, "b").into_any().unbind(),
                 PyString::new(py, "c").into_any().unbind(),
             ];
-            let record = |tag: Schema| Schema::KeyedMap {
-                fields: vec![
-                    Field {
-                        name: "v".into(),
-                        schema: Schema::Int,
-                        required: false,
-                    },
-                    Field {
-                        name: "kind".into(),
-                        schema: tag,
-                        required: true,
-                    },
-                ]
-                .into(),
-                defaults: Vec::new().into(),
-            };
+            let record = kind_record;
             let literal = |slot: usize| Schema::Literal(ConstIx::new(slot));
             let both = Schema::Union(vec![literal(1), literal(2)].into());
             let three = [record(literal(0)), record(both), record(literal(3))];
@@ -257,11 +262,91 @@ mod interpreter {
                 tag((1i128 << 70).into_pyobject(py).unwrap().into_any()),
                 None
             );
-
             let shared = [record(literal(0)), record(literal(0)), record(literal(3))];
             assert!(tagged_union_plan(py, &shared, &pool).is_none());
             let unpinned = [record(literal(0)), record(Schema::Str), record(literal(3))];
             assert!(tagged_union_plan(py, &unpinned, &pool).is_none());
+        });
+    }
+
+    /// A tag that is a pooled `str` constant names its record by the constant's
+    /// address, which the plan holds for each such constant alone, beside the
+    /// bit each address sets, and for none past [`TAGGED_POOLED_MAX`] of them.
+    /// The bit turns an address away before any is compared, and a constant
+    /// pinned twice keeps its bit.
+    #[test]
+    fn a_tagged_plan_finds_its_constants_by_address() {
+        Python::attach(|py| {
+            let pool: Vec<Py<PyAny>> = vec![
+                PyString::new(py, "a").into_any().unbind(),
+                1i64.into_pyobject(py).unwrap().into_any().unbind(),
+                PyString::new(py, "b").into_any().unbind(),
+                PyString::new(py, "c").into_any().unbind(),
+            ];
+            let record = kind_record;
+            let literal = |slot: usize| Schema::Literal(ConstIx::new(slot));
+            let both = Schema::Union(vec![literal(1), literal(2)].into());
+            let three = [record(literal(0)), record(both), record(literal(3))];
+            let plan = tagged_union_plan(py, &three, &pool).expect("one key pins every record");
+            let found = [(0, 0), (2, 1), (3, 2)].map(|(slot, position)| {
+                let constant = pool[slot].bind(py);
+                assert_eq!(plan.branch(constant), Some(Tagged::Branch(position)));
+                let address = constant.as_ptr() as usize;
+                assert_eq!(plan.constant_at(address), Some(position));
+                (address, position)
+            });
+            assert_eq!(*plan.pooled, found);
+            let bits = found.map(|(address, _)| address_bit(address));
+            assert_eq!(plan.pooled_bits, bits[0] | bits[1] | bits[2]);
+
+            // Past the most addresses a plan compares, a tag is read by its text.
+            let words: Vec<Py<PyAny>> = (0..=TAGGED_POOLED_MAX)
+                .map(|at| PyString::new(py, &format!("w{at}")).into_any().unbind())
+                .collect();
+            let records = |count: usize| {
+                let rest = Schema::Union((2..count).map(literal).collect());
+                [record(literal(0)), record(literal(1)), record(rest)]
+            };
+            let full = tagged_union_plan(py, &records(TAGGED_POOLED_MAX), &words)
+                .expect("one key pins every record");
+            assert_eq!(full.pooled.len(), TAGGED_POOLED_MAX);
+            let wide = tagged_union_plan(py, &records(words.len()), &words)
+                .expect("one key pins every record");
+            assert!(wide.pooled.is_empty());
+            assert_eq!(wide.pooled_bits, 0);
+            for (at, position) in [(0, 0), (1, 1), (TAGGED_POOLED_MAX, 2)] {
+                assert_eq!(
+                    wide.branch(words[at].bind(py)),
+                    Some(Tagged::Branch(position))
+                );
+            }
+            // An address's bit is read from the six bits above its four lowest.
+            for (address, bit) in [(0, 0), (15, 0), (16, 1), (16 * 63 + 15, 63), (16 * 64, 0)] {
+                assert_eq!(address_bit(address), 1 << bit, "{address:#x}");
+            }
+            // A plan holding an address whose bit it does not hold never finds it.
+            let unmasked = TaggedPlan {
+                key: PyString::intern(py, "kind").unbind(),
+                ints: FxHashMap::default(),
+                strs: FxHashMap::default(),
+                pooled: found.into(),
+                pooled_bits: 0,
+            };
+            for (address, _) in found {
+                assert_eq!(unmasked.constant_at(address), None);
+            }
+            // A constant a record pins twice keeps its bit.
+            let twice = Schema::Union(vec![literal(0), literal(0)].into());
+            let ints: Vec<Py<PyAny>> = vec![
+                pool[0].clone_ref(py),
+                2i64.into_pyobject(py).unwrap().into_any().unbind(),
+                3i64.into_pyobject(py).unwrap().into_any().unbind(),
+            ];
+            let pinned = [record(twice), record(literal(1)), record(literal(2))];
+            let doubled = tagged_union_plan(py, &pinned, &ints).expect("one key pins every record");
+            let constant = ints[0].bind(py).as_ptr() as usize;
+            assert_eq!(doubled.pooled_bits, address_bit(constant));
+            assert_eq!(doubled.constant_at(constant), Some(0));
         });
     }
 

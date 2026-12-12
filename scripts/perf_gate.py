@@ -46,7 +46,7 @@ Three workloads, and the shapes each is read in:
   question by its two procedures, whose two counts are what each route costs.
 * The **binding** workload measures live Python values through the shipped
   entry points -- the hot path the pure-Rust workloads do not reach -- in
-  thirty-seven shapes: the membership walk (`--binding`), the call boundary
+  thirty-eight shapes: the membership walk (`--binding`), the call boundary
   alone (`--binding-boundary`), the walk over a wide record
   (`--binding-record`), the same walk over a value whose keys are interned
   (`--binding-keys`), the same fields declared by an open record
@@ -63,8 +63,8 @@ Three workloads, and the shapes each is read in:
   refined floats (`--binding-refined-float`), explaining a refined list that
   belongs (`--binding-refined-explain`), explaining a list of a meet of `str`
   and its length bounds that belongs (`--binding-text-meet-explain`),
-  explaining a list of a tagged union of records that belongs
-  (`--binding-tagged-explain`),
+  walking a list of a tagged union of records (`--binding-tagged`),
+  explaining it (`--binding-tagged-explain`),
   walking elements of a union of scalars (`--binding-nullable`), walking a set
   (`--binding-set`), parsing and walking a JSON document (`--binding-json`),
   the same document rejected halfway (`--binding-json-reject`), a document of
@@ -531,6 +531,7 @@ MODES = {
         "binding_workload",
         "binding text meet explain accept",
     ),
+    "binding-tagged": ("binding_workload", "binding tagged union walk"),
     "binding-tagged-explain": (
         "binding_workload",
         "binding tagged union explain accept",
@@ -599,6 +600,7 @@ BINDING_ITERATIONS = {
     "binding-refined-float": (20_000, 5_000),
     "binding-refined-explain": (20_000, 5_000),
     "binding-text-meet-explain": (20_000, 5_000),
+    "binding-tagged": (20_000, 5_000),
     "binding-tagged-explain": (20_000, 5_000),
     "binding-mapping": (20_000, 5_000),
     "binding-mapping-lists": (20_000, 5_000),
@@ -671,6 +673,7 @@ BINDING_SHAPES = {
     "binding-refined-float": "refined-float",
     "binding-refined-explain": "refined-explain",
     "binding-text-meet-explain": "text-meet-explain",
+    "binding-tagged": "tagged",
     "binding-tagged-explain": "tagged-explain",
     "binding-mapping": "mapping",
     "binding-mapping-lists": "mapping-lists",

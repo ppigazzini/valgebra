@@ -667,3 +667,64 @@ fn a_wide_tagged_union_decides_its_named_record_once() {
         }
     });
 }
+
+/// A tagged union's tag that is a constant the plan pools is found by its
+/// address, and a tag equal to it that is another object, or of another type,
+/// is read as the plan reads it otherwise, with the same answers: in the walk
+/// that decides and in the one that explains, which reads the tag before any
+/// branch. The tags are three letters long, since `CPython` keeps one object
+/// for each one-letter string, which every spelling of the letter is.
+#[test]
+fn a_pooled_tag_is_found_by_its_address() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = ["cat", "dog", "owl"]
+            .iter()
+            .map(|text| pyo3::types::PyString::new(py, text).into_any().unbind())
+            .collect();
+        let record = |tag: usize| {
+            Schema::record(
+                vec![
+                    valgebra_core::Field {
+                        name: "kind".into(),
+                        schema: Schema::Literal(ConstIx::new(tag)),
+                        required: true,
+                    },
+                    valgebra_core::Field {
+                        name: "n".into(),
+                        schema: Schema::Int,
+                        required: true,
+                    },
+                ],
+                valgebra_core::Openness::Closed,
+            )
+        };
+        let union = Schema::Union(vec![record(0), record(1), record(2)].into());
+        let index = build_index(py, &union, &[], &pool);
+        let dog = pool[1].bind(py);
+        let copy = pyo3::types::PyString::new(py, "dog").into_any();
+        assert!(!copy.is(dog), "the copy is another object");
+        let int = 1i64.into_pyobject(py).expect("an int").into_any();
+        let two = 2i64.into_pyobject(py).expect("an int").into_any();
+        for (tag, n, admitted, pooled) in [
+            (dog, &int, true, 1),
+            (dog, &copy, false, 1),
+            (&copy, &int, true, 0),
+            (&int, &int, false, 0),
+            (&two, &int, false, 0),
+        ] {
+            let value = PyDict::new(py);
+            value.set_item("kind", tag).expect("a field");
+            value.set_item("n", n).expect("a field");
+            for mode in [WalkMode::Fast, WalkMode::Explain] {
+                let read = taken(
+                    Reading::PooledTag,
+                    (&union, &[], &pool),
+                    &index,
+                    value.as_any(),
+                    mode,
+                );
+                assert_eq!(read, (admitted, pooled), "{value} in {mode:?}");
+            }
+        }
+    });
+}

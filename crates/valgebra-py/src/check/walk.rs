@@ -1072,7 +1072,16 @@ fn tagged_branch(plan: &TaggedPlan, value: &Value<'_, '_>, ctx: Ctx<'_>) -> Opti
     };
     let dict = value.cast_exact::<PyDict>().ok()?;
     match dict.get_item(plan.key.bind(value.py())) {
-        Ok(Some(tag)) => plan.branch(&tag),
+        Ok(Some(tag)) => {
+            // A tag that is a constant the plan pools is found by its address,
+            // before its type is read.
+            if let Some(position) = plan.constant_at(tag.as_ptr() as usize) {
+                #[cfg(test)]
+                taken::note(taken::Reading::PooledTag);
+                return Some(Tagged::Branch(position));
+            }
+            plan.branch(&tag)
+        }
         Ok(None) => Some(Tagged::Nothing),
         Err(err) if is_fatal(&err, value.py()) => {
             record_fatal(err, ctx);

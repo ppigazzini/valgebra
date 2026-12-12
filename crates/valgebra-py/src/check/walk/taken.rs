@@ -39,6 +39,9 @@ pub(super) enum Reading {
     /// The record a tagged union's tag names, decided before the other
     /// branches in a walk that explains.
     NamedRecord,
+    /// A tagged union's tag found by its address among the plan's pooled
+    /// constants, rather than by its text.
+    PooledTag,
 }
 
 thread_local! {

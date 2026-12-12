@@ -144,5 +144,8 @@
   "binding_text_meet_explain_workload_irefs": 55200031,
   "_binding_tagged_explain_comment": "Sixty-four records of a union of three `TypedDict`s each pinning `kind` to its own literal, in the explaining walk `validate` takes, per iteration: a list of a tagged union that belongs, read by deciding the record its tag names first where the walk decided each record before it. Read with valgrind 3.26.0 on glibc 2.43.",
   "binding_tagged_explain_workload_checksum": 34003959,
-  "binding_tagged_explain_workload_irefs": 1171590021
+  "binding_tagged_explain_workload_irefs": 1022115007,
+  "_binding_tagged_comment": "The sixty-four records of the tagged explain shape in the walk `is_valid` takes, per iteration: each tag the constant its record pins, found by its address and the one record it names walked. No other shape walks a union of records wide enough to be tagged. Read with valgrind 3.26.0 on glibc 2.43.",
+  "binding_tagged_workload_checksum": 34003959,
+  "binding_tagged_workload_irefs": 911280007
 }

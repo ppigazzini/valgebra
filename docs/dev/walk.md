@@ -351,8 +351,9 @@ its table:
 - value sets for unions whose members are all literals, with the addresses of
   the pooled constants behind them;
 - the record each constant names, for unions of at least three records that
-  each require one key pinned to `int` or `str` constants no two records share
-  (`TaggedPlan`; two records read in turn cost less than the tag read twice);
+  each require one key pinned to `int` or `str` constants no two records share,
+  with the addresses of the pooled `str` constants (`TaggedPlan`; two records
+  read in turn cost less than the tag read twice);
 - compiled patterns per pattern constraint;
 - the memo's plan: which definitions the walk may remember, and the unions,
   meets and clause lists two of whose members reach one in common (`MemoPlan`
