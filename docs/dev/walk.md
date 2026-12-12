@@ -751,7 +751,11 @@ most of what they cost, and each asks the test directly:
   with an `int` value is a loop of its own, as a list of one kind is. A hundred
   entries cost about forty-five fewer instructions an entry than through
   `covered` on the profiled wheels, and the binding gate's sixty-four 43% fewer
-  in all on the build without a profile (`--binding-mapping`). A map of several
+  in all on the build without a profile (`--binding-mapping`). A `str` key with
+  a `str` value is a loop of its own too, out of line (`text_map_loop`), where
+  the loop over any two kinds tests each half through a jump table on its kind:
+  a hundred-entry `dict[str, str]` costs 14.72% fewer instructions on the
+  profiled 3.15 wheel (`--binding-mapping-text`). A map of several
   such clauses -- `{str: int, int: bool}` -- asks each clause's two tests in
   turn, an entry belonging where one admits both its halves
   (`scalar_clauses_match`), and arms no memo for the clauses after the first,

@@ -147,6 +147,12 @@ UNTRAINED: dict[str, str] = {
         "it is read on the comparison gate before and after rather than added "
         "here."
     ),
+    "binding-mapping-text": (
+        "A `dict[str, str]` of sixty-four entries, read by a loop of its own "
+        "(`text_map_loop`): the calls here read mappings of `str` to `int` "
+        "alone. Trained, every list of records reads 0.10% to 0.20% more "
+        "instructions on 3.15, so the loop is out of line and untrained."
+    ),
     "binding-tagged-explain": (
         "A list of a union of three records a key tags, explained as "
         "`validate` explains a list that belongs: no call here validates a "

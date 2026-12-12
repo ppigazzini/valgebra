@@ -46,12 +46,13 @@ Three workloads, and the shapes each is read in:
   question by its two procedures, whose two counts are what each route costs.
 * The **binding** workload measures live Python values through the shipped
   entry points -- the hot path the pure-Rust workloads do not reach -- in
-  forty shapes: the membership walk (`--binding`), the call boundary
+  forty-one shapes: the membership walk (`--binding`), the call boundary
   alone (`--binding-boundary`), the walk over a wide record
   (`--binding-record`), the same walk over a value whose keys are interned
   (`--binding-keys`), the same fields declared by an open record
   (`--binding-open`), a list of records (`--binding-record-list`), a mapping
-  read through its clause (`--binding-mapping`), a mapping whose value is
+  read through its clause (`--binding-mapping`), a mapping of `str` to `str`
+  read the same way (`--binding-mapping-text`), a mapping whose value is
   walked (`--binding-mapping-lists`), a mapping whose key is narrowed by a pattern
   (`--binding-narrowed-key`), walking a `tuple` subclass
   (`--binding-subclass`), matching a string against a compiled pattern
@@ -543,6 +544,7 @@ MODES = {
         "binding tagged union explain accept",
     ),
     "binding-mapping": ("binding_workload", "binding mapping walk"),
+    "binding-mapping-text": ("binding_workload", "binding text mapping walk"),
     "binding-mapping-lists": ("binding_workload", "binding mapping of lists walk"),
     "binding-narrowed-key": ("binding_workload", "binding narrowed key walk"),
     "binding-record-list": ("binding_workload", "binding list of records walk"),
@@ -611,6 +613,7 @@ BINDING_ITERATIONS = {
     "binding-literal-explain": (20_000, 5_000),
     "binding-tagged-explain": (20_000, 5_000),
     "binding-mapping": (20_000, 5_000),
+    "binding-mapping-text": (20_000, 5_000),
     "binding-mapping-lists": (20_000, 5_000),
     "binding-narrowed-key": (20_000, 5_000),
     "binding-record-list": (20_000, 5_000),
@@ -686,6 +689,7 @@ BINDING_SHAPES = {
     "binding-literal-explain": "literal-explain",
     "binding-tagged-explain": "tagged-explain",
     "binding-mapping": "mapping",
+    "binding-mapping-text": "mapping-text",
     "binding-mapping-lists": "mapping-lists",
     "binding-narrowed-key": "narrowed-key",
     "binding-record-list": "record-list",

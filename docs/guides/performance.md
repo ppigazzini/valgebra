@@ -698,11 +698,15 @@ program that builds validators per request, and to no validation call.
   the dict, and its entries as two type tests each (`scalar_map_matches`): a
   hundred-entry `dict[str, int]` costs a third fewer instructions that way on
   the profiled wheels, and the binding gate's sixty-four entries 43% fewer
-  (`--binding-mapping`). A mapping of several such clauses asks each clause's
-  two tests in turn (`scalar_clauses_match`): a hundred-entry
-  `{str: int, int: bool}` costs 41% to 42% fewer instructions than the scan
-  on the profiled 3.12 and 3.14 wheels. A Rust test holds the direct reading
-  to the walk's verdict for every scalar schema against every kind of value.
+  (`--binding-mapping`). A `str` key with a `str` value takes a loop of its own
+  too, where the loop over any two kinds finds each test through a jump table on
+  its kind: a hundred-entry `dict[str, str]` costs 14.72% fewer instructions on
+  the profiled 3.15 wheel (`--binding-mapping-text`). A mapping of several such
+  clauses asks each clause's two tests in turn (`scalar_clauses_match`): a
+  hundred-entry `{str: int, int: bool}` costs 41% to 42% fewer instructions than
+  the scan on the profiled 3.12 and 3.14 wheels. A Rust test holds the direct
+  reading to the walk's verdict for every scalar schema against every kind of
+  value.
 - **A literal's check stays out of the walk's every node.** A relation walks a
   literal's constant, so a profile reads `check_literal` as hot, and inlined into
   `member` its explaining half puts 300 instructions and 48 bytes of frame in

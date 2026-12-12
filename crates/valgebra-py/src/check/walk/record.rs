@@ -1066,6 +1066,7 @@ pub(super) fn scalar_map_matches(
             super::taken::note(super::taken::Reading::StrIntMap);
             scalar_map_loop(dict, state, |key| key.is_str(), |value| value.is_int())
         }
+        (Scalar::Str, Scalar::Str) => text_map_loop(dict, state),
         _ => scalar_map_loop(
             dict,
             state,
@@ -1265,13 +1266,39 @@ fn scalar_clauses_match(
     Some(read_whole(&scan, ctx))
 }
 
+/// [`scalar_map_loop`] over a mapping of `str` keys to `str` values: two type
+/// tests an entry, where the loop over any two kinds dispatches each test on
+/// its kind, two jump tables an entry. A hundred-entry `dict[str, str]` costs
+/// `is_valid` 14.72% fewer instructions so on the profiled 3.15 wheel.
+///
+/// **Out of line, and untrained.** [`scalar_map_matches`] is inlined into the
+/// check each dict of a list takes, records among them, and a loop inlined
+/// there moves how that check is laid out. Inlined and untrained, it moved
+/// `is_valid` over a list of literals 1.89% more instructions on the profiled
+/// 3.15 wheel; inlined and trained, every list of records 0.10% to 0.20% more.
+/// Out of line, the call the match adds reads two instructions a dict, 0.70%
+/// over a list of two-entry `dict[str, int]`s, and no other shape moves.
+#[expect(
+    clippy::redundant_closure_for_method_calls,
+    reason = "the loop takes a test over a `Value` of any lifetime, and the \
+              method path names one lifetime; each closure is the method, \
+              generic over the lifetime the loop hands it"
+)]
+#[inline(never)]
+fn text_map_loop(dict: &Bound<'_, PyDict>, state: &WalkState) -> (usize, Scan) {
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::StrStrMap);
+    scalar_map_loop(dict, state, |key| key.is_str(), |value| value.is_str())
+}
+
 /// The scan [`scalar_map_matches`] reads a mapping with, asking `key_admits`
 /// and `value_admits` of each entry: how many entries both admitted, and how
 /// the scan ended.
 ///
-/// Generic over the two tests, so the pair the instruction gate counts -- a
-/// `str` key with an `int` value -- is a loop of its own with each test written
-/// where it is asked, as a list of one kind is
+/// Generic over the two tests, so the two pairs the instruction gate counts --
+/// a `str` key with an `int` value, and with a `str` value
+/// ([`text_map_loop`]) -- are loops of their own with each test written where
+/// it is asked, as a list of one kind is
 /// ([`scalar_list_matches`](super::sequence)). Asked through [`scalar_admits`],
 /// each half of every entry dispatches on its kind: four or five instructions
 /// an entry more on the profiled 3.12 and 3.14 wheels.

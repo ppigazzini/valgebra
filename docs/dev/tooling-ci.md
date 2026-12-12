@@ -322,7 +322,8 @@ gate only catches what it exercises, and the wheel a release ships:
   route alone;
 - the **binding** shapes, which `MODES` in `scripts/perf_gate.py` owns (`--binding`, `--binding-boundary`,
   `--binding-record`, `--binding-keys`, `--binding-open`,
-  `--binding-record-list`, `--binding-mapping`, `--binding-mapping-lists`,
+  `--binding-record-list`, `--binding-mapping`, `--binding-mapping-text`,
+  `--binding-mapping-lists`,
   `--binding-narrowed-key`,
   `--binding-subclass`, `--binding-recursive`, `--binding-memo`,
   `--binding-deep`,
@@ -340,7 +341,8 @@ gate only catches what it exercises, and the wheel a release ships:
   membership over a live Python value, the call boundary alone, a wide record
   closed, the same record walked over a value whose keys are interned, the
   record open the way a `TypedDict` is, a list of records, a `dict[str, int]`
-  read through its clause, a `dict[str, list[int]]` whose values are walked,
+  read through its clause, a `dict[str, str]` read the same way, a
+  `dict[str, list[int]]` whose values are walked,
   walking a `NamedTuple`, a recursive schema's descent, a value nested
   twenty-five deep, elements that each read a refinement's bound, the same
   elements explained as `validate` explains a list that belongs, a list of

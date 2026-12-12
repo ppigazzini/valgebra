@@ -154,6 +154,45 @@ fn a_mapping_of_str_to_int_takes_the_loop_written_for_it() {
     });
 }
 
+/// A mapping of `str` keys to `str` values is read by the loop over those two
+/// type tests, which the instruction gate's text mapping shape measures,
+/// admitted or refused at a value or a key; a mapping of other kinds, the
+/// `str` key to `int` value among them, by another loop.
+#[test]
+fn a_mapping_of_str_to_str_takes_the_loop_written_for_it() {
+    Python::attach(|py| {
+        let mapping = |key, value| Schema::mapping(MapClause { key, value });
+        for (schema, source, admitted, written) in [
+            (
+                mapping(Schema::Str, Schema::Str),
+                "{'a': 'x', 'b': 'y'}",
+                true,
+                1,
+            ),
+            (
+                mapping(Schema::Str, Schema::Str),
+                "{'a': 'x', 'b': 1}",
+                false,
+                1,
+            ),
+            (mapping(Schema::Str, Schema::Str), "{1: 'x'}", false, 1),
+            (mapping(Schema::Str, Schema::Int), "{'a': 1}", true, 0),
+            (mapping(Schema::Int, Schema::Str), "{1: 'x'}", true, 0),
+            (mapping(Schema::Str, Schema::Bytes), "{'a': b'x'}", true, 0),
+        ] {
+            let index = build_index(py, &schema, &[], &[]);
+            let value = evaluated(py, None, source);
+            assert!(value.is_instance_of::<PyDict>());
+            let walk = (&schema, &[][..], &[][..]);
+            assert_eq!(
+                taken(Reading::StrStrMap, walk, &index, &value, WalkMode::Fast),
+                (admitted, written),
+                "{schema:?} at {source}"
+            );
+        }
+    });
+}
+
 /// A mapping whose `str` keys a pattern narrows, holding scalar values, is
 /// read with the program found once for the dict, which the instruction gate's
 /// narrowed key shape measures, admitted or refused; a walk that explains, a

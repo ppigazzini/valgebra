@@ -998,7 +998,7 @@ jobs:
               --binding-refined-explain --binding-text-meet-explain \
               --binding-tagged --binding-tagged-explain \
               --binding-literal --binding-literal-explain \
-              --binding-mapping --binding-mapping-lists \
+              --binding-mapping --binding-mapping-text --binding-mapping-lists \
               --binding-narrowed-key \
               --binding-record-list --binding-nullable --binding-set \
               --binding-compose \

@@ -5870,6 +5870,34 @@ fn a_mapping_of_two_scalars_is_read_as_its_tests() {
             read(&str_int, "{'a': 1, 'b': 'x', 'c': 3}"),
             Some((false, (1, false)))
         );
+        let str_str = [clause(Schema::Str, Schema::Str)];
+        for source in [
+            "{'a': 'x', 'b': 'y'}",
+            "{'a': 'x', 'b': 1, 'c': 'z'}",
+            "{'a': 'x', 2: 'y'}",
+            "{'a': b'x'}",
+        ] {
+            let walked = decide(
+                py,
+                &Schema::mapping(str_str[0].clone()),
+                &eval_dict(py, source),
+                &[],
+                &[],
+            );
+            assert_eq!(
+                read(&str_str, source).map(|(ok, _)| ok),
+                Some(walked),
+                "{source}"
+            );
+        }
+        assert_eq!(
+            read(&str_str, "{'a': 'x', 'b': 'y'}"),
+            Some((true, (2, false)))
+        );
+        assert_eq!(
+            read(&str_str, "{'a': 'x', 'b': 1, 'c': 'z'}"),
+            Some((false, (1, false)))
+        );
         let none_bytes = [clause(Schema::NoneType, Schema::Bytes)];
         assert_eq!(read(&none_bytes, "{None: b'x'}"), Some((true, (1, false))));
         assert_eq!(read(&none_bytes, "{None: 'x'}"), Some((false, (0, false))));

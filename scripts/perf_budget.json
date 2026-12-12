@@ -153,5 +153,8 @@
   "binding_literal_workload_irefs": 87615104,
   "_binding_literal_explain_comment": "The words and schema of the literal shape in the explaining walk `validate` takes, per iteration: a list of literals that belongs, read by the table in a loop of the explaining walk's own. Read with valgrind 3.26.0 on glibc 2.43.",
   "binding_literal_explain_workload_checksum": 12001025,
-  "binding_literal_explain_workload_irefs": 82095104
+  "binding_literal_explain_workload_irefs": 82095104,
+  "_binding_mapping_text_comment": "A `dict[str, str]` of sixty-four entries in the walk `is_valid` takes, per iteration: a mapping of two scalar kinds read by the loop of its own a `str` key and a `str` value take (`text_map_loop`), as the mapping shape's `str` keys and `int` values take theirs. Read with valgrind 3.26.0 on glibc 2.43.",
+  "binding_mapping_text_workload_checksum": 6001753,
+  "binding_mapping_text_workload_irefs": 92684975
 }

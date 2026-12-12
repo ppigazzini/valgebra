@@ -321,6 +321,9 @@ pub enum BindingShape {
     /// for each; a mapping declares none, so each entry is iterated and asked
     /// of the clause, a reading no other shape over a Python value reaches.
     Mapping,
+    /// A `dict[str, str]` of sixty-four entries: a mapping of two scalar kinds
+    /// read by a loop of its own, as [`Mapping`](BindingShape::Mapping) is.
+    MappingText,
     /// A `dict[str, list[int]]` of sixty-four entries, each a list of two
     /// integers: a mapping whose value no type test decides, so each entry is
     /// read by the scan every mapping takes but one of scalar kinds, which
@@ -396,6 +399,7 @@ impl BindingShape {
             "refined-explain" => BindingShape::RefinedExplain,
             "text-meet-explain" => BindingShape::TextMeetExplain,
             "tagged" => BindingShape::Tagged,
+            "mapping-text" => BindingShape::MappingText,
             "literal" => BindingShape::Literal,
             "literal-explain" => BindingShape::LiteralExplain,
             "tagged-explain" => BindingShape::TaggedExplain,
@@ -853,6 +857,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::LiteralExplain => spelled_explain(py, iters, LITERAL),
         BindingShape::TaggedExplain => spelled_explain(py, iters, TAGGED),
         BindingShape::Mapping => spelled_walk(py, iters, MAPPING),
+        BindingShape::MappingText => spelled_walk(py, iters, MAPPING_TEXT),
         BindingShape::MappingLists => spelled_walk(py, iters, MAPPING_LISTS),
         BindingShape::NarrowedKey => spelled_walk(py, iters, NARROWED_KEY),
         BindingShape::RecordList => spelled_walk(py, iters, RECORD_LIST),
@@ -1116,6 +1121,10 @@ const REFINED_FLOAT: &str = "from typing import Annotated\n\
 /// Sixty-four string keys, each holding an integer.
 const MAPPING: &str = "SPELLING = dict[str, int]\n\
      VALUE = {f'k{i}': i for i in range(64)}\n";
+
+/// Sixty-four string keys, each holding a string.
+const MAPPING_TEXT: &str = "SPELLING = dict[str, str]\n\
+     VALUE = {f'k{i}': f'v{i}' for i in range(64)}\n";
 
 /// Sixty-four string keys, each holding two integers.
 const MAPPING_LISTS: &str = "SPELLING = dict[str, list[int]]\n\
