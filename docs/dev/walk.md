@@ -415,7 +415,24 @@ literal answers its own constant without the type reads and the comparison
 (`is_the_constant`): a thousand-element `list[Literal["a", "b", "c", "d"]]`
 costs 37% fewer instructions. A float is not among the types -- the same `nan`
 is not equal to itself -- and neither is a class with an `__eq__` of its own,
-whose answer is its own and whose running is a call. The deciding walk's
+whose answer is its own and whose running is a call.
+
+The plan asks an address before the value's type, since the object at a pooled
+address is an exact `int` or `str`, and asks it as a tagged union's plan asks a
+tag: up to eight addresses (`UNION_POOLED_MAX`) are held in the plan itself
+beside the bit each sets (`Pooled` in `crates/valgebra-py/src/check/index.rs`),
+so a value whose bit is clear is none of them with nothing compared -- as a
+string `json.loads` built usually is -- and one whose bit is set is compared
+with each in turn. Past eight the bits are mostly set and the comparisons many,
+and the addresses are a hash set behind the same bits
+(`a_union_plan_asks_an_address_its_bit_and_then_compares`). Held in a set alone,
+every element paid a hash and a probe to find one address among four. The
+addresses are in the plan rather than in a slice beside it because a slice
+leaves the heap otherwise than the set did, and the JSON parser's allocations
+that follow the plan's build moved with it: the gate's document of literals
+read 0.85% more, all of it in `malloc`.
+
+The deciding walk's
 reader of a list of the union asks the plan of each element's object
 (`UnionPlan::decide_object`) and makes a `Value` of it only for an element the
 plan leaves to the walk: made for each, it was three stores an element and one

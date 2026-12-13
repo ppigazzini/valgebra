@@ -137,6 +137,52 @@ fn compile_pattern_refuses_a_pattern_that_parses_only_wrapped() {
     assert!(!commented.is_match("xa"));
 }
 
+/// A union of literals finds a value among its constants' addresses by the
+/// bit each sets and then by comparing them in turn, up to
+/// [`UNION_POOLED_MAX`] of them, and past that through a set behind the same
+/// bits. An address whose bit is set by another is compared and not found, an
+/// address whose bit the plan does not hold is never compared, and a constant
+/// pinned twice keeps its bit.
+#[test]
+fn a_union_plan_asks_an_address_its_bit_and_then_compares() {
+    let at = |slot: usize| 0x7f00_0000_0000 + 16 * slot;
+    let full = Pooled::of(&(0..UNION_POOLED_MAX).map(at).collect::<Vec<_>>());
+    assert_eq!(full.held, UNION_POOLED_MAX);
+    assert!(full.many.is_empty());
+    let wide = Pooled::of(&(0..=UNION_POOLED_MAX).map(at).collect::<Vec<_>>());
+    assert_eq!(wide.held, 0);
+    assert_eq!(wide.many.len(), UNION_POOLED_MAX + 1);
+    for pooled in [&full, &wide] {
+        for slot in 0..UNION_POOLED_MAX {
+            assert!(pooled.holds(at(slot)), "{slot}");
+        }
+        // The slot sixty-four on sets the first slot's bit, and is no constant.
+        assert_eq!(address_bit(at(64)), address_bit(at(0)));
+        assert!(!pooled.holds(at(64)));
+        assert!(!pooled.holds(at(40)));
+    }
+    assert!(wide.holds(at(UNION_POOLED_MAX)));
+    assert!(!Pooled::of(&[]).holds(at(0)));
+    let twice = Pooled::of(&[at(3), at(3)]);
+    assert_eq!(twice.bits, address_bit(at(3)));
+    assert!(twice.holds(at(3)));
+    // A plan holding an address whose bit it does not hold never finds it.
+    let unmasked = Pooled {
+        bits: 0,
+        held: 1,
+        few: [at(0); UNION_POOLED_MAX],
+        many: FxHashSet::default(),
+    };
+    assert!(!unmasked.holds(at(0)));
+    let unmasked = Pooled {
+        bits: 0,
+        held: 0,
+        few: [0; UNION_POOLED_MAX],
+        many: [at(0)].into_iter().collect(),
+    };
+    assert!(!unmasked.holds(at(0)));
+}
+
 // Tests that need a live interpreter; compiled and run only under the
 // `interpreter-tests` feature, which links an embedded Python.
 #[cfg(feature = "interpreter-tests")]
@@ -193,6 +239,53 @@ mod interpreter {
                 committed >= 4,
                 "expected the fast path to commit on exact values"
             );
+        });
+    }
+
+    /// A pooled `int` or `str` constant is answered by its address, before
+    /// its type is read, and an equal object that is another object by its
+    /// value: the plan holds the address of each constant it buckets, and of
+    /// no other. The integer is a million, since `CPython` 3.15 keeps one
+    /// object for each integer up to 1024, which every spelling of it is.
+    #[test]
+    fn a_union_plan_answers_its_constants_by_address() {
+        Python::attach(|py| {
+            let pool: Vec<Py<PyAny>> = vec![
+                PyString::new(py, "ok").into_any().unbind(),
+                1_000_000i64.into_pyobject(py).unwrap().into_any().unbind(),
+                PyString::new(py, "yes").into_any().unbind(),
+                1.5f64.into_pyobject(py).unwrap().into_any().unbind(),
+                (1i128 << 70).into_pyobject(py).unwrap().into_any().unbind(),
+                7i64.into_pyobject(py).unwrap().into_any().unbind(),
+            ];
+            let members: Vec<Schema> = (0..pool.len())
+                .map(|i| Schema::Literal(ConstIx::new(i)))
+                .collect();
+            let plan = literal_union_plan(py, &members, &pool).expect("every member is a literal");
+            let address = |slot: usize| pool[slot].bind(py).as_ptr() as usize;
+            assert_eq!(
+                plan.pooled.few.get(..plan.pooled.held),
+                Some(&[0, 1, 2, 5].map(address)[..])
+            );
+            for slot in [0, 1, 2, 5] {
+                assert!(plan.pooled.holds(address(slot)), "{slot}");
+                assert_eq!(plan.decide_object(pool[slot].bind(py)), Some(true));
+            }
+            for slot in [3, 4] {
+                assert!(!plan.pooled.holds(address(slot)), "{slot}");
+                assert_eq!(plan.decide_object(pool[slot].bind(py)), None);
+            }
+            let copies = [
+                PyString::new(py, "ok").into_any(),
+                1_000_000i64.into_pyobject(py).unwrap().into_any(),
+            ];
+            for (copy, slot) in copies.iter().zip([0, 1]) {
+                assert!(!copy.is(pool[slot].bind(py)), "{slot} is another object");
+                assert!(!plan.pooled.holds(copy.as_ptr() as usize));
+                assert_eq!(plan.decide_object(copy), Some(true));
+            }
+            let other = PyString::new(py, "no").into_any();
+            assert_eq!(plan.decide_object(&other), Some(false));
         });
     }
 

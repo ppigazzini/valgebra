@@ -1067,7 +1067,14 @@ program that builds validators per request, and to no validation call.
   the two to one verdict over the cross-type cases. The table also keeps its
   constants' addresses, so a value that is the constant itself is answered
   without reading its text: a thousand-element list of four string literals
-  costs 37% fewer instructions than reading each value's text.
+  costs 37% fewer instructions than reading each value's text. Up to eight
+  addresses are held in the plan beside a 64-bit mask of them, as a tagged
+  union's tags are, so a value is found among them by one bit and a comparison
+  or two, and one that is none of them is usually turned away by the bit alone:
+  against a hash set of the addresses, on the profiled CPython 3.15 wheel, a
+  thousand of four string literals read 17.8% fewer instructions, a thousand
+  of three small integers 20.8% fewer, and a thousand parsed words, none of
+  them a constant, 9.2% fewer.
 - **A tagged union's tag is found by its address, too.** A union of three or
   more records that one required key pins to constants no two share reads that
   key once and walks the record it names (`TaggedPlan`). Up to eight `str`

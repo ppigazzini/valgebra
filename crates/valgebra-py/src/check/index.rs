@@ -124,8 +124,74 @@ pub(crate) type RecordIndex = FxHashMap<usize, RecordPlan>;
 pub(crate) struct UnionPlan {
     ints: FxHashSet<i64>,
     strs: FxHashSet<Box<str>>,
-    pooled: FxHashSet<usize>,
+    pooled: Pooled,
 }
+
+/// The addresses of a union of literals' pooled `int` and `str` constants.
+///
+/// A list of literals asks this of every element, so it is asked as
+/// [`TaggedPlan::constant_at`] asks a tag: the bit [`address_bit`] sets for an
+/// address, and where that bit is set, the addresses compared in turn. A value
+/// that is none of them, as a string `json.loads` built is, costs the bit and
+/// no comparison, unless another constant's address sets it. Past
+/// [`UNION_POOLED_MAX`] addresses the bits are mostly set and the comparisons
+/// many, so the addresses are a hash set behind the same bits.
+struct Pooled {
+    /// The bits [`address_bit`] sets for the addresses held.
+    bits: u64,
+    /// How many addresses `few` holds.
+    held: usize,
+    /// The addresses, in the first `held` places, where there are at most
+    /// [`UNION_POOLED_MAX`]; none otherwise.
+    few: [usize; UNION_POOLED_MAX],
+    /// The addresses, where there are more; empty otherwise.
+    many: FxHashSet<usize>,
+}
+
+impl Pooled {
+    fn of(addresses: &[usize]) -> Pooled {
+        let bits = addresses
+            .iter()
+            .fold(0, |bits, address| bits | address_bit(*address));
+        let mut few = [0; UNION_POOLED_MAX];
+        if addresses.len() > UNION_POOLED_MAX {
+            return Pooled {
+                bits,
+                held: 0,
+                few,
+                many: addresses.iter().copied().collect(),
+            };
+        }
+        for (place, address) in few.iter_mut().zip(addresses) {
+            *place = *address;
+        }
+        Pooled {
+            bits,
+            held: addresses.len(),
+            few,
+            many: FxHashSet::default(),
+        }
+    }
+
+    /// Whether `address` is one of the constants'.
+    #[inline]
+    fn holds(&self, address: usize) -> bool {
+        if self.bits & address_bit(address) == 0 {
+            return false;
+        }
+        if self.many.is_empty() {
+            self.few
+                .get(..self.held)
+                .is_some_and(|few| few.contains(&address))
+        } else {
+            self.many.contains(&address)
+        }
+    }
+}
+
+/// The most constants a [`UnionPlan`] finds a value among by comparing their
+/// addresses in turn, behind their bits ([`Pooled`]).
+pub(crate) const UNION_POOLED_MAX: usize = 8;
 
 impl UnionPlan {
     /// Decide membership of `value` if the value's exact type is one this plan
@@ -158,19 +224,18 @@ impl UnionPlan {
     /// [`UnionPlan::decide`] for a Python object, which a reader holding one
     /// asks without making a [`Value`] of it.
     pub(crate) fn decide_object(&self, v: &Bound<'_, PyAny>) -> Option<bool> {
+        // Asked before the type: the object at a pooled address is the
+        // constant, an exact `int` or `str` equal to itself.
+        if self.pooled.holds(v.as_ptr() as usize) {
+            return Some(true);
+        }
         if v.is_exact_instance_of::<PyInt>() {
-            if self.pooled.contains(&(v.as_ptr() as usize)) {
-                return Some(true);
-            }
             // A big integer (outside i64) cannot equal any i64-valued literal, so
             // deferring to the scan handles it against any big-integer literal.
             let i = v.extract::<i64>().ok()?;
             return Some(self.ints.contains(&i));
         }
         if v.is_exact_instance_of::<PyString>() {
-            if self.pooled.contains(&(v.as_ptr() as usize)) {
-                return Some(true);
-            }
             let s = v.cast::<PyString>().ok()?.to_str().ok()?;
             return Some(self.strs.contains(s));
         }
@@ -1523,7 +1588,7 @@ pub(crate) fn ordered(number: f64, op: CompareOp, operand: f64) -> bool {
 fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> Option<UnionPlan> {
     let mut ints = FxHashSet::default();
     let mut strs = FxHashSet::default();
-    let mut pooled = FxHashSet::default();
+    let mut pooled = Vec::new();
     for member in members {
         let Schema::Literal(idx) = member else {
             return None;
@@ -1540,7 +1605,7 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
                     ints.reserve(members.len());
                 }
                 ints.insert(i);
-                pooled.insert(constant.as_ptr() as usize);
+                pooled.push(constant.as_ptr() as usize);
             }
         } else if constant.is_exact_instance_of::<PyString>()
             && let Some(s) = constant
@@ -1552,10 +1617,14 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
                 strs.reserve(members.len());
             }
             strs.insert(s.into());
-            pooled.insert(constant.as_ptr() as usize);
+            pooled.push(constant.as_ptr() as usize);
         }
     }
-    Some(UnionPlan { ints, strs, pooled })
+    Some(UnionPlan {
+        ints,
+        strs,
+        pooled: Pooled::of(&pooled),
+    })
 }
 
 /// The fewest records a tagged union holds before its plan is built.
