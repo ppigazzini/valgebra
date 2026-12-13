@@ -453,6 +453,18 @@ gate only catches what it exercises, and the wheel a release ships:
   leaves a trade a change makes on purpose no step to excuse it, because a step
   expires by the count its shape records.
 
+  **A placement one build favors can cost the other.** The build without a
+  profile is inlined by the linker's schedule and the wheel is laid out by its
+  training, so a function taken out of line or a test moved into a pass of its
+  own can read lower on one and higher on the other: a narrow parsed object's
+  undeclared keys, found in a pass of their own, kept most of the profiled
+  wheel's gain on records with undeclared keys and gave back the plain build's
+  3% on the records read by a clause. A change to a walk is read on both, and
+  where the two disagree the remedy is less work rather than another
+  placement: the look forward compared each key with names the record's own
+  search had already found, and reading the positions that search left reads
+  lower on both (`docs/guides/performance.md`, under *Measured and not taken*).
+
 The binding workload embeds CPython, whose startup is not a fixed instruction
 count, so the gate measures the **difference** between two iteration counts:
 startup cancels and the per-iteration walk cost remains.

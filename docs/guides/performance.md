@@ -77,7 +77,7 @@ work, in Python.
 ## Baseline matrix
 
 Machine class: AMD Ryzen 7 PRO 7840U (Zen 4, 8c/16t, up to 5.1 GHz, a 2023-era
-mobile part) under WSL2 on Linux 6.18. Toolchain: rustc 1.100.0 (the build these
+mobile part) under WSL2 on Linux 6.18. Toolchain: rustc 1.100.1 (the build these
 numbers are measured on; the supported minimum is the lower `rust-version` in
 the manifest), CPython 3.15.2 built from source with
 `--enable-optimizations --with-lto`, `CC=clang` and
@@ -147,10 +147,10 @@ not the interpreter.
 
 Measured that way on the box above, six readings of each build interleaved, the
 profile buys on six shapes, by the median of the six: the list nested
-twenty-five deep 36%, the JSON document 25%, the one-`int` call 19%, compilation
-18%, the error report 5%, and the accepting walk over a fifty-field record 4%,
-between 3% and 5% across the six. The ten-thousand element `list[int]` reads
-10% slower, between 5% and 13%. A single reading of
+twenty-five deep 34%, the JSON document 20%, the one-`int` call 19%, compilation
+16%, the error report 8%, and the accepting walk over a fifty-field record 3%,
+between 0.3% and 6% across the six. The ten-thousand element `list[int]` reads
+47% slower, between 41% and 50%. A single reading of
 one shape is not a verdict either way: the first reading after an install can
 part from the five after it by 12%.
 
@@ -158,9 +158,10 @@ The shape the profile costs is the one with the least left to arrange, and what
 moves it is where its code lands rather than what its code does. A list of one
 scalar kind is read by a loop of its own for that kind, a type test per element,
 and that loop counts within 0.9% with a profile and without one. On CPython 3.15
-it takes 0.94 ns an element in the plain wheel and 1.04 in the profiled one. Two
-profiled wheels built from one source count it to the instruction and take 1.0
-and 1.2 ns, so this figure follows where a build lands the loop, the effect
+it takes 0.94 ns an element in the plain wheel and 1.38 in the profiled one, as
+in the profiled wheels of 0.0.39 and in those whose training ran under another
+hash seed. Two profiled wheels built from one source count it to the instruction
+and have taken 1.0 and 1.2 ns, so this figure follows where a build lands the loop, the effect
 [aligning code to 64 bytes](#measured-and-not-taken) reads on another list. The
 shapes that gain are the ones a call crosses several functions to answer: the boundary
 itself, a descent through twenty-five levels, a parse and then a walk.
@@ -352,18 +353,18 @@ End-to-end validation of a value that passes (lower is better):
 
 | Shape | valgebra | pydantic (strict) | jsonschema |
 | --- | --- | --- | --- |
-| `list[int]`, 10,000 elements | 10.4 +/- 0.18 us | 87.2 +/- 1.2 us | 25,410 +/- 650 us |
-| Closed record, 50 int fields | 0.481 +/- 0.015 us | 2.02 +/- 0.12 us | 133 +/- 3.1 us |
-| Nested `list[...]`, depth 25 | 0.183 +/- 0.037 us | 2.04 +/- 0.045 us | 75.6 +/- 2.4 us |
+| `list[int]`, 10,000 elements | 13.7 +/- 0.12 us | 85.8 +/- 1.2 us | 25,000 +/- 480 us |
+| Closed record, 50 int fields | 0.461 +/- 0.020 us | 2.02 +/- 0.046 us | 131 +/- 6.6 us |
+| Nested `list[...]`, depth 25 | 0.179 +/- 0.033 us | 1.95 +/- 0.045 us | 74.6 +/- 0.96 us |
 
 valgebra relative to pydantic on this machine, under the CPython 3.15 the matrix
-above names, as the medians above divide: **11.2x** faster on deep nesting,
-**8.4x** on the large flat array, **4.2x** on the wide record. The comparison
-gate's minimums read the same three at 10.2x, 8.4x and 4.6x (the 3.15 column
-below). It is consistently far ahead of pure-Python jsonschema — 2,438x on the
-array, 413x on the nesting and 276x on the record. The nesting's half-range is
-its slowest run of the ten, which read 0.250 us; the other nine read 0.177 to
-0.193.
+above names, as the medians above divide: **10.9x** faster on deep nesting,
+**6.3x** on the large flat array, **4.4x** on the wide record. The comparison
+gate's minimums read the same three at 10.4x, 6.3x and 4.7x (the 3.15 column
+below). It is consistently far ahead of pure-Python jsonschema — 1,821x on the
+array, 418x on the nesting and 284x on the record. The nesting's half-range is
+its two slowest runs of the ten, which read 0.240 and 0.241 us; the other eight
+read 0.176 to 0.189.
 
 pydantic does strictly more work on the record (it constructs output), so read
 that shape as a margin over a heavier operation, not a like-for-like loss for
@@ -380,25 +381,25 @@ the fraction of pydantic's time each shape takes, the median over twelve runs on
 
 | Shape | CPython 3.12 | CPython 3.14 | CPython 3.15 | 3.14 free-threaded | 3.15 free-threaded |
 | --- | --- | --- | --- | --- | --- |
-| `list[int]`, 10,000 elements | 0.159 | 0.107 | 0.119 | 0.143 | 0.135 |
-| Closed record, 50 int fields | 0.224 | 0.212 | 0.219 | 0.234 | 0.234 |
-| Nested `list[...]`, depth 25 | 0.105 | 0.090 | 0.098 | 0.229 | 0.237 |
-| One `int` | 0.160 | 0.155 | 0.171 | 0.163 | 0.175 |
+| `list[int]`, 10,000 elements | 0.160 | 0.107 | 0.159 | 0.143 | 0.137 |
+| Closed record, 50 int fields | 0.220 | 0.212 | 0.211 | 0.244 | 0.237 |
+| Nested `list[...]`, depth 25 | 0.109 | 0.091 | 0.096 | 0.231 | 0.232 |
+| One `int` | 0.162 | 0.154 | 0.168 | 0.164 | 0.175 |
 
 The **element** is what moves, not the check. A list hands out each of its items
 as an owned reference — a count written on the object when the handle is made
 and again when it drops — and the free-threaded build writes each count through
 a call into the interpreter. A schema nested twenty-five deep is twenty-five
 containers of one element, so it is almost nothing but that cost, and it takes
-2.6 to 2.8 times as long there as under a global lock. A flat array of ten
+2.8 times as long there as under a global lock. A flat array of ten
 thousand is read through a snapshot of the list under 3.12 and the free-threaded
 builds, which pays the counts in two loops inside the interpreter and none in the
 walk; CPython 3.14 and 3.15 with their global lock make the counts cheap enough
 that the walk reads the list in place (`snapshot_pays` in
 `crates/valgebra-py/src/check/walk/sequence.rs`). The array's cell parts those two
 by where each build lands the loop: it reads 0.97 ns an element in the 3.14 wheel
-and 1.04 in the 3.15 one, and [two builds of one source](#baseline-matrix) read
-1.0 and 1.2.
+and 1.38 in the 3.15 one, and [two builds of one source](#baseline-matrix) have
+read 1.0 and 1.2.
 The margin carries across all five.
 
 That is why the ceiling file holds a second set for the free-threaded build:
@@ -436,8 +437,8 @@ fraction of pydantic's time each takes, on the PGO CPython 3.15 build above:
 
 | Shape | ratio | spread across runs |
 | --- | --- | --- |
-| JSON document, 200 records parsed and checked | 0.52 | 0.044 over eighteen runs |
-| Error report, 50-field record with one wrong field | 0.46 | 0.024 over eighteen runs |
+| JSON document, 200 records parsed and checked | 0.52 | 0.063 over eighteen runs |
+| Error report, 50-field record with one wrong field | 0.43 | 0.061 over eighteen runs |
 
 The JSON document is a single pass over bytes for both libraries, which is why
 valgebra takes about half of pydantic's time here rather than a fraction:
@@ -446,10 +447,11 @@ neither is spending its time in the check. A document's free-form sections are
 narrow object, through a table of last values for a wide one
 (`docs/dev/walk.md`).
 
-Across the eighteen runs the JSON document spreads 0.044, the widest of the
-seven; beside it the nesting 0.037, seventeen of its runs within 0.006 and one
-reading 0.132, the error report 0.024, the record 0.020, the scalar, which sits
-near timer resolution, 0.016, the array 0.008 and the build 0.0004. The
+Across the eighteen runs the JSON document spreads 0.063, the widest of the
+seven, one run reading 0.573 where the other seventeen read 0.510 to 0.539;
+beside it the error report 0.061, the record 0.031, the nesting 0.022, the array
+0.007, the scalar, which sits near timer resolution, 0.006, and the build
+0.0012. The
 error report is the only shape timing a path that raises and formats a Python exception,
 so a Python exception's cost is inside the number. It is excluded from the
 gate's drift ratchet, and `scripts/perf_compare.json` gives the reason rather
@@ -473,8 +475,8 @@ exception.
 
 The scalar shape is absent from the table because it sits near timer resolution,
 and most of it is the call rather than the check, as the floor above shows: on
-CPython 3.15 the competitive gate measures it at a 32.0 ns median over eighteen
-runs, between 31.4 and 33.8 ns, around 5.9x.
+CPython 3.15 the competitive gate measures it at a 31.3 ns median over eighteen
+runs, between 31.0 and 32.9 ns, around 6.0x.
 That gate measures it; this record does not.
 
 Core micro-benchmarks (criterion, release+LTO, indicative single run):
@@ -1021,7 +1023,10 @@ program that builds validators per request, and to no validation call.
   interned keys are one length, so the loop steps both, with no bound test and no
   `Option` a field (`keyed_map_asks_for_its_keys`): a fifty-field record reads 8%
   fewer instructions on the profiled CPython 3.15 wheel, and 2.2% on the build
-  without a profile (`--binding-record`).
+  without a profile (`--binding-record`). The loop counts the optional fields
+  the value lacks rather than the keys it finds, so only a missing key moves the
+  count and none is carried across each lookup: that record reads a further
+  0.49% fewer on the build without a profile, and 0.9% on the profiled wheel.
 - **The probe is the floor for this shape.** Profiled under callgrind on CPython
   3.12, fifty probes of a fifty-field record are about 143 instructions each and
   64% of the accepting call. Iterating the dict once and resolving each key by
@@ -1077,7 +1082,12 @@ program that builds validators per request, and to no validation call.
   of such a union finds the table once for the array and asks it of each item,
   where the general loop walked each item to the union (`literal_array_matches`):
   on the same build a thousand parsed words read a further 27.6% fewer
-  instructions, and a thousand integers 31.6%. Any other value -- a
+  instructions, and a thousand integers 31.6%. A Python list of the union asks
+  the table of each element's object, and makes the walk's `Value` only of an
+  element the table leaves to the walk (`UnionPlan::decide_object`): the list
+  of literals reads 7.7% fewer instructions walked and 4.7% fewer explained on
+  the build without a profile (`--binding-literal`, `--binding-literal-explain`).
+  Any other value -- a
   `bool`, a `float`, `None`, a subclass instance, another parsed value -- falls
   back to the scan, which remains the single source of truth, and tests hold
   the two to one verdict over the cross-type cases. The table also keeps its
@@ -1653,11 +1663,21 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
 - **Forcing the emptiness entry into its callers**: `#[inline]` on `verdict_rec`
   or `empty_and_region` changes no count, and `#[inline(always)]` moves the call
   one frame down and reads the relation matrix 0.06% dearer.
-- **A list of dataclasses reading its record's names once**, rather than once an
-  element: `--binding-object-walk` reads 0.67% cheaper, and drawn apart from the
-  record's check, what is left of that check is inlined into the walk's every node,
-  which reads a list nested twenty-five deep 8% to 12% dearer in cycles at one count.
+- **A list of dataclasses reading its record's names once, drawn apart from the
+  record's check**: `--binding-object-walk` reads 0.67% cheaper, and what is left
+  of that check is inlined into the walk's every node, which reads a list nested
+  twenty-five deep 8% to 12% dearer in cycles at one count. The names are read once
+  for the list where the record's check takes them beside its fields instead
+  (`attr_record_holds`, above), which leaves the check whole.
 
+- **A narrow parsed object's undeclared keys found in a pass of their own**,
+  asked of the record's names before the look forward rather than inside it: on
+  the profiled CPython 3.15 wheel records with undeclared keys read 4.1% fewer
+  instructions, and on the build without a profile the records read by a clause
+  0.05% fewer, where the reading kept reads them 3.69% fewer
+  (`--binding-json-open`). Taken out of line, the pass spent more than it saved
+  its caller. The reading kept takes the entries a field declares from the
+  record's own search for its names, as *JSON* above says.
 - **A tagged union's test at the first branch walked**, rather than before the
   scan: a union of scalars reads 0.37% cheaper, and a recursive schema 0.83%
   dearer and a union of literals 0.18% dearer, for the same two tests.
