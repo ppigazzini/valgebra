@@ -362,7 +362,8 @@ its table:
   in `check/memo.rs`);
 - what each leaf a list holds answers for each exact builtin type, and each
   definition read as a tree of scalars (`LeafPlan` and `TreePlan`,
-  [below](#a-leaf-is-decided-by-a-values-type-and-number)).
+  [below](#a-leaf-is-decided-by-a-values-type-and-number)), beside a mark on
+  each list of a tagged union (`ListPlan`).
 
 A thread that finds another building them waits **detached** from the
 interpreter. The build interns strings, and on a free-threaded interpreter that
@@ -395,11 +396,17 @@ asks it of each item (`literal_array_matches`), where the union's level and
 its branch's are free, and walks an item it does not decide. A non-literal
 union, another value type, any other parsed value and a parsed object under a
 tagged union all fall through to the linear scan, which stays the one source of
-truth for behavior, but for an element of a parsed array of a tagged union:
-the deciding walk reads the array's objects at the key, the last of a repeated
-key's values winning as `json.loads` keeps it, and walks the one record each
-names (`tagged_array_matches`), and any item the plan cannot say for is the
-union's own check. A **report** does depend on one: a record the index holds a
+truth for behavior, but for an element of a parsed array or a list of a tagged
+union: the deciding walk reads the array's objects at the key, the last of a
+repeated key's values winning as `json.loads` keeps it, and walks the one record
+each names (`tagged_array_matches`), reads a list's exact dicts at it as the
+union reads them (`tagged_list_matches`), and walks to the union any item the
+plan cannot say for. The list's reader is found among the leaves' readings, a
+mark the index holds for the list's element (`ListPlan::Tagged`), so a list of
+any other union asks the one lookup it asked; the explaining walk declines it
+after that lookup, since the union's own explaining walk keeps the named
+record's decision for its report, and a record that refuses would be decided
+a second time, its predicates run a third. A **report** does depend on one: a record the index holds a
 plan for is read by its keys, and one it holds none for by its entries, which
 decides how far a deciding pass gets and so which branch of a union of records
 is explained ([the error model page](../guides/error-model.md)). So the traversal that

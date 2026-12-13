@@ -33,10 +33,10 @@ use super::tree::tree_list_read;
 use super::{
     Base, Frame, Scan, check_union, child_stops, class_at, held_iter, homogeneous_scalar,
     is_exactly_a, is_fatal, member, mutated, reads_its_elements, record_fatal, record_if_fatal,
-    scalar_admits, scalar_of, stop,
+    scalar_admits, scalar_of, stop, tagged_branch,
 };
 use crate::check::ctx::{Ctx, MAX_WALK_DEPTH, WalkMode};
-use crate::check::index::{Exact, LeafPlan, Regex, Tagged};
+use crate::check::index::{Exact, LeafPlan, ListPlan, Regex, Tagged};
 use crate::check::violation::{summarize_value, type_fail};
 use crate::codes::{
     Code, FROZEN_SET_TYPE, LIST_LENGTH, LIST_TYPE, SET_TYPE, TUPLE_LENGTH, TUPLE_TYPE,
@@ -1014,7 +1014,8 @@ pub(super) fn element_list_matches(
 
 /// [`element_list_matches`] for a union or a meet, where the index holds a
 /// reading: the reader of a union of scalars or of a named tuple, and the
-/// element read as a leaf where that one declines.
+/// element read as a leaf, or a union of records by its tag, where that one
+/// declines ([`leaf_list_read`]).
 #[inline(never)]
 fn read_or_leaf(
     list: &Bound<'_, PyList>,
@@ -1156,7 +1157,19 @@ pub(super) fn leaf_list_read(
     #[cfg(test)]
     super::taken::note(super::taken::Reading::LeafList);
     let ctx = frame.ctx;
-    let plan = ctx.index.leaf(element)?;
+    let plan = match ctx.index.list_plan(element)? {
+        ListPlan::Leaf(plan) => plan,
+        // Tested here, the explaining walk declines it before a call.
+        ListPlan::Tagged => {
+            let Schema::Union(members) = element else {
+                return None;
+            };
+            if ctx.mode != WalkMode::Fast {
+                return None;
+            }
+            return tagged_list_matches(list, prefix, element, members, value, frame);
+        }
+    };
     // An element's walk opens its level below the list's, and the plan's
     // levels below that: free, the walk can stop on no element the plan
     // decides.
@@ -1247,6 +1260,74 @@ fn leaves_listed(
         Scan::Stopped => false,
         Scan::Unreadable => mutated(value, frame),
     }
+}
+
+/// Membership for a list whose every element is a union of records one key tags
+/// ([`TaggedPlan`](crate::check::index::TaggedPlan)) -- `list[Cat | Dog]` of
+/// `TypedDict`s each pinning `kind` to constants of its own -- where the union's
+/// level is free under the list, and `None` elsewhere. Reached from
+/// [`leaf_list_read`] in the deciding walk alone.
+///
+/// Each element is read off its tag and walked against the one record the tag
+/// names, at the level [`member`] opens for the union, where the general loop
+/// walked each element to the union, which looked its plan up again. A tag
+/// naming no record refuses, as the union's walk refuses it; an element the
+/// plan cannot say for -- no exact dict, a lookup that raised -- is walked to
+/// the union, which reads it by its scan. A record past the bound is refused
+/// by its own walk, as the scan refuses it. The explaining walk reads the
+/// union by a deciding pass of the named record, which it keeps for the
+/// report ([`named_record_decided`](super::named_record_decided)): read here,
+/// a record that refuses would be decided a second time, and a predicate it
+/// reads would run a third.
+///
+/// The fatal-signal flag is read at every element, as [`member`] reads it at
+/// the union this walks past: a signal an earlier element's walk recorded
+/// refuses every element after it.
+#[inline(never)]
+pub(super) fn tagged_list_matches(
+    list: &Bound<'_, PyList>,
+    prefix: &[Schema],
+    element: &Schema,
+    members: &[Schema],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
+    let ctx = frame.ctx;
+    if !prefix.is_empty() || !ctx.room_to_descend() {
+        return None;
+    }
+    let plan = ctx.index.tagged.get(&(members.as_ptr() as usize))?;
+    let mut ok = true;
+    let scan = scan_list(list, |_, item| {
+        let item = Value::Py(item);
+        let held = !ctx.state.signals.fatal_seen.get() && {
+            let tagged = tagged_branch(plan, &item, ctx);
+            #[cfg(test)]
+            if tagged.is_some() {
+                super::taken::note(super::taken::Reading::ListTag);
+            }
+            match tagged {
+                Some(Tagged::Branch(position)) => {
+                    let _union = ctx.descend();
+                    members
+                        .get(position)
+                        .is_some_and(|record| member(record, &item, frame))
+                }
+                Some(Tagged::Nothing) => false,
+                None => member(element, &item, frame),
+            }
+        };
+        if child_stops(held, &mut ok, frame) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    Some(match scan {
+        Scan::Complete => ok,
+        Scan::Stopped => false,
+        Scan::Unreadable => mutated(value, frame),
+    })
 }
 
 /// Membership for a list whose every element is an instance of one class --

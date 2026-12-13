@@ -64,6 +64,9 @@ pub(super) enum Reading {
     /// A tagged union's record found by a parsed object's tag, rather than by
     /// walking the records in turn.
     ParsedTag,
+    /// A tagged union's record found by a list element's tag, read across the
+    /// list, rather than each element walked to the union.
+    ListTag,
 }
 
 thread_local! {

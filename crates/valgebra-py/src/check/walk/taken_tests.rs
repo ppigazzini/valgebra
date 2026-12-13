@@ -14,7 +14,7 @@ use super::record::{RecordReading, SMALL_OBJECT, keyed_map_matches_json};
 use super::sequence::SNAPSHOT_BAND;
 use super::taken::{Reading, counted};
 use super::*;
-use crate::check::index::ValidatorIndex;
+use crate::check::index::{ListPlan, ValidatorIndex};
 use crate::check::{WalkState, build_index};
 
 /// How many times one walk of `value` in `mode` took `reading`, and its answer.
@@ -1356,9 +1356,213 @@ fn a_parsed_array_of_a_tagged_union_stops_at_the_depth_the_scan_stops_at() {
     });
 }
 
+/// A list of a tagged union reads each exact dict at its tag, in the deciding
+/// walk, and answers and reports as the scan with the plan forgotten does: a
+/// tag naming a record, one naming none, a missing tag and an integer naming
+/// none are read off the tag; a tag of a `str` subclass or a `bool`, a dict
+/// subclass and an element that is no dict are the union's walk. It stops at
+/// the first element refused, in place and wide enough for a snapshot. An
+/// explaining walk and a union outside a list are the scan's, and report what
+/// it reports, the predicate a record reads running as often.
+#[test]
+fn a_list_of_a_tagged_union_reads_the_record_each_tag_names() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "tagged_listed",
+            "calls = 0\n\
+             def counted(value):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   return True\n\
+             class S(str):\n\
+             \x20   pass\n\
+             class D(dict):\n\
+             \x20   pass\n",
+        );
+        let (union, pool) = tagged_by_t(py, &module);
+        let calls = || {
+            module
+                .getattr("calls")
+                .and_then(|calls| calls.extract::<usize>())
+                .expect("the count reads")
+        };
+        let list = Schema::list(SeqShape::homogeneous(union.clone()));
+        let cases: [(&Schema, &str, bool, usize); 17] = [
+            (&list, "[{'a': 1, 't': 'a', 'x': [1]}]", true, 1),
+            (&list, "[{'a': 1, 't': 'c', 'x': ['s']}]", true, 1),
+            (&list, "[{'a': 1, 't': 'b', 'x': 's'}]", false, 1),
+            (&list, "[{'a': 1, 't': 'c', 'x': ['s'], 'y': 2}]", false, 1),
+            (&list, "[{'a': 1, 't': 'd', 'x': [1]}]", false, 1),
+            (&list, "[{'a': 1, 't': 1, 'x': [1]}]", false, 1),
+            (&list, "[{'a': 1, 'x': [1]}]", false, 1),
+            (&list, "[{'a': 1, 't': S('a'), 'x': [1]}]", false, 0),
+            (&list, "[{'a': 1, 't': True, 'x': [1]}]", false, 0),
+            (&list, "[D(a=1, t='a', x=[1])]", true, 0),
+            (&list, "[[1]]", false, 0),
+            (
+                &list,
+                "[{'a': 1, 't': 'b', 'x': [2]}, {'a': 1, 't': 'c', 'x': ['s']}]",
+                true,
+                2,
+            ),
+            (
+                &list,
+                "[{'a': 1, 't': 'd', 'x': [2]}, {'a': 1, 't': 'c', 'x': ['s']}]",
+                false,
+                1,
+            ),
+            (&list, "[{'a': 1, 't': 'a', 'x': [1]}] * 40", true, 40),
+            (
+                &list,
+                "[{'a': 1, 't': 'a', 'x': [1]}] * 39 + [{'a': 1, 't': 'a'}]",
+                false,
+                40,
+            ),
+            (&list, "[]", true, 0),
+            (&union, "{'a': 1, 't': 'a', 'x': [1]}", true, 0),
+        ];
+        for (schema, source, admits, tags) in cases {
+            let value = evaluated(py, Some(&module), source);
+            let read = build_index(py, schema, &[], &pool);
+            let mut scanned = build_index(py, schema, &[], &pool);
+            scanned.forget_tags();
+            for mode in [WalkMode::Fast, WalkMode::Explain, WalkMode::ExplainFailFast] {
+                let walked = |index: &ValidatorIndex| {
+                    walked_counting_tags(schema, &Value::Py(&value), index, &pool, mode, 0, &calls)
+                };
+                let (admitted, report, taken, ran) = walked(&read);
+                let (scan_admitted, scan_report, scan_taken, scan_ran) = walked(&scanned);
+                assert_eq!(admitted, admits, "{source} in {mode:?}");
+                assert_eq!(
+                    (admitted, &report),
+                    (scan_admitted, &scan_report),
+                    "{source} in {mode:?}"
+                );
+                let read_tags = if mode == WalkMode::Fast { tags } else { 0 };
+                assert_eq!((taken, scan_taken), (read_tags, 0), "{source} in {mode:?}");
+                if mode.explains() {
+                    assert_eq!(ran, scan_ran, "{source} in {mode:?}: the predicate's runs");
+                }
+            }
+        }
+    });
+}
+
+/// A list of a tagged union holds the mark its reader asks for, and a mapping
+/// of one holds no reading: the reader of a mapping's values asks for leaves
+/// alone, and a validator holding a reading asks for it at every list of a
+/// union.
+#[test]
+fn a_tagged_union_is_marked_under_a_list_alone() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "tagged_marked",
+            "def counted(value):\n\x20   return True\n",
+        );
+        let (union, pool) = tagged_by_t(py, &module);
+        let list = Schema::list(SeqShape::homogeneous(union.clone()));
+        let Schema::Seq { shape, .. } = &list else {
+            panic!("a list");
+        };
+        let element = shape.tail.as_deref().expect("a homogeneous tail");
+        let index = build_index(py, &list, &[], &pool);
+        assert!(matches!(index.list_plan(element), Some(ListPlan::Tagged)));
+        let mapping = Schema::keyed_map(
+            Vec::new(),
+            vec![MapClause {
+                key: Schema::Str,
+                value: union,
+            }],
+        );
+        assert!(!build_index(py, &mapping, &[], &pool).has_readings());
+    });
+}
+
+/// At the walk's depth bound a list of a tagged union answers as the scan does:
+/// the list reads an element at its tag only where the union's level is free,
+/// and a record past the bound is refused as the scan refuses it. After a fatal signal it refuses an element it reads nothing of,
+/// as [`member`] refuses every node after one.
+#[test]
+fn a_list_of_a_tagged_union_stops_where_the_scan_stops() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "tagged_listed_deep",
+            "def counted(value):\n\
+             \x20   return True\n",
+        );
+        let (union, pool) = tagged_by_t(py, &module);
+        let list = Schema::list(SeqShape::homogeneous(union));
+        let value = evaluated(py, Some(&module), "[{'a': 1, 't': 'a', 'x': [1]}]");
+        let listed = Value::Py(&value);
+        let read = build_index(py, &list, &[], &pool);
+        let mut scanned = build_index(py, &list, &[], &pool);
+        scanned.forget_tags();
+        let uncounted = || 0;
+        let mut answers = Vec::new();
+        for depth in MAX_WALK_DEPTH - 6..=MAX_WALK_DEPTH {
+            let walked = |index| {
+                walked_counting_tags(
+                    &list,
+                    &listed,
+                    index,
+                    &pool,
+                    WalkMode::Fast,
+                    depth,
+                    &uncounted,
+                )
+            };
+            let (admitted, _, taken, _) = walked(&read);
+            let (scan_admitted, ..) = walked(&scanned);
+            assert_eq!(admitted, scan_admitted, "at {depth}");
+            // The list opens a level, and the union one below it: the tag is
+            // read where both are free.
+            assert_eq!(
+                taken,
+                usize::from(depth + 2 <= MAX_WALK_DEPTH),
+                "at {depth}"
+            );
+            answers.push(admitted);
+        }
+        assert_eq!(answers.first(), Some(&true), "{answers:?}");
+        assert_eq!(answers.last(), Some(&false), "{answers:?}");
+        let state = WalkState::new();
+        state.signals.fatal_seen.set(true);
+        let ctx = Ctx {
+            pool: &pool,
+            defs: &[],
+            index: &read,
+            state: &state,
+            mode: WalkMode::Fast,
+        };
+        let Schema::Seq { shape, .. } = &list else {
+            panic!("a list");
+        };
+        let element = shape.tail.as_deref().expect("a homogeneous tail");
+        let Schema::Union(members) = element else {
+            panic!("a union");
+        };
+        let items = value.cast::<pyo3::types::PyList>().expect("a list");
+        let (answer, taken) = counted(Reading::ListTag, || {
+            super::sequence::tagged_list_matches(
+                items,
+                &[],
+                element,
+                members,
+                &listed,
+                &mut Frame::new(&mut Vec::new(), &mut Vec::new(), ctx),
+            )
+        });
+        assert_eq!((answer, taken), (Some(false), 0));
+    });
+}
+
 /// Walk `value` against `schema` in `mode` with `index`, `depth` levels into the
-/// walk: whether it is admitted, the report it leaves, how often a parsed
-/// object's tag was read, and how often the predicate `calls` counts ran.
+/// walk: whether it is admitted, the report it leaves, how many elements a
+/// parsed array or a list read off their tag, and how often the predicate
+/// `calls` counts ran.
 fn walked_counting_tags(
     schema: &Schema,
     value: &Value<'_, '_>,
@@ -1379,12 +1583,19 @@ fn walked_counting_tags(
     };
     let mut out = Vec::new();
     let before = calls();
-    let (admitted, taken) = counted(Reading::ParsedTag, || {
-        member(
-            schema,
-            value,
-            &mut Frame::new(&mut Vec::new(), &mut out, ctx),
-        )
+    let ((admitted, listed), parsed) = counted(Reading::ParsedTag, || {
+        counted(Reading::ListTag, || {
+            member(
+                schema,
+                value,
+                &mut Frame::new(&mut Vec::new(), &mut out, ctx),
+            )
+        })
     });
-    (admitted, format!("{out:?}"), taken, calls() - before)
+    (
+        admitted,
+        format!("{out:?}"),
+        listed + parsed,
+        calls() - before,
+    )
 }

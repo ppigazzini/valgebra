@@ -1223,24 +1223,45 @@ pub(crate) struct ValidatorIndex {
     readings: Option<Box<Readings>>,
 }
 
-/// The leaves the validator reads by a value's type, and its trees of scalars.
+/// The leaves the validator reads by a value's type, the lists of a tagged
+/// union it reads by the tag, and its trees of scalars.
 #[derive(Default)]
 struct Readings {
     /// Each definition's [`TreePlan`] at its place in the definitions table,
     /// and empty where no definition is a tree.
     trees: Vec<Option<TreePlan>>,
-    /// The [`LeafPlan`] of each list's element that is a union, a meet or a
-    /// complement of leaves, keyed by the element's address.
-    leaves: FxHashMap<usize, LeafPlan>,
+    /// The [`ListPlan`] of each list's element that is a union, a meet or a
+    /// complement of leaves, or a union of records one key tags, and of each
+    /// value a mapping of `str` keys holds that is one of leaves, keyed by its
+    /// address.
+    leaves: FxHashMap<usize, ListPlan>,
+}
+
+/// How a list's element is read, held by the element's address.
+pub(crate) enum ListPlan {
+    /// A union, a meet or a complement of leaves, boxed: a plan is eight
+    /// leaves and their answers, which the mark beside it does not need.
+    Leaf(Box<LeafPlan>),
+    /// A union of records one key tags, read off the tag by the
+    /// [`TaggedPlan`] the index holds for the union.
+    ///
+    /// Held beside the leaves, so a list of a union that is neither asks the
+    /// one lookup it asked: a test of the union's first member in the readers
+    /// of a list of a union cost each such list one to three instructions on
+    /// the build without a profile, a list of `int | list[T]` 0.2% of its
+    /// walk. The explaining walk declines it, after the lookup: a list of a
+    /// tagged union explained reads 0.14% more there, and 0.05% more on the
+    /// profiled wheel.
+    Tagged,
 }
 
 impl ValidatorIndex {
-    /// Whether the index holds a reading, of a tree of scalars or of a leaf:
-    /// one word, which the reference's arm asks before it asks for a tree. A
-    /// validator holding leaves and no tree pays a call that declines at each
-    /// reference, where asking for the trees themselves would be a load more in
-    /// that arm, which every walk of a nested list reads three instructions a
-    /// level dearer on the profiled wheel.
+    /// Whether the index holds a reading, of a tree of scalars, a leaf or a
+    /// list of a tagged union: one word, which the reference's arm asks before
+    /// it asks for a tree. A validator holding leaves and no tree pays a call
+    /// that declines at each reference, where asking for the trees themselves
+    /// would be a load more in that arm, which every walk of a nested list
+    /// reads three instructions a level dearer on the profiled wheel.
     #[inline]
     pub(crate) fn has_readings(&self) -> bool {
         self.readings.is_some()
@@ -1256,6 +1277,16 @@ impl ValidatorIndex {
     /// complement of leaves.
     #[inline]
     pub(crate) fn leaf(&self, element: &Schema) -> Option<&LeafPlan> {
+        match self.list_plan(element)? {
+            ListPlan::Leaf(plan) => Some(plan),
+            ListPlan::Tagged => None,
+        }
+    }
+
+    /// How a list's `element` is read, where it is a union, a meet or a
+    /// complement of leaves, or a union of records one key tags.
+    #[inline]
+    pub(crate) fn list_plan(&self, element: &Schema) -> Option<&ListPlan> {
         self.readings
             .as_ref()?
             .leaves
@@ -1382,13 +1413,14 @@ pub(crate) fn build_index_from(
     }
     index.memo = memo::plan(py, schema, defs, pool);
     if !cfg!(PyPy) {
-        index.readings = readings(schema, defs, pool, py);
+        index.readings = readings(schema, defs, pool, py, &index.tagged);
     }
     index
 }
 
-/// The readings of the leaves and the trees of scalars `schema` and `defs`
-/// hold, or `None` where they hold neither. Out of line: the index is built
+/// The readings of the leaves, the lists of a tagged union `tagged` holds a
+/// plan of and the trees of scalars `schema` and `defs` hold, or `None` where
+/// they hold none. Out of line: the index is built
 /// where a validator is first used, and inlined there the plans grow the frame
 /// of every caller that builds one.
 #[inline(never)]
@@ -1397,6 +1429,7 @@ fn readings(
     defs: &[Schema],
     pool: &[Py<PyAny>],
     py: Python<'_>,
+    tagged: &FxHashMap<usize, TaggedPlan>,
 ) -> Option<Box<Readings>> {
     let mut readings = Readings::default();
     let trees: Vec<_> = defs
@@ -1405,7 +1438,7 @@ fn readings(
         .map(|(def, body)| TreePlan::of(def, body, pool, py))
         .collect();
     for node in std::iter::once(schema).chain(defs) {
-        hold_leaves(node, pool, py, &trees, &mut readings.leaves);
+        hold_leaves(node, pool, py, &trees, tagged, &mut readings.leaves);
     }
     if trees.iter().any(Option::is_some) {
         readings.trees = trees;
@@ -1414,15 +1447,17 @@ fn readings(
 }
 
 /// Hold the plan of each list's element below `schema` that is a union, a
-/// meet or a complement of leaves, by the element's address. A union of
-/// scalar kinds has a reader of its own, and holds none: a validator holding
-/// no plan keeps the list's tail call to that reader.
+/// meet or a complement of leaves, or a union of records `tagged` holds a plan
+/// of, by the element's address. A union of scalar kinds has a reader of its
+/// own, and holds none: a validator holding no plan keeps the list's tail call
+/// to that reader.
 fn hold_leaves(
     schema: &Schema,
     pool: &[Py<PyAny>],
     py: Python<'_>,
     trees: &[Option<TreePlan>],
-    leaves: &mut FxHashMap<usize, LeafPlan>,
+    tagged: &FxHashMap<usize, TaggedPlan>,
+    leaves: &mut FxHashMap<usize, ListPlan>,
 ) {
     // A list's element, or the value a mapping of `str` keys holds.
     let held = match schema {
@@ -1441,15 +1476,24 @@ fn hold_leaves(
         },
         _ => None,
     };
-    if let Some(element @ (Schema::Union(_) | Schema::Intersection(_) | Schema::Complement(_))) =
-        held
+    if let Some(element @ Schema::Union(members)) = held
+        && matches!(schema, Schema::Seq { .. })
+        && tagged.contains_key(&(members.as_ptr() as usize))
+    {
+        leaves.insert(std::ptr::from_ref(element) as usize, ListPlan::Tagged);
+    } else if let Some(
+        element @ (Schema::Union(_) | Schema::Intersection(_) | Schema::Complement(_)),
+    ) = held
         && !matches!(element, Schema::Union(members) if members.iter().all(|m| matches!(m, Schema::NoneType | Schema::Bool | Schema::Int | Schema::Float | Schema::Str | Schema::Bytes)))
         && let Some(plan) = LeafPlan::of(element, pool, py, trees)
     {
-        leaves.insert(std::ptr::from_ref(element) as usize, plan);
+        leaves.insert(
+            std::ptr::from_ref(element) as usize,
+            ListPlan::Leaf(Box::new(plan)),
+        );
     }
     for_each_child(schema, &mut |child| {
-        hold_leaves(child, pool, py, trees, leaves);
+        hold_leaves(child, pool, py, trees, tagged, leaves);
     });
 }
 

@@ -1094,6 +1094,17 @@ program that builds validators per request, and to no validation call.
   Python objects reads as before: the test of the value's kind sits in the
   parsed array's own reader, where a test in the union's check would cost every
   Python record a tagged union reads five instructions.
+- **A list of a tagged union is read by the tag, too.** In a Python list whose
+  element is a tagged union, the deciding walk reads each exact dict's tag and
+  walks the record it names at the union's level (`tagged_list_matches`), where
+  the general loop walked each element to the union, which found its plan
+  again. `is_valid` on sixty-four values of a union of three `TypedDict`s reads
+  17.6% fewer instructions (`--binding-tagged`), and on the wheel built with
+  the release's profile, over two hundred, 14.5% fewer. The list's mark sits
+  among the leaves' readings, so a list of any other union reads as before;
+  `validate`, whose union keeps the named record's decision for its report,
+  declines the list after the mark's lookup, 0.14% more
+  (`--binding-tagged-explain`) and 0.05% on the profiled wheel.
 - **The closest branch is searched within a bound.** A failing union reports
   the branch whose first failure lies deepest, and the search re-walks at most
   `CLOSEST_BRANCH_PROBE_LIMIT` branches, so a very wide union bounds the cost of
