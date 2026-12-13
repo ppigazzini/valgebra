@@ -1012,16 +1012,6 @@ pub(super) fn element_list_matches(
     }
 }
 
-/// Membership for a list whose every element is an instance of one class --
-/// `list[datetime.date]`, a list of one enumeration -- where a level is free
-/// under the list, and `None` elsewhere.
-///
-/// An element whose type is the class is an instance of it, read off the type
-/// pointer as [`check_instance`](super::check_instance) reads it; any other is
-/// walked, which asks `isinstance` and may run the class's
-/// `__instancecheck__`. The general loop paid a call and a dispatch around the
-/// pointer test, 130 instructions an element. A list is read in place unless a
-/// snapshot whose every element is exactly the class settles it.
 /// [`element_list_matches`] for a union or a meet, where the index holds a
 /// reading: the reader of a union of scalars or of a named tuple, and the
 /// element read as a leaf where that one declines.
@@ -1259,6 +1249,16 @@ fn leaves_listed(
     }
 }
 
+/// Membership for a list whose every element is an instance of one class --
+/// `list[datetime.date]`, a list of one enumeration -- where a level is free
+/// under the list, and `None` elsewhere.
+///
+/// An element whose type is the class is an instance of it, read off the type
+/// pointer as [`check_instance`](super::check_instance) reads it; any other is
+/// walked, which asks `isinstance` and may run the class's
+/// `__instancecheck__`. The general loop paid a call and a dispatch around the
+/// pointer test, 130 instructions an element. A list is read in place unless a
+/// snapshot whose every element is exactly the class settles it.
 pub(super) fn instance_list_matches(
     list: &Bound<'_, PyList>,
     prefix: &[Schema],
