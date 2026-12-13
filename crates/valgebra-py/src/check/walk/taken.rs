@@ -24,6 +24,9 @@ pub(super) enum Reading {
     /// A mapping of `str` keys to `str` values read by the loop over those
     /// two type tests.
     StrStrMap,
+    /// A mapping of `str` keys to a value no leaf reads, each key's type test
+    /// and each value's walk asked in place of the clause.
+    StrKeyedMap,
     /// A mapping whose `str` keys a pattern narrows read with the program
     /// found once for the dict.
     NarrowedKeyMap,

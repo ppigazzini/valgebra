@@ -827,6 +827,22 @@ most of what they cost, and each asks the test directly:
   readings to one over the patterned list's corpus, and
   `a_mapping_of_patterned_keys_is_refused_at_the_bound_as_its_scan_is` at the
   bound.
+- **A mapping of `str` keys to any other value.** `dict[str, list[int]]`,
+  `dict[str, Movie]` -- one `str` clause whose value no type test, leaf or
+  reference reads -- is each key's type test and its value's walk
+  (`str_keyed_dict_read`), where `covered` matched each half's kind as a
+  field's and read the clause count and the level again at every entry around
+  the walk. The binding gate's sixty-four `list[int]` values cost 13.6% fewer
+  instructions in all on the build without a profile
+  (`--binding-mapping-lists`), and on the profiled CPython 3.15 wheel a
+  hundred entries of ten integers 16.1% fewer and a hundred `TypedDict`s 8.2%
+  fewer. A union's deciding pass in a walk that explains keeps how many
+  entries each refused branch admitted, to rank the branches by, so the reader
+  is asked only where nothing is kept, and declines a walk that explains and a
+  mapping with no level free, where the scan refuses the key at the bound.
+  `a_mapping_of_str_keys_walks_each_value` holds it to the walk in both modes
+  and where it declines, and
+  `a_branch_read_by_its_entries_ranks_by_how_far_it_got` the ranking.
 - **A tuple whose every position is a scalar.** `tuple[int, str, float]`, and a
   `NamedTuple` of builtin fields, is a type test a position
   (`scalar_positions_tuple_matches`): a thousand such tuples cost 37% fewer

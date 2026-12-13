@@ -991,6 +991,11 @@ fn keyed_map_matches_py(
         {
             return answered;
         }
+        if decided.is_none()
+            && let Some(answered) = str_keyed_dict_read(defaults, dict, frame)
+        {
+            return answered;
+        }
     }
     if let Some(plan) = plan {
         if let Some(answered) =
@@ -1138,6 +1143,53 @@ pub(super) fn leaf_dict_read(
                 .and_then(|exact| tree_leaf_admits(plan, item, exact))
                 .unwrap_or_else(|| member(schema, &Value::Py(item), frame));
         if admitted {
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        }
+    });
+    Some(read_whole(&scan, ctx))
+}
+
+/// A mapping of `str` keys to a value no leaf reads -- `dict[str, list[int]]`,
+/// `dict[str, Movie]` -- each key an instance of `str` and each value walked
+/// from the mapping's level, or `None` where the mapping has another clause,
+/// its value is a reference, which [`tree_dict_read`] reads, no level is free
+/// under it, or the walk explains.
+///
+/// The scan asks each entry through [`covered`]: the clause count, the level,
+/// and each half as a field ([`field_holds`]), the key's kind matched to reach
+/// its type test and the value's matched to find it is no scalar, around the
+/// walk of the value, which is all here. The answers are the scan's: a key that
+/// is no `str` stops it, as a value the walk refuses does, and a value's walk
+/// that records a signal refuses its entry. With no level free the scan walks
+/// the key through [`member`] to refuse it at the bound and record why, which
+/// this declines to. A union's deciding pass in a walk that explains keeps how
+/// many entries the scan admitted, to rank its refused branches by, and is
+/// read by the scan: its caller asks this only where nothing is kept.
+#[inline(never)]
+pub(super) fn str_keyed_dict_read(
+    defaults: &[MapClause],
+    dict: &Bound<'_, PyDict>,
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
+    let ctx = frame.ctx;
+    let [
+        MapClause {
+            key: Schema::Str,
+            value: schema,
+        },
+    ] = defaults
+    else {
+        return None;
+    };
+    if matches!(schema, Schema::Ref(_)) || ctx.mode.explains() || !ctx.room_to_descend() {
+        return None;
+    }
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::StrKeyedMap);
+    let scan = scan_dict(dict, ctx.state, |key, item| {
+        if key.is_instance_of::<PyString>() && member(schema, &Value::Py(item), frame) {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())

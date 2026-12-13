@@ -707,7 +707,12 @@ program that builds validators per request, and to no validation call.
   the profiled 3.15 wheel (`--binding-mapping-text`). A mapping of several such
   clauses asks each clause's two tests in turn (`scalar_clauses_match`): a
   hundred-entry `{str: int, int: bool}` costs 41% to 42% fewer instructions than
-  the scan on the profiled 3.12 and 3.14 wheels. A Rust test holds the direct
+  the scan on the profiled 3.12 and 3.14 wheels. A mapping of `str` keys to any
+  other value, a list or a record, is each key's type test and its value's walk
+  (`str_keyed_dict_read`), where the scan read each half as a field: on the
+  profiled CPython 3.15 wheel a hundred-entry `dict[str, list[int]]` costs
+  16.1% fewer instructions that way and a hundred-entry `dict[str, TypedDict]`
+  8.2% fewer. A Rust test holds the direct
   reading to the walk's verdict for every scalar schema against every kind of
   value.
 - **A literal's check stays out of the walk's every node.** A relation walks a

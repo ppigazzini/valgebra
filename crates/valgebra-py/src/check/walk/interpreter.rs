@@ -11888,6 +11888,99 @@ fn a_mapping_of_leaves_is_read_where_its_levels_are_free() {
     });
 }
 
+/// A mapping of `str` keys to a value no leaf reads -- a list, a record --
+/// reads each key's type test and walks each value, and answers as the
+/// scan does in both modes: a key that is no `str`, or a value the walk
+/// refuses, refuses the mapping. It declines a reference, which the tree's
+/// reader reads, a walk that explains, a mapping with no level free under it,
+/// where the scan refuses the key at the bound, and a mapping of another
+/// clause.
+#[test]
+fn a_mapping_of_str_keys_walks_each_value() {
+    use super::record::str_keyed_dict_read;
+    use super::taken::{Reading, counted};
+    Python::attach(|py| {
+        let mapping = |value: Schema| {
+            Schema::keyed_map(
+                Vec::new(),
+                vec![MapClause {
+                    key: Schema::Str,
+                    value,
+                }],
+            )
+        };
+        let lists = mapping(Schema::list(SeqShape::homogeneous(Schema::Int)));
+        let records = mapping(Schema::keyed_map(
+            vec![field("id", Schema::Int, true)],
+            Vec::new(),
+        ));
+        for (map, source, want) in [
+            (&lists, "{}", true),
+            (&lists, "{'a': [1, 2], 'b': []}", true),
+            (&lists, "{'a': [1, 'x']}", false),
+            (&lists, "{'a': [1], 1: [2]}", false),
+            (&lists, "{'a': (1,)}", false),
+            (&records, "{'a': {'id': 1}, 'b': {'id': 2}}", true),
+            (&records, "{'a': {'id': 1}, 'b': {}}", false),
+            (&records, "{'a': {'id': 1}, 'b': {'id': 1, 'x': 2}}", false),
+        ] {
+            let value = evaluate(py, source);
+            let (answer, taken) =
+                counted(Reading::StrKeyedMap, || decide(py, map, &value, &[], &[]));
+            assert_eq!((answer, taken > 0), (want, true), "{source}");
+        }
+        let refused = evaluate(py, "{'a': [1], 'b': [2, 'x']}");
+        let (ok, violations) = explain(py, &lists, &refused, &[], &[]);
+        let at: Vec<Vec<PathSegment>> = violations.into_iter().map(|v| v.path).collect();
+        assert_eq!(
+            (ok, at),
+            (
+                false,
+                vec![vec![PathSegment::Key("b".into()), PathSegment::Index(1)]]
+            )
+        );
+
+        let defs = [trees().swap_remove(0)];
+        let tree = mapping(Schema::Ref(DefIx::new(0)));
+        let int_keyed = Schema::keyed_map(
+            Vec::new(),
+            vec![MapClause {
+                key: Schema::Int,
+                value: Schema::list(SeqShape::homogeneous(Schema::Int)),
+            }],
+        );
+        let map = evaluate(py, "{'a': [1, 2]}");
+        let dict = map.cast::<PyDict>().expect("a dict");
+        for (root, defs, depth, mode, want) in [
+            (&lists, &[][..], 0, WalkMode::Fast, Some(true)),
+            (&lists, &[], 0, WalkMode::Settle, Some(true)),
+            (&lists, &[], 0, WalkMode::Explain, None),
+            (&lists, &[], MAX_WALK_DEPTH - 1, WalkMode::Fast, Some(false)),
+            (&lists, &[], MAX_WALK_DEPTH, WalkMode::Fast, None),
+            (&tree, &defs, 0, WalkMode::Fast, None),
+            (&int_keyed, &[], 0, WalkMode::Fast, None),
+        ] {
+            let index = build_index(py, root, defs, &[]);
+            let Schema::KeyedMap { defaults, .. } = root else {
+                unreachable!("a mapping")
+            };
+            let state = WalkState::new();
+            state.depth.set(depth);
+            let ctx = Ctx {
+                pool: &[],
+                defs,
+                index: &index,
+                state: &state,
+                mode,
+            };
+            let (mut path, mut out) = (Vec::new(), Vec::new());
+            let read =
+                str_keyed_dict_read(defaults, dict, &mut Frame::new(&mut path, &mut out, ctx));
+            assert_eq!(read, want, "{root:?} from {depth} in {mode:?}");
+        }
+    });
+}
+
 /// The text values the meet of `str` and its length refinements is read over:
 /// strings of every length around the bounds, two lone surrogates, a `str`
 /// subclass and values of other types.
