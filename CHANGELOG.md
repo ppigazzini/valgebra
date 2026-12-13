@@ -6,6 +6,50 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+<!-- changelog-roll
+
+Every feat/fix commit this section accounts for, oldest first; held to
+`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
+a caller cannot see: a step of the set representation that changed no
+answer of its own, or a repair to a change not yet released.
+
+-->
+
+## [0.0.40] - 2026-12-13
+
+A release of nineteen readings that answer as before at fewer instructions, and one fix, to a list
+of literals at the walk's depth bound, with no node. A list of a tagged union, and a parsed
+document's array of one, finds each element's record by its tag, and the tag by its constant's
+address: the instruction gate's tagged union walk reads 13.70% and then 17.58% fewer instructions,
+its explaining walk 26.97% fewer, and `is_valid_json` over two hundred records of a union of three
+`TypedDict`s 18.5% fewer on the profiled CPython 3.15 wheel. A union of literals answers a parsed
+word or integer from its table, a parsed array of them once for the array, and finds its constants
+by an address mask: on that wheel `is_valid_json` over a thousand parsed words of a `Literal` of
+four reads 54% fewer instructions and the array a further 27.6%, and a Python list of a thousand of
+four string literals 17.8% fewer. A parsed key is found among a small record's names by comparison,
+a wide parsed map of scalars is admitted without its table of last values, and a narrow object's
+declared entries are read off the record's own search, its other values walked out of line without a
+scalar's test asked first: a hundred-entry `dict[str, int]` document reads 39.1% fewer instructions
+and records with undeclared keys 12.1% fewer. A list of dataclasses finds its record's names once,
+10.8% fewer over two hundred; a list of pairs reads its two kinds once, 48% fewer over two hundred;
+a mapping of `str` keys walks each value straight, 16.1% fewer over a hundred lists of ten integers;
+a mapping of `str` to `str` takes a loop of its own, 13.45% fewer on the gate; and `validate` over
+two hundred `TypedDict`s that belong reads 9.8% fewer, a list's record named at its index only where
+it is refused.
+
+Read against 0.0.39 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
+23 of the fifty shapes of `scripts/perf_shapes.py` lower -- a document of records 3.63%, a dataclass
+2.31%, a list of records 1.65%, a document of JSON values read from its text 0.67% -- and six
+dearer, by 1 to 146 instructions a call, the price of the readings above: `tuple_fixed` 0.69% and
+`recursive` 0.06%, four and two instructions in `member`'s dispatch among the new readers; the
+relation 0.15%, two instructions, its interned answer; a protocol 0.14%, one instruction, the record
+check given its names out of line; and the build of a union 0.51%, 47 instructions, and of a record
+0.08%, in build functions no change of the window touches, which the profile now inlines into their
+caller. Each but the last reads the same with 600 and 1,100 bytes added to the environment, and the
+build of a record 0.03% with either. ahash 0.8.17, jiter 0.19.0, PyO3 0.30.1 and num-bigint 0.5.1
+are held back: ahash 0.8.17 reads a list of records `load` builds 0.55% dearer in jiter's string
+cache, and the other three for the costs 0.0.38's section names.
+
 ### Fixed
 
 - **A list of literals at the walk's depth bound is refused as its union is.** A list of a
@@ -5761,7 +5805,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.39...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.40...HEAD
+[0.0.40]: https://github.com/ppigazzini/valgebra/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/ppigazzini/valgebra/compare/v0.0.38...v0.0.39
 [0.0.38]: https://github.com/ppigazzini/valgebra/compare/v0.0.37...v0.0.38
 [0.0.37]: https://github.com/ppigazzini/valgebra/compare/v0.0.36...v0.0.37
