@@ -182,7 +182,7 @@ def test_a_typing_extensions_form_reads_as_its_typing_spelling() -> None:
     assert Validator(list[extensions.Any]).is_valid([1, "a"])
     for qualifier in (extensions.Required, extensions.NotRequired, extensions.ReadOnly):
         assert Validator(qualifier[int]) == Validator(int)
-    ints = extensions.TypeAliasType("Ints", list[int])
+    ints = extensions.TypeAliasType("ints", list[int])
     assert Validator(ints) == Validator(list[int])
     tail = Validator(tuple[int, extensions.Unpack[tuple[str, ...]]])
     assert tail.is_valid((1, "a", "b"))

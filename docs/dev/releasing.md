@@ -343,7 +343,8 @@ read the skip list: a suite whose oracles are absent has checked less than the
 same suite in a full development environment.
 
 Run it on each PyPy series the release builds for as well (`uv venv --python
-pypy@3.11`, `pypy@3.12`), because the PyPy wheels are different builds: plain
+pypy@3.11.17`, `pypy@3.12.14`, the patch releases PyPy 8.0 implements), because
+the PyPy wheels are different builds: plain
 rather than profile-guided, since a profiled extension crashes there at the
 walk's depth bound (`release.yml` says how), and the push lane's PyPy legs run the
 suite on wheels they build themselves. The release smoke runs the
@@ -480,10 +481,12 @@ musl row to the free-threaded releases a glibc row builds.
 3.12, gets a `pp80` wheel on manylinux x86_64 and aarch64, built from the
 manylinux_2_28 image, since 8.0's binaries need glibc 2.27. That is a decision,
 and what stands behind it is a rule: what ships has a lane. The `pypy` job runs
-those two series on every push, on the PyPy 8.0 the pinned uv resolves, so a wheel
-for PyPy 7.3 is one no push runs. An installer matches the ABI tag exactly, so a
-7.3 interpreter installs from the source distribution, and nothing here tests that
-install. The musllinux image builds PyPy wheels too, and the upload leaves them
+those two series on every push, each named by the patch release PyPy 8.0
+implements, and the smoke loads them by the same names: a series named alone is
+the newest PyPy of its newest patch, which a uv release moves, and uv 0.13.15
+takes 3.12 to PyPy 8.1. So a wheel for PyPy 7.3 or 8.1 is one no push runs. An
+installer matches the ABI tag exactly, so a 7.3 or 8.1 interpreter installs from
+the source distribution, and nothing here tests that install. The musllinux image builds PyPy wheels too, and the upload leaves them
 out, because neither the Docker library's images nor uv's download list holds a
 musl PyPy to load them.
 `tests/test_release_matrix.py` holds the rows to that ABI and the series to the

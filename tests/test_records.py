@@ -54,7 +54,9 @@ def test_a_presence_qualifier_on_a_literal_field_is_refused() -> None:
     for spec in (
         {"a": extensions.NotRequired[int]},
         {"a?": extensions.Required[int]},
-        {"a": extensions.Annotated[extensions.NotRequired[int], "meta"]},
+        # A qualifier stands in a class's annotation and not in `Annotated`'s
+        # type, which a checker reports: the row is the misuse to refuse.
+        {"a": extensions.Annotated[extensions.NotRequired[int], "meta"]},  # ty: ignore[invalid-type-form]
         {"a": extensions.ReadOnly[extensions.NotRequired[int]]},
     ):
         with pytest.raises(NotImplementedError, match='write the key "a\\?"'):

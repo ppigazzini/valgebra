@@ -288,8 +288,11 @@ def test_a_float64_is_a_float_to_the_relations_as_to_the_walk() -> None:
     class Rate(float):
         pass
 
-    class Both(np.float64, Rate):
-        pass
+    # Built by `type`: numpy 2.4's stubs, which CPython 3.11 installs, type
+    # `float64`'s arithmetic and order apart from `floating`'s, so a class
+    # statement deriving both reads as overriding one with the other, a
+    # disagreement of the stubs that numpy 2.5 settles.
+    both = type("Both", (np.float64, Rate), {})
 
     assert isinstance(np.float64(1.0), float)
     assert Validator(np.float64).relation_to(float) == "subset"
@@ -298,7 +301,7 @@ def test_a_float64_is_a_float_to_the_relations_as_to_the_walk() -> None:
     assert Validator(Money).relation_to(float) == "subset"
     assert intersection(np.float64, float).is_valid(np.float64(1.0))
     assert not intersection(np.float64, float).is_empty()
-    assert intersection(Rate, np.float64).is_valid(Both(1.0))
+    assert intersection(Rate, np.float64).is_valid(both(1.0))
     assert not intersection(Rate, np.float64).is_empty()
     # No more than that: every other kind stays apart, and a `float` is no `float64`.
     assert intersection(np.float64, int).is_empty()

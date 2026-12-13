@@ -25,7 +25,9 @@ nothing ran. A smoke is the product suite rather than an import, for the wheels
 and for the build from source, and the import it starts with fails on a warning.
 And the PyPy wheels are built in a row of their own, without the profile: the
 rows that carry the profile name their interpreters, and none of them names
-PyPy. A PyPy set's smoke row runs the suite on each series its build row names.
+PyPy. A PyPy set's smoke row runs the suite on each series its build row names,
+each named by its patch release, which a uv release does not move to another
+PyPy.
 
 LEDGER: every wheel the release builds is loaded, its ends tested; PyPy's is plain
 """
@@ -153,6 +155,8 @@ def test_every_release_a_build_row_names_is_loaded() -> None:
 #: A PyPy series as a build row's path spells it and as a smoke row names it.
 _PYPY_BUILT = re.compile(r"pypy3(\d+)_pp\d+")
 _PYPY_LOADED = re.compile(r"pypy@3\.(\d+)")
+#: A PyPy a smoke row names down to its patch release: `pypy@3.12.14`.
+_PYPY_PATCH = re.compile(r"pypy@3\.\d+\.\d+")
 
 
 def test_every_pypy_series_a_row_builds_is_loaded() -> None:
@@ -171,6 +175,29 @@ def test_every_pypy_series_a_row_builds_is_loaded() -> None:
         assert loaded == built, (
             f"{_artifact(build)} builds PyPy 3.{sorted(built)} and its smoke row "
             f"loads PyPy 3.{sorted(loaded)}"
+        )
+
+
+def test_every_pypy_a_smoke_row_loads_is_named_by_patch_release() -> None:
+    """A smoke row loads PyPy by patch release, never by its series alone.
+
+    uv resolves a series named alone to the newest PyPy of its newest patch: uv
+    0.13.15 takes `pypy@3.12` to PyPy 8.1.1, whose `pp81` no wheel carries, and
+    the release's smoke found no wheel to install. A PyPy implements a series at
+    the newest patch of its day, so an older patch stays on its PyPy.
+    """
+    named = [
+        name
+        for row in SMOKES
+        for key in ("pythons", "imports")
+        for name in str(row.get(key, "")).split()
+        if name.startswith("pypy")
+    ]
+    assert named, "no smoke row loads PyPy, so this reads nothing"
+    for name in named:
+        assert _PYPY_PATCH.fullmatch(name), (
+            f"a smoke row loads `{name}`: name the patch release the wheel's PyPy "
+            "implements, `pypy@3.12.14`, so no uv release moves it to another PyPy"
         )
 
 

@@ -22,9 +22,10 @@ one no push runs is one nothing exercised until somebody reported it, so each
 free-threaded build the classifiers name is a blocking leg of the `python` job,
 and each PyPy series a wheel is built for is a leg of the `pypy` job, both ways.
 Those wheels carry one ABI, PyPy 8.0's, so a wheel for an interpreter no push runs
-cannot return unnoticed. The push lane that installs the manylinux wheels builds
-what the release's row for that image builds, by name, so a release reaches it
-when the row does.
+cannot return unnoticed, and each leg names its PyPy by patch release, which a
+uv release does not move to another PyPy. The push lane that installs the
+manylinux wheels builds what the release's row for that image builds, by name,
+so a release reaches it when the row does.
 
 LEDGER: every classified release has a wheel or a named gap, and what ships has a lane
 """
@@ -248,7 +249,7 @@ _PYPY_WHEEL = re.compile(r"pypy3(\d+)_(pp\d+)")
 
 
 def _pypy_shipped() -> set[str]:
-    """Give the PyPy series a wheel is built for, as uv names them: `pypy-3.11`."""
+    """Give the PyPy series a wheel is built for, as uv names one: `pypy-3.11`."""
     return {
         f"pypy-3.{series}"
         for row in _rows()
@@ -276,7 +277,9 @@ def test_every_free_threaded_build_the_classifiers_name_is_a_blocking_leg() -> N
 
 def test_every_pypy_series_a_wheel_is_built_for_has_a_leg() -> None:
     job = read_workflow()["jobs"]["pypy"]
-    running = {leg["matrix.python-version"] for leg in legs(job)}
+    running = {
+        ".".join(leg["matrix.python-version"].split(".")[:2]) for leg in legs(job)
+    }
     shipped = _pypy_shipped()
     assert shipped, "no PyPy wheel is built, so this reads nothing"
     assert running == shipped, (
@@ -286,12 +289,36 @@ def test_every_pypy_series_a_wheel_is_built_for_has_a_leg() -> None:
     )
 
 
+#: A PyPy named down to its patch release: `pypy-3.12.14`.
+_PYPY_PATCH = re.compile(r"pypy-3\.\d+\.\d+")
+
+
+def test_every_pypy_leg_names_its_patch_release() -> None:
+    """A `pypy` leg names its PyPy by patch release, never by its series alone.
+
+    uv resolves a series named alone to the newest PyPy of its newest patch, and
+    a uv release moves it: 0.13.12 resolves `pypy-3.12` to PyPy 8.0.1, and 0.13.15
+    to 8.1.1, whose `pp81` no wheel carries. A PyPy implements a series at the
+    newest patch of its day, so an older patch stays on the PyPy that
+    implemented it, as 3.12.14 is PyPy 8.0.0 under both.
+    """
+    job = read_workflow()["jobs"]["pypy"]
+    named = [leg["matrix.python-version"] for leg in legs(job)]
+    assert named, "the pypy job runs no leg, so this reads nothing"
+    for name in named:
+        assert _PYPY_PATCH.fullmatch(name), (
+            f"the pypy job names `{name}`: name the patch release the wheels' PyPy "
+            "implements, `pypy-3.12.14`, so no uv release moves the leg to another "
+            "PyPy"
+        )
+
+
 def test_every_pypy_wheel_carries_the_abi_of_the_pypy_a_push_runs() -> None:
     """A row builds PyPy by the path naming its ABI, and only that ABI.
 
     An installer matches the ABI tag exactly, so a wheel for another PyPy is an
-    artifact the `pypy` job, on the PyPy 8.0 the pinned uv resolves, never runs. A
-    row naming a bare `pypy3.11` takes whichever PyPy its image answers to.
+    artifact the `pypy` job, on the PyPy 8.0 its legs name, never runs. A row
+    naming a bare `pypy3.11` takes whichever PyPy its image answers to.
     """
     rows = [row for row in _rows() if "pypy" in str(row.get("interpreter", "")).lower()]
     assert rows, "no build row names PyPy"

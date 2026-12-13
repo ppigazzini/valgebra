@@ -86,12 +86,10 @@ def test_a_default_stands_in_for_a_missing_argument() -> None:
 
 def test_a_typing_extensions_alias_reads_as_the_statement_does() -> None:
     extensions = pytest.importorskip("typing_extensions")
-    t = extensions.TypeVar("T")
-    d = extensions.TypeVar("D", default=int)
-    # The parameters are built at runtime, as the alias is, so a checker reads
-    # each as a variable rather than a type parameter.
-    pair = extensions.TypeAliasType("Pair", tuple[t, t], type_params=(t,))  # ty: ignore[invalid-type-form]
-    defaulted = extensions.TypeAliasType("PairD", tuple[d, d], type_params=(d,))  # ty: ignore[invalid-type-form]
+    t = extensions.TypeVar("t")
+    d = extensions.TypeVar("d", default=int)
+    pair = extensions.TypeAliasType("pair", tuple[t, t], type_params=(t,))
+    defaulted = extensions.TypeAliasType("defaulted", tuple[d, d], type_params=(d,))
     assert Validator(pair[int]) == Validator(tuple[int, int])
     assert Validator(defaulted) == Validator(tuple[int, int])
     with pytest.raises(NotImplementedError, match="has no default"):

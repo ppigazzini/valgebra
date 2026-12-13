@@ -382,21 +382,17 @@ def test_an_alias_naming_an_annotated_alias_in_metadata_is_refused() -> None:
     read.
     """
     extensions = pytest.importorskip("typing_extensions")
-    t = extensions.TypeVar("T")
-    positive = extensions.TypeAliasType("Positive", Annotated[int, at.Gt(0)])
-    chained = extensions.TypeAliasType("Chained", positive)
-    # The parameter is built at runtime, as the alias is, so a checker reads it
-    # as a variable rather than a type parameter.
+    t = extensions.TypeVar("t")
+    positive = extensions.TypeAliasType("positive", Annotated[int, at.Gt(0)])
+    chained = extensions.TypeAliasType("chained", positive)
     generic = extensions.TypeAliasType(
-        "Generic",
-        Annotated[t, at.Gt(0)],  # ty: ignore[invalid-type-form]
-        type_params=(t,),
+        "generic", Annotated[t, at.Gt(0)], type_params=(t,)
     )
     for alias in (positive, chained, generic[int]):
         with pytest.raises(NotImplementedError, match="is an Annotated alias"):
             Validator(Annotated[int, alias])
-    plain = extensions.TypeAliasType("Plain", int)
-    noted = extensions.TypeAliasType("Noted", Annotated[int, "a note"])
+    plain = extensions.TypeAliasType("plain", int)
+    noted = extensions.TypeAliasType("noted", Annotated[int, "a note"])
     for alias in (plain, noted):
         assert Validator(Annotated[int, alias]).is_valid(-1)
 

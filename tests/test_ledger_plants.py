@@ -3636,8 +3636,8 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             ".github/workflows/ci.yml",
-            '["pypy-3.11", "pypy-3.12"]',
-            '["pypy-3.11"]',
+            '["pypy-3.11.17", "pypy-3.12.14"]',
+            '["pypy-3.11.17"]',
         ),
         trips=("test_every_pypy_series_a_wheel_is_built_for_has_a_leg",),
     ),
@@ -3648,10 +3648,23 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             ".github/workflows/ci.yml",
-            '["pypy-3.11", "pypy-3.12"]',
-            '["pypy-3.11", "pypy-3.12", "pypy-3.10"]',
+            '["pypy-3.11.17", "pypy-3.12.14"]',
+            '["pypy-3.11.17", "pypy-3.12.14", "pypy-3.10.16"]',
         ),
         trips=("test_every_pypy_series_a_wheel_is_built_for_has_a_leg",),
+    ),
+    Plant(
+        # A leg named by its series alone: the PyPy under it is whichever the uv
+        # of the day resolves, 8.1 for 3.12 from uv 0.13.15.
+        "tests/test_release_matrix.py",
+        (".github/workflows/ci.yml",),
+        lambda tree: _edit(
+            tree,
+            ".github/workflows/ci.yml",
+            '["pypy-3.11.17", "pypy-3.12.14"]',
+            '["pypy-3.11.17", "pypy-3.12"]',
+        ),
+        trips=("test_every_pypy_leg_names_its_patch_release",),
     ),
     Plant(
         # The push lane sweeping the whole list whichever file a change
@@ -5065,10 +5078,23 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             ".github/workflows/release.yml",
-            'x86_64-pypy80, pythons: "pypy@3.11 pypy@3.12"',
-            'x86_64-pypy80, pythons: "pypy@3.11"',
+            'x86_64-pypy80, pythons: "pypy@3.11.17 pypy@3.12.14"',
+            'x86_64-pypy80, pythons: "pypy@3.11.17"',
         ),
         trips=("test_every_pypy_series_a_row_builds_is_loaded",),
+    ),
+    Plant(
+        # A PyPy smoked by its series alone: uv 0.13.15 loads PyPy 8.1 for 3.12,
+        # and no wheel carries its ABI.
+        "tests/test_release_smoke.py",
+        (".github/workflows/release.yml",),
+        lambda tree: _edit(
+            tree,
+            ".github/workflows/release.yml",
+            'aarch64-pypy80, pythons: "pypy@3.11.17 pypy@3.12.14"',
+            'aarch64-pypy80, pythons: "pypy@3.11.17 pypy@3.12"',
+        ),
+        trips=("test_every_pypy_a_smoke_row_loads_is_named_by_patch_release",),
     ),
     Plant(
         # A wheel for a PyPy the push lane does not run.

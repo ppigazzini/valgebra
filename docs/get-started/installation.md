@@ -88,10 +88,10 @@ assert Validator(int).is_valid(7)
 
 PyPy 8.0 is the target, on Python 3.11 and 3.12 and on Linux. A wheel is published
 for each on manylinux x86_64 and aarch64, tagged `pp80`, and an installer matches
-that tag exactly. So PyPy 7.3, and PyPy on musl, macOS or Windows, install from the
-source distribution, which needs a Rust toolchain, and no lane here runs them. Every
-push builds the extension against both series, imports it, and runs the product
-suite there, with the repository checks whose answer is the interpreter's. Both
+that tag exactly. So PyPy 7.3 and 8.1, and PyPy on musl, macOS or Windows, install
+from the source distribution, which needs a Rust toolchain, and no lane here runs
+them. Every push builds the extension against both series, imports it, and runs the
+product suite there, with the repository checks whose answer is the interpreter's. Both
 halves
 are needed, because the C API PyPy offers is not CPython's: an extension there
 runs through `cpyext`, which carries the limited API and not every static type

@@ -22,8 +22,9 @@ updates:
     # extracts, and the binding's `oracle.rs` does both, so it does not
     # compile. Lift it when PyO3's feature moves. ahash 0.8.15 reads the parsed
     # records 0.82% dearer in jiter's string cache, the cost 0.0.38's changelog
-    # section names; a later ahash is proposed, and a reading against the last
-    # release decides it.
+    # section names, and 0.8.17 a list of records `load` builds 0.55% dearer
+    # there, as 0.0.40's cut read it; a later ahash is proposed, and a reading
+    # against the last release decides it.
     ignore:
       - dependency-name: "pyo3"
         versions: ["0.30.0", "0.30.1"]
@@ -34,7 +35,7 @@ updates:
       - dependency-name: "num-bigint"
         versions: [">= 0.5"]
       - dependency-name: "ahash"
-        versions: ["0.8.15"]
+        versions: ["0.8.15", "0.8.17"]
 
   # The fuzz workspace is a detached crate with its own lockfile (libfuzzer-sys,
   # arbitrary), outside the root workspace, so it needs its own registration or
