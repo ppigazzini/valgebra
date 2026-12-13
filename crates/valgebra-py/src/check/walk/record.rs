@@ -2117,8 +2117,31 @@ fn undeclared_explained(
     }
 }
 
+/// Whether `value` carries every attribute `fields` names, each a member of its
+/// field's schema: [`attr_record_holds`] with the names the index holds.
 pub(super) fn check_attr_record(
     fields: &[Attribute],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    let names = frame.ctx.index.attrs.get(&(fields.as_ptr() as usize));
+    attr_record_holds(
+        fields,
+        names.map(|plan| plan.names.as_slice()),
+        value,
+        frame,
+    )
+}
+
+/// [`check_attr_record`] reading the attributes by `names`, the interned names
+/// the index holds for `fields` in field order: a reader of many records of one
+/// class finds them once rather than at every record. A record absent from
+/// the index -- an incomplete build traversal -- has none, and its fields are
+/// read by their own text, so correctness never depends on the plan being
+/// complete.
+pub(super) fn attr_record_holds(
+    fields: &[Attribute],
+    names: Option<&[Py<PyString>]>,
     value: &Value<'_, '_>,
     frame: &mut Frame<'_, '_>,
 ) -> bool {
@@ -2141,16 +2164,14 @@ pub(super) fn check_attr_record(
             }
         },
     };
-    // The interned names, in field order. A schema absent from the index (an
-    // incomplete build traversal) falls back to the field's own text, so
-    // correctness never depends on the plan being complete.
-    let interned = ctx.index.attrs.get(&(fields.as_ptr() as usize));
     // Whether a level is free under the record, which no field's walk moves.
     let room = ctx.room_to_descend();
     let mut ok = true;
-    for (position, field) in fields.iter().enumerate() {
-        let name = interned.and_then(|plan| plan.names.get(position));
-        let attribute = match name {
+    // The names in field order, one a field, and none where the index holds
+    // none, which reads each field by its own text.
+    let mut names = names.unwrap_or_default().iter();
+    for field in fields {
+        let attribute = match names.next() {
             Some(interned) => obj.getattr(interned.bind(value.py())),
             None => obj.getattr(&*field.name),
         };

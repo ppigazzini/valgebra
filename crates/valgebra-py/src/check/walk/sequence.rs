@@ -22,7 +22,7 @@ use valgebra_core::{
 
 #[cfg(PyPy)]
 use super::reads_its_length;
-use super::record::{RecordReading, check_attr_record, check_keyed_map};
+use super::record::{RecordReading, attr_record_holds, check_keyed_map};
 use super::scalar::{
     FloatRange, Scalar, admitted_quietly, check_refine, constraints_hold, exact_of, exact_text,
     exact_text_length, float_range, homogeneous_scalar_union, json_leaf_admits, leaf_admits,
@@ -1969,8 +1969,10 @@ fn scalar_tuple_positions<'s>(
 /// signal is recorded -- is walked whole, which asks `isinstance` and refuses
 /// where the walk refuses. The general loop paid a call into `member` for the
 /// meet, one for the class and one for the record around the same walk of the
-/// fields. The list is read in place: reading an attribute may run Python,
-/// which may move the list.
+/// fields. The record's interned names are found once for the list, where each
+/// record's walk looked them up in the index ([`attr_record_holds`]). The list
+/// is read in place: reading an attribute may run Python, which may move the
+/// list.
 #[inline(never)]
 pub(super) fn class_record_list_matches(
     list: &Bound<'_, PyList>,
@@ -1986,6 +1988,8 @@ pub(super) fn class_record_list_matches(
         return None;
     }
     let class = class_at(ctx, index, value.py())?;
+    let names = ctx.index.attrs.get(&(fields.as_ptr() as usize));
+    let names = names.map(|plan| plan.names.as_slice());
     let mut ok = true;
     let scan = scan_list(list, |at, item| {
         if ctx.mode.explains() {
@@ -1997,7 +2001,7 @@ pub(super) fn class_record_list_matches(
             && let Some(_meet) = ctx.descend()
             && let Some(_record) = ctx.descend()
         {
-            check_attr_record(fields, &item, frame)
+            attr_record_holds(fields, names, &item, frame)
         } else {
             member(element, &item, frame)
         };

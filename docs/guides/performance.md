@@ -980,7 +980,13 @@ program that builds validators per request, and to no validation call.
   (`--binding-record-list`). A list of dataclasses walks an element of
   exactly the class as the record of its fields, without dispatching the meet,
   the class and the record around it (`class_record_list_matches`): 12% fewer
-  instructions for a hundred five-field dataclasses, in both modes.
+  instructions for a hundred five-field dataclasses, in both modes. The
+  record's interned names are found in the index once for the list, where each
+  record's walk looked them up, and are read beside the fields rather than by
+  position (`attr_record_holds`): two hundred three-field dataclasses read
+  10.8% fewer instructions on the profiled CPython 3.15 wheel, and one
+  fifty-field dataclass 1.38% fewer on the build without a profile
+  (`--binding-object-walk`).
 - **A scan holds its container's lock once on a free-threaded build.** `PyO3`'s
   list and dict iterators take the container's critical section around every
   step, each a re-entry of the section the scan already holds; their `find_map`

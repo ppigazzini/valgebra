@@ -979,7 +979,8 @@ hold each to its answers. A list
 of dataclasses, each element the meet of its class and the record of its fields,
 has a reader too (`class_record_list_matches`): an element of exactly the class
 is walked as its record, with the meet's level and the record's held around it
-as the walk holds them, and any other element is walked whole, as is every
+as the walk holds them and the record's interned names found once for the
+list (`attr_record_holds`), and any other element is walked whole, as is every
 element once a fatal signal is recorded, so that no class's code runs after it.
 A record is read by `getattr`, which may run Python, so that list is always read
 in place, and a hundred five-field dataclasses cost 12% fewer instructions than
