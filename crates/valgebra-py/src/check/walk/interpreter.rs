@@ -7271,6 +7271,83 @@ fn a_list_of_scalar_tuples_is_read_by_a_test_of_each_element() {
     });
 }
 
+/// A list of pairs of scalar positions is tested by the two kinds read once for
+/// the list, and a list of tuples of another arity by each position's kind,
+/// and both answer as the walk does in both modes: a pair refused at either
+/// position or holding another number of them, a `bool` an `int` admits, a
+/// subclass walked; a named pair alike. A refused position is named at its own
+/// index within its element.
+#[test]
+fn a_list_of_pairs_is_tested_by_the_kinds_read_once() {
+    use super::taken::{Reading, counted};
+    Python::attach(|py| {
+        let module = tuple_subclass(py, c"pairs_tested");
+        let pair = Schema::list(SeqShape::homogeneous(Schema::tuple(SeqShape::fixed([
+            Schema::Int,
+            Schema::Str,
+        ]))));
+        let triple = Schema::list(SeqShape::homogeneous(Schema::tuple(SeqShape::fixed([
+            Schema::Int,
+            Schema::Str,
+            Schema::Float,
+        ]))));
+        for (list, source, want, tested) in [
+            (&pair, "[(1, 'a')]", true, true),
+            (&pair, "[(True, 'a')]", true, true),
+            (&pair, "[(1, 'a'), ('a', 'a')]", false, true),
+            (&pair, "[(1, 'a'), (1, 2)]", false, true),
+            (&pair, "[(1, 'a', 0.5)]", false, true),
+            (&pair, "[(1,)]", false, true),
+            (&pair, "[SUB]", true, false),
+            (&pair, "[(1, 'a')] * 40", true, true),
+            (&pair, "[(1, 'a')] * 39 + [(1, 2)]", false, true),
+            (&triple, "[(1, 'a', 0.5)]", true, true),
+            (&triple, "[(1, 'a', 'b')]", false, true),
+            (&triple, "[(1, 'a')]", false, true),
+            (&triple, "[SUB]", false, false),
+        ] {
+            let value = evaluated(&module, source);
+            // A pair's reading for the pairs, each position's for the triples.
+            let reading = if std::ptr::eq(list, &raw const pair) {
+                Reading::PairKinds
+            } else {
+                Reading::PositionKinds
+            };
+            let (answer, taken) = counted(reading, || decide(py, list, &value, &[], &[]));
+            assert_eq!((answer, taken > 0), (want, tested), "{source}");
+        }
+        let refused = evaluated(&module, "[(1, 'a'), ('a', 'a')]");
+        let (ok, violations) = explain(py, &pair, &refused, &[], &[]);
+        let at: Vec<Vec<PathSegment>> = violations.into_iter().map(|v| v.path).collect();
+        assert_eq!(
+            (ok, at),
+            (
+                false,
+                vec![vec![PathSegment::Index(1), PathSegment::Index(0)]]
+            )
+        );
+
+        let module = named_tuples(py, c"named_pairs_tested");
+        let pool = vec![module.getattr("Point").expect("the class").unbind()];
+        let named = Schema::list(SeqShape::homogeneous(named_tuple_schema([
+            Schema::Int,
+            Schema::Str,
+        ])));
+        for (source, want, tested) in [
+            ("[P, P]", true, true),
+            ("[P, WRONG]", false, true),
+            ("[SUB]", true, false),
+            ("[ELSE]", false, false),
+        ] {
+            let value = evaluated(&module, source);
+            let (answer, taken) = counted(Reading::PairKinds, || {
+                decide(py, &named, &value, &pool, &[])
+            });
+            assert_eq!((answer, taken > 0), (want, tested), "{source}");
+        }
+    });
+}
+
 /// A refinement of an integer between two pooled bounds, the element the
 /// refinement-list tests read, with the pool that holds its bounds.
 fn bounded_int(py: Python<'_>) -> (Schema, Vec<Py<PyAny>>) {

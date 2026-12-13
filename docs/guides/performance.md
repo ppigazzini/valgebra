@@ -940,7 +940,12 @@ program that builds validators per request, and to no validation call.
   snapshot settles it entirely. A thousand `datetime.date` values cost 76% fewer
   instructions than through the general loop, a thousand `tuple[int, str]` 61%
   on 3.12 and 3.14, 68% in the 3.14 PGO wheel, and a thousand two-field
-  `NamedTuple`s 76% on 3.12, 3.14 and 3.15, 81% under `validate`. A list of
+  `NamedTuple`s 76% on 3.12, 3.14 and 3.15, 81% under `validate`. A pair's two
+  kinds are read once for the list, in a loop of its own (`pair_holds` in
+  `tuples_listed`), where every tuple read each position's schema again and
+  stepped two iterators a position: on the profiled CPython 3.15 wheel a
+  thousand `tuple[int, str]` read 48.0% fewer instructions again and two
+  hundred two-field `NamedTuple`s 42.3% fewer, and a triple reads as before. A list of
   refinements calls each element's own check, with the level the walk opens for
   an element held across the list (`refined_list_matches`): a thousand integers
   under two bounds cost 12% fewer instructions, and a thousand strings under two

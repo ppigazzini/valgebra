@@ -67,6 +67,12 @@ pub(super) enum Reading {
     /// A tagged union's record found by a list element's tag, read across the
     /// list, rather than each element walked to the union.
     ListTag,
+    /// A pair of a list of tuples of scalar positions tested by the two kinds
+    /// read once for the list, rather than by each position's schema.
+    PairKinds,
+    /// A tuple of a list of tuples of scalar positions, of another arity than
+    /// two, tested by each position's kind rather than walked.
+    PositionKinds,
 }
 
 thread_local! {

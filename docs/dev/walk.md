@@ -964,7 +964,9 @@ and the same tests of its storage (`instance_list_matches`,
 `literal_list_matches`, `tuple_list_matches`, `named_tuple_list_matches`), and
 an element the test does not settle -- a subclass instance, a value the table
 does not decide, a tuple subclass -- is walked, which may run Python; so a list
-is read in place, unless a snapshot the test admits entirely settles it. The
+is read in place, unless a snapshot the test admits entirely settles it. A
+pair's two kinds are read once for the list, and each tuple reader lays out a
+loop for pairs beside the one for every other arity (`tuples_listed`). The
 general loop pays a call, a dispatch and, for the union, a lookup of its table
 at every element, for the tuple the tuple's own arm and a reading of each
 position's schema, and for the named tuple a call into the meet and one into

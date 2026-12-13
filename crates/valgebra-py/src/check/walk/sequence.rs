@@ -1902,19 +1902,47 @@ pub(super) fn tuple_list_matches(
 ) -> Option<bool> {
     let ctx = frame.ctx;
     let positions = scalar_tuple_positions(prefix, shape, ctx)?;
-    let fits = |item: &Value<'_, '_>| {
-        matches!(item, Value::Py(obj) if obj.cast_exact::<PyTuple>().is_ok_and(|tuple| {
-            tuple.len() == positions.len()
-                && tuple.iter_borrowed().zip(positions).all(|(item, position)| {
-                    scalar_of(position).is_some_and(|kind| scalar_admits(kind, &Value::Py(&item)))
-                })
-        }))
-    };
-    if ctx.mode.explains() {
-        return Some(list_explained(list, element, fits, value, frame));
+    Some(match pair_kinds(positions) {
+        Some(kinds) => tuples_listed(list, element, value, frame, |item| {
+            matches!(item, Value::Py(obj) if obj.cast_exact::<PyTuple>()
+                .is_ok_and(|tuple| pair_holds(tuple, kinds)))
+        }),
+        None => tuples_listed(list, element, value, frame, |item| {
+            matches!(item, Value::Py(obj) if obj.cast_exact::<PyTuple>()
+                .is_ok_and(|tuple| positions_hold(tuple, positions)))
+        }),
+    })
+}
+
+/// The loop of a reader of a list of tuples of scalar positions, each element
+/// asked of `fits` and walked where it does not fit: explained through
+/// [`list_explained`], settled by a snapshot every element of which fits, or
+/// read in place.
+///
+/// Inlined, each reader lays out a loop of its own for a pair, whose kinds are
+/// read once for the list ([`pair_holds`]), and one for any other arity
+/// ([`positions_hold`]): with both tests in one loop, chosen at each element,
+/// the general one's registers were saved around the pair's, and a list of
+/// `tuple[int, str]` read 80 instructions an element on the build without a
+/// profile, against 70 in a loop of its own; a call to the general test, out
+/// of line, cost a list of triples 3.4%.
+#[expect(
+    clippy::inline_always,
+    reason = "measured: a loop for each test, as the doc comment says"
+)]
+#[inline(always)]
+fn tuples_listed(
+    list: &Bound<'_, PyList>,
+    element: &Schema,
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+    fits: impl Fn(&Value<'_, '_>) -> bool,
+) -> bool {
+    if frame.ctx.mode.explains() {
+        return list_explained(list, element, fits, value, frame);
     }
     if let Some(answer) = admitted_through_snapshot(list, &fits, value, frame) {
-        return Some(answer);
+        return answer;
     }
     let mut ok = true;
     let scan = scan_list(list, |_, item| {
@@ -1926,11 +1954,54 @@ pub(super) fn tuple_list_matches(
             ControlFlow::Continue(())
         }
     });
-    Some(match scan {
+    match scan {
         Scan::Complete => ok,
         Scan::Stopped => false,
         Scan::Unreadable => mutated(value, frame),
-    })
+    }
+}
+
+/// The kinds of a pair's two scalar positions, read once for a list of pairs
+/// ([`pair_holds`]), and `None` for a tuple of another arity.
+fn pair_kinds(positions: &[Schema]) -> Option<[Scalar; 2]> {
+    let [first, second] = positions else {
+        return None;
+    };
+    Some([scalar_of(first)?, scalar_of(second)?])
+}
+
+/// Whether `tuple` is a pair holding a value of each of `kinds`, in order: the
+/// kinds read once for its list ([`pair_kinds`]), where [`positions_hold`]
+/// reads each position's schema again at every tuple and steps two iterators
+/// at each position.
+#[inline]
+fn pair_holds(tuple: &Bound<'_, PyTuple>, [first, second]: [Scalar; 2]) -> bool {
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::PairKinds);
+    tuple.len() == 2 && {
+        let mut items = tuple.iter_borrowed();
+        items
+            .next()
+            .is_some_and(|item| scalar_admits(first, &Value::Py(&item)))
+            && items
+                .next()
+                .is_some_and(|item| scalar_admits(second, &Value::Py(&item)))
+    }
+}
+
+/// Whether `tuple` holds, in order, one value of each scalar kind `positions`
+/// name, each read again at each tuple.
+#[inline]
+fn positions_hold(tuple: &Bound<'_, PyTuple>, positions: &[Schema]) -> bool {
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::PositionKinds);
+    tuple.len() == positions.len()
+        && tuple
+            .iter_borrowed()
+            .zip(positions)
+            .all(|(item, position)| {
+                scalar_of(position).is_some_and(|kind| scalar_admits(kind, &Value::Py(&item)))
+            })
 }
 
 /// The positions of the fixed tuple of scalars every element of a list is, and
@@ -2065,36 +2136,15 @@ pub(super) fn named_tuple_list_matches(
         scalar_tuple_positions(prefix, shape, ctx)?
     };
     let class = class_at(ctx, *index, value.py())?;
-    let fits = |item: &Value<'_, '_>| {
-        matches!(item, Value::Py(obj) if is_exactly_a(obj, class)
-        && obj.cast::<PyTuple>().is_ok_and(|tuple| {
-            tuple.len() == positions.len()
-                && tuple.iter_borrowed().zip(positions).all(|(item, position)| {
-                    scalar_of(position)
-                        .is_some_and(|kind| scalar_admits(kind, &Value::Py(&item)))
-                })
-        }))
-    };
-    if ctx.mode.explains() {
-        return Some(list_explained(list, element, fits, value, frame));
-    }
-    if let Some(answer) = admitted_through_snapshot(list, &fits, value, frame) {
-        return Some(answer);
-    }
-    let mut ok = true;
-    let scan = scan_list(list, |_, item| {
-        let item = Value::Py(item);
-        let held = fits(&item) || member(element, &item, frame);
-        if child_stops(held, &mut ok, frame) {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    });
-    Some(match scan {
-        Scan::Complete => ok,
-        Scan::Stopped => false,
-        Scan::Unreadable => mutated(value, frame),
+    Some(match pair_kinds(positions) {
+        Some(kinds) => tuples_listed(list, element, value, frame, |item| {
+            matches!(item, Value::Py(obj) if is_exactly_a(obj, class)
+                && obj.cast::<PyTuple>().is_ok_and(|tuple| pair_holds(tuple, kinds)))
+        }),
+        None => tuples_listed(list, element, value, frame, |item| {
+            matches!(item, Value::Py(obj) if is_exactly_a(obj, class)
+                && obj.cast::<PyTuple>().is_ok_and(|tuple| positions_hold(tuple, positions)))
+        }),
     })
 }
 
