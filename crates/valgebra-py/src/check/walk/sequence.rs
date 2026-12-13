@@ -468,7 +468,7 @@ pub(super) fn record_array_matches(
     let mut ok = true;
     for item in items {
         let held = !ctx.state.signals.fatal_seen.get()
-            && check_keyed_map(&reading, &Value::Json(py, item), frame);
+            && check_keyed_map(&reading, &Value::Json(py, item), frame, None);
         if child_stops(held, &mut ok, frame) {
             return Some(false);
         }
@@ -1757,8 +1757,10 @@ fn refined_element_refused(
 /// fatal-signal flag is read at every element, as [`member`] reads it, since a
 /// record that declares no field reads nothing that would refuse on it. What the
 /// node says of every element -- its plan, what its clauses admit -- is read once
-/// ([`RecordReading`]). An explaining walk names each element at its index, as
-/// the walk does.
+/// ([`RecordReading`]). An explaining walk names an element at its index, as
+/// the walk does, where the record's deciding pass refuses it: that pass writes
+/// and reads no location, so the index is put on the location for the
+/// explaining pass alone ([`check_keyed_map`]).
 #[inline(never)]
 fn record_list_matches(
     list: &Bound<'_, PyList>,
@@ -1773,18 +1775,11 @@ fn record_list_matches(
         return None;
     }
     let _element = ctx.descend()?;
-    let explains = ctx.mode.explains();
     let reading = RecordReading::of(fields, defaults, &frame.ctx);
     let mut ok = true;
     let scan = scan_list(list, |at, item| {
-        if explains {
-            frame.path.push(PathSegment::Index(at));
-        }
         let held = !ctx.state.signals.fatal_seen.get()
-            && check_keyed_map(&reading, &Value::Py(item), frame);
-        if explains {
-            frame.path.pop();
-        }
+            && check_keyed_map(&reading, &Value::Py(item), frame, Some(at));
         if child_stops(held, &mut ok, frame) {
             ControlFlow::Break(())
         } else {

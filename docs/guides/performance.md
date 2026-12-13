@@ -1175,7 +1175,12 @@ program that builds validators per request, and to no validation call.
   belong costs 83% fewer instructions (`--binding-refined-explain`). A list of
   a meet of `str` and its length refinements is read so by its one range
   (`text_meet_list`): `validate` on sixty-four words that belong costs 92% fewer
-  instructions (`--binding-text-meet-explain`).
+  instructions (`--binding-text-meet-explain`). A list of records names an
+  element at its index only where the record's deciding pass refuses it, since
+  that pass writes no location and reads none (`check_keyed_map`):
+  `validate` on two hundred `TypedDict`s that belong reads 9.8% fewer
+  instructions on the profiled CPython 3.15 wheel than with the index written
+  and dropped at every record, and `is_valid` 0.8% fewer.
 - **A refused list is read once up to where it fails.** Where the explaining
   walk reads a list through a snapshot, the snapshot's test stops at the first
   element it refuses, and the walk reads the list in place from that element

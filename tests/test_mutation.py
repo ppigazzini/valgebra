@@ -27,7 +27,7 @@ import subprocess
 import sys
 import textwrap
 import threading
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 import annotated_types as at
 import pytest
@@ -76,6 +76,20 @@ def _list_shrinking(target: list[int]) -> Validator:
     return Validator(list[Annotated[int, at.Predicate(shrink)]])
 
 
+#: How many times `_flips` has been asked, which the test asking it resets.
+_FLIPPED: list[None] = []
+
+
+def _flips(_: object) -> bool:
+    """Refuse the first time asked, and admit after."""
+    _FLIPPED.append(None)
+    return len(_FLIPPED) > 1
+
+
+class _Flipping(TypedDict):
+    id: Annotated[int, at.Predicate(_flips)]
+
+
 def _set_growing(target: set[int]) -> Validator:
     """Build a set schema whose element predicate grows `target` while it runs."""
 
@@ -122,6 +136,23 @@ def test_a_key_added_while_a_record_is_explained_is_still_reported() -> None:
     codes = [item["code"] for item in info.value.errors]
     assert "string_type" in codes
     assert "extra_forbidden" in codes
+
+
+def test_a_record_whose_passes_disagree_in_a_list_is_named_at_its_index() -> None:
+    """A list's record that one pass refuses and the next admits moved.
+
+    The list's reader puts an element's index on the location for the record's
+    explaining pass alone, since its deciding pass reads and writes none; the
+    report that the two passes disagreed is made inside that pass, at the
+    element. The predicate refuses the first time it is asked, and admits after.
+    """
+    _FLIPPED.clear()
+    records = Validator(list[_Flipping])
+    with pytest.raises(ValidationError) as info:
+        records.validate([{"id": 1}, {"id": 2}])
+    reported = [(item["code"], item["path"]) for item in info.value.errors]
+    assert reported == [(MUTATED, (0,))]
+    assert len(_FLIPPED) == 3
 
 
 def test_a_list_grown_by_a_predicate_is_reported_not_answered() -> None:

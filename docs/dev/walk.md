@@ -919,7 +919,14 @@ walk's dispatch and location push, and on a list of `tuple[int, str, float]`
 member that `admitted_quietly` answers -- a scalar whose test passes, a union
 of scalars one of whose tests does, at free levels and with no fatal signal
 recorded -- is passed without the push and the dispatch: `validate` on a
-`set[str]` costs 26% fewer instructions that way.
+`set[str]` costs 26% fewer instructions that way. A list of records names an
+element at its index only where the record's deciding pass refuses it: that
+pass writes no location and reads none, so the list's reader hands the index
+to the record's check, which puts it on the location for the explaining pass
+alone (`check_keyed_map`). `validate` on two hundred records that belong reads
+9.8% fewer instructions on the profiled 3.15 wheel, and a record whose two
+passes disagree is reported at its element
+(`test_a_record_whose_passes_disagree_in_a_list_is_named_at_its_index`).
 
 The level is read and not held. An element sits one level below its sequence and
 a branch one below its union, so a sequence of a union of scalars needs two free

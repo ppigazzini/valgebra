@@ -350,6 +350,11 @@ impl<'a> RecordReading<'a> {
 /// instructions on the profiled 3.14 wheel, and a record the walk reaches
 /// alone 2.9% more.
 ///
+/// The deciding pass reads no location either, so a list's reader hands over
+/// the element's index as `at`, and the index is put on the location for the
+/// explaining pass alone: an element that belongs is read with no location
+/// written and dropped ([`record_list_matches`](super::sequence)).
+///
 /// Inlined into the reader of a list of records, which asks it of every
 /// element: called there, a list of two hundred records of three fields reads
 /// 6.5% to 7% more instructions on the profiled 3.12 and 3.14 wheels.
@@ -364,6 +369,7 @@ pub(super) fn check_keyed_map(
     reading: &RecordReading<'_>,
     value: &Value<'_, '_>,
     frame: &mut Frame<'_, '_>,
+    at: Option<usize>,
 ) -> bool {
     let ctx = frame.ctx;
     // What the deciding pass reached, which only an explaining walk reads.
@@ -382,6 +388,9 @@ pub(super) fn check_keyed_map(
         "a fast walk writes neither buffer of the frame it reads in"
     );
     if !ok && let Some(decided) = &decided {
+        if let Some(at) = at {
+            frame.path.push(PathSegment::Index(at));
+        }
         let before = frame.out.len();
         keyed_map_explain(reading.fields, reading.defaults, value, frame, decided);
         if frame.out.len() == before {
@@ -389,6 +398,9 @@ pub(super) fn check_keyed_map(
             // stay still between them: report that rather than a failure with
             // nothing behind it.
             mutated(value, frame);
+        }
+        if at.is_some() {
+            frame.path.pop();
         }
     }
     ok
@@ -412,7 +424,7 @@ pub(super) fn check_keyed_map_apart(
     frame: &mut Frame<'_, '_>,
 ) -> bool {
     let reading = RecordReading::of(fields, defaults, &frame.ctx);
-    check_keyed_map(&reading, value, frame)
+    check_keyed_map(&reading, value, frame, None)
 }
 
 /// Membership for a keyed map: named fields, then a default clause for every
