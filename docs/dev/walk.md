@@ -476,7 +476,14 @@ schema does not declare is covered by. A keyed map is read one of three ways.
 **By its keys** (`keyed_map_asks_for_its_keys`): one probe per declared field,
 through the record's `RecordPlan` in the index, and a count of the entries
 found against the entries the value holds -- a value holding exactly its
-declared keys has no undeclared key for any clause to govern. **By a scan**
+declared keys has no undeclared key for any clause to govern. The count is
+kept as the optional fields the value lacks, which only a missing key moves,
+so the loop over the fields carries no count across the lookup of each: one
+it carried read a record of fifty fields 0.49% more instructions on the build
+without a profile, and a list of records 0.28% more (`--binding-record`,
+`--binding-record-list`). The explaining pass resumes from that count, and an
+undeclared key after a missing optional field is reported from it
+(`test_an_extra_key_is_reported_after_an_optional_field_is_missing`). **By a scan**
 (`keyed_map_scan`): every entry of the value, each key resolved as the dict
 resolves it -- an exact `str` by its text, any other key as the declared name
 its hash and `==` reach (`declared_position`), where the dict answers that name

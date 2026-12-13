@@ -776,7 +776,11 @@ fn keyed_map_asks_for_its_keys(
         let admitted = |position: usize| {
             position + plan.early.iter().filter(|&&early| early > position).count()
         };
-        let mut present = 0usize;
+        // The declared keys the value does not carry, of the fields read so far:
+        // the fields found before `position` are `position - absent`. Counted
+        // where a key is missing rather than where one is found, the count is
+        // no value the loop carries across the lookup of every field.
+        let mut absent = 0usize;
         // Field and key together, of one length by the test above. Looked up by
         // position, a key is a bound check and an `Option` built and read back: a
         // fifty-field record reads 8% more instructions on the profiled 3.15
@@ -784,18 +788,17 @@ fn keyed_map_asks_for_its_keys(
         for (position, (field, key)) in fields.iter().zip(&plan.keys).enumerate() {
             match dict.get_item(key.bind(dict.py())) {
                 Ok(Some(value)) => {
-                    present += 1;
                     if !field_holds(&field.schema, &Value::Py(&value), room, &mut sub) {
                         let inside = !decided_by_its_value(&field.schema);
-                        stopped(admitted(position), position, present - 1, inside);
+                        stopped(admitted(position), position, position - absent, inside);
                         return Some(false);
                     }
                 }
                 // A key the value does not carry: the record still matches when
                 // the field is optional.
-                Ok(None) if !field.required => {}
+                Ok(None) if !field.required => absent += 1,
                 Ok(None) => {
-                    stopped(admitted(position), position, present, false);
+                    stopped(admitted(position), position, position - absent, false);
                     return Some(false);
                 }
                 // A failed probe is not an answer -- an unhashable key cannot be
@@ -813,6 +816,7 @@ fn keyed_map_asks_for_its_keys(
         // the count of declared keys found equals the count it holds; there is
         // then nothing for a clause to govern, whatever the clause. A record
         // admitted keeps no progress, since only a refusal is explained.
+        let present = fields.len() - absent;
         let moved = dict.len() != entries;
         if !moved && present == entries {
             return Some(true);

@@ -177,6 +177,39 @@ def test_is_valid_rejects_an_extra_key_in_a_closed_record() -> None:
     assert not user.is_valid({"name": "Ada", "extra": 1})
 
 
+@pytest.mark.parametrize(
+    ("value", "refusal", "extra"),
+    [
+        ({"b": "x", "c": 1, "z": 0}, "int_type", ["z"]),
+        ({"c": 1, "z": 0}, "missing_key", ["z"]),
+        ({"b": "x", "c": 1, "y": 0, "z": 0}, "int_type", ["y", "z"]),
+        ({"c": 1, "y": 0, "z": 0}, "missing_key", ["y", "z"]),
+    ],
+)
+def test_an_extra_key_is_reported_after_an_optional_field_is_missing(
+    value: dict[str, object], refusal: str, extra: list[str]
+) -> None:
+    """The report counts the declared keys it found, not the fields it read.
+
+    A closed record is reported past its fields only where the value holds a key
+    they did not find, which the report tells by counting the keys it found
+    against the entries. The explaining pass resumes where the deciding pass
+    refused, from that pass's count; a missing optional field before the refused
+    one is read and not found, so counting it would match the entries in the
+    first row and leave the undeclared `z` unreported. The count is the fields
+    read less the ones missing, and the last rows' two undeclared keys are what
+    the entries would match were the missing field added rather than taken away.
+    """
+    record = Validator({"a?": int, "b": int, "c": int})
+    with pytest.raises(ValidationError) as info:
+        record.validate(value)
+    reported = [(item["code"], item["path"]) for item in info.value.errors]
+    assert reported == [
+        (refusal, ("b",)),
+        *(("extra_forbidden", (key,)) for key in extra),
+    ]
+
+
 def test_is_valid_rejects_a_non_string_key_in_a_closed_record() -> None:
     # A closed string-keyed record admits only its declared string keys; a
     # non-string key is undeclared.
