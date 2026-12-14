@@ -5573,6 +5573,18 @@ fn length_wanted(constraint: &Constraint) -> Option<usize> {
         _ => None,
     }
 }
+/// The lengths a refinement's bounds ask for, through every refinement stacked
+/// on it; none where the schema refines nothing.
+fn lengths_wanted(schema: &Schema) -> Vec<usize> {
+    match schema {
+        Schema::Refine { base, constraints } => constraints
+            .iter()
+            .filter_map(length_wanted)
+            .chain(lengths_wanted(base))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
 
 /// The schema under every refinement stacked on `schema`: what a length bound
 /// over it grows. A bound over `frozenset[float]` under `MinLen(0)` grows a set
@@ -5890,6 +5902,9 @@ fn a_member(schema: &Schema, fuel: usize) -> Option<Obj> {
         // by name: `{"b?": None}` and `{"b": Any}` each hold a record the
         // other refuses, and their meet holds `{"b": None}` alone. A meet of
         // sequences has one too, read last so a meet that held a member keeps it.
+        // Last of all, the meet grown to each length its refined members ask
+        // for: `bytes & MinLen(2)` holds `b"ab"`, and its members offer `b"a"`
+        // and a two-character `str`, each refused by the other.
         Schema::Intersection(members) => members
             .iter()
             .filter_map(|member| a_member(member, fuel - 1))
@@ -5901,6 +5916,12 @@ fn a_member(schema: &Schema, fuel: usize) -> Option<Obj> {
             )
             .chain(kind_edges())
             .chain(positions_met(members).and_then(|sequence| a_member(&sequence, fuel - 1)))
+            .chain(
+                members
+                    .iter()
+                    .flat_map(lengths_wanted)
+                    .flat_map(|length| sized_like(schema, length, fuel - 1)),
+            )
             .find(|value| member_full(schema, value, &pool)),
         // A refinement is asked of candidates rather than constructed: the
         // base's own member, that member grown to each length a constraint
@@ -8480,6 +8501,44 @@ fn a_length_bound_over_a_map_is_probed_one_past_it() {
         ]
         .into(),
     );
+    assert_eq!(
+        a.subtype_relation_under(&b, &NoLeafRelations, &defs),
+        Relation::Fails
+    );
+    let subject = unfold_for_oracle(&a, &defs, ORACLE_UNFOLDS);
+    let other = unfold_for_oracle(&b, &defs, ORACLE_UNFOLDS);
+    assert!(a_value_parts(&subject, &other));
+}
+
+// THEORY: subtyping-is-inclusion
+/// A length bound met with a kind has a member of that kind at the length.
+///
+/// `list[bytes & MinLen(2), D1] <= None`, with `D1` the fixpoint
+/// `int | list[~D1]`, is refuted on `[b"ab", 1]`. The meet's members offer
+/// `b"a"` and a two-character `str`, each refused by the other, and a position
+/// with no member of its own builds no sequence, so the universe held no list
+/// of that shape until the meet was grown to the length its bound asks for.
+#[test]
+fn a_length_bound_met_with_a_kind_is_grown_in_that_kind() {
+    let defs = fixpoint_defs();
+    let a = Schema::Seq {
+        container: SeqKind::List,
+        shape: SeqShape {
+            prefix: vec![
+                Schema::Intersection(
+                    vec![
+                        Schema::refine(Schema::ANYTHING, vec![Constraint::MinLen(2)]),
+                        Schema::Bytes,
+                    ]
+                    .into(),
+                ),
+                Schema::Ref(DefIx::new(1)),
+            ]
+            .into(),
+            tail: None,
+        },
+    };
+    let b = Schema::NoneType;
     assert_eq!(
         a.subtype_relation_under(&b, &NoLeafRelations, &defs),
         Relation::Fails
