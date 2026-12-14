@@ -2006,6 +2006,60 @@ fn a_closed_record_answers_for_each_of_its_keys() {
     });
 }
 
+/// An undeclared key is reported after an optional field the value lacks, when
+/// a later field refuses or is missing.
+///
+/// The explaining walk resumes at the field the deciding walk refused, carrying
+/// that walk's count of the declared keys it found, and scans for undeclared
+/// keys only where the count falls short of the entries. The count is the
+/// fields read less the ones absent: one that counted the absent field would
+/// match the entries in the first two rows, and one that added it rather than
+/// took it away would match them in the last two, each leaving an undeclared
+/// key unreported.
+#[test]
+fn an_undeclared_key_is_reported_after_an_optional_field_is_missing() {
+    Python::attach(|py| {
+        let field = |name: &str, required| Field {
+            name: name.into(),
+            schema: Schema::Int,
+            required,
+        };
+        let record = Schema::record(
+            vec![field("a", false), field("b", true), field("c", true)],
+            Openness::Closed,
+        );
+        for (source, refusal, extra) in [
+            ("{'b': 'x', 'c': 1, 'z': 0}", "int_type", &["z"][..]),
+            ("{'c': 1, 'z': 0}", "missing_key", &["z"][..]),
+            (
+                "{'b': 'x', 'c': 1, 'y': 0, 'z': 0}",
+                "int_type",
+                &["y", "z"][..],
+            ),
+            ("{'c': 1, 'y': 0, 'z': 0}", "missing_key", &["y", "z"][..]),
+        ] {
+            let value = py
+                .eval(&std::ffi::CString::new(source).expect("no nul"), None, None)
+                .expect("the value evaluates");
+            let (ok, violations) = explain(py, &record, &value, &[], &[]);
+            assert!(!ok, "{source}");
+            let reported: Vec<(&str, Vec<PathSegment>)> = violations
+                .iter()
+                .map(|v| (v.code, v.path.clone()))
+                .collect();
+            let expected: Vec<(&str, Vec<PathSegment>)> =
+                std::iter::once((refusal, vec![PathSegment::Key("b".into())]))
+                    .chain(
+                        extra
+                            .iter()
+                            .map(|&key| ("extra_forbidden", vec![PathSegment::Key(key.into())])),
+                    )
+                    .collect();
+            assert_eq!(reported, expected, "{source}");
+        }
+    });
+}
+
 /// A violation says what the value was measured against, for every kind of
 /// constraint. The message is built only on the failing path, so nothing
 /// else pins its text: a `render` returning a constant would satisfy every
