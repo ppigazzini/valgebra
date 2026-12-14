@@ -50,6 +50,32 @@ build of a record 0.03% with either. ahash 0.8.17, jiter 0.19.0, PyO3 0.30.1 and
 are held back: ahash 0.8.17 reads a list of records `load` builds 0.55% dearer in jiter's string
 cache, and the other three for the costs 0.0.38's section names.
 
+PyPI's wheels for CPython 3.11 to 3.15 on Linux x86_64, read against 0.0.39's (release step 9, an
+AMD Ryzen 7 PRO 7840U), count on 3.15 as step 1 counted, to 0.01%, on every shape the paragraph
+above names but four: a document of records 3.96% fewer instructions, where step 1 read 3.63%, and
+the build of a union and the relation level and the build of a record 0.07% lower, where step 1
+read them 0.51%, 0.15% and 0.08% dearer. Every interpreter counts `tuple_fixed` 0.60% to 0.69%
+and a protocol 0.13% to 0.27% dearer. On 3.11 alone, the list nested twenty-five deep counts 1.92%
+more instructions, where 3.12 to 3.15 count 1.18% fewer, and the same list parsed from its text
+0.27% more; on 3.13 alone, a parsed array of a thousand JSON integers 0.22% more.
+
+In cycles, read in both of 0.0.40's environments, a document of two hundred records parsed from its
+text reads 7% to 8.5% fewer on 3.11 and 3.15, 5% to 6% on 3.13 and 3.14 and 4.8% to 5% on 3.12, on
+3.6% to 4.0% fewer instructions. The list nested twenty-five deep reads 8% fewer on 3.15, on its
+1.19% fewer instructions, and 13% more on 3.11, on its 1.92% more. `validate` over a `TypedDict`
+that belongs reads 7% to 8% fewer on 3.14 and 12% more on 3.13, on 0.5% to 0.7% fewer instructions,
+and a protocol 5% fewer on 3.15, where 0.0.39's second environment reads it 2.7% off its first. A
+list moves 5.5% to 36% either way on the same instructions, where 0.0.39's second environment reads
+each within 3%: ten thousand integers 36% slower on 3.15, a list of booleans 10% to 24% faster on
+3.11 and 3.13 to 3.15, a list of `None` 24% slower on 3.15 and 17% faster on 3.13, a list of floats
+12% to 17% faster on 3.12 and 3.14 and 13% to 15% slower on 3.13, a list of strings 18% and of
+`int | str` 19% slower on 3.15, a guarded list 9% slower on 3.15 and 5.5% on 3.13, and a list of
+length-bounded strings 6.5% slower on 3.11: moves of where the profiled builds placed each loop,
+charged to no change. On 3.11, 0.0.39's second environment reads a union 27%, a membership test 11%
+and a protocol 12% off its first, so none of the three is read there. Every other shape on every
+interpreter reads within 5% in one of 0.0.40's environments at least and within 7.3% in the other, a
+move that environment reads alone.
+
 ### Fixed
 
 - **A list of literals at the walk's depth bound is refused as its union is.** A list of a
