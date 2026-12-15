@@ -22,7 +22,6 @@
 //! sequence automaton starts them from a partition by each state's distances
 //! (`seed` in `symbolic.rs`), which parts a chain before the first round.
 
-use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, VecDeque, btree_map};
 use std::hash::Hash;
 
@@ -81,8 +80,9 @@ pub(super) fn reaches(
     false
 }
 
-/// The states a breadth-first walk from state zero reaches, in the order it
-/// first reaches them, and each one's position in that order.
+/// The states a breadth-first walk from state zero reaches, of a table of `states`, in
+/// the order it first reaches them, and each state's position in that order, zero for one
+/// it does not reach.
 ///
 /// The canonical numbering: a minimal table is unique up to renaming its
 /// states, and over guards up to their equivalence [DV14, Thm. 1]; numbering
@@ -90,24 +90,31 @@ pub(super) fn reaches(
 /// removes the renaming. That order is `targets`', so it is the caller's -- the
 /// byte classes in order, or the edges in guard order -- and a state no walk
 /// reaches gets no number.
+///
+/// The states are numbered from zero with none left out, so a state's position is a slot
+/// of a list: kept in a hash map, the walk was a seventh of a relation over records keyed
+/// by names.
 pub(super) fn canonical_order<I: IntoIterator<Item = u32>>(
+    states: usize,
     targets: impl Fn(u32) -> I,
-) -> (Vec<u32>, FxHashMap<u32, u32>) {
-    let mut ids: FxHashMap<u32, u32> = FxHashMap::default();
-    let mut order: Vec<u32> = Vec::new();
-    let mut pending: VecDeque<u32> = VecDeque::from([0]);
-    ids.insert(0, 0);
-    while let Some(state) = pending.pop_front() {
-        order.push(state);
+) -> (Vec<u32>, Vec<u32>) {
+    let mut positions: Vec<u32> = vec![0; states];
+    // The walk's own queue: a state is read in the order it was reached.
+    let mut order: Vec<u32> = vec![0];
+    for read in 0..states {
+        let Some(state) = order.get(read).copied() else {
+            break;
+        };
         for target in targets(state) {
-            let fresh = u32::try_from(ids.len()).unwrap_or(0);
-            if let Entry::Vacant(slot) = ids.entry(target) {
-                slot.insert(fresh);
-                pending.push_back(target);
+            if let Some(position @ 0) = positions.get_mut(target as usize)
+                && target != 0
+            {
+                *position = u32::try_from(order.len()).unwrap_or(0);
+                order.push(target);
             }
         }
     }
-    (order, ids)
+    (order, positions)
 }
 
 /// The coarsest partition of `count` states that `signature` cannot split,

@@ -939,8 +939,9 @@ impl<G: Guard> SymbolicDfa<G> {
     /// states ([`canonical_order`]), which removes the renaming a minimal table
     /// is unique up to [DV14, Thm. 1].
     fn renumber(&self) -> SymbolicDfa<G> {
-        let (order, ids) =
-            canonical_order(|state| self.outgoing(state).iter().map(|edge| edge.target));
+        let (order, positions) = canonical_order(self.accepting.len(), |state| {
+            self.outgoing(state).iter().map(|edge| edge.target)
+        });
         let edges = order
             .iter()
             .map(|state| {
@@ -948,7 +949,7 @@ impl<G: Guard> SymbolicDfa<G> {
                     .iter()
                     .map(|edge| Edge {
                         guard: edge.guard.clone(),
-                        target: ids.get(&edge.target).copied().unwrap_or(0),
+                        target: positions.get(edge.target as usize).copied().unwrap_or(0),
                     })
                     .collect()
             })

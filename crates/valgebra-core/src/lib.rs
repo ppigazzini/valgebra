@@ -116,27 +116,34 @@ pub(crate) fn joined_in_rounds<'a, I, T>(
     join: impl Fn(T, T) -> Option<T>,
 ) -> Option<T> {
     if let [_, _, _, _, ..] = items {
-        let mut held = items.iter().map(read).collect::<Option<Vec<_>>>()?;
-        // Read as the shape of the list, two members or more, so the loop's end
-        // is no comparison a slip could keep open.
-        while let [_, _, ..] = held.as_slice() {
-            let mut pairs = held.into_iter();
-            let mut next = Vec::with_capacity(pairs.len().div_ceil(2));
-            while let Some(first) = pairs.next() {
-                next.push(match pairs.next() {
-                    Some(second) => join(first, second)?,
-                    None => first,
-                });
-            }
-            held = next;
-        }
-        return held.pop();
+        return held_joined_in_rounds(items.iter().map(read).collect::<Option<Vec<_>>>()?, join);
     }
     let mut items = items.iter();
     let Some(first) = items.next() else {
         return Some(identity());
     };
     items.try_fold(read(first)?, |whole, item| join(whole, read(item)?))
+}
+
+/// [`joined_in_rounds`] of items already read, `None` where there are none.
+pub(crate) fn held_joined_in_rounds<T>(
+    mut held: Vec<T>,
+    join: impl Fn(T, T) -> Option<T>,
+) -> Option<T> {
+    // Read as the shape of the list, two members or more, so the loop's end
+    // is no comparison a slip could keep open.
+    while let [_, _, ..] = held.as_slice() {
+        let mut pairs = held.into_iter();
+        let mut next = Vec::with_capacity(pairs.len().div_ceil(2));
+        while let Some(first) = pairs.next() {
+            next.push(match pairs.next() {
+                Some(second) => join(first, second)?,
+                None => first,
+            });
+        }
+        held = next;
+    }
+    held.pop()
 }
 
 #[cfg(test)]

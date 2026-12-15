@@ -57,6 +57,106 @@ fn the_leaves_lower_to_the_sets_they_denote() {
     assert_eq!(leaf(Schema::Str), Descr::of_kind(Kind::Str));
 }
 
+/// A union of constants lowers to the join of each, whatever kinds they are of and
+/// whatever stands beside them, in every order: the words of a kind read as one set are
+/// the line the joins of one word at a time leave.
+#[test]
+fn a_union_of_constants_is_the_join_of_each() {
+    let word = |text: &str, kind| Operand::Word(text.as_bytes().to_vec(), kind);
+    let pool = Pool(vec![
+        word("a", Kind::Str),
+        word("b", Kind::Bytes),
+        Operand::Integer(3),
+        word("ab", Kind::Str),
+        Operand::Boolean(true),
+        word("a", Kind::Bytes),
+        word("", Kind::Str),
+        word("a", Kind::Str),
+        Operand::Float(0.5),
+        Operand::NoneType,
+    ]);
+    let mut members: Vec<Schema> = (0..10)
+        .map(|at| Schema::Literal(ConstIx::new(at)))
+        .chain([
+            Schema::list(SeqShape::homogeneous(Schema::Int)),
+            Schema::refine(Schema::Str, vec![Constraint::Regex("[b-d]+".into())]),
+        ])
+        .collect();
+    for turn in 0..members.len() {
+        members.rotate_left(1);
+        for width in 0..=members.len() {
+            let joined = members[..width]
+                .iter()
+                .fold(Descr::nothing(), |set, member| {
+                    let member = lower(member, &pool).expect("a member lowers");
+                    set.union(&member).expect("a small join")
+                });
+            let union = Schema::Union(members[..width].into());
+            assert_eq!(lower(&union, &pool), Some(joined), "{turn} {width}");
+        }
+    }
+}
+
+/// A constant of a union is a node of the schema read, as any other member is.
+#[test]
+fn a_union_of_constants_spends_a_node_each() {
+    let word = |at: u8| Operand::Word(vec![at], Kind::Str);
+    let pool = Pool(vec![word(b'a'), word(b'b'), Operand::Integer(3)]);
+    let constants = (0..3).map(|at| Schema::Literal(ConstIx::new(at)));
+    let union = Schema::Union(constants.chain([Schema::Float]).collect());
+    let within = |nodes| {
+        let bounds = Bounds {
+            nodes,
+            ..Bounds::DEFAULT
+        };
+        lower_within(bounds, &union, &pool).is_some()
+    };
+    assert!(within(5), "the union and its four members");
+    assert!(!within(4));
+}
+
+/// Words past one table are read in as many as hold them, and the set holds each word
+/// and no other; one word past the bound alone refuses the union, as it refuses itself.
+#[test]
+fn words_past_one_table_are_read_in_halves() {
+    // Each ends in a tail of its own over two letters, so few states are two words'.
+    let tail = |at: u8| {
+        let letter = |place: u32| {
+            let mixed = (u32::from(at) * 7919 + place).wrapping_mul(0x9E37_79B1);
+            b'y' + u8::from(mixed >> 31 == 1)
+        };
+        let mut word = vec![at];
+        word.extend((0..500).map(letter));
+        word
+    };
+    let pool = Pool(
+        (1..=12)
+            .map(|at| Operand::Word(tail(at), Kind::Bytes))
+            .chain([Operand::Word(vec![b'a'; 4095], Kind::Bytes)])
+            .collect(),
+    );
+    let union = |named: core::ops::Range<usize>| {
+        Schema::Union(named.map(|at| Schema::Literal(ConstIx::new(at))).collect())
+    };
+    let words: Vec<Vec<u8>> = (1..=12).map(tail).collect();
+    assert_eq!(Descr::of_words(&words, Kind::Bytes), None, "one does not");
+    let set = lower(&union(0..12), &pool).expect("two tables hold the words");
+    for at in 1..=13 {
+        let one = Descr::word(&tail(at), Kind::Bytes)
+            .and_then(|word| word.intersect(&Descr::instance_of(Class::exact(Kind::Bytes))))
+            .expect("a word lowers");
+        let held = one.intersect(&set).expect("a chain's product").emptiness();
+        let expected = if at <= 12 {
+            Verdict::Inhabited
+        } else {
+            Verdict::Empty
+        };
+        assert_eq!(held, expected, "{at}");
+    }
+    assert_eq!(lower(&union(0..13), &pool), None);
+    assert_eq!(lower(&Schema::Literal(ConstIx::new(12)), &pool), None);
+}
+
 /// `bool` subclasses `int`, so the schema that denotes every integer
 /// denotes both kinds.
 ///

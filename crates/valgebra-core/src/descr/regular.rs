@@ -40,6 +40,8 @@ use regex_automata::{Anchored, Input};
 use regex_syntax::hir::{self, Hir, HirKind, Look};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
+use std::cmp::Ordering;
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
 use super::automaton::{MAX_STATES, Reached, canonical_order, chain_fits, reaches};
@@ -178,6 +180,52 @@ struct Dfa {
     /// Row-major, `state * class_count + class`.
     transitions: Vec<u32>,
     accepting: Vec<bool>,
+    /// The lengths of its words over text, once asked ([`lengths`](Self::lengths)).
+    text_lengths: ReadOnce,
+}
+
+/// What a table's lengths read as, kept on the table it is read of: a relation over
+/// records asks the lengths of its few key languages at every goal, and reading them
+/// visits every transition. No part of what the table is, so two tables of one language
+/// are equal, in order and in hash whichever has been read, and a copy is read anew.
+#[derive(Debug)]
+struct ReadOnce(OnceLock<Option<Lengths>>);
+
+impl ReadOnce {
+    /// Nothing read yet.
+    const fn unread() -> Self {
+        Self(OnceLock::new())
+    }
+}
+
+impl Clone for ReadOnce {
+    fn clone(&self) -> Self {
+        Self::unread()
+    }
+}
+
+impl PartialEq for ReadOnce {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for ReadOnce {}
+
+impl PartialOrd for ReadOnce {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for ReadOnce {
+    fn cmp(&self, _: &Self) -> Ordering {
+        Ordering::Equal
+    }
+}
+
+impl Hash for ReadOnce {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
 }
 
 impl Dfa {
@@ -313,6 +361,15 @@ impl Dfa {
     /// shortest such path, the most the longest, which a cycle among them
     /// makes unbounded. Each is the length of a word the table accepts.
     fn lengths(&self, text: bool) -> Option<Lengths> {
+        if text {
+            *self.text_lengths.0.get_or_init(|| self.lengths_read(text))
+        } else {
+            self.lengths_read(text)
+        }
+    }
+
+    /// [`lengths`](Self::lengths), read off the table.
+    fn lengths_read(&self, text: bool) -> Option<Lengths> {
         let counts = self.class_counts(text);
         let live = self.live_states()?;
         let least = self.shortest_word(&counts, &live)?;
@@ -497,6 +554,7 @@ impl Dfa {
             class_count: 1,
             transitions: vec![0],
             accepting: vec![false],
+            text_lengths: ReadOnce::unread(),
         }
     }
 
@@ -507,6 +565,7 @@ impl Dfa {
             class_count: 1,
             transitions: vec![0],
             accepting: vec![true],
+            text_lengths: ReadOnce::unread(),
         }
     }
 
@@ -630,6 +689,7 @@ impl Dfa {
             class_count: CLASSES,
             transitions,
             accepting,
+            text_lengths: ReadOnce::unread(),
         }
         .minimal()
     }
@@ -752,6 +812,7 @@ impl Dfa {
             class_count,
             transitions,
             accepting,
+            text_lengths: ReadOnce::unread(),
         }
         .minimal()
     }
@@ -798,8 +859,69 @@ impl Dfa {
             class_count,
             transitions,
             accepting,
+            text_lengths: ReadOnce::unread(),
         }
         .minimal()
+    }
+
+    /// The automaton of `words`, in order, or `None` past [`MAX_STATES`].
+    ///
+    /// A table of finitely many words has no cycle but its sink, and an automaton with none
+    /// is minimized in linear time [DV14, §8]. Two of its states accept the same words
+    /// [DV14, Def. 3] exactly where they agree on acceptance and each byte leads them to one
+    /// state, so a state whose steps are named is named by them ([`States`]). Words in order share their
+    /// beginnings side by side, so the states a word opened past what the next one shares
+    /// with it are closed, the last first, and a state is named when no word is left to
+    /// lead from it. Each byte is read once, where a join of one word's table with
+    /// another's builds and minimizes a table a word.
+    fn of_words(words: &[Vec<u8>]) -> Option<Dfa> {
+        let mut states = States::default();
+        // The sink, which every byte no word reads next leads to.
+        let sink = states.named(State::default())?;
+        // The states on the path to the last word read, the start first.
+        let mut open = vec![State::default()];
+        let mut path: &[u8] = &[];
+        for word in words {
+            let shared = path.iter().zip(word).take_while(|(a, b)| a == b).count();
+            states.close(&mut open, path, shared)?;
+            open.resize_with(word.len() + 1, State::default);
+            open.last_mut()?.accepts = true;
+            path = word;
+        }
+        states.close(&mut open, path, 0)?;
+        let start = states.named(open.pop()?)?;
+        // A class for each byte some word holds, and one for the rest, whose every step
+        // is to the sink.
+        let mut classes: Vec<Class> = vec![0; 256];
+        let mut read: Vec<u8> = words.iter().flatten().copied().collect();
+        read.sort_unstable();
+        read.dedup();
+        for (class, byte) in (1..).zip(&read) {
+            *classes.get_mut(usize::from(*byte))? = class;
+        }
+        let class_count = read.len() + 1;
+        // State zero is the start, so the sink, which was named first, takes its name. No
+        // step leads to the start of words that end, so none is renamed the other way.
+        let place = |state: u32| if state == sink { start } else { state };
+        states.held.swap(sink as usize, start as usize);
+        let mut transitions = vec![place(sink); states.held.len() * class_count];
+        for (row, state) in transitions.chunks_mut(class_count).zip(&states.held) {
+            for (byte, target) in &state.steps {
+                let class = classes.get(usize::from(*byte)).copied()?;
+                *row.get_mut(usize::from(class))? = place(*target);
+            }
+        }
+        let table = Dfa {
+            classes,
+            class_count,
+            transitions,
+            accepting: states.held.iter().map(|state| state.accepts).collect(),
+            text_lengths: ReadOnce::unread(),
+        };
+        debug_assert!(table.well_formed(), "every state's steps are named");
+        // No two states are one, so what is left of a minimization is the two passes that
+        // make the form canonical ([`minimal`](Self::minimal)).
+        Some(table.coarsen().renumber())
     }
 
     /// The words at or past `bound` in byte order, `bound` itself where
@@ -848,6 +970,7 @@ impl Dfa {
             class_count: CLASSES,
             transitions,
             accepting,
+            text_lengths: ReadOnce::unread(),
         }
         .minimal()
     }
@@ -873,6 +996,7 @@ impl Dfa {
             class_count: self.class_count,
             transitions: self.transitions.clone(),
             accepting: self.accepting.iter().map(|a| !a).collect(),
+            text_lengths: ReadOnce::unread(),
         }
     }
 
@@ -902,6 +1026,7 @@ impl Dfa {
                 class_count,
                 transitions,
                 accepting,
+                text_lengths: ReadOnce::unread(),
             }
             .minimal(),
         )
@@ -957,6 +1082,7 @@ impl Dfa {
             class_count: self.class_count,
             transitions,
             accepting,
+            text_lengths: ReadOnce::unread(),
         }
     }
 
@@ -1075,6 +1201,7 @@ impl Dfa {
             class_count,
             transitions,
             accepting: self.accepting.clone(),
+            text_lengths: ReadOnce::unread(),
         }
     }
 
@@ -1082,7 +1209,7 @@ impl Dfa {
     /// ones no word reaches ([`canonical_order`]), which removes the renaming a
     /// minimal table is unique up to [DV14, Thm. 1].
     fn renumber(&self) -> Dfa {
-        let (order, ids) = canonical_order(|state| {
+        let (order, positions) = canonical_order(self.state_count(), |state| {
             (0..self.class_count).map(move |class| self.step(state, class.try_into().unwrap_or(0)))
         });
         let mut transitions = Vec::with_capacity(order.len() * self.class_count);
@@ -1091,7 +1218,7 @@ impl Dfa {
             accepting.push(self.accepts(*state));
             for class in 0..self.class_count {
                 let target = self.step(*state, class.try_into().unwrap_or(0));
-                transitions.push(ids.get(&target).copied().unwrap_or(0));
+                transitions.push(positions.get(target as usize).copied().unwrap_or(0));
             }
         }
         Dfa {
@@ -1099,7 +1226,50 @@ impl Dfa {
             class_count: self.class_count,
             transitions,
             accepting,
+            text_lengths: ReadOnce::unread(),
         }
+    }
+}
+
+/// A state of a finite language's table while its words are read: whether a word ends at
+/// it, and where each byte some word holds next leads, in the bytes' order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+struct State {
+    accepts: bool,
+    steps: Vec<(u8, u32)>,
+}
+
+/// The states of a finite language, each once ([`Dfa::of_words`]).
+#[derive(Default)]
+struct States {
+    held: Vec<State>,
+    names: FxHashMap<State, u32>,
+}
+
+impl States {
+    /// The name of `state`, whose steps are named: the one an equal state has, or the
+    /// next. `None` past [`MAX_STATES`].
+    fn named(&mut self, state: State) -> Option<u32> {
+        if let Some(name) = self.names.get(&state) {
+            return Some(*name);
+        }
+        if self.held.len() == MAX_STATES {
+            return None;
+        }
+        let name = u32::try_from(self.held.len()).ok()?;
+        self.held.push(state.clone());
+        self.names.insert(state, name);
+        Some(name)
+    }
+
+    /// Name the states `open` holds past the first `shared` bytes of `path`, the last
+    /// first, each a step of the one before it.
+    fn close(&mut self, open: &mut Vec<State>, path: &[u8], shared: usize) -> Option<()> {
+        for byte in path.get(shared..)?.iter().rev() {
+            let name = self.named(open.pop()?)?;
+            open.last_mut()?.steps.push((*byte, name));
+        }
+        Some(())
     }
 }
 
@@ -1485,13 +1655,22 @@ impl Handles {
 ///
 /// Keyed by the tables' addresses, which name them while they live, and the
 /// memo holds both tables: an address held here cannot be reused by another
-/// table. Meet and join commute, so a pair is keyed in address order. Bounded
+/// table. Meet and join commute, so a pair is keyed in address order. What is
+/// built is handed the handle of its language ([`Handles`]), so a language two
+/// products reach is one table in the product built on it. Bounded
 /// as [`Compiled`] is, by the bytes the tables held weigh, and started over
 /// where a product would pass the bound; a product refused past [`MAX_STATES`]
 /// is held as the refusal it is.
+///
+/// **A table is weighed once**, however many products hold it, since a chain of
+/// products holds each table as the result of one and an operand of the next.
+/// Weighed at each, four enumerations of some hundreds of names passed the bound
+/// at two thousand products of the four thousand they ask for, and one relation
+/// built every one of them six times.
 #[derive(Default)]
 struct Products {
     built: FxHashMap<(usize, usize, bool), Product>,
+    weighed: FxHashSet<usize>,
     held: usize,
 }
 
@@ -1520,45 +1699,63 @@ impl Products {
             } else {
                 a.product(b, |mine, theirs| mine && theirs)
             }
-            .map(Arc::new);
-            let weight = [a, b]
-                .into_iter()
-                .chain(&built)
-                .map(|table| table.bytes())
-                .sum();
+            .map(Handles::of);
             PRODUCTS.with_borrow_mut(|memo| {
-                memo.keep(key, [Arc::clone(a), Arc::clone(b)], built.clone(), weight);
+                memo.keep(key, [Arc::clone(a), Arc::clone(b)], built.clone());
             });
             built
         });
         built.filter(|table| budget::spend_on_a_table(table.transitions.len()))
     }
 
-    /// Keep `built` under `key`, starting over where it would pass
-    /// [`COMPILED_BYTES`], as [`Compiled::keep`] does: a product heavier than the
-    /// bound alone is built and not kept.
-    fn keep(
+    /// Keep `built` under `key`, each table it holds weighed once
+    /// ([`keep_weighing`](Self::keep_weighing)).
+    fn keep(&mut self, key: (usize, usize, bool), tables: [Arc<Dfa>; 2], built: Option<Arc<Dfa>>) {
+        let mut weights: Vec<(usize, usize)> = tables
+            .iter()
+            .chain(&built)
+            .map(|table| (Arc::as_ptr(table) as usize, table.bytes()))
+            .collect();
+        weights.sort_unstable();
+        weights.dedup();
+        let product = Product {
+            _tables: tables,
+            built,
+        };
+        self.keep_weighing(key, product, &weights);
+    }
+
+    /// Keep `product` under `key`, its tables' bytes in `weights` by their
+    /// addresses, each once: the ones no product held weighs yet are counted, and
+    /// the memo starts over where they would pass [`COMPILED_BYTES`], as
+    /// [`Compiled::keep`] does. A product heavier than the bound alone is built and
+    /// not kept.
+    fn keep_weighing(
         &mut self,
         key: (usize, usize, bool),
-        tables: [Arc<Dfa>; 2],
-        built: Option<Arc<Dfa>>,
-        weight: usize,
+        product: Product,
+        weights: &[(usize, usize)],
     ) {
-        if weight > COMPILED_BYTES {
-            return;
-        }
-        if self.held + weight > COMPILED_BYTES {
+        let more = |weighed: &FxHashSet<usize>| -> usize {
+            weights
+                .iter()
+                .filter(|(table, _)| !weighed.contains(table))
+                .map(|(_, bytes)| bytes)
+                .sum()
+        };
+        let mut fresh = more(&self.weighed);
+        if self.held + fresh > COMPILED_BYTES {
             self.built.clear();
+            self.weighed.clear();
             self.held = 0;
+            fresh = more(&self.weighed);
+            if fresh > COMPILED_BYTES {
+                return;
+            }
         }
-        self.held += weight;
-        self.built.insert(
-            key,
-            Product {
-                _tables: tables,
-                built,
-            },
-        );
+        self.held += fresh;
+        self.weighed.extend(weights.iter().map(|(table, _)| table));
+        self.built.insert(key, product);
     }
 }
 
@@ -1866,6 +2063,14 @@ impl RegularSet {
         })
     }
 
+    /// The language of `words`, in order, or `None` past [`MAX_STATES`]
+    /// ([`Dfa::of_words`]). Charged by its table, as a product is ([`Products::of`]).
+    #[must_use]
+    pub(crate) fn of_words(words: &[Vec<u8>]) -> Option<RegularSet> {
+        let dfa = Handles::of(Dfa::of_words(words)?);
+        budget::spend_on_a_table(dfa.transitions.len()).then_some(RegularSet { dfa })
+    }
+
     /// The words of an alphabet ordered against `bound` as Python orders two
     /// of them: past it where `above`, short of it otherwise, and `bound`
     /// itself where `inclusive`; `None` past [`MAX_STATES`].
@@ -2136,6 +2341,7 @@ impl Dfa {
             class_count: alphabet,
             transitions,
             accepting,
+            text_lengths: ReadOnce::unread(),
         })
     }
 }

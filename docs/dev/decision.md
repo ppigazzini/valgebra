@@ -500,6 +500,8 @@ one refinement and across a meet (`bounds_patterns_keep_to`), so the meet of a p
 with such a bound lowers as the pattern. The lengths are read only where every live
 transition counts its bytes alike, as a pattern's table over text does; a table over
 every byte string sets a code point's first byte beside its continuation and reads none.
+The lengths over text are kept on the table they are read of (`ReadOnce`), since a relation
+over records asks them of its few key languages at every goal.
 `a_patterns_lengths_are_the_lengths_of_the_words_it_matches` and
 `a_pattern_against_a_length_bound_is_decided_by_its_lengths` hold the lengths, and
 `a_word_between_two_lengths_is_one_the_pattern_matches` the word between two.
@@ -520,11 +522,29 @@ A complement, a word and an order bound are built anew on every ask, so a
 thread hands a table it builds again the handle the first one got (`Handles`):
 two tables of one language are equal, being minimal and canonically numbered,
 and one language is then one address, which the product memo's key needs. A
+product is handed its language's handle the same way, so a language two products
+reach is one operand of the next, and a table is weighed once however many
+products hold it: eight relations over records keyed by names read 20% fewer
+instructions than with each product weighing its three tables. A
 relation holding a string bound beside a pattern of `\w` reads in 4 ms asked
 again, against 25 ms with a product built on each complement anew, and the
 relations asked of the sets read 25% fewer instructions again, the length
 bounds 5%. `a_table_built_again_is_handed_the_first_ones_handle` holds it, and
 the memo is bounded by `COMPILED_BYTES` too.
+
+**An enumeration of words is one table, built once** (`Dfa::of_words` in
+`descr/regular.rs`, asked by `a_union_of_constants` in `descr/lower.rs`). The
+words of a kind in a union are met with one class, the builtin itself, so they
+are one line, and a table a word joined two at a time minimizes about four for
+each: an `enum` of 900 names minimized 3,800. A table of finitely many words
+has no cycle but its sink, and one with none is minimized in linear time
+[DV14, §8]. Read in order, the words name each state by whether a word ends at
+it and where its bytes lead, so a state is built once and no two are alike. A relation
+between two published schemas of five enumerations, the widest 811 names,
+minimizes 80 tables where it minimized 39,468, and reads in 39 ms where it read
+in 977. Past `MAX_STATES` the words are read in halves, whose lines stay apart.
+`a_table_of_words_is_the_join_of_each` holds the table to the joins, state for
+state, and `a_union_of_constants_is_the_join_of_each` the set.
 
 **A map's key lands in the parts of the key partition it holds whole**
 (`key_cover` in `descr/lower.rs`): a kind, a `tuple` or `frozenset` of

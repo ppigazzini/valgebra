@@ -25,8 +25,8 @@ use crate::ir::{
     ClassIx, CollKind, ConstIx, Constraint, Field, MapClause, OperandIx, Polarity, Schema, SeqKind,
     SeqShape,
 };
-use crate::joined_in_rounds;
 use crate::kind::Kind;
+use crate::{held_joined_in_rounds, joined_in_rounds};
 use std::cell::Cell;
 
 /// A pooled value, as far as a descriptor can read one.
@@ -873,13 +873,20 @@ fn descend(schema: &Schema, pool: &dyn Constants, budget: &Room, depth: u32) -> 
         // so a member the lowering refuses refuses no such union. The
         // constructors fold one; a term built raw carries it, and is read on a
         // refusal alone, so a union that lowers pays nothing for the look.
-        Schema::Union(members) => joined_in_rounds(
-            members,
-            |member| descend(member, pool, budget, depth),
-            Descr::nothing,
-            |a, b| a.union(&b),
-        )
-        .or_else(|| holds_the_top(members).then(Descr::anything)),
+        Schema::Union(members) => {
+            let mut constants = members.iter().filter(|m| matches!(m, Schema::Literal(_)));
+            if constants.nth(1).is_some() {
+                a_union_of_constants(members, pool, budget, depth)
+            } else {
+                joined_in_rounds(
+                    members,
+                    |member| descend(member, pool, budget, depth),
+                    Descr::nothing,
+                    |a, b| a.union(&b),
+                )
+            }
+            .or_else(|| holds_the_top(members).then(Descr::anything))
+        }
         // A meet starts from its first member: met with every value it is itself,
         // and the top of every kind is what building that value costs.
         Schema::Intersection(members) => {
@@ -1391,6 +1398,62 @@ fn names_a_wide_key(key: &Schema, pool: &dyn Constants) -> bool {
     }
 }
 
+/// The union of `members`, two of them constants or more, the words of a kind among them
+/// read as one set: an enumeration of names is one table built once
+/// ([`Descr::of_words`]), where a table a name, joined two at a time, minimizes about four
+/// a name.
+///
+/// The same set spelled the same way: every constant is met with the one class its kind's
+/// values are exactly, so the lines of two words differ in their words alone and are one
+/// line of the union.
+#[inline(never)]
+fn a_union_of_constants(
+    members: &[Schema],
+    pool: &dyn Constants,
+    budget: &Room,
+    depth: u32,
+) -> Option<Descr> {
+    let mut held = Vec::with_capacity(members.len());
+    let mut words: Vec<(Kind, Vec<Vec<u8>>)> = Vec::new();
+    for member in members {
+        let Schema::Literal(index) = member else {
+            held.push(descend(member, pool, budget, depth)?);
+            continue;
+        };
+        budget.nodes.set(budget.nodes.get().checked_sub(1)?);
+        match pool.constant(*index)? {
+            Operand::Word(word, kind) => match words.iter_mut().find(|(of, _)| *of == kind) {
+                Some((_, beside)) => beside.push(word),
+                None => words.push((kind, vec![word])),
+            },
+            constant => held.push(singleton(&constant)?),
+        }
+    }
+    for (kind, mut of_the_kind) in words {
+        of_the_kind.sort_unstable();
+        held.push(exactly(&words_in_halves(&of_the_kind, kind)?, kind)?);
+    }
+    held_joined_in_rounds(held, |a, b| a.union(&b))
+}
+
+/// The set of `words`, in order, in as few tables as hold them: past the
+/// state bound the two halves are two sets joined, whose lines stay apart where one table
+/// holds no union of the two. `None` where one word is past the bound alone.
+fn words_in_halves(words: &[Vec<u8>], kind: Kind) -> Option<Descr> {
+    Descr::of_words(words, kind).or_else(|| {
+        let (low, high) = words.split_at_checked(words.len().div_ceil(2))?;
+        if high.is_empty() {
+            return None;
+        }
+        words_in_halves(low, kind)?.union(&words_in_halves(high, kind)?)
+    })
+}
+
+/// The values of `value` whose class is exactly `kind`'s builtin.
+fn exactly(value: &Descr, kind: Kind) -> Option<Descr> {
+    value.intersect(&Descr::instance_of(Class::exact(kind)))
+}
+
 /// The set holding one pooled value and nothing else, the model's singleton
 /// [FCB08, §4.2].
 ///
@@ -1398,13 +1461,11 @@ fn names_a_wide_key(key: &Schema, pool: &dyn Constants) -> bool {
 /// `str` or `bytes`, and a kind also holds the builtin's subclasses, so the
 /// value is met with [`Class::exact`]. `bool` and `None` have no subclass.
 fn singleton(constant: &Operand) -> Option<Descr> {
-    let exactly =
-        |value: Descr, kind: Kind| value.intersect(&Descr::instance_of(Class::exact(kind)));
     match constant {
         Operand::Boolean(value) => Some(Descr::boolean(*value)),
-        Operand::Integer(value) => exactly(Descr::integer(*value), Kind::Int),
-        Operand::Float(value) => exactly(Descr::float(*value), Kind::Float),
-        Operand::Word(word, kind) => exactly(Descr::word(word, *kind)?, *kind),
+        Operand::Integer(value) => exactly(&Descr::integer(*value), Kind::Int),
+        Operand::Float(value) => exactly(&Descr::float(*value), Kind::Float),
+        Operand::Word(word, kind) => exactly(&Descr::word(word, *kind)?, *kind),
         Operand::NoneType => Some(Descr::of_kind(Kind::NoneType)),
         // A class is a set of objects, not one value; a literal naming an
         // instance also pins *which* instance, which the descriptor cannot say.

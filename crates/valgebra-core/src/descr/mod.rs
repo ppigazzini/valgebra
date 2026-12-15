@@ -627,6 +627,16 @@ impl Descr {
         Some(descr)
     }
 
+    /// The set of `words`, in order, for a word kind, or `None` past the
+    /// state bound ([`RegularSet::of_words`]).
+    #[must_use]
+    pub(crate) fn of_words(words: &[Vec<u8>], kind: Kind) -> Option<Descr> {
+        alphabet_of(kind)?;
+        let mut descr = Descr::nothing();
+        descr.put(kind, Component::Words(RegularSet::of_words(words)?));
+        Some(descr)
+    }
+
     /// The sequences a shape spells, for a sequence kind.
     ///
     /// One constructor for the three spellings, because they are one shape with
