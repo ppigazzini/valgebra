@@ -2081,6 +2081,36 @@ _LEDGERED: list[object] = [
         ),
         id="guard:{a?:{}}&{c:J}!<={a?:{b?:str}}&{c:J}",
     ),
+    # A pattern beside a length past the set representation holds a word between
+    # them, written as one refinement or, as a translation writes it, as a meet of two.
+    pytest.param(
+        "refutes",
+        Annotated[str, Regex("[a-z]+"), at.MaxLen(4000)],
+        Annotated[str, at.MaxLen(1500)],
+        id="refine:str-[a-z]+-MaxLen(4000)!<=str-MaxLen(1500)",
+    ),
+    pytest.param(
+        "refutes",
+        Annotated[str, Regex("[a-z]+"), at.MaxLen(4000)],
+        Annotated[str, Regex("[a-y]+")],
+        id="refine:str-[a-z]+-MaxLen(4000)!<=str-[a-y]+",
+    ),
+    pytest.param(
+        "refutes",
+        {
+            "a": intersection(
+                str, Annotated[str, at.MaxLen(4000)], Annotated[str, Regex("[a-z]+")]
+            ),
+            "b": union(int, str),
+        },
+        {
+            "a": intersection(
+                str, Annotated[str, at.MaxLen(4000)], Annotated[str, Regex("[a-z]+")]
+            ),
+            "b": str,
+        },
+        id="refine:{a:str&MaxLen(4000)&[a-z]+,b:int|str}!<={a:..,b:str}",
+    ),
     # One item that escapes, repeated, is a list of every length, whatever the set
     # representation holds of it.
     pytest.param(

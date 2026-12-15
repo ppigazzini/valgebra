@@ -18,6 +18,7 @@ use crate::descr::lower::{Operand, a_pattern_keeps_to};
 use crate::descr::regular::{Alphabet, RegularSet};
 use crate::ir::{Constraint, OperandIx, Schema};
 use crate::kind::Kind;
+use crate::verdict::Verdict;
 
 use super::LeafRelations;
 
@@ -467,42 +468,148 @@ pub(super) fn tighter_bound(
     }
 }
 
-/// Whether a word of a `str` refined by one pattern alone breaks a length bound of
-/// `wide`, by the pattern's lengths ([`RegularSet::lengths`]): a word as long as
-/// its most, or longer than any bound where it has none, past a `MaxLen`, or one as
-/// short as its least short of a `MinLen`. That word is the subject's and outside
-/// the supertype, so the inclusion fails on it.
-pub(super) fn a_word_breaks_a_length(
+/// The words of a `str` narrowed by patterns and lengths alone: the words its patterns
+/// match, and the least and the most length its bounds admit.
+struct Words {
+    matched: RegularSet,
+    least: usize,
+    most: Option<usize>,
+}
+
+impl Words {
+    /// The words `base` holds under `constraints`, or `None` where it is no `str`, where no
+    /// pattern or another constraint narrows it, or where its patterns build no table.
+    ///
+    /// The shape is asked in the caller: the rules ask this of every refinement they leave
+    /// open, and few hold a pattern.
+    #[inline]
+    fn of(base: &Schema, constraints: &[Constraint]) -> Option<Words> {
+        let a_pattern = |constraint: &Constraint| matches!(constraint, Constraint::Regex(_));
+        if matches!(base, Schema::Str) && constraints.iter().any(a_pattern) {
+            Words::matched_by(constraints)
+        } else {
+            None
+        }
+    }
+
+    /// [`of`](Self::of) a `str` a pattern narrows.
+    #[inline(never)]
+    fn matched_by(constraints: &[Constraint]) -> Option<Words> {
+        let mut matched: Option<RegularSet> = None;
+        for constraint in constraints {
+            match constraint {
+                Constraint::Regex(pattern) => {
+                    let theirs = RegularSet::pattern(pattern, Alphabet::Text)?;
+                    matched = Some(match matched {
+                        Some(ours) => ours.intersect(&theirs)?,
+                        None => theirs,
+                    });
+                }
+                Constraint::MinLen(_) | Constraint::MaxLen(_) => {}
+                _ => return None,
+            }
+        }
+        matched.map(|matched| Words {
+            matched,
+            least: shortest(constraints.iter()),
+            most: longest(constraints.iter()),
+        })
+    }
+
+    /// Whether one of these words is of a length from `least` to `most`.
+    fn one_of_length(&self, least: usize, most: usize) -> bool {
+        let most = self.most.map_or(most, |ours| ours.min(most));
+        self.matched
+            .a_word_of_length(self.least.max(least), Some(most), Alphabet::Text)
+            == Verdict::Inhabited
+    }
+
+    /// Whether one of these words is outside the words `pattern` matches.
+    fn one_outside(&self, pattern: &str) -> bool {
+        RegularSet::pattern(pattern, Alphabet::Text)
+            .and_then(|theirs| self.matched.intersect(&theirs.complement()))
+            .is_some_and(|outside| {
+                outside.a_word_of_length(self.least, self.most, Alphabet::Text)
+                    == Verdict::Inhabited
+            })
+    }
+}
+
+/// Whether a word of a `str` narrowed by patterns and lengths breaks a constraint of
+/// `wide` ([`Words`]): one longer than a `MaxLen`, one shorter than a `MinLen`, or one a
+/// pattern does not match. That word is the subject's and outside the supertype, so the
+/// inclusion fails on it.
+pub(super) fn a_word_breaks_a_constraint(
     narrow_base: &Schema,
     narrow: &[Constraint],
     wide: &[Constraint],
 ) -> bool {
-    let (Schema::Str, [Constraint::Regex(pattern)]) = (narrow_base, narrow) else {
+    let Some(words) = Words::of(narrow_base, narrow) else {
         return false;
     };
-    let Some(lengths) =
-        RegularSet::pattern(pattern, Alphabet::Text).and_then(|set| set.lengths(Alphabet::Text))
-    else {
-        return false;
-    };
-    wide.iter().any(|bound| match bound {
-        Constraint::MaxLen(most) => lengths.most.is_none_or(|longest| longest > *most),
-        Constraint::MinLen(least) => lengths.least < *least,
+    wide.iter().any(|constraint| match constraint {
+        Constraint::MaxLen(most) => most
+            .checked_add(1)
+            .is_some_and(|past| words.one_of_length(past, usize::MAX)),
+        Constraint::MinLen(least) => least
+            .checked_sub(1)
+            .is_some_and(|short| words.one_of_length(0, short)),
+        Constraint::Regex(pattern) => words.one_outside(pattern),
         _ => false,
     })
 }
 
-/// Whether `schema` is a `str` refined by one pattern whose language holds a word,
-/// read off the pattern's table ([`RegularSet::is_empty`]). A refutation standing on
-/// such a refinement ([`a_word_breaks_a_length`]) is witnessed by it, where asking
-/// the subject's emptiness under the query's budget reads nothing once a reading
-/// before it spent the budget.
+/// Whether a `str` narrowed by patterns and lengths alone holds a word, read off the
+/// patterns' table ([`RegularSet::a_word_of_length`]), and `Unknown` of any other
+/// refinement. The set representation counts a length bound in states of its own, a few a
+/// character, and holds none past some hundreds.
+///
+/// The word the pattern writes is read first ([`a_word_is_written`]), since the rules ask
+/// this of every `str` a pattern narrows, and building its table is the dearest step of a
+/// small question: 400 of them over schemas translated from JSON Schema spent 39 of
+/// their 44 million instructions building tables.
+#[inline]
+pub(super) fn a_word_of(base: &Schema, constraints: &[Constraint]) -> Verdict {
+    if matches!(base, Schema::Str) && a_word_is_written(constraints) {
+        return Verdict::Inhabited;
+    }
+    Words::of(base, constraints).map_or(Verdict::Unknown, |words| {
+        words
+            .matched
+            .a_word_of_length(words.least, words.most, Alphabet::Text)
+    })
+}
+
+/// Whether the one pattern among these constraints, the others lengths, writes a word of a
+/// length they admit ([`RegularSet::length_written`]): a word of the refinement, read with
+/// no table built.
+#[inline(never)]
+pub(super) fn a_word_is_written(constraints: &[Constraint]) -> bool {
+    let mut written = None;
+    for constraint in constraints {
+        match constraint {
+            Constraint::Regex(pattern) if written.is_none() => {
+                let Some(length) = RegularSet::length_written(pattern) else {
+                    return false;
+                };
+                written = Some(length);
+            }
+            Constraint::MinLen(_) | Constraint::MaxLen(_) => {}
+            _ => return false,
+        }
+    }
+    written.is_some_and(|length| {
+        shortest(constraints.iter()) <= length
+            && longest(constraints.iter()).is_none_or(|most| length <= most)
+    })
+}
+
+/// Whether `schema` is a `str` narrowed by patterns and lengths that holds a word
+/// ([`a_word_of`]). A refutation standing on such a refinement
+/// ([`a_word_breaks_a_constraint`]) is witnessed by it, where asking the subject's
+/// emptiness under the query's budget reads nothing once a reading before it spent the
+/// budget.
 pub(super) fn a_pattern_holds_a_word(schema: &Schema) -> bool {
-    let Schema::Refine { base, constraints } = schema else {
-        return false;
-    };
-    let (Schema::Str, [Constraint::Regex(pattern)]) = (&**base, &constraints[..]) else {
-        return false;
-    };
-    RegularSet::pattern(pattern, Alphabet::Text).is_some_and(|set| !set.is_empty())
+    matches!(schema, Schema::Refine { base, constraints }
+        if a_word_of(base, constraints) == Verdict::Inhabited)
 }

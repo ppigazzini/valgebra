@@ -42,6 +42,13 @@ All notable changes to valgebra are recorded here. The format follows
   `set[Annotated[str, Regex("a.*")]]`, though two words are in it, and answers `"not_subset"`. So do
   a `frozenset` and a `dict` keyed by such a type under a least length, and one with no length below
   a greatest one. Past 64 strings, one whose strings end declines.
+- **A pattern beside a length is read at any length.** A dict schema requiring
+  `Annotated[str, Regex("[a-z]+"), MaxLen(4000)]` answered `"undecided"` against one that differed
+  only in another key, and the string against `Annotated[str, MaxLen(1500)]`, where the same under
+  `MaxLen(300)` was decided: the set representation holds a length of some hundreds of characters
+  and no more. Both answer `"not_subset"` now. So does the string against another pattern, and it is
+  `"subset"` of `nothing` where no string its pattern matches has a length the bounds allow. A
+  `MaxLen` lowered by less than the pattern's table has states still declines.
 
 ### Fixed
 
@@ -72,6 +79,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: a list outside another is outside it under its lengths
 - feat: a question's last asking reads its nested goals as its root
 - fix: the standard library read from its archive is the interpreter's
+- feat: a pattern beside a length is read for a word between the two
 -->
 
 ## [0.0.40] - 2026-12-13

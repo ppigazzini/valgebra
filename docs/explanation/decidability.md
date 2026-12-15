@@ -640,7 +640,13 @@ answers `"undecided"`.
   `Annotated[str, Regex("[a-f0-9]{24}")]` is `subset` of
   `Annotated[str, MaxLen(n)]` for every `n` from 24, and
   `Annotated[str, Regex(".*-x")]` is `not_subset` of every `MaxLen`, on a
-  string past it. A tuple or a record holding such a string beside a part only the sets
+  string past it. A pattern beside a length is read for a string between the
+  two at any length too, so
+  `Annotated[str, Regex("[a-z]+"), MaxLen(4000)]` is `not_subset` of
+  `Annotated[str, MaxLen(1500)]` and of `Annotated[str, Regex("[a-y]+")]`, and
+  a record requiring it is told from another that differs beside it. Where the
+  lengths left to hold one are fewer than the states of the pattern's table, as
+  `MaxLen(3999)` leaves here, it declines. A tuple or a record holding such a string beside a part only the sets
   read is read a part at a time, a product holding a value where each part does
   and none where one part holds none: `tuple[Annotated[str, MaxLen(5120)], M]`,
   for `M` the meet a translation writes for `{"type": "integer", "minimum": 0}`,

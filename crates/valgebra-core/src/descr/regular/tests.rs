@@ -1075,11 +1075,16 @@ fn the_memo_starts_over_at_its_bound() {
     memo.keep(true, "c", None);
     assert_eq!(memo.held, 1);
     assert_eq!(memo.utf8.len() + memo.raw.len(), 1);
+    memo.keep_written("d", Some(1));
+    assert_eq!((memo.held, memo.written.len()), (2, 1));
     memo.keep(false, &"d".repeat(COMPILED_BYTES), None);
     assert_eq!(
         memo.held, COMPILED_BYTES,
         "a language as heavy as the bound is kept alone"
     );
+    assert!(memo.written.is_empty() && memo.utf8.is_empty());
+    memo.keep_written(&"e".repeat(COMPILED_BYTES + 1), None);
+    assert!(memo.written.is_empty(), "a heavier one is not kept");
     memo.keep(false, &"e".repeat(COMPILED_BYTES + 1), None);
     assert_eq!(memo.held, COMPILED_BYTES, "a heavier one is not kept");
     assert!(
@@ -1158,6 +1163,44 @@ fn a_guess_reads_each_part_at_its_least() {
     );
     assert_eq!(counted(WITNESS_BYTES + 1), None);
     assert_eq!(RegularSet::a_text_of("a)|(b"), None);
+}
+
+/// A word is written where the pattern is sure to match it: `^` before everything and
+/// `$` after it hold of the whole text, and any other assertion, a class of no
+/// character, a pattern that does not parse and a word past the bound write none. No
+/// table is built for one.
+#[test]
+fn a_word_is_written_where_the_pattern_is_sure_to_match_it() {
+    for (pattern, length) in [
+        ("", Some(0)),
+        ("^", Some(0)),
+        ("$", Some(0)),
+        ("^$", Some(0)),
+        ("^[a-z]{2,}$", Some(2)),
+        ("^é+", Some(1)),
+        ("a|bcd$", None),
+        ("x|yz", Some(1)),
+        ("$^", None),
+        ("^^a", None),
+        ("a$$", None),
+        ("(?:^a)", Some(1)),
+        ("(^a)b", None),
+        (r"a\b", None),
+        (r"\ba", None),
+        ("(?m)^a", None),
+        ("[a&&b]", None),
+        ("a)|(b", None),
+        ("a{4096}", Some(4096)),
+        ("a{4097}", None),
+    ] {
+        for _ in 0..2 {
+            assert_eq!(RegularSet::length_written(pattern), length, "{pattern}");
+        }
+    }
+    COMPILED.with_borrow(|memo| {
+        assert!(memo.utf8.is_empty() && memo.raw.is_empty());
+        assert_eq!(memo.written.len(), 20);
+    });
 }
 
 /// The WTF-8 spelling of `points`, a lone surrogate spelled the way the

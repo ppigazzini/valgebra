@@ -639,7 +639,7 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// drawn from.
 ///
 /// A rule asks a pair of the children of the pair it was asked, or unfolds a
-/// reference into the definition `subterms` holds, except in seven places. The
+/// reference into the definition `subterms` holds, except in eight places. The
 /// product rule meets a component with the complement of a branch's
 /// component, one conjunct per narrowing, so what it asks is a meet of
 /// subterms and of their complements. The union rule asks the subject against
@@ -655,9 +655,11 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// union of what the branches hold at one position, which are children of the
 /// branches ([`readings::one_item_outside`]). A meet of sequences, of sets or of
 /// mappings is asked as the one of its parts' meets
-/// ([`one_container_of`]). And a complement or a meet folds to a bound, the top or the bottom. Each of the seven is a
-/// subset, a sign or a meet of the subterms, or the sign of such a meet, so the
-/// closure is finite because they are.
+/// ([`one_container_of`]), and a meet of refinements of one base as the one
+/// refinement of it ([`one_refinement_among`]). And a complement or a meet folds to
+/// a bound, the top or the bottom. Each of the eight is a subset, a sign or a meet
+/// of the subterms, or the sign of such a meet, so the closure is finite because
+/// they are.
 fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
     let signed = |t: &Schema| {
         subterms.contains(t) || matches!(t, Schema::Complement(inner) if subterms.contains(inner))
@@ -667,7 +669,7 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
         t => one_container_of(t, subterms),
     };
     match term {
-        _ if signed(term) => true,
+        _ if signed(term) || one_refinement_among(term, subterms) => true,
         Schema::Nothing | Schema::Anything(_) => true,
         Schema::Intersection(members) => members.iter().all(|m| signed(m) || built(m)),
         Schema::Complement(inner) => {
@@ -686,6 +688,23 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
         }
         _ => built(term),
     }
+}
+
+/// Whether `term` is the refinement a meet of refinements of one base is asked as
+/// ([`emptiness::one_refinement_of`](super::emptiness::one_refinement_of)): the base
+/// under constraints the subterms refine it by, in the constructor's order. Finitely
+/// many sets of those constraints exist.
+fn one_refinement_among(term: &Schema, subterms: &[Schema]) -> bool {
+    let Schema::Refine { base, constraints } = term else {
+        return false;
+    };
+    let refines_by = |one: &Constraint| {
+        subterms.iter().any(|t| {
+            matches!(t, Schema::Refine { base: theirs, constraints }
+                if theirs == base && constraints.contains(one))
+        })
+    };
+    constraints.iter().all(refines_by)
 }
 
 /// Whether `term` is a container a meet of them among `subterms` is asked as
@@ -1227,17 +1246,19 @@ fn a_union_stops_at_a_decline_its_budget_cannot_follow() {
     // none left: the four members after it are not asked.
     assert_eq!(counts.asked, 2);
 
-    let pattern = |words: &str| refined(Schema::Str, Constraint::Regex(words.into()));
+    // The subject over every value, since the rules read the words of a `str`'s patterns.
+    let pattern = |base, words: &str| refined(base, Constraint::Regex(words.into()));
+    let (a, b) = (pattern(Schema::ANYTHING, "a"), pattern(Schema::Str, "b"));
     let steps = || Budget::new(DECISION_BUDGET);
     assert_eq!(
-        pattern("a").subtype_relation(&pattern("b"), &PlainClasses, &[], &steps()),
+        a.subtype_relation(&b, &PlainClasses, &[], &steps()),
         Relation::Unknown,
         "the rules decline one pattern below another"
     );
     // Written raw, so the member the rules decline is asked first.
-    let declined_first = Schema::Union(vec![pattern("a"), Schema::Int].into());
+    let declined_first = Schema::Union(vec![a, Schema::Int].into());
     assert_eq!(
-        declined_first.subtype_relation(&pattern("b"), &PlainClasses, &[], &steps()),
+        declined_first.subtype_relation(&b, &PlainClasses, &[], &steps()),
         Relation::Fails
     );
 }
@@ -1461,6 +1482,50 @@ fn a_meet_of_containers_is_asked_as_one_inside_the_closure() {
     let (outside, built) = outside_the_closure(&subject, &supertype, &defs);
     assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
     assert!(built >= 1, "{subject:?} reached no reading that builds");
+}
+
+// THEORY: regularity-bounds-the-goals
+/// A meet of refinements of one base is asked as the one refinement it is inside the
+/// closure: a pattern and a length beside `str` itself, as a translation from JSON
+/// Schema writes them, and one refinement whose constraints stand in an order the
+/// constructor does not give.
+#[test]
+fn a_meet_of_refinements_is_asked_as_one_inside_the_closure() {
+    let under = |constraint| Schema::refine(Schema::Str, vec![constraint]);
+    let pattern = || Constraint::Regex("^a+$".into());
+    let words = Schema::meet([
+        Schema::Str,
+        under(pattern()),
+        under(Constraint::MaxLen(4000)),
+    ]);
+    let (least, most) = (
+        Constraint::Ge(crate::ir::OperandIx::new(0)),
+        Constraint::Le(crate::ir::OperandIx::new(0)),
+    );
+    let against_the_order = Schema::Intersection(
+        vec![Schema::Refine {
+            base: Arc::new(Schema::ANYTHING),
+            constraints: vec![most, least].into(),
+        }]
+        .into(),
+    );
+    for (subject, supertype) in [
+        (words, under(Constraint::MaxLen(3000))),
+        (against_the_order, Schema::NoneType),
+    ] {
+        let (outside, built) = outside_the_closure(&subject, &supertype, &[]);
+        assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
+        assert!(built >= 1, "{subject:?} reached no reading that builds");
+    }
+    // Neither a base no subterm refines nor a bound none of them holds is inside it.
+    let held = [Schema::Str, Schema::Int, under(pattern())];
+    let refined = |base, constraint| Schema::refine(base, vec![constraint]);
+    assert!(in_closure(&refined(Schema::Str, pattern()), &held));
+    assert!(!in_closure(&refined(Schema::Int, pattern()), &held));
+    assert!(!in_closure(
+        &refined(Schema::Str, Constraint::MaxLen(1)),
+        &held
+    ));
 }
 
 /// The same bound, asked of drawn pairs over drawn definitions.

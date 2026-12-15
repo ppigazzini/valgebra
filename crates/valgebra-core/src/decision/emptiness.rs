@@ -33,7 +33,7 @@ use crate::oracle::denotes_a_set_within;
 use crate::verdict::{Relation, Verdict};
 
 use super::constraints::{
-    Density, Multiples, bounds_unsatisfiable, longest, shortest, tightest_bounds,
+    Density, Multiples, a_word_of, bounds_unsatisfiable, longest, shortest, tightest_bounds,
 };
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
 use super::records::{
@@ -1039,7 +1039,8 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
         // steps: the narrowing has spent its share already, and a distribution
         // that declines on all the rest leaves the readings after it none to
         // decide with.
-        Verdict::Unknown => one_refinement_of_its_members(members, cx)
+        Verdict::Unknown => one_refinement_of(members)
+            .map_or(Verdict::Unknown, |one| one.verdict_rec(cx))
             .or_else(|| the_rest_of_a_meet_within_a_kind(members, cx))
             .or_else(|| the_empty_container_in_every_member(members))
             .or_else(|| sequences_meeting_in_nothing(members, cx))
@@ -2134,7 +2135,7 @@ fn refinement_verdict(base: &Schema, constraints: &Constraints, cx: &mut Cx<'_>)
         .iter()
         .all(|c| matches!(c, Constraint::MinLen(_) | Constraint::MaxLen(_)));
     if !lengths_only {
-        return Verdict::Unknown;
+        return a_word_of(base, constraints);
     }
     // A container takes any length: a bound of zero is met by the empty
     // container whatever the element admits. Past zero the two container
@@ -2281,25 +2282,35 @@ fn repeats_a_member(base: &Schema) -> bool {
 
 /// What a meet of refinements of one base is as one refinement of it,
 /// `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` [JV20, §3.2], whose bounds a reading of a refinement reads
-/// together: `Annotated[int, Ge(5)]` met with `Annotated[int, Le(5)]` holds 5.
+/// together: `Annotated[int, Ge(5)]` met with `Annotated[int, Le(5)]` holds 5. A member
+/// that is the base narrows the others by nothing, as the `str` a translation from JSON
+/// Schema writes beside a `pattern` and a `maxLength` does. `None` where a member refines
+/// another base or is of another shape, and of a meet with no refinement.
 ///
 /// A reading rather than a fold: a meet keeps its members, which a rule reads one
 /// at a time, as `A <= (A & ~B) | (A & B)` reads the `A` in each branch.
-fn one_refinement_of_its_members(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
-    let [first @ Schema::Refine { base, .. }, others @ ..] = members else {
-        return Verdict::Unknown;
+pub(super) fn one_refinement_of(members: &[Schema]) -> Option<Schema> {
+    let base = members.iter().find_map(|member| match member {
+        Schema::Refine { base, .. } => Some(&**base),
+        _ => None,
+    })?;
+    // Every member before any constraint is read: most meets hold one of another shape.
+    let alike = |one: &Schema| core::mem::discriminant(one) == core::mem::discriminant(base);
+    let of_the_base = |member: &Schema| match member {
+        Schema::Refine { base: theirs, .. } => alike(theirs) && **theirs == *base,
+        member => alike(member) && member == base,
     };
-    let mut constraints = Vec::new();
-    for member in others {
-        match member {
-            Schema::Refine {
-                base: theirs,
-                constraints: more,
-            } if theirs == base => constraints.extend(more.iter().cloned()),
-            _ => return Verdict::Unknown,
-        }
+    if !members.iter().all(of_the_base) {
+        return None;
     }
-    Schema::refine(first.clone(), constraints).verdict_rec(cx)
+    let constraints = members.iter().filter_map(|member| match member {
+        Schema::Refine { constraints, .. } => Some(constraints.iter().cloned()),
+        _ => None,
+    });
+    Some(Schema::refine(
+        base.clone(),
+        constraints.flatten().collect(),
+    ))
 }
 
 /// `Empty` where the sequences of a meet meet in nothing at a position each of their

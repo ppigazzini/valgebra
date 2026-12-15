@@ -457,18 +457,38 @@ seven states a code point under `MAX_STATES`, so a `MaxLen` of a few hundred cha
 fits none, and a relation that lowers it declines. Read off the pattern, a `Regex` on a
 `str` entails a bound its words keep to (`a_pattern_keeps_to` in `descr/lower.rs`, which
 `constraint_entailed` asks), and refutes one a word breaks, as long as its most, or
-longer than any bound where it has none (`a_word_breaks_a_length` in
+longer than any bound where it has none (`a_word_breaks_a_constraint` in
 `decision/constraints.rs`): `Regex("[a-f0-9]{24}")` is `subset` of every `MaxLen` from 24,
 and `Regex(".*-x")` `not_subset` of every one. That refutation is witnessed by the
 pattern's table holding a word (`a_pattern_holds_a_word`), where the subject's
-emptiness, asked under a budget the lowering before it spent, reads nothing. A bound a
+emptiness, asked under a budget the lowering before it spent, reads nothing.
+
+**A pattern beside lengths is read for a word between them** (`Words` in
+`decision/constraints.rs`, `a_word_of_length` in `descr/regular.rs`). The meet of a
+pattern and a `MaxLen` of some thousands has no table either, so a record requiring such
+a field declined whatever else changed in it, its emptiness being open. A word between
+the two lengths is the pattern's shortest, its longest, or, where its words grow without
+end, one of any stretch of as many lengths as its table has states
+([the theory page](theory.md#automata-over-an-algebra-of-letters)). The reading gives the
+refinement its value or its emptiness (`a_word_of`), and refutes a constraint of the
+supertype: a `MaxLen` on a word past it, a `MinLen` on one short of it and a `Regex` on a
+word of the difference of the two languages. The rules ask it of every string a pattern
+narrows, so the word the pattern's own syntax writes is read first, with no table built
+(`length_written`). A translation from JSON Schema writes the
+two as a meet of refinements of `str`, which is asked as the one refinement it is
+(`one_refinement_of`), in a relation as in an emptiness. A stretch shorter than the
+table's states declines, so `MaxLen(4000)` beside `[a-z]+` is `undecided` against
+`MaxLen(3999)` and `not_subset` of every one from 3997 down.
+
+A bound a
 refinement's patterns keep to changes no word of it, and its lowering leaves it out, in
 one refinement and across a meet (`bounds_patterns_keep_to`), so the meet of a pattern
 with such a bound lowers as the pattern. The lengths are read only where every live
 transition counts its bytes alike, as a pattern's table over text does; a table over
 every byte string sets a code point's first byte beside its continuation and reads none.
 `a_patterns_lengths_are_the_lengths_of_the_words_it_matches` and
-`a_pattern_against_a_length_bound_is_decided_by_its_lengths` hold the two readings.
+`a_pattern_against_a_length_bound_is_decided_by_its_lengths` hold the lengths, and
+`a_word_between_two_lengths_is_one_the_pattern_matches` the word between two.
 
 **A thread builds a product of two tables once** (`Products` in
 `descr/regular.rs`). A meet or a join of two languages is a function of the two
@@ -1951,7 +1971,10 @@ sequence or a mapping below a union asks its one item against the union of
 what the branches hold at one position, which are children of the branches. A
 meet of sequences is asked as the one sequence of its items' meets under the
 members' bounds, each item a meet of the items the members hold at one
-position. And a meet or a complement folds to the top or the bottom. So every
+position. A meet of refinements of one base is asked as the one refinement of it,
+under constraints the members carry in the constructor's order
+(`a_meet_of_refinements_is_asked_as_one_inside_the_closure`). And a meet or a
+complement folds to the top or the bottom. So every
 goal is a pair drawn from a finite closure `C` -- which stands where the `N(A)`
 of [FCB08, §6.9] stands, the normal forms over the atoms a type mentions, read
 over schemas, though a record narrowing builds a record atom no subterm is and
@@ -1959,7 +1982,7 @@ the sequence reading a sequence none is; that such new types are finitely many
 is the argument of [LN26, §5.1], which pushes a meet below a product -- and a
 query asks at most `|C|²` distinct goals.
 
-A reading that builds a goal in an eighth way lands with its place named in the
+A reading that builds a goal in another way lands with its place named in the
 paragraph above, admitted by `in_closure` in `decision/goal_tests.rs`, which
 the closure laws read every goal against, and with a fixed pair that reaches
 it. Without them the drawn law finds the place on a shape nobody chose, at a
@@ -2548,9 +2571,10 @@ fields and 16 languages the query's steps end both readings, in 55 ms and 56 ms,
 one declined in 2.5 ms.
 
 **A meet of refinements of one base is read as the one they are**
-(`one_refinement_of_its_members`): first in the readings a meet left undecided hands
-on, and only where every member is a refinement of that base, so a meet beside anything
-else pays one comparison. `refinement_verdict` reads a union's refined branch the same
+(`one_refinement_of`): first in the readings a meet left undecided hands
+on, and in a relation after the meet's members and its own readings, only where every
+member is that base or a refinement of it, so a meet beside anything else pays one
+comparison. `refinement_verdict` reads a union's refined branch the same
 way, with what narrows the union. Neither folds a term, and
 [the schema IR page](schema-ir.md) says why the constructor does not.
 

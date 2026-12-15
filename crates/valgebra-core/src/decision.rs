@@ -36,7 +36,7 @@ use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
 
 use crate::oracle::{denotes_a_set_within, has_complementary_pair};
-use constraints::{a_pattern_holds_a_word, a_word_breaks_a_length, constraint_entailed};
+use constraints::{a_pattern_holds_a_word, a_word_breaks_a_constraint, constraint_entailed};
 use emptiness::{ReadBack, ReadFor, class_with_attributes, narrowed_meet, the_rules_find_a_value};
 use literals::{
     a_union_spilled_past_as_a_table, finite_meet_below, finite_set, finite_set_below,
@@ -715,11 +715,14 @@ fn flat_members(members: &[Schema]) -> impl Iterator<Item = &Schema> {
     })
 }
 
-/// A meet asked below `other` in the spellings the algebra gives it: respelled
-/// ([`a_meet_respelled_below`]), then, where that declines, distributed
-/// ([`a_meet_distributed_below`]).
+/// A meet asked below `other` in the spellings the algebra gives it: a meet of
+/// refinements of one base as the one refinement it is
+/// ([`emptiness::one_refinement_of`]), respelled ([`a_meet_respelled_below`]), then,
+/// where those decline, distributed ([`a_meet_distributed_below`]).
 fn a_meet_rewritten_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) -> Relation {
-    a_meet_respelled_below(members, other, cx)
+    emptiness::one_refinement_of(members)
+        .map_or(Relation::Unknown, |one| one.is_subtype_rec(other, cx))
+        .or_else(|| a_meet_respelled_below(members, other, cx))
         .or_else(|| a_meet_distributed_below(members, other, cx))
 }
 
@@ -4100,7 +4103,9 @@ fn refinement_subtype(
                         && narrow_base.lengths_entail(core::slice::from_ref(constraint), cx.oracle))
             }))
         });
-    if proven == Relation::Unknown && a_word_breaks_a_length(narrow_base, narrow_cons, wide_cons) {
+    if proven == Relation::Unknown
+        && a_word_breaks_a_constraint(narrow_base, narrow_cons, wide_cons)
+    {
         return Relation::Fails;
     }
     proven

@@ -3908,12 +3908,12 @@ fn the_shallow_reading_answers_for_a_form_and_declines_the_rest() {
 /// inhabited by the empty list and says nothing about its element.
 #[test]
 fn a_refutation_about_a_part_with_no_value_is_not_one() {
-    // A part that is empty, and that the rules cannot prove empty: two patterns
-    // sharing no word. No rule reads a meet of two patterns for the words it
-    // holds, so proving it empty takes the descriptor -- which is what makes this
-    // the case the guard is for.
+    // A part that is empty, and that the rules cannot prove empty: two patterns over
+    // every value sharing no word. A rule reads the words of a `str`'s patterns and
+    // of no other base's, so proving it empty takes the descriptor -- which is what
+    // makes this the case the guard is for.
     let pattern =
-        |text: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(text.to_owned())]);
+        |text: &str| Schema::refine(Schema::ANYTHING, vec![Constraint::Regex(text.to_owned())]);
     let empty = Schema::meet([pattern("a"), pattern("b")]);
     let narrow = closed(vec![field("f", empty.clone(), true)]);
     let wide = closed(vec![
@@ -9695,13 +9695,14 @@ fn a_meet_is_proved_empty_beside_a_conjunct_the_lowering_refuses() {
 
     let pair = meet(vec![words("^a+$"), words("^b+$")]);
     assert!(pair.is_empty());
-    for beside in [
-        opaque.clone(),
-        Schema::union([Schema::Str, deep.clone()]),
-        deep.clone().complement(),
+    for (beside, read) in [
+        (opaque.clone(), Verdict::Unknown),
+        // Narrowed to the two patterns over `str`, whose words a rule reads.
+        (Schema::union([Schema::Str, deep.clone()]), Verdict::Empty),
+        (deep.clone().complement(), Verdict::Unknown),
     ] {
         let three = meet(vec![words("^a+$"), words("^b+$"), beside]);
-        assert_eq!(rules(&three), Verdict::Unknown, "{three:?}");
+        assert_eq!(rules(&three), read, "{three:?}");
         assert!(three.is_empty(), "{three:?}");
     }
     let one = Schema::Refine {
@@ -10498,8 +10499,9 @@ fn a_branch_the_rules_refute_is_not_lowered() {
         0,
         "a union wider than the record lowers no branch the rules refute"
     );
+    // Over every value, since the rules read the words of a `str`'s patterns.
     let pattern = |text: String| Schema::Refine {
-        base: Arc::new(Schema::Str),
+        base: Arc::new(Schema::ANYTHING),
         constraints: vec![Constraint::Regex(text)].into(),
     };
     let word = pattern("a+".into());
@@ -14817,6 +14819,11 @@ mod leaves {
         Schema::refine(Schema::Str, vec![Constraint::Regex(text.into())])
     }
 
+    /// A pattern over every value, two of which no rule meets.
+    fn over_any(text: &str) -> Schema {
+        Schema::refine(Schema::ANYTHING, vec![Constraint::Regex(text.into())])
+    }
+
     fn beside(leaf: Schema, reference: &Schema) -> Schema {
         Schema::tuple(SeqShape::fixed([leaf, reference.clone()]))
     }
@@ -15042,13 +15049,13 @@ mod leaves {
     // THEORY: a-sequence-splits-across-a-union, records-maps-and-structs
     /// A product is empty where a component is [FCB08, Lem. 6.5], and a record where
     /// a required field is [Cas23, (11)], read a component at a time where the set of
-    /// the whole is refused: two patterns sharing no word meet in a set only the sets
-    /// empty, and beside a string of at most 584 code points, a table past the state
+    /// the whole is refused: two patterns over every value sharing no word meet in a set only
+    /// the sets empty, and beside a string of at most 584 code points, a table past the state
     /// bound, the product is read empty by its components, by `is_empty` and by the
     /// relation alike, below `nothing` and below every other set.
     #[test]
     fn a_product_beside_a_component_past_the_bounds_is_empty_by_its_components() {
-        let none = Schema::meet([pattern("a+"), pattern("b+")]);
+        let none = Schema::meet([over_any("a+"), over_any("b+")]);
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
         assert_eq!(
@@ -15104,12 +15111,12 @@ mod leaves {
 
     /// A union is empty where each member is, read a member at a time where the
     /// set of the whole is refused, and a product holding it is empty by that
-    /// component: the union of two patterns sharing no word, which only the sets
-    /// empty, and of a product beside a string of at most 584 code points, which
+    /// component: the union of two patterns over every value sharing no word, which only the
+    /// sets empty, and of a product beside a string of at most 584 code points, which
     /// only its components do, holds no value, so a tuple of it holds none either.
     #[test]
     fn a_union_beside_a_component_past_the_bounds_is_empty_by_its_members() {
-        let none = Schema::meet([pattern("a+"), pattern("b+")]);
+        let none = Schema::meet([over_any("a+"), over_any("b+")]);
         let words = Schema::refine(Schema::Str, vec![Constraint::MaxLen(584)]);
         let pair = Schema::tuple(SeqShape::fixed([words, none.clone()]));
         let either = Schema::union([none, pair]);
@@ -15218,8 +15225,11 @@ mod leaves {
     fn a_refinement_is_read_by_the_sets_for_a_value() {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        let a = pattern("a");
-        let none = Schema::refine(pattern("a"), vec![Constraint::MinLen(2)]);
+        // Over every value, since the rules read the words of a `str`'s patterns.
+        let over = |constraints| Schema::refine(Schema::ANYTHING, constraints);
+        let word = || Constraint::Regex("a".into());
+        let a = over(vec![word()]);
+        let none = over(vec![word(), Constraint::MinLen(2)]);
         assert_eq!(a.verdict_rec(&mut cx), Verdict::Unknown);
         cx.reads_leaves = true;
         assert_eq!(a.verdict_rec(&mut cx), Verdict::Inhabited);
@@ -19045,6 +19055,44 @@ proptest! {
     }
 }
 
+proptest! {
+    // THEORY: a-long-word-passes-a-state-twice
+    /// What a pattern's table says of a word between two lengths agrees with the words over
+    /// `{a, b}` of those lengths: one is there where it names one, and none where it says so.
+    #[test]
+    fn a_word_between_two_lengths_is_one_the_pattern_matches(
+        pattern in a_pattern_over_two_letters(),
+        least in 0usize..=8,
+        width in 0usize..=8,
+    ) {
+        let most = (least + width).min(8);
+        let matcher = regex::Regex::new(&format!(r"\A(?:{pattern})\z")).expect("a drawn pattern compiles");
+        // The word it writes is as long as one it matches.
+        if let Some(length @ 0..=8) = RegularSet::length_written(&format!("^{pattern}$")) {
+            let of_the_length = (0..1u32 << length).any(|bits| {
+                let word: String =
+                    (0..length).map(|at| if bits >> at & 1 == 1 { 'b' } else { 'a' }).collect();
+                matcher.is_match(&word)
+            });
+            prop_assert!(of_the_length, "{} is the length of no word of {}", length, pattern);
+        }
+        let matched = (least..=most).any(|length| {
+            (0..1u32 << length).any(|bits| {
+                let word: String =
+                    (0..length).map(|at| if bits >> at & 1 == 1 { 'b' } else { 'a' }).collect();
+                matcher.is_match(&word)
+            })
+        });
+        if let Some(words) = RegularSet::pattern(&pattern, Alphabet::Text) {
+            match words.a_word_of_length(least, Some(most), Alphabet::Text) {
+                Verdict::Inhabited => prop_assert!(matched),
+                Verdict::Empty => prop_assert!(!matched),
+                Verdict::Unknown => {}
+            }
+        }
+    }
+}
+
 /// A pattern beside a length bound it keeps to lowers as the pattern alone, at a
 /// bound the counted automaton past its states would refuse lowered on its own,
 /// in one refinement and in a meet of two.
@@ -19082,7 +19130,7 @@ fn a_patterns_lengths_entail_and_break_bounds_at_their_edges() {
         constraints::constraint_entailed(&wide, &Schema::Str, narrow, &NoLeafRelations)
     };
     let breaks = |narrow: &[Constraint], wide: Constraint| {
-        constraints::a_word_breaks_a_length(&Schema::Str, narrow, &[wide])
+        constraints::a_word_breaks_a_constraint(&Schema::Str, narrow, &[wide])
     };
     for (bound, kept) in [(23, false), (24, true), (25, true)] {
         assert_eq!(
@@ -19111,15 +19159,15 @@ fn a_patterns_lengths_entail_and_break_bounds_at_their_edges() {
     assert!(!entails(&tail, Constraint::MaxLen(1_000_000)));
     assert!(breaks(&tail, Constraint::MaxLen(1_000_000)));
     assert!(entails(&tail, Constraint::MinLen(2)) && !entails(&tail, Constraint::MinLen(3)));
-    // Over `bytes`, or beside a second constraint, nothing is read.
+    // Over `bytes`, or beside a constraint that is neither, nothing is read.
     assert!(!constraints::constraint_entailed(
         &Constraint::MaxLen(30),
         &Schema::Bytes,
         &hex,
         &NoLeafRelations
     ));
-    let beside = [hex[0].clone(), Constraint::MinLen(1)];
-    assert!(!constraints::a_word_breaks_a_length(
+    let beside = [hex[0].clone(), Constraint::Predicate(PredIx::new(0))];
+    assert!(!constraints::a_word_breaks_a_constraint(
         &Schema::Str,
         &beside,
         &[Constraint::MaxLen(5)]
@@ -19132,6 +19180,164 @@ fn a_patterns_lengths_entail_and_break_bounds_at_their_edges() {
     )));
     assert!(!constraints::a_pattern_holds_a_word(&refined("[a&&b]")));
     assert!(!constraints::a_pattern_holds_a_word(&Schema::Str));
+}
+
+// THEORY: a-long-word-passes-a-state-twice
+/// A word of a length from `least` to `most` is found on the shortest word, on the
+/// longest, and past them where the bounds admit as many lengths as the table has states;
+/// none is where the bounds leave every length out. `(?:aaa)+` has words of three, six,
+/// nine letters, and so on: four states and the dead one, so five lengths hold one of
+/// them, which any three do.
+#[test]
+fn a_word_of_a_length_is_found_by_the_states_of_its_table() {
+    let read = |pattern: &str, least, most| {
+        RegularSet::pattern(pattern, Alphabet::Text)
+            .expect("the pattern builds")
+            .a_word_of_length(least, most, Alphabet::Text)
+    };
+    for (pattern, least, most, verdict) in [
+        ("a{2,4}", 0, Some(1), Verdict::Empty),
+        ("a{2,4}", 0, Some(2), Verdict::Inhabited),
+        ("a{2,4}", 3, Some(3), Verdict::Unknown),
+        ("a{2,4}", 4, None, Verdict::Inhabited),
+        ("a{2,4}", 5, None, Verdict::Empty),
+        ("a{2,4}", 4, Some(3), Verdict::Empty),
+        ("a*", 4000, Some(3999), Verdict::Empty),
+        ("a*", 1, None, Verdict::Inhabited),
+        ("(?:aaa)+", 4000, Some(4004), Verdict::Inhabited),
+        ("(?:aaa)+", 4000, Some(4003), Verdict::Unknown),
+        ("(?:aaa)+", 0, Some(usize::MAX), Verdict::Inhabited),
+        ("[a&&b]", 0, None, Verdict::Empty),
+    ] {
+        assert_eq!(
+            read(pattern, least, most),
+            verdict,
+            "{pattern} {least} {most:?}"
+        );
+    }
+}
+
+// THEORY: a-long-word-passes-a-state-twice
+/// A `str` narrowed by patterns and lengths is outside another where a word of it breaks a
+/// constraint of the other, at lengths whose own table the sets do not build.
+#[test]
+fn a_word_under_lengths_breaks_a_constraint_at_any_length() {
+    let breaks = |narrow: &[Constraint], wide: Constraint| {
+        constraints::a_word_breaks_a_constraint(&Schema::Str, narrow, &[wide])
+    };
+    let regex = |pattern: &str| Constraint::Regex(pattern.into());
+    let (least, most) = (Constraint::MinLen, Constraint::MaxLen);
+    let words = [regex("[a-z]+"), most(4000)];
+    assert!(breaks(&words, most(1500)) && !breaks(&words, most(4000)));
+    assert!(breaks(&words, least(2)) && !breaks(&words, least(1)));
+    assert!(!breaks(&words, least(0)) && !breaks(&words, most(usize::MAX)));
+    assert!(breaks(&words, regex("[a-y]+")) && !breaks(&words, regex("[a-z]*")));
+    // The words a pattern leaves out are all past the lengths.
+    assert!(!breaks(&[regex("a+"), most(3)], regex("a{1,3}")));
+    assert!(breaks(&[regex("a+"), most(4000)], regex("a{1,3}")));
+    // Two patterns are one, and every bound is read.
+    let both = [
+        regex("[a-m]+"),
+        regex("[h-z]+"),
+        least(3000),
+        most(4000),
+        most(5000),
+    ];
+    assert!(breaks(&both, regex("[a-h]+")) && !breaks(&both, regex("[h-m]+")));
+    assert!(breaks(&both, most(3500)) && breaks(&both, least(3500)));
+    assert!(!breaks(&both, least(3000)) && !breaks(&both, most(4000)));
+    // Two patterns no word matches leave none at any length.
+    let word_of = |constraints: &[Constraint]| constraints::a_word_of(&Schema::Str, constraints);
+    // The word one pattern writes is read where the lengths admit it, and the table where
+    // they do not or a second pattern stands beside it.
+    for (least_length, most_length) in [(0, 1), (1, 1), (1, 4000), (2, 4000)] {
+        let within = [regex("[a-z]+"), least(least_length), most(most_length)];
+        assert_eq!(word_of(&within), Verdict::Inhabited, "{within:?}");
+    }
+    assert_eq!(word_of(&[regex("[a-z]+"), most(0)]), Verdict::Empty);
+    assert_eq!(word_of(&[regex("a"), regex("b")]), Verdict::Empty);
+    let apart = [regex("a+"), regex("b+"), most(4000)];
+    assert_eq!(word_of(&apart), Verdict::Empty);
+    assert_eq!(word_of(&[regex("a{0,2}"), least(3)]), Verdict::Empty);
+    assert_eq!(word_of(&both), Verdict::Inhabited);
+    assert_eq!(word_of(&[most(4000)]), Verdict::Unknown);
+    // With no pattern the lengths are the rules' to read, and another kind is no word.
+    assert!(!breaks(&[most(4000)], most(1500)));
+    assert!(!constraints::a_word_breaks_a_constraint(
+        &Schema::Bytes,
+        &words,
+        &[most(1500)]
+    ));
+}
+
+/// The word one pattern writes answers for the refinement where the lengths beside it
+/// admit it, with no table asked; two patterns, a length it falls outside of and a
+/// constraint of another kind are left to the table and the rules.
+#[test]
+fn a_word_is_written_where_one_pattern_stands_beside_lengths() {
+    let regex = |pattern: &str| Constraint::Regex(pattern.into());
+    let (least, most) = (Constraint::MinLen, Constraint::MaxLen);
+    let written = |constraints: &[Constraint]| constraints::a_word_is_written(constraints);
+    assert!(written(&[regex("[a-z]{3}")]));
+    assert!(written(&[least(3), regex("[a-z]{3}"), most(3)]));
+    assert!(!written(&[regex("[a-z]{3}"), least(4)]));
+    assert!(!written(&[regex("[a-z]{3}"), most(2)]));
+    assert!(!written(&[regex("a"), regex("a")]));
+    assert!(!written(&[least(0), most(4000)]));
+    let hidden = Constraint::Predicate(PredIx::new(0));
+    assert!(!written(&[regex("a"), hidden]));
+}
+
+// THEORY: a-long-word-passes-a-state-twice
+/// A `str` under a pattern and a length past the sets is related as one refinement and as
+/// the meet a translation writes, and a record requiring it as its other fields part.
+#[test]
+fn a_pattern_beside_a_length_past_the_sets_is_related() {
+    let ask = |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, &NoLeafRelations, &[]);
+    let over = |constraint: Constraint| Schema::refine(Schema::Str, vec![constraint]);
+    let regex = |pattern: &str| Constraint::Regex(pattern.into());
+    let bound = Constraint::MaxLen(4000);
+    let one = Schema::refine(Schema::Str, vec![regex("[a-z]+"), bound.clone()]);
+    let meet =
+        Schema::Intersection([Schema::Str, over(bound.clone()), over(regex("[a-z]+"))].into());
+    let apart = Schema::refine(Schema::Str, vec![regex("a+"), regex("b+"), bound.clone()]);
+    assert_eq!(ask(&apart, &Schema::Nothing), Relation::Holds);
+    for word in [&one, &meet] {
+        assert_eq!(ask(word, &Schema::Nothing), Relation::Fails);
+        assert_eq!(ask(word, &over(Constraint::MaxLen(1500))), Relation::Fails);
+        assert_eq!(
+            ask(word, &over(Constraint::MaxLen(3999))),
+            Relation::Unknown
+        );
+        assert_eq!(ask(word, &over(regex("[a-y]+"))), Relation::Fails);
+        assert_eq!(ask(word, &over(bound.clone())), Relation::Holds);
+        let record = |beside: Schema| {
+            let fields = vec![field("a", word.clone(), true), field("b", beside, true)];
+            Schema::keyed_map(fields, Vec::new())
+        };
+        let wider = record(Schema::union([Schema::Int, Schema::Str]));
+        assert_eq!(ask(&wider, &record(Schema::Str)), Relation::Fails);
+        assert_eq!(ask(&record(Schema::Str), &wider), Relation::Holds);
+    }
+}
+
+// THEORY: a-refinement-narrows-its-base
+/// A meet of refinements of one base, the base itself among them or not, is the one
+/// refinement of their constraints, and a meet of two bases or of another shape is none.
+#[test]
+fn a_meet_of_refinements_of_one_base_is_one_refinement() {
+    let read = super::emptiness::one_refinement_of;
+    let (some, few) = (Constraint::MinLen(1), Constraint::MaxLen(3));
+    let over =
+        |base: Schema, constraint: &Constraint| Schema::refine(base, vec![constraint.clone()]);
+    let both = Schema::refine(Schema::Str, vec![some.clone(), few.clone()]);
+    let (first, second) = (over(Schema::Str, &some), over(Schema::Str, &few));
+    assert_eq!(read(&[first.clone(), second.clone()]), Some(both.clone()));
+    assert_eq!(read(&[Schema::Str, first.clone(), second]), Some(both));
+    assert_eq!(read(&[first.clone(), Schema::Str]), Some(first.clone()));
+    assert_eq!(read(&[first.clone(), over(Schema::Bytes, &few)]), None);
+    assert_eq!(read(&[first, Schema::Bytes]), None);
+    assert_eq!(read(&[Schema::Str, Schema::Str]), None);
 }
 
 /// Past the counted automaton's states a length bound lowered alone fits no table,

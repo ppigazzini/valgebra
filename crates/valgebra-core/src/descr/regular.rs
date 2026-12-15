@@ -44,6 +44,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::automaton::{MAX_STATES, Reached, canonical_order, chain_fits, reaches};
 use super::budget;
+use crate::verdict::Verdict;
 
 /// What `regex-automata` may spend building one pattern's table, in bytes.
 ///
@@ -1367,12 +1368,14 @@ static EVERY_WORD: OnceLock<Arc<Dfa>> = OnceLock::new();
 pub(crate) const COMPILED_BYTES: usize = 4 * MAX_STATES * 256 * 4;
 
 /// The languages this thread built, by the text built from: one map for text
-/// read as UTF-8 and one for text read as bytes, and the bytes they hold
+/// read as UTF-8 and one for text read as bytes, beside the length of the word
+/// each pattern writes ([`RegularSet::length_written`]), and the bytes they hold
 /// together.
 #[derive(Default)]
 struct Compiled {
     utf8: FxHashMap<Box<str>, Option<RegularSet>>,
     raw: FxHashMap<Box<str>, Option<RegularSet>>,
+    written: FxHashMap<Box<str>, Option<usize>>,
     held: usize,
 }
 
@@ -1386,16 +1389,34 @@ impl Compiled {
     /// [`COMPILED_BYTES`].
     fn keep(&mut self, utf8: bool, text: &str, built: Option<RegularSet>) {
         let weight = text.len() + built.as_ref().map_or(0, |set| set.dfa.bytes());
+        if self.makes_room_for(weight) {
+            self.read_as(utf8).insert(text.into(), built);
+        }
+    }
+
+    /// Keep the `length` of the word `pattern` writes, weighed and bounded as
+    /// [`keep`](Self::keep) keeps a language.
+    fn keep_written(&mut self, pattern: &str, length: Option<usize>) {
+        if self.makes_room_for(pattern.len()) {
+            self.written.insert(pattern.into(), length);
+        }
+    }
+
+    /// Whether an entry of `weight` bytes is to be kept, its bytes counted: the
+    /// memo starts over where it would pass [`COMPILED_BYTES`], and one heavier
+    /// than the bound alone is not.
+    fn makes_room_for(&mut self, weight: usize) -> bool {
         if weight > COMPILED_BYTES {
-            return;
+            return false;
         }
         if self.held + weight > COMPILED_BYTES {
             self.utf8.clear();
             self.raw.clear();
+            self.written.clear();
             self.held = 0;
         }
         self.held += weight;
-        self.read_as(utf8).insert(text.into(), built);
+        true
     }
 }
 
@@ -1585,6 +1606,35 @@ fn write_a_word(hir: &Hir, word: &mut Vec<u8>) -> Option<()> {
     (word.len() <= WITNESS_BYTES).then_some(())
 }
 
+/// The word [`write_a_word`] writes of a pattern that asserts nothing but `^` before
+/// everything and `$` after it, so the pattern matches it
+/// ([`RegularSet::length_written`]).
+fn a_sure_word(pattern: &Hir) -> Option<String> {
+    let asserts = |part: &Hir, look| matches!(part.kind(), HirKind::Look(held) if *held == look);
+    let mut parts = match pattern.kind() {
+        HirKind::Concat(parts) => parts,
+        _ => core::slice::from_ref(pattern),
+    };
+    if let [first, rest @ ..] = parts
+        && asserts(first, Look::Start)
+    {
+        parts = rest;
+    }
+    if let [rest @ .., last] = parts
+        && asserts(last, Look::End)
+    {
+        parts = rest;
+    }
+    let mut word = Vec::new();
+    for part in parts {
+        if !part.properties().look_set().is_empty() {
+            return None;
+        }
+        write_a_word(part, &mut word)?;
+    }
+    String::from_utf8(word).ok()
+}
+
 /// The most words of a finite language a count lists ([`RegularSet::holds_words`]): the
 /// list costs a word a count, and a length a caller writes over a set or a dict is short.
 const WORDS_COUNTED: usize = 64;
@@ -1710,6 +1760,27 @@ impl RegularSet {
         let mut word = Vec::new();
         write_a_word(&parsed, &mut word)?;
         String::from_utf8(word).ok()
+    }
+
+    /// The length in characters of one word `pattern` matches whole, read off its
+    /// parsed tree with no table built, or `None` where the tree names none.
+    ///
+    /// The word is the one [`a_text_of`](Self::a_text_of) guesses, and it is a match
+    /// where the pattern asserts nothing but `^` before everything and `$` after
+    /// it, which hold of the whole text: each node then matches what is written for
+    /// it, whatever stands beside it. Any other assertion reads `None`, and so does
+    /// a class of no character. Kept by the pattern, a parse being linear in it.
+    #[must_use]
+    pub(crate) fn length_written(pattern: &str) -> Option<usize> {
+        if let Some(held) = COMPILED.with_borrow(|memo| memo.written.get(pattern).copied()) {
+            return held;
+        }
+        let length = syntax::parse_with(pattern, &syntax::Config::new())
+            .ok()
+            .and_then(|parsed| a_sure_word(&parsed))
+            .map(|word| word.chars().count());
+        COMPILED.with_borrow_mut(|memo| memo.keep_written(pattern, length));
+        length
     }
 
     /// The language of a pattern this module writes, anchored as it is written.
@@ -1919,6 +1990,49 @@ impl RegularSet {
     #[must_use]
     pub(crate) fn lengths(&self, alphabet: Alphabet) -> Option<Lengths> {
         self.dfa.lengths(alphabet == Alphabet::Text)
+    }
+
+    /// Whether a word of this set has a length from `least` to `most`, `None` for no most:
+    /// `Empty` where it holds no word or its lengths ([`lengths`](Self::lengths)) lie
+    /// outside them, and `Inhabited` on its shortest word or its longest, or, where its
+    /// lengths grow without end, where the two admit as many lengths as its table has
+    /// states.
+    ///
+    /// For the last, take the word of the fewest bytes among those of `least` symbols or
+    /// more. One of `least` and the states together would pass a state twice in its first
+    /// bytes, as many as there are states, and less the cycle between the two, which is a
+    /// path from the start to acceptance still [To09, §2], would be a word of fewer bytes
+    /// and of `least` symbols or more. So it is shorter than that, and within the two.
+    #[must_use]
+    pub(crate) fn a_word_of_length(
+        &self,
+        least: usize,
+        most: Option<usize>,
+        alphabet: Alphabet,
+    ) -> Verdict {
+        if self.is_empty() {
+            return Verdict::Empty;
+        }
+        let Some(lengths) = self.lengths(alphabet) else {
+            return Verdict::Unknown;
+        };
+        let admits = |length| least <= length && most.is_none_or(|most| length <= most);
+        if most.is_some_and(|most| most < lengths.least.max(least))
+            || lengths.most.is_some_and(|longest| longest < least)
+        {
+            return Verdict::Empty;
+        }
+        let reached = match lengths.most {
+            Some(longest) => admits(longest),
+            None => {
+                most.is_none_or(|most| self.dfa.state_count() <= (most - least).saturating_add(1))
+            }
+        };
+        if reached || admits(lengths.least) {
+            Verdict::Inhabited
+        } else {
+            Verdict::Unknown
+        }
     }
 
     /// The words in either set, or `None` past [`MAX_STATES`].

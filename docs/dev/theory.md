@@ -64,6 +64,7 @@ preprint and the published version can number a result apart.
 | `JV20` | Jhala & Vazou, "Refinement Types: A Tutorial" | refined base types and their subtyping | the preprint, v1 | [arXiv:2010.07763v1](https://arxiv.org/abs/2010.07763v1) |
 | `LN26` | Laurent & Nguyễn, "Implementing Set-Theoretic Types", *PACMPL* 10(OOPSLA2), Article 334, 2026 | a node met during its own traversal read as empty | the HAL copy, hal-05369012 | [doi:10.1145/3839466](https://doi.org/10.1145/3839466) |
 | `Nak00` | Nakano, "A Modality for Recursion", LICS 2000 | guardedness: the variable of a recursive type under a guard | the published paper | [doi:10.1109/LICS.2000.855774](https://doi.org/10.1109/LICS.2000.855774) |
+| `To09` | To, "Unary Finite Automata vs. Arithmetic Progressions", *Information Processing Letters* 109(17), 2009 | a word of a length: the cycle a long path through an automaton passes, and less which it is a path still | the preprint, v1 | [doi:10.1016/j.ipl.2009.06.005](https://doi.org/10.1016/j.ipl.2009.06.005) |
 
 ## The frame: a schema denotes a set
 
@@ -641,9 +642,9 @@ complete table [DV14, §2] the set representation reads as it reads a pattern.
 
 SOURCE: §10 "the runtime check; the static/SMT side is"
 
-IMPLEMENTED-BY: decision.rs::refinement_subtype, decision/emptiness.rs::one_refinement_of_its_members, decision/records.rs::the_record_a_length_leaves, decision/constraints.rs::constraint_entailed, decision/readings.rs::Schema::lengths_held, decision/readings.rs::Schema::length_refused, decision/readings.rs::refuted_by_a_multiple, decision/constraints.rs::Multiples, ir.rs::Schema::refine, valgebra-py/src/check/walk/scalar.rs::check_refine, valgebra-py/src/build/refine.rs::check_constraint_fits, descr/lower.rs::refine, descr/lower.rs::refinements_within_the_rest, descr/regular.rs::Dfa::ordered_from, decision/emptiness.rs::a_member_shaped_past_the_bounds_beside_it, decision/readings.rs::Schema::a_refined_branch_refused, decision/emptiness.rs::refinement_verdict
+IMPLEMENTED-BY: decision.rs::refinement_subtype, decision/emptiness.rs::one_refinement_of, decision/records.rs::the_record_a_length_leaves, decision/constraints.rs::constraint_entailed, decision/readings.rs::Schema::lengths_held, decision/readings.rs::Schema::length_refused, decision/readings.rs::refuted_by_a_multiple, decision/constraints.rs::Multiples, ir.rs::Schema::refine, valgebra-py/src/check/walk/scalar.rs::check_refine, valgebra-py/src/build/refine.rs::check_constraint_fits, descr/lower.rs::refine, descr/lower.rs::refinements_within_the_rest, descr/regular.rs::Dfa::ordered_from, decision/emptiness.rs::a_member_shaped_past_the_bounds_beside_it, decision/readings.rs::Schema::a_refined_branch_refused, decision/emptiness.rs::refinement_verdict
 
-HELD-BY: a_set_is_as_long_as_the_values_its_element_holds_apart, a_record_is_as_long_as_its_fields, a_length_bound_beside_a_record_leaves_the_record_it_counts, a_record_refined_by_lengths_is_the_record_they_leave, a_bound_beside_a_mapping_of_words_counts_its_words, test_a_length_bound_beside_a_record_leaves_the_record_it_counts, the_record_a_length_bound_leaves_holds_the_values_of_its_meet, a_length_the_supertype_leaves_out_refutes_at_any_size, a_sized_base_written_bare_reads_as_its_refinement, an_ordered_language_holds_the_words_python_orders_so, an_order_bound_over_words_lowers_to_the_words_it_admits, test_an_order_bound_over_words_is_decided_as_the_words_it_admits, test_a_refinement_is_its_base_narrowed_and_a_predicate_is_opaque, test_predicate_marker, test_every_cell_narrows_its_base_or_is_refused, a_step_is_refuted_where_one_of_its_multiples_is_outside, a_bound_over_a_union_is_asked_of_each_branch, none_under_a_constraint_is_empty
+HELD-BY: a_set_is_as_long_as_the_values_its_element_holds_apart, a_record_is_as_long_as_its_fields, a_length_bound_beside_a_record_leaves_the_record_it_counts, a_record_refined_by_lengths_is_the_record_they_leave, a_bound_beside_a_mapping_of_words_counts_its_words, test_a_length_bound_beside_a_record_leaves_the_record_it_counts, the_record_a_length_bound_leaves_holds_the_values_of_its_meet, a_length_the_supertype_leaves_out_refutes_at_any_size, a_sized_base_written_bare_reads_as_its_refinement, an_ordered_language_holds_the_words_python_orders_so, an_order_bound_over_words_lowers_to_the_words_it_admits, test_an_order_bound_over_words_is_decided_as_the_words_it_admits, test_a_refinement_is_its_base_narrowed_and_a_predicate_is_opaque, test_predicate_marker, test_every_cell_narrows_its_base_or_is_refused, a_step_is_refuted_where_one_of_its_multiples_is_outside, a_bound_over_a_union_is_asked_of_each_branch, a_meet_of_refinements_of_one_base_is_one_refinement, none_under_a_constraint_is_empty
 
 ## Decision procedures, for widening the decided fragment
 
@@ -771,6 +772,25 @@ one table.
 IMPLEMENTED-BY: descr/automaton.rs::reaches, descr/automaton.rs::canonical_order, descr/regular.rs, descr/regular.rs::Dfa::is_empty, descr/regular.rs::Dfa::word, descr/regular.rs::Dfa::complement, descr/regular.rs::Dfa::product, descr/regular.rs::Dfa::minimal, descr/regular.rs::Dfa::merge_equivalent, descr/regular.rs::Dfa::equivalent_states, descr/regular.rs::Dfa::coarsen, descr/regular.rs::Dfa::renumber, descr/regular.rs::refine_alphabets, descr/regular.rs::Predecessors::of, descr/regular.rs::Predecessors::leading_to, descr/regular.rs::Partition::by_acceptance, descr/regular.rs::Partition::mark, descr/regular.rs::Partition::cut_marked, descr/regular.rs::RegularSet::determinize, descr/regular.rs::RegularSet::intersect, descr/symbolic.rs, descr/symbolic.rs::Guard, descr/symbolic.rs::SymbolicDfa, descr/symbolic.rs::SymbolicDfa::chain, descr/symbolic.rs::SymbolicDfa::emptiness, descr/symbolic.rs::SymbolicDfa::accepts_under, descr/symbolic.rs::SymbolicDfa::complement, descr/symbolic.rs::SymbolicDfa::intersect, descr/symbolic.rs::SymbolicDfa::product, descr/symbolic.rs::SymbolicDfa::merge_targets, descr/symbolic.rs::SymbolicDfa::sorted, descr/symbolic.rs::partition, descr/symbolic.rs::taken_by, descr/regular.rs::Dfa::wtf8, descr/regular.rs::RegularSet, descr/regular.rs::Dfa::dead_state
 
 HELD-BY: the_halves_cut_where_the_rounds_do, a_cut_moves_the_smaller_part, a_cut_of_a_queued_block_queues_both_parts, two_spellings_of_one_language_are_one_set, being_equal_is_holding_the_same_language, a_complement_is_already_minimal
+
+**A length names a word without its own table.** The words a pattern matches
+between two lengths are its language met with one that counts, whose table has a
+few states a character and fits none past some hundreds of them. The pattern's own
+table says where such a word is: its shortest path to acceptance is one, its longest
+another, and where its lengths grow without end one is in any stretch of as many
+lengths as the table has states. Take the word of the fewest bytes among those of `n`
+characters or more. Were it `n` and the `s` states of the table long, its path would
+pass one state twice in its first `s` bytes, and less the cycle between the two,
+which leaves a path from the start to acceptance [To09, §2], would be a word of
+fewer bytes and still of `n` characters or more. So its length is below `n + s`. One
+cycle is deleted and no second, since the cycles of a path are not free of one
+another, which is the error that paper repairs in an earlier proof. The stretch is
+enough and not needed: `(aaa)+` has a word of twelve letters, and the reading declines
+a stretch of that one length. **[LOAD-BEARING: a-long-word-passes-a-state-twice]**
+
+IMPLEMENTED-BY: descr/regular.rs::RegularSet::a_word_of_length
+
+HELD-BY: a_word_of_a_length_is_found_by_the_states_of_its_table, a_word_between_two_lengths_is_one_the_pattern_matches, a_word_under_lengths_breaks_a_constraint_at_any_length, a_pattern_beside_a_length_past_the_sets_is_related
 
 **The sequence table names a language up to its guards.** Moore's algorithm
 over a symbolic alphabet is a fixpoint over pairs of states, which tells two
@@ -1160,7 +1180,7 @@ SOURCE: §14.2 "Regularity bounds the number of distinct"
 
 IMPLEMENTED-BY: decision/emptiness.rs::meet_through_a_reference, valgebra-py/src/build.rs::refuse_a_growing_argument, decision.rs::Schema::split_on_a_set_it_negates, decision.rs::one_container_below
 
-HELD-BY: every_goal_a_query_asks_is_drawn_from_the_closure_of_its_subterms, a_supertype_union_is_respelled_through_its_nested_union_inside_the_closure, a_split_asks_its_halves_past_the_rules_inside_the_closure, a_half_asked_below_a_complement_asks_inside_the_closure, a_mapping_a_rule_rebuilds_is_asked_inside_the_closure, a_meet_of_sequences_is_asked_as_one_sequence_inside_the_closure, a_meet_of_containers_is_asked_as_one_inside_the_closure, the_goals_a_query_asks_are_pairs_of_the_subterms, the_counter_sees_the_goals_a_query_asks, the_goals_a_drawn_query_asks_are_pairs_of_the_subterms, the_widened_unfolding_is_in_the_closure, a_recursive_meet_of_maps_is_decided_within_its_unfoldings
+HELD-BY: every_goal_a_query_asks_is_drawn_from_the_closure_of_its_subterms, a_supertype_union_is_respelled_through_its_nested_union_inside_the_closure, a_split_asks_its_halves_past_the_rules_inside_the_closure, a_half_asked_below_a_complement_asks_inside_the_closure, a_mapping_a_rule_rebuilds_is_asked_inside_the_closure, a_meet_of_sequences_is_asked_as_one_sequence_inside_the_closure, a_meet_of_containers_is_asked_as_one_inside_the_closure, a_meet_of_refinements_is_asked_as_one_inside_the_closure, the_goals_a_query_asks_are_pairs_of_the_subterms, the_counter_sees_the_goals_a_query_asks, the_goals_a_drawn_query_asks_are_pairs_of_the_subterms, the_widened_unfolding_is_in_the_closure, a_recursive_meet_of_maps_is_decided_within_its_unfoldings
 
 **A pair is split on one set its supertype negates.** `U ⊆ T` holds exactly
 where `U ∧ C ⊆ T` and `U ∧ ¬C ⊆ T` both hold, `C` any set: a decision tree's

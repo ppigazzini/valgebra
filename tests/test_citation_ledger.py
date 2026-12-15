@@ -153,6 +153,7 @@ LABELS: dict[str, str] = {
     "JV20": "jhala-vazou-2020-refinement-types",
     "LN26": "laurent-nguyen-2026-implementing-set-theoretic-types",
     "Nak00": "nakano-2000-modality-for-recursion",
+    "To09": "to-2009-unary-finite-automata-arithmetic-progressions",
 }
 
 #: A label as `alpha` builds it: up to four letters of the authors, a `+` past
