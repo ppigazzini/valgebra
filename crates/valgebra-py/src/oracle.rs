@@ -15,6 +15,7 @@
 //! answers read; it is not the thing the contract is about.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use num_bigint::BigInt;
@@ -411,7 +412,9 @@ pub(crate) fn is_stdlib_class(
 
 /// Whether `module`, the module `sys.modules` binds to `name`, is the one the
 /// interpreter ships: frozen or built into it, or loaded from the directory
-/// the standard library lives in, `sysconfig.get_path("stdlib")`.
+/// the standard library lives in, `sysconfig.get_path("stdlib")`, or from the
+/// archive it lives in, which the interpreter's own default path names beside
+/// that directory ([`the_interpreters_archive`]).
 ///
 /// A program's own `fractions.py`, beside its script or on its path, is
 /// imported under the standard library's name, and the class it binds is the
@@ -421,9 +424,9 @@ pub(crate) fn is_stdlib_class(
 /// never `platstdlib`, which in a virtual environment is the environment's own
 /// and holds its `site-packages`, and the origin is the one the import system
 /// recorded, read resolved and in the platform's case. A module this cannot
-/// place -- one with no origin, or a standard library read from an archive --
-/// is taken for none of the interpreter's, so its classes order as unknown,
-/// the decline.
+/// place, one with no origin or one a freezer packed into an archive of its
+/// own, is taken for none of the interpreter's, so its classes order as
+/// unknown, the decline.
 ///
 /// What the interpreter's module imports in turn is the interpreter's too:
 /// `decimal` binds `_decimal`'s class, and a program replacing that
@@ -451,10 +454,32 @@ fn ships_with_the_interpreter(name: &'static str, module: &Bound<'_, PyAny>) -> 
     Ok(verdict)
 }
 
+/// The name of the archive the interpreter's default path reads its standard
+/// library from, `python315.zip`, which its `getpath` module writes: the digits
+/// of its version and, off Windows, the `t` of a free-threaded build. It stands
+/// beside the library's directory, and Windows' embeddable package and Pyodide
+/// ship the library in it alone.
+fn the_interpreters_archive(py: Python<'_>) -> String {
+    let version = py.version_info();
+    archive_named(
+        (version.major, version.minor),
+        cfg!(Py_GIL_DISABLED),
+        cfg!(windows),
+    )
+}
+
+/// The archive's name for a version, a free-threaded build and a platform
+/// ([`the_interpreters_archive`]).
+fn archive_named((major, minor): (u8, u8), free_threaded: bool, windows: bool) -> String {
+    let threads = if free_threaded && !windows { "t" } else { "" };
+    format!("python{major}{minor}{threads}.zip")
+}
+
 /// Whether the import system loaded `module` from the interpreter itself or
-/// from the standard library's directory ([`ships_with_the_interpreter`]).
+/// from the standard library's directory or archive
+/// ([`ships_with_the_interpreter`]).
 fn placed_in_the_standard_library(module: &Bound<'_, PyAny>) -> PyResult<bool> {
-    static ROOT: PyOnceLock<Option<String>> = PyOnceLock::new();
+    static ROOT: PyOnceLock<Option<PathBuf>> = PyOnceLock::new();
     let py = module.py();
     let spec = module.getattr_opt(intern!(py, "__spec__"))?;
     let Some(origin) = spec
@@ -483,12 +508,14 @@ fn placed_in_the_standard_library(module: &Bound<'_, PyAny>) -> PyResult<bool> {
         if stdlib.is_none() {
             return Ok::<_, PyErr>(None);
         }
-        Ok(Some(resolved(&stdlib.extract::<String>()?)?))
+        Ok(Some(resolved(&stdlib.extract::<String>()?)?.into()))
     })?;
     let Some(root) = root else {
         return Ok(false);
     };
-    Ok(std::path::Path::new(&resolved(&origin)?).starts_with(root))
+    let origin = PathBuf::from(resolved(&origin)?);
+    Ok(origin.starts_with(root)
+        || origin.starts_with(root.with_file_name(the_interpreters_archive(py))))
 }
 
 /// The digits past which a bound is not rounded to an `int`: the

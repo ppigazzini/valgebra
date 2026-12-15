@@ -2141,12 +2141,27 @@ fn module_from<'py>(py: Python<'py>, name: &str, origin: Option<&str>) -> Bound<
     module.into_any()
 }
 
+/// The archive's name holds the version's digits, and the `t` of a free-threaded
+/// build on every platform but Windows, as `getpath.py` writes it.
+#[test]
+fn the_interpreters_archive_is_named_for_its_version_and_its_threads() {
+    for (free_threaded, windows, name) in [
+        (false, false, "python315.zip"),
+        (true, false, "python315t.zip"),
+        (false, true, "python315.zip"),
+        (true, true, "python315.zip"),
+    ] {
+        assert_eq!(archive_named((3, 15), free_threaded, windows), name);
+    }
+}
+
 // THEORY: a-constant-is-the-values-equal-to-it
 /// The standard library's module is the one the interpreter ships: loaded
-/// from the directory `sysconfig` names for it, or frozen or built in. One
-/// loaded from elsewhere under its name is the program's own, one with no
-/// origin is placed nowhere, and a module replaced under a name is read again
-/// rather than answered from the one before it.
+/// from the directory `sysconfig` names for it or from the archive the
+/// interpreter's path names beside it, or frozen or built in. One loaded from
+/// elsewhere under its name is the program's own, be it from an archive of another
+/// name or in another directory. One with no origin is placed nowhere, and a module
+/// replaced under a name is read again rather than answered from the one before it.
 #[test]
 fn the_standard_library_is_the_module_the_interpreter_ships() {
     Python::attach(|py| {
@@ -2168,6 +2183,25 @@ fn the_standard_library_is_the_module_the_interpreter_ships() {
             .expect("the standard library's directory");
         let inside = format!("{stdlib}/fractions.py");
         assert!(ships(&module_from(py, "fractions", Some(&inside))));
+        // The default path names the archive whether or not the interpreter ships one.
+        let path: Vec<String> = py
+            .import("sys")
+            .and_then(|sys| sys.getattr("path"))
+            .and_then(|path| path.extract())
+            .expect("the path is a list of strings");
+        let archive = path
+            .iter()
+            .find(|entry| entry.ends_with(&the_interpreters_archive(py)))
+            .expect("the default path names an archive");
+        let zipped = format!("{archive}/fractions.pyc");
+        assert!(ships(&module_from(py, "fractions", Some(&zipped))));
+        let beside = archive.replace(".zip", "_own.zip");
+        for own in [
+            format!("{beside}/fractions.py"),
+            format!("/nowhere/{}/fractions.py", the_interpreters_archive(py)),
+        ] {
+            assert!(!ships(&module_from(py, "fractions", Some(&own))), "{own}");
+        }
         assert!(ships(&module_from(py, "fractions", Some("frozen"))));
         assert!(ships(&module_from(py, "fractions", Some("built-in"))));
         assert!(!ships(&module_from(py, "fractions", None)), "no origin");

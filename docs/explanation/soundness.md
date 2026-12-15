@@ -433,9 +433,11 @@ The soundness is relative to a small, explicit trust base:
   one of their modules is none of them, and a module of the program's own
   imported under one of those names is its own, and so are its classes: the
   module is the interpreter's where the import system loaded it from the
-  directory `sysconfig.get_path("stdlib")` names, or froze or built it in, and
-  a module placed nowhere -- one with no origin, or a standard library read
-  from an archive -- is taken for the program's, whose classes are declined.
+  directory `sysconfig.get_path("stdlib")` names or from the archive beside it
+  the interpreter's default path names, `python315.zip` on CPython 3.15, where
+  Windows' embeddable package keeps its library, or froze or built it in. A
+  module placed nowhere -- one with no origin, or one a freezer packed into an
+  archive of its own -- is taken for the program's, whose classes are declined.
   What that module imports in turn, an accelerator such as `_decimal`, is the
   interpreter's as well: a program replacing it, or a class the module binds,
   changes the interpreter, and is outside the base. A class

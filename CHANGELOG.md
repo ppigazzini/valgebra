@@ -51,6 +51,11 @@ All notable changes to valgebra are recorded here. The format follows
   they meet in: `intersection(Tagged, dict[str, Node], {"id": None})`, `Tagged` and `Node` classes,
   or a record nested in the values. The dict schemas alone were read empty, and the meet is below
   them. It answers `"subset"` and `True`.
+- **`Decimal` and `Fraction` bounds are compared where the standard library is an archive.** On
+  Pyodide and in Windows' embeddable package the library is an archive, as `python315.zip`, whose
+  classes were taken for a program's own: `Annotated[int, Ge(Decimal(3))]` was `"undecided"`
+  against `Annotated[int, Ge(Decimal(2))]` there and `"subset"` on every other build. The archive
+  the interpreter's path names is the interpreter's, and it is `"subset"` on both.
 
 <!-- changelog-roll
 
@@ -66,6 +71,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: the words a pattern or a length leaves are counted apart
 - feat: a list outside another is outside it under its lengths
 - feat: a question's last asking reads its nested goals as its root
+- fix: the standard library read from its archive is the interpreter's
 -->
 
 ## [0.0.40] - 2026-12-13
