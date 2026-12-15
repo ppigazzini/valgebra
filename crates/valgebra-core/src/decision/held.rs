@@ -1,10 +1,11 @@
-//! What a question's further askings hold of the goals they have answered, so a goal
-//! asked again is read back for one step ([`GOALS`], [`EMPTINESS`]).
+//! What a question holds of the goals it has answered, so a goal asked again is read back
+//! for one step ([`GOALS`], [`EMPTINESS`]).
 //!
-//! **A goal repeats there as it does nowhere else.** A further asking distributes a meet
-//! into its clauses, each of which asks the goals the clause beside it asked, at every
-//! level. The askings before it keep their meets whole, repeat next to none
-//! ([`DECISION_BUDGET`](super::DECISION_BUDGET)) and hold nothing here.
+//! **A goal repeats in a question that is large.** A union distributed asks each branch what
+//! it asked the branch beside it, at every level, and a small question repeats next to none
+//! ([`DECISION_BUDGET`](super::DECISION_BUDGET)). So a first asking holds its goals past its
+//! first [`HELD_AFTER`] steps, and a second or further asking, made where the one before
+//! declined, from its first.
 //!
 //! **What is held rests on no open hypothesis**, which is what a memo inside the
 //! coinductive procedure owes (`docs/dev/theory.md`, "A cache under coinduction is
@@ -19,7 +20,9 @@
 //! An answer that decided nothing is held whatever it read, where no bound stopped it. It
 //! claims nothing, so it can make no answer false; asked under other hypotheses the goal
 //! might decide, and the question loses that answer for the steps of asking it at every
-//! place it stands.
+//! place it stands. A reading that asks the sets of a goal's leaves decides what one that
+//! does not declines ([`Schema::decided_by_its_leaves`]), and a query makes both, so a
+//! decline is held with which it was, and one made without them is asked again with them.
 
 use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
@@ -31,6 +34,15 @@ use crate::kind::Regions;
 use crate::verdict::{Relation, Verdict};
 
 use super::{Cx, READINGS_HELD, bounds_met, spend};
+
+/// The steps a question's first asking spends before it holds the goals it answers.
+///
+/// **This bound is cost.** A question answered within it asks next to no goal twice, and a
+/// goal's key is two schemas hashed and kept: held from the first step, the goals of a
+/// question of a few dozen steps cost three times the question. Four times or a quarter of
+/// the figure moves no answer of 16,542 relations between real JSON Schemas and edits of
+/// them, and their time by a fiftieth.
+pub(super) const HELD_AFTER: u32 = 256;
 
 /// A schema a memo is keyed by: equal where the schemas are, and hashed by its first
 /// [`NODES_HASHED`] nodes.
@@ -191,14 +203,14 @@ impl Hypotheses {
     }
 }
 
-/// The relations the further askings on this thread answered, by query number and pair,
-/// each resting on no open hypothesis, so a failed disjunct has nothing in them to roll
-/// back.
-type Goals = FxHashMap<(u64, Keyed, Keyed), Relation>;
+/// The relations the queries on this thread answered, by query number and pair, and whether
+/// the sets were asked of their leaves; each resting on no open hypothesis, so a failed
+/// disjunct has nothing in them to roll back.
+type Goals = FxHashMap<(u64, Keyed, Keyed), (Relation, bool)>;
 
-/// The emptiness and the regions the further askings on this thread read, by query number
-/// and schema.
-type Emptiness = FxHashMap<(u64, Keyed), (Verdict, Regions)>;
+/// The emptiness and the regions the queries on this thread read, by query number and
+/// schema, and whether the sets were asked of their leaves.
+type Emptiness = FxHashMap<(u64, Keyed), ((Verdict, Regions), bool)>;
 
 thread_local! {
     /// The goals held, beside the query for the reason [`Readings`](super::Readings)
@@ -228,9 +240,9 @@ fn resting_on<T>(cx: &mut Cx<'_>, ask: impl FnOnce(&mut Cx<'_>) -> T) -> (T, boo
 }
 
 impl Schema {
-    /// Whether a further asking looks this schema's goal up before it answers it: one made
-    /// of other schemas, whose reading asks theirs, that was not just looked up. An atom's
-    /// answer is a comparison or two.
+    /// Whether a query that holds its goals looks this schema's up before it answers it: one
+    /// made of other schemas, whose reading asks theirs, that was not just looked up. An
+    /// atom's answer is a comparison or two.
     ///
     /// The two entries a goal has ask this and go on into one body, which
     /// [`goal_held`](Self::goal_held) and [`emptiness_held`](Self::emptiness_held) enter
@@ -260,7 +272,9 @@ impl Schema {
     #[inline(never)]
     pub(super) fn goal_held(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
         let key = (cx.query(), Keyed(self.clone()), Keyed(other.clone()));
-        if let Some(answer) = GOALS.with_borrow(|held| held.get(&key).copied()) {
+        if let Some((answer, by_its_leaves)) = GOALS.with_borrow(|held| held.get(&key).copied())
+            && (answer != Relation::Unknown || by_its_leaves >= cx.reads_leaves)
+        {
             return if spend(cx.budget) {
                 answer
             } else {
@@ -273,7 +287,7 @@ impl Schema {
             Relation::Holds | Relation::Fails => on_nothing,
         };
         if may_be_held {
-            GOALS.with_borrow_mut(|held| keep(held, key, answer));
+            GOALS.with_borrow_mut(|held| keep(held, key, (answer, cx.reads_leaves)));
         }
         answer
     }
@@ -286,7 +300,9 @@ impl Schema {
     pub(super) fn emptiness_held(&self, cx: &mut Cx<'_>) -> (Verdict, Regions) {
         const UNREAD: (Verdict, Regions) = (Verdict::Unknown, Regions::Unknown);
         let key = (cx.query(), Keyed(self.clone()));
-        if let Some(answer) = EMPTINESS.with_borrow(|held| held.get(&key).copied()) {
+        if let Some((answer, by_its_leaves)) = EMPTINESS.with_borrow(|held| held.get(&key).copied())
+            && (answer.0 != Verdict::Unknown || by_its_leaves >= cx.reads_leaves)
+        {
             return if spend(cx.budget) { answer } else { UNREAD };
         }
         let (answer, on_nothing, in_bounds) = resting_on(cx, |cx| self.empty_and_region(cx));
@@ -299,7 +315,7 @@ impl Schema {
             Verdict::Empty | Verdict::Inhabited => on_nothing,
         };
         if may_be_held {
-            EMPTINESS.with_borrow_mut(|held| keep(held, key, answer));
+            EMPTINESS.with_borrow_mut(|held| keep(held, key, (answer, cx.reads_leaves)));
         }
         answer
     }

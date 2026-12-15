@@ -233,6 +233,7 @@ use crate::{
 };
 use goals::Counts;
 
+use super::held::HELD_AFTER;
 use super::{Budget, DECISION_BUDGET};
 use crate::ir::{MapClause, Polarity};
 
@@ -1183,25 +1184,25 @@ fn the_longest_trail_any_recursive_shape_builds_is_two_pairs() {
 }
 
 // THEORY: the-assumption-set-is-popped
-/// A goal reached by two paths is derived twice, so a family whose every level
-/// reaches the next twice doubles its work per level until the budget declines.
+/// A goal reached by two paths is derived twice until its query holds it, so a family
+/// whose every level reaches the next twice doubles its steps a level up to
+/// [`HELD_AFTER`] and adds a few a level past it.
 ///
 /// The family is the one Gapeyev, Levin & Pierce (JFP 2002) analyze for an
 /// algorithm that keeps no proved pair across its calls, where the two
 /// directions of an arrow reach the level below twice; the paper is not on the
 /// shelf, so this describes it rather than citing a section. A second constructor does it here -- a
-/// pair of `T` and `list[T]` -- and the goals stay few, two per level, while
-/// the steps double. Seventeen levels decide; the eighteenth spends the whole
-/// budget and is declined, which is the conservative answer.
+/// pair of `T` and `list[T]` -- and the goals stay few, two per level. Kept nowhere,
+/// eighteen levels spent the whole budget.
 #[test]
-fn a_goal_reached_by_two_paths_is_derived_twice_until_the_budget_declines() {
+fn a_goal_reached_by_two_paths_is_derived_twice_until_it_is_held() {
     let level = |inner: Schema| Schema::tuple(SeqShape::fixed([inner.clone(), list_of(inner)]));
     let (mut sub, mut sup) = (Schema::Int, Schema::union([Schema::Int, Schema::Str]));
-    let mut spent = Vec::new();
-    for depth in 1..=18 {
+    let mut before = 1;
+    for depth in 1..=40 {
         sub = level(sub);
         sup = level(sup);
-        if depth <= 8 {
+        if depth <= 5 {
             let counts = ask(&sub, &sup, &[]).1;
             assert_eq!(
                 counts.asked - counts.repeated,
@@ -1211,17 +1212,19 @@ fn a_goal_reached_by_two_paths_is_derived_twice_until_the_budget_declines() {
         }
         let budget = Budget::new(DECISION_BUDGET);
         let answer = sub.subtype_relation(&sup, &PlainClasses, &[], &budget);
-        spent.push((answer, DECISION_BUDGET - budget.left()));
-    }
-    for (depth, pair) in spent.windows(2).enumerate().take(16) {
-        assert!(pair[1].1 >= 2 * pair[0].1, "depth {}: {pair:?}", depth + 2);
+        let spent = DECISION_BUDGET - budget.left();
+        assert_eq!(answer, Relation::Holds, "depth {depth}");
+        if spent < HELD_AFTER {
+            assert!(spent >= 2 * before, "depth {depth}: {before} to {spent}");
+        } else if before > HELD_AFTER {
+            assert!(spent <= before + 16, "depth {depth}: {before} to {spent}");
+        }
+        before = spent;
     }
     assert!(
-        spent[..17]
-            .iter()
-            .all(|(answer, _)| *answer == Relation::Holds)
+        before > HELD_AFTER,
+        "no depth reached the steps a goal is held after"
     );
-    assert_eq!(spent[17], (Relation::Unknown, DECISION_BUDGET));
 }
 
 /// A union subject stops asking members once one declines with the budget

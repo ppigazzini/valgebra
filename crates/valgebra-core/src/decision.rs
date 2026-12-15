@@ -83,27 +83,22 @@ pub use crate::oracle::{LeafRelations, NoLeafRelations};
 /// lowering's own `Bounds` -- nodes read, nesting descended, multiplying work
 /// -- once for each goal that reaches it.
 ///
-/// **A memo is mostly not what would lower it.** Counted by
+/// **A small question repeats no goal, and a large one little else.** Counted by
 /// `decision::goal_tests` over the other workloads' shapes and over a record of
 /// thirty-two fields sharing one inner schema, the goals a query *repeats*
 /// number zero: the trail absorbs recursion, and the field and position caches
-/// absorb the shape where one goal is asked once per field.
-///
-/// The relation matrix is where that stops holding. A meet against a union
-/// repeats **four** goals per query, twice in that corpus and eight over it:
-/// the union distribution asks the meet of each branch, and the meet rule asks
-/// the class atom against the same thing once per member with no cache between
-/// the two rules. What a table over goals would collect is a saving on that one
-/// shape, measured rather than assumed.
+/// absorb the shape where one goal is asked once per field. The relation matrix
+/// repeats four a query where a meet meets a union. A goal a query has answered is
+/// held past the steps such questions spend, so one whose levels each reach the next
+/// twice costs a few steps a level and not twice the level's ([`held`]).
 ///
 /// The ceiling is for a schema built to blow up the decision -- the
-/// distributed tower `subtyping_terminates_on_a_distributed_tower` drives to
-/// it -- and there the query answers undecided, which the conservative
+/// distributed tower over itself that `subtyping_terminates_on_a_distributed_tower`
+/// drives to it, whose every goal rests on one assumed around it and is held nowhere --
+/// and there the query answers undecided, which the conservative
 /// contract allows. A relation the rules have no rule for is undecided well
 /// below it, and that is the procedure's incompleteness rather than this
-/// bound's. A memo over goals that would share the work is built for a question's
-/// further askings alone ([`held`]): the paragraphs above measure what it would save the
-/// ones before them.
+/// bound's.
 pub(crate) const DECISION_BUDGET: u32 = 1_000_000;
 
 /// The steps one further asking may spend ([`asked_distributed`]).
@@ -1362,7 +1357,7 @@ impl Schema {
         }
         let answer = if first == Relation::Unknown && asks_again(met, &budget) {
             asked_again(|budget| {
-                let mut cx = Cx::new(oracle, defs, budget);
+                let mut cx = Cx::asked_further(oracle, defs, budget);
                 self.is_subtype_rec(other, &mut cx)
                     .or_else(|| self.a_side_with_no_value(other, &mut cx))
                     .or_else(|| self.decided_past_the_whole_pair(other, &mut cx, true))
@@ -2385,7 +2380,7 @@ impl Schema {
     /// The rules' answer about this pair, with every refutation read against
     /// the subject it is about. See [`witnessed`](Self::witnessed).
     fn is_subtype_rec(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
-        if cx.holds_goals && self.is_looked_up(cx) {
+        if cx.holds_goals() && self.is_looked_up(cx) {
             return self.goal_held(other, cx);
         }
         // Every goal the recursion is asked reaches this, and reaches it after
@@ -3812,8 +3807,8 @@ pub(super) struct Cx<'a> {
     /// Whether a goal the rules decline is read by the sets
     /// ([`Schema::decided_by_its_leaves`]).
     reads_leaves: bool,
-    /// Whether the goals answered are held, as a further asking holds them ([`held`]).
-    holds_goals: bool,
+    /// The steps left below which the goals answered are held ([`held`]).
+    holds_below: u32,
     /// Whether the goal asked next was looked up and is held nowhere, so it is answered.
     was_looked_up: bool,
     /// The pair whose whole the sets have read, which a goal read by the sets does
@@ -3971,21 +3966,21 @@ impl<'a> Cx<'a> {
             open: None,
             query: Cell::new(0),
             reads_leaves: false,
-            holds_goals: false,
+            holds_below: budget.left().saturating_sub(held::HELD_AFTER),
             was_looked_up: false,
             read_whole: (core::ptr::null(), core::ptr::null()),
         }
     }
 
-    /// The context a further asking starts with ([`asked_distributed`]), which holds the
-    /// goals it answers.
+    /// The context a question's second or further asking starts with ([`asked_again`],
+    /// [`asked_distributed`]), which holds the goals it answers from its first step.
     pub(super) fn asked_further(
         oracle: &'a dyn LeafRelations,
         defs: &'a [Schema],
         budget: &'a Budget,
     ) -> Self {
         Self {
-            holds_goals: true,
+            holds_below: u32::MAX,
             ..Self::new(oracle, defs, budget)
         }
     }
@@ -4006,6 +4001,23 @@ impl<'a> Cx<'a> {
     #[inline(never)]
     fn opening(&mut self) -> &mut Open {
         self.open.get_or_insert_default()
+    }
+
+    /// `reading` run on at most `cap` of the steps left ([`Budget::within`]), its goals held
+    /// as they are outside it: the steps a cap withholds are not steps the question spent.
+    fn within<T>(&mut self, cap: u32, reading: impl FnOnce(&mut Self) -> T) -> T {
+        let holds_below = self.holds_below;
+        let withheld = self.budget.left().saturating_sub(cap);
+        self.holds_below = holds_below.saturating_sub(withheld);
+        let answer = self.budget.within(cap, || reading(self));
+        self.holds_below = holds_below;
+        answer
+    }
+
+    /// Whether the goals answered here are held ([`held`]).
+    #[inline]
+    fn holds_goals(&self) -> bool {
+        self.budget.left() < self.holds_below
     }
 
     /// The members of `members` the rules placed `subject` below at the root of
@@ -4038,8 +4050,11 @@ impl<'a> Cx<'a> {
     /// A context for a part of this query, which reads the same sets and so
     /// shares its memo.
     fn within_this_query(&self, budget: &'a Budget) -> Self {
-        let cx = Self::new(self.oracle, self.defs, budget);
+        let mut cx = Self::new(self.oracle, self.defs, budget);
         cx.query.set(self.query());
+        if self.holds_goals() {
+            cx.holds_below = u32::MAX;
+        }
         cx
     }
 

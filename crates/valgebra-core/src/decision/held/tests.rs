@@ -9,7 +9,7 @@ use crate::decision::emptiness::OpenMeet;
 use crate::decision::{
     Budget, Cx, DECISION_BUDGET, DISTRIBUTING, FURTHER_ASKING, NoLeafRelations, asked_distributed,
 };
-use crate::ir::{Constraint, DefIx, Field, MapClause, Schema, SeqShape};
+use crate::ir::{Constraint, DefIx, Field, MapClause, PredIx, Schema, SeqShape};
 use crate::kind::Regions;
 use crate::verdict::{Relation, Verdict};
 
@@ -26,14 +26,19 @@ fn record(fields: Vec<(&str, Schema, bool)>) -> Schema {
     Schema::keyed_map(fields.collect(), Vec::new())
 }
 
+/// The strings `pattern` matches.
+fn refined_by(pattern: &str) -> Schema {
+    Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.into())])
+}
+
 fn goal(cx: &Cx<'_>, subject: &Schema, supertype: &Schema) -> Option<Relation> {
     let key = (cx.query(), Keyed(subject.clone()), Keyed(supertype.clone()));
-    GOALS.with_borrow(|held| held.get(&key).copied())
+    GOALS.with_borrow(|held| held.get(&key).map(|(answer, _)| *answer))
 }
 
 fn emptiness(cx: &Cx<'_>, schema: &Schema) -> Option<(Verdict, Regions)> {
     let key = (cx.query(), Keyed(schema.clone()));
-    EMPTINESS.with_borrow(|held| held.get(&key).copied())
+    EMPTINESS.with_borrow(|held| held.get(&key).map(|(answer, _)| *answer))
 }
 
 // THEORY: a-memo-is-revertible-or-absent
@@ -158,6 +163,63 @@ fn a_goal_a_bound_stopped_is_held_nowhere() {
             (answer.0 != Verdict::Unknown).then_some(answer),
             "{steps}"
         );
+    }
+}
+
+/// A goal declined where its leaves are not read is asked again where they are, since the
+/// sets may decide a leaf the rules declined. One decided is read back by either, and so is
+/// one declined with them read.
+#[test]
+fn a_decline_is_read_back_by_an_asking_that_reads_no_more() {
+    let words = |pattern: &str| Schema::set(refined_by(pattern));
+    let any = || Schema::ANYTHING;
+    let dicts = Schema::mapping(MapClause {
+        key: any(),
+        value: any(),
+    });
+    let answered = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+    let named = record(vec![("a", Schema::Int, true)]);
+    // A pair and a schema, and what the two read without the leaves and with them.
+    let (unread, read) = (
+        (Relation::Unknown, Verdict::Unknown),
+        (Relation::Holds, Verdict::Inhabited),
+    );
+    let rows = [
+        (
+            words("(a|b)+"),
+            words("[ab]*"),
+            dicts.complement(),
+            unread,
+            read,
+        ),
+        (words("a"), Schema::set(Schema::Str), named, read, read),
+        (
+            words("a"),
+            Schema::set(answered.clone()),
+            answered.complement(),
+            unread,
+            unread,
+        ),
+    ];
+    for (subject, supertype, schema, without, with) in &rows {
+        for first in [false, true] {
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::asked_further(&NoLeafRelations, &[], &budget);
+            let mut asked = |reads_leaves| {
+                cx.reads_leaves = reads_leaves;
+                let left = budget.left();
+                let relation = subject.is_subtype_rec(supertype, &mut cx);
+                let between = budget.left();
+                let verdict = schema.empty_and_region(&mut cx).0;
+                let read_back = (left - between == 1, between - budget.left() == 1);
+                ((relation, verdict), read_back)
+            };
+            let (here, there) = if first { (with, with) } else { (without, with) };
+            assert_eq!(asked(first), (*here, (false, false)), "{subject:?}");
+            assert_eq!(asked(first), (*here, (true, true)), "{subject:?}");
+            let again = *here == unread && !first;
+            assert_eq!(asked(!first), (*there, (!again, !again)), "{subject:?}");
+        }
     }
 }
 
@@ -290,7 +352,7 @@ proptest! {
         for (subject, supertype) in [(&subject, &b), (&subject, &c), (&a, &subject)] {
             let asked = |holds_goals| asked_distributed(|budget| {
                 let mut cx = Cx::asked_further(&NoLeafRelations, &[], budget);
-                cx.holds_goals = holds_goals;
+                cx.holds_below = if holds_goals { u32::MAX } else { 0 };
                 (
                     subject.is_subtype_rec(supertype, &mut cx),
                     subject.empty_and_region(&mut cx),

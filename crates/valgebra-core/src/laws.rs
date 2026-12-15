@@ -3219,9 +3219,9 @@ proptest! {
     }
 }
 
-/// A tower of intersections of unions, the shape whose subtyping decision
-/// re-explored shared subtrees before the goal memo. The leaves are sets so
-/// the scalar region fast path does not short-circuit the descent.
+/// A tower of intersections of unions, whose every level reaches the one below
+/// twice. The leaves are sets so the scalar region fast path does not
+/// short-circuit the descent.
 fn intersection_of_unions_tower(depth: usize, leaf: Schema) -> Schema {
     let mut node = Schema::set(leaf);
     for _ in 0..depth {
@@ -3236,6 +3236,24 @@ fn intersection_of_unions_tower(depth: usize, leaf: Schema) -> Schema {
     node
 }
 
+/// Two towers over themselves, `R = tower(R)` and `S = tower(S | float)`, `R` below
+/// `S`. Each goal between their levels rests on the goal between the two, which is
+/// assumed while they are compared, so none is held and the decision asks twice as many
+/// a level.
+fn towers_over_themselves(depth: usize) -> [Schema; 2] {
+    let over = |leaf| intersection_of_unions_tower(depth, leaf);
+    let (one, other) = (Schema::Ref(DefIx::new(0)), Schema::Ref(DefIx::new(1)));
+    [over(one), over(union(other, Schema::Float))]
+}
+
+/// The steps the rules spend on `subject` below `supertype`, references resolved
+/// through `defs`.
+fn steps_under(subject: &Schema, supertype: &Schema, defs: &[Schema]) -> u32 {
+    let budget = crate::decision::Budget::new(DECISION_BUDGET);
+    subject.subtype_relation(supertype, &NoLeafRelations, defs, &budget);
+    DECISION_BUDGET - budget.left()
+}
+
 /// Two fixed lengths that differ are refuted by the lengths, before a position
 /// is compared.
 ///
@@ -3246,14 +3264,9 @@ fn intersection_of_unions_tower(depth: usize, leaf: Schema) -> Schema {
 /// leave the union undecided.
 #[test]
 fn a_length_mismatch_is_refuted_before_a_position_is_compared() {
-    let narrow = union(
-        Schema::set(Schema::Int),
-        intersection_of_unions_tower(18, Schema::Int),
-    );
-    let wide = union(
-        Schema::set(Schema::Int),
-        intersection_of_unions_tower(18, union(Schema::Int, Schema::Float)),
-    );
+    let defs = towers_over_themselves(18);
+    let over = |tower| union(Schema::set(Schema::Int), Schema::Ref(DefIx::new(tower)));
+    let (narrow, wide) = (over(0), over(1));
     // The premise, asserted rather than assumed: the towers alone spend the
     // whole budget, or comparing the positions would cost nothing to see. It
     // runs them until the budget stops them, so it asks first that a spent
@@ -3271,14 +3284,14 @@ fn a_length_mismatch_is_refuted_before_a_position_is_compared() {
         !Verdict::Unknown.is_empty() && !Verdict::Inhabited.is_empty(),
         "a verdict short of a proof proves nothing empty"
     );
-    let premise = narrow.subtype_steps(&wide);
+    let premise = steps_under(&narrow, &wide, &defs);
     assert!(
         premise >= DECISION_BUDGET,
         "the towers decide in {premise} steps"
     );
     let subject = Schema::tuple(SeqShape::fixed([narrow, Schema::Int]));
     let shorter = Schema::tuple(SeqShape::fixed([wide]));
-    let steps = subject.subtype_steps(&shorter);
+    let steps = steps_under(&subject, &shorter, &defs);
     assert!(steps < 100, "the length refutation spent {steps} steps");
     let either = Schema::Union(
         vec![
@@ -3287,7 +3300,7 @@ fn a_length_mismatch_is_refuted_before_a_position_is_compared() {
         ]
         .into(),
     );
-    assert!(subject.is_subtype_of(&either));
+    assert!(subject.is_subtype_of_under(&either, &NoLeafRelations, &defs));
 }
 
 /// A decision says which of the three things it established, and an exhausted
@@ -3324,30 +3337,34 @@ fn an_exhausted_budget_proves_nothing_in_either_direction() {
         Verdict::Unknown
     );
 
-    // Not proven, because the budget stopped the descent. The same tower the
-    // step-count test drives: it spends the whole allowance, so whatever the
-    // fold would have concluded, it did not conclude it here.
-    let tower = intersection_of_unions_tower(18, Schema::Int);
-    assert_eq!(
-        tower.empty_steps(),
-        DECISION_BUDGET,
-        "the tower drives the bound"
-    );
-    assert_eq!(
-        tower.verdict(),
-        Verdict::Unknown,
-        "an exhausted budget must not read as a proof"
-    );
-    // And the public relation still answers the sound `false` for it, which
-    // is what "Unknown reduces to not-proven-empty" means.
-    assert!(!tower.is_empty());
+    // Not proven, because the budget stopped the descent: a nesting whose leaf
+    // decides it, given a step for each level and then one fewer.
+    for (leaf, verdict) in [
+        (Schema::Int, Verdict::Inhabited),
+        (Schema::Nothing, Verdict::Empty),
+    ] {
+        let nested = (0..20).fold(leaf, |inner, _| Schema::tuple(SeqShape::fixed([inner])));
+        let steps = nested.empty_steps();
+        assert_eq!(steps, 21, "a step a level");
+        assert_eq!(nested.verdict_within(steps), verdict);
+        for fewer in 0..steps {
+            assert_eq!(
+                nested.verdict_within(fewer),
+                Verdict::Unknown,
+                "an exhausted budget must not read as a proof"
+            );
+        }
+    }
 }
 
+// THEORY: the-assumption-set-is-popped
 /// The subtyping decision terminates on a deeply nested
-/// intersection-of-unions, where the union and intersection distribution
-/// rules re-explore the schema exponentially in its depth. The work budget
-/// stops the descent and returns the conservative answer instead of running
-/// for minutes; this guards against a regression that removes the bound.
+/// intersection-of-unions over itself, where the union and intersection distribution
+/// rules re-explore the schema exponentially in its depth, each goal resting on the one
+/// assumed around them all. The work budget stops the descent and returns the
+/// conservative answer instead of running for minutes; this guards against a regression
+/// that removes the bound. Over a leaf that assumes nothing the same tower is decided,
+/// each goal held once it is answered.
 ///
 /// The bound is read as a step count rather than as a duration. What the
 /// budget promises is that no query spends more than `DECISION_BUDGET`
@@ -3362,9 +3379,15 @@ fn an_exhausted_budget_proves_nothing_in_either_direction() {
 fn subtyping_terminates_on_a_distributed_tower() {
     let narrow = intersection_of_unions_tower(18, Schema::Int);
     let wide = intersection_of_unions_tower(18, union(Schema::Int, Schema::Float));
+    let steps = narrow.subtype_steps(&wide);
+    assert!(steps < 4096, "a tower that assumes nothing spent {steps}");
+    assert!(narrow.is_subtype_of(&wide) && !wide.is_subtype_of(&narrow));
+
+    let defs = towers_over_themselves(18);
+    let (narrow, wide) = (Schema::Ref(DefIx::new(0)), Schema::Ref(DefIx::new(1)));
     // The verdict on this adversarial shape may be conservative; the property
     // under test is that the decision stops rather than the answer.
-    let steps = narrow.subtype_steps(&wide);
+    let steps = steps_under(&narrow, &wide, &defs);
     assert!(
         steps <= DECISION_BUDGET,
         "is_subtype_of on a depth-18 distributed tower spent {steps} steps, \

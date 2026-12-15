@@ -104,7 +104,7 @@ impl Schema {
             std::mem::forget(cx);
         }
         let answer = if first == Verdict::Unknown && asks_again(met, &budget) {
-            asked_again(|budget| self.emptiness_on(&mut Cx::new(oracle, defs, budget)))
+            asked_again(|budget| self.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)))
         } else {
             first
         };
@@ -559,6 +559,12 @@ impl Schema {
         DECISION_BUDGET - budget.left()
     }
 
+    /// The rules' emptiness verdict on a budget of `steps`.
+    #[cfg(test)]
+    pub(crate) fn verdict_within(&self, steps: u32) -> Verdict {
+        self.verdict_rec(&mut Cx::new(&NoLeafRelations, &[], &Budget::new(steps)))
+    }
+
     /// The emptiness verdict where the rules can look a constant or a class up.
     #[cfg(test)]
     pub(crate) fn verdict_under(&self, oracle: &dyn LeafRelations) -> Verdict {
@@ -628,7 +634,7 @@ impl Schema {
     /// on exhaustion it returns the conservative "not proven empty" with an unknown
     /// region.
     pub(super) fn empty_and_region(&self, cx: &mut Cx<'_>) -> (Verdict, Regions) {
-        if cx.holds_goals && self.is_looked_up(cx) {
+        if cx.holds_goals() && self.is_looked_up(cx) {
             return self.emptiness_held(cx);
         }
         // One level of the recursion, and a level past the depth bound is a
@@ -1074,8 +1080,7 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
             })
             .or_else(|| match narrowed_by_its_members(members, cx) {
                 Some(narrowed) => narrowed.or_else(|| {
-                    let budget = cx.budget;
-                    budget.within(respelling(), || meet_through_a_reference(members, cx))
+                    cx.within(respelling(), |cx| meet_through_a_reference(members, cx))
                 }),
                 None => meet_through_a_reference(members, cx),
             })

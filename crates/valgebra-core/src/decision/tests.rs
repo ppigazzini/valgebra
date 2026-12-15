@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::held::{GOALS, Keyed};
+use super::held::{GOALS, HELD_AFTER, Keyed};
 use super::records::{keyed_map_meet_verdict, maps_meeting_in_nothing_beside_a_member};
 use super::*;
 use crate::descr::classes::{Class, Reach};
@@ -11800,38 +11800,34 @@ fn every_root_asks_a_question_declined_at_a_bound_again() {
 // THEORY: the-decision-is-fuel, a-memo-is-charged-as-read
 /// A respelled pair spends no more than [`RESPELLING`] steps.
 ///
-/// Towers of `(T, list[T])` reach each level twice, so their inclusion costs
-/// twice the steps a level: the one asked as the complement of its supertype
-/// against the complement of its subject is decided by the respelling where
-/// the plain inclusion fits in the allowance, at nine levels, and declined
-/// where it does not, at ten, although the plain question decides both.
+/// Towers over themselves reach each level twice under the goal assumed between the two,
+/// so no goal is held and their inclusion costs twice the steps a level: the one asked as
+/// the complement of its supertype against the complement of its subject is decided by the
+/// respelling at two levels and declined at three, where the larger allowance of a second
+/// asking decides it, although the plain question decides both.
 #[test]
 fn a_respelled_pair_stops_at_its_allowance() {
-    let list_of = |element: Schema| Schema::list(SeqShape::homogeneous(element));
-    let level = |inner: Schema| Schema::tuple(SeqShape::fixed([inner.clone(), list_of(inner)]));
     let not = |schema: &Schema| Schema::Complement(Arc::new(schema.clone()));
-    let (mut sub, mut sup) = (Schema::Int, Schema::union([Schema::Int, Schema::Str]));
-    for depth in 1..=10 {
-        sub = level(sub);
-        sup = level(sup);
-        if depth < 9 {
-            continue;
-        }
+    let tower = |depth: usize, leaf: Schema| {
+        (0..depth).fold(Schema::set(leaf), |node, _| {
+            let or = |atom| Schema::Union(vec![node.clone(), Schema::set(atom)].into());
+            Schema::Intersection(vec![or(Schema::Str), or(Schema::Bytes)].into())
+        })
+    };
+    let (sub, sup) = (Schema::Ref(DefIx::new(0)), Schema::Ref(DefIx::new(1)));
+    for (depth, fits) in [(2, true), (3, false)] {
+        let wider = Schema::union([sup.clone(), Schema::Float]);
+        let defs = [tower(depth, sub.clone()), tower(depth, wider)];
         let budget = Budget::new(DECISION_BUDGET);
         assert_eq!(
-            sub.subtype_relation(&sup, &NoLeafRelations, &[], &budget),
+            sub.subtype_relation(&sup, &NoLeafRelations, &defs, &budget),
             Relation::Holds
         );
-        let spent = DECISION_BUDGET - budget.left();
-        assert_eq!(
-            spent <= RESPELLING,
-            depth == 9,
-            "depth {depth} spends {spent}"
-        );
-        let query = Budget::new(DECISION_BUDGET);
-        let respelled =
-            not(&sup).decided_as_respelled(&not(&sub), &Cx::new(&NoLeafRelations, &[], &query));
-        assert_eq!(respelled.holds(), depth == 9, "depth {depth}");
+        let respelled = |budget: &Budget| {
+            not(&sup).decided_as_respelled(&not(&sub), &Cx::new(&NoLeafRelations, &defs, budget))
+        };
+        assert_eq!(respelled(&budget).holds(), fits, "depth {depth}");
+        assert_eq!(asked_again(respelled), Relation::Holds, "depth {depth}");
     }
 }
 
@@ -13825,6 +13821,47 @@ fn a_meet_read_back_spends_what_a_reading_of_it_spends_now() {
         Some((verdict, spent)),
         "held again for what it spent"
     );
+}
+
+/// A reading run on a part of the steps left holds its goals where it would outside it: the
+/// steps a cap withholds are not steps the question spent. `~frozenset[float]` beside
+/// `frozenset[float] | Any` is distributed under such a cap a few steps into a question. With
+/// its goals held there, the meet is charged twelve steps where a reading of it spends seven.
+// THEORY: a-memo-is-revertible-or-absent, a-memo-is-charged-as-read
+#[test]
+fn a_cap_is_not_steps_spent() {
+    use super::emptiness::VERDICTS;
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+    for past in [false, true] {
+        while past && !cx.holds_goals() {
+            assert!(spend(&budget));
+        }
+        for cap in [1, HELD_AFTER, DECISION_BUDGET] {
+            assert_eq!(cx.within(cap, |cx| cx.holds_goals()), past, "{cap}");
+        }
+        assert_eq!(cx.holds_goals(), past, "and after it");
+    }
+    let mut further = Cx::asked_further(&NoLeafRelations, &[], &budget);
+    assert!(further.within(1, |cx| cx.holds_goals()));
+
+    let floats = Schema::frozen_set(Schema::Float);
+    let (apart, either) = (
+        floats.clone().complement(),
+        Schema::Union(vec![floats, Schema::ANY].into()),
+    );
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+    let mut spent = || {
+        let left = budget.left();
+        assert_eq!(apart.verdict_beside(&either, &mut cx), Verdict::Unknown);
+        left - budget.left()
+    };
+    let (_first, read_back) = (spent(), spent());
+    VERDICTS.with_borrow_mut(|held| {
+        held.retain(|(_, meet), _| !matches!(meet.0, Schema::Intersection(_)));
+    });
+    assert_eq!(spent(), read_back);
 }
 
 /// A reading stopped at a bound is counted wherever it stops: a step refused,
@@ -18547,18 +18584,19 @@ fn a_declined_pair_is_split_on_a_set_its_supertype_negates() {
     let one = Schema::Literal(ConstIx::new(3));
     let word = Schema::Literal(ConstIx::new(1));
     let either = Schema::union([one.clone(), word.clone()]);
-    let budget = Budget::new(DECISION_BUDGET);
-    let mut cx = Cx::new(&Words, &defs, &budget);
-    let split =
-        |sub: &Schema, sup: &Schema, cx: &mut Cx<'_>| sub.split_on_a_set_it_negates(sup, cx);
+    // Each pair asked as a query of its own, which holds no goal of the one before.
+    let split = |sub: &Schema, sup: &Schema| {
+        let budget = Budget::new(DECISION_BUDGET);
+        sub.split_on_a_set_it_negates(sup, &mut Cx::new(&Words, &defs, &budget))
+    };
     let middle = |set: &Schema| {
         Schema::union([
             set.clone(),
             Schema::meet([json.clone(), set.clone().complement()]),
         ])
     };
-    assert_eq!(split(&json, &middle(&one), &mut cx), Relation::Holds);
-    assert_eq!(split(&json, &middle(&either), &mut cx), Relation::Holds);
+    assert_eq!(split(&json, &middle(&one)), Relation::Holds);
+    assert_eq!(split(&json, &middle(&either)), Relation::Holds);
     assert_eq!(
         json.subtype_relation_under(&middle(&either), &Words, &defs),
         Relation::Holds
@@ -18568,21 +18606,22 @@ fn a_declined_pair_is_split_on_a_set_its_supertype_negates() {
         one.clone(),
         Schema::meet([Schema::Str, one.clone().complement()]),
     ]);
-    assert_eq!(split(&json, &narrower, &mut cx), Relation::Fails);
+    assert_eq!(split(&json, &narrower), Relation::Fails);
     // A subject already met with the set is not split on it again.
     let held = Schema::meet([json.clone(), one.clone()]);
-    assert_eq!(split(&held, &middle(&one), &mut cx), Relation::Unknown);
+    assert_eq!(split(&held, &middle(&one)), Relation::Unknown);
     let negated = Schema::meet([json.clone(), one.clone().complement()]);
-    assert_eq!(split(&negated, &middle(&one), &mut cx), Relation::Unknown);
+    assert_eq!(split(&negated, &middle(&one)), Relation::Unknown);
     // A meet holding another set is split as any subject is.
     let but_a_word = Schema::meet([json.clone(), word.clone().complement()]);
-    assert_eq!(split(&but_a_word, &middle(&one), &mut cx), Relation::Holds);
+    assert_eq!(split(&but_a_word, &middle(&one)), Relation::Holds);
     // A set a predicate answers obeys no excluded middle.
     let answered = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
-    assert_eq!(split(&json, &middle(&answered), &mut cx), Relation::Unknown);
+    assert_eq!(split(&json, &middle(&answered)), Relation::Unknown);
     // The sets a pair is split on stop at `SPLITS`: members ahead of the excluded
     // middle negate kinds whose splits decide nothing alone, since the half
-    // outside each still needs the split on `1`.
+    // outside each still needs the split on `list[int]`.
+    let ints = Schema::list(SeqShape::homogeneous(Schema::Int));
     let kinds = [Schema::NoneType, Schema::Bool, Schema::Float, Schema::Str];
     assert!(kinds.len() >= super::SPLITS);
     let past = |ahead: usize| {
@@ -18591,17 +18630,11 @@ fn a_declined_pair_is_split_on_a_set_its_supertype_negates() {
             .take(ahead)
             .map(|kind| Schema::meet([Schema::Bytes, kind.clone().complement()]))
             .collect();
-        members.push(middle(&one));
+        members.push(middle(&ints));
         Schema::union(members)
     };
-    assert_eq!(
-        split(&json, &past(super::SPLITS - 1), &mut cx),
-        Relation::Holds
-    );
-    assert_eq!(
-        split(&json, &past(super::SPLITS), &mut cx),
-        Relation::Unknown
-    );
+    assert_eq!(split(&json, &past(super::SPLITS - 1)), Relation::Holds);
+    assert_eq!(split(&json, &past(super::SPLITS)), Relation::Unknown);
     // A half the rules and the set representation decline is asked of its
     // parts, once every set's halves were asked of the two: `J ⊆ {ref: a} ∪
     // (J ∧ ¬{ref: b})` is refuted on `{ref: b}`, the half inside `{ref: b}`
@@ -18611,7 +18644,7 @@ fn a_declined_pair_is_split_on_a_set_its_supertype_negates() {
         record(Schema::Literal(ConstIx::new(0))),
         Schema::meet([json.clone(), record(word).complement()]),
     ]);
-    assert_eq!(split(&json, &renamed, &mut cx), Relation::Fails);
+    assert_eq!(split(&json, &renamed), Relation::Fails);
     assert_eq!(
         json.subtype_relation_under(&renamed, &Words, &defs),
         Relation::Fails
@@ -19997,9 +20030,10 @@ mod the_last_asking {
     // THEORY: a-memo-is-revertible-or-absent, a-memo-is-charged-as-read
     /// A goal a further asking answered is read back for the step of asking it, under an
     /// assumption it did not rest on too, and one that declined with no bound met beside
-    /// it. Any other asking holds none, and the memo is emptied at its bound.
+    /// it. A first asking holds none before its [`HELD_AFTER`] steps and every one after
+    /// them, as a part of its query does, and the memo is emptied at its bound.
     #[test]
-    fn a_goal_is_held_for_its_further_asking() {
+    fn a_goal_is_held_for_its_asking() {
         let (value, defs) = json();
         let subject = Schema::meet([open(vec![field("a", Schema::Int, true)]), value]);
         let below = open(Vec::new());
@@ -20037,6 +20071,14 @@ mod the_last_asking {
         cx.reads_leaves = true;
         assert_eq!(twice(&mut cx, &below), (Relation::Holds, false, false));
         assert!(GOALS.with_borrow(std::collections::HashMap::is_empty));
+        let allowance = Budget::new(DECISION_BUDGET);
+        assert!(!cx.within_this_query(&allowance).holds_goals());
+        while DECISION_BUDGET - budget.left() < HELD_AFTER {
+            assert!(!cx.holds_goals() && spend(&budget));
+        }
+        assert!(!cx.holds_goals() && spend(&budget) && cx.holds_goals());
+        assert!(cx.within_this_query(&allowance).holds_goals());
+        assert_eq!(twice(&mut cx, &below), (Relation::Holds, true, true));
 
         asked_distributed(|budget| {
             let mut cx = Cx::asked_further(&NoLeafRelations, &[], budget);
@@ -20045,7 +20087,8 @@ mod the_last_asking {
                     held.clear();
                     for query in 0..size {
                         let int = || Keyed(Schema::Int);
-                        held.insert((u64::MAX - query as u64, int(), int()), Relation::Holds);
+                        let key = (u64::MAX - query as u64, int(), int());
+                        held.insert(key, (Relation::Holds, false));
                     }
                 });
                 below.is_subtype_rec(&below, &mut cx);

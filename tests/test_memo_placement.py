@@ -14,10 +14,10 @@ hypothesis -- and a memo that is neither turns an assumption the procedure
 abandoned into a cached falsehood, which is a wrong `True` from a relation whose
 whole contract is that a `True` is a proof.
 
-The tables of a question's further askings (`decision/held.rs`, `Leaves` in
-`decision.rs`) are the second kind. The decision not to hold a goal in the askings
-before them rests on a measured count (`decision/goal_tests.rs`), and a later
-reader who moves that count adds a table without meeting the condition.
+The tables of a question's goals (`decision/held.rs`, `Leaves` in `decision.rs`) are
+the second kind. The decision to hold no goal in a question's first steps rests on a
+measured count (`decision/goal_tests.rs`), and a later reader who moves that count
+adds a table without meeting the condition.
 
 This holds the hazard in the tree rather than in memory. A map keyed by a pair
 of schemas inside the coinductive procedure fails here until the sentence that

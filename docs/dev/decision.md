@@ -1783,10 +1783,11 @@ work exponential in its depth unless a goal already decided can be recognized
 when it comes back — and recognizing one cheaply needs *identity*, not structure.
 The IR gives that: two subtrees built alike are one allocation
 ([the schema IR page](schema-ir.md)), so a goal is named by a pair of pointers
-and a memo over goals has the cheap key it wants. What a memo lacks is its
-soundness argument, and that is not about keys: an answer reached under
+and a memo over goals has the cheap key it wants. What such a memo
+owes is its soundness argument, and that is not about keys: an answer reached under
 the coinductive hypothesis the trail carries is not an answer without it, so
-what may be remembered is a goal decided with an empty trail and nothing else.
+what may be remembered is a goal that rested on no hypothesis open around it, which is
+what a query holds (below).
 The procedure bounds its own work with a counter, threaded through a whole
 top-level query so no rule spends a second one. The two directions of an
 equivalence share one in its first asking, and where that asking declines each
@@ -1816,19 +1817,24 @@ under the same sets shares the number, and the memo is emptied at
 `READINGS_HELD` answers. `a_query_keeps_its_readings_to_itself` and
 `the_readings_held_are_bounded` in `decision/tests.rs` hold the two claims.
 
-**A further asking answers a goal once** (`decision/held.rs`). A distributed meet asks the
-goals beneath it again at every clause and every level, so in the two further askings the
-answers of the goals are held beside the query (`GOALS`), the emptiness and the regions of the
-schemas beside them (`EMPTINESS`), each read back for the one step of asking. What is held is a
+**A question answers a goal once** (`decision/held.rs`). A union distributed asks the goals
+beneath it again at every branch and every level, so the answers of the goals are held beside
+the query (`GOALS`), the emptiness and the regions of the schemas beside them (`EMPTINESS`), each
+read back for the one step of asking. A small question repeats next to no goal and pays a key for
+each it holds, so a first asking holds them past its first `HELD_AFTER` steps, and a second or
+further one from its first step. What is held is a
 goal's definitive state [LN26, §5.1]. Each place that answers by a hypothesis -- a goal on the
 trail, a definition being resolved, a meet being unfolded -- says which one, and an answer is held
 where its reading read none that was open before it began. An answer that decided nothing is held
 too, where no bound stopped it: it claims nothing, so it makes no answer false, and asked under
-other hypotheses the goal might decide, which the question forgoes. The askings before these
-repeat next to no goal and hold none. Over 16,542 relations between real JSON Schemas and edits of
-them the memo takes none of the answers given without it and gives two more, in 5.0 seconds where
-they took 7.0.
-`a_goal_is_held_for_its_further_asking`,
+other hypotheses the goal might decide, which the question forgoes. A goal whose leaves the sets
+are asked of decides where the same goal without them declines, and a query asks it both ways, so a
+decline is held with which way it was asked, and one made without the leaves is asked again with
+them: read back there, it took four of the answers below. Over 16,542 relations between real JSON
+Schemas and edits of them the memo takes none of the answers given where the further askings alone
+held their goals and gives 26 more, in 3.6 seconds where they took 4.6.
+`a_goal_is_held_for_its_asking`,
+`a_decline_is_read_back_by_an_asking_that_reads_no_more`,
 `a_goal_answered_by_hypothesis_is_held_for_the_goal_that_opened_it`,
 `an_emptiness_read_under_its_own_definition_is_held_for_the_definition_alone`,
 `a_goal_a_bound_stopped_is_held_nowhere` and `a_goal_read_back_is_a_goal_asked` hold the claims.
@@ -2322,7 +2328,7 @@ of `int | str` against their sixty-four corners decide and seven against
 their hundred and twenty-eight reach the ceiling, which
 `a_record_split_stops_where_the_decision_budget_does` holds.
 
-**A popped trail pays for every path, and one family doubles them.** The trail
+**A popped trail pays for every path, and what is held pays for one.** The trail
 keeps no pair once its decision returns, so a goal reached by two paths is
 derived twice. A family whose every level reaches the one below twice turns
 that exponential for an algorithm that keeps nothing across its calls -- the
@@ -2330,11 +2336,13 @@ analysis is Gapeyev, Levin & Pierce's (JFP 2002), which the shelf does not hold,
 so it is described here rather than cited -- and a second constructor spells it
 here: `T(n+1)` is a pair of `T(n)` and
 `list[T(n)]`, so each level reaches the one below twice. It asks two goals per
-level and spends twice the steps of the level below, and eighteen levels
-exhaust the budget and are declined:
-`a_goal_reached_by_two_paths_is_derived_twice_until_the_budget_declines`.
-Threading the proved pairs through, as their algorithm does, would make it
-linear, and that is a memo under coinduction, held to the condition this
+level, spends twice the steps of the level below up to `HELD_AFTER`, and a few steps a
+level past it, where its goals are held:
+`a_goal_reached_by_two_paths_is_derived_twice_until_it_is_held`. A goal that rests on one
+assumed around it is held nowhere, so a family over itself still doubles and is declined
+at the budget, as `subtyping_terminates_on_a_distributed_tower` holds eighteen levels of one.
+Threading the proved pairs through a failed branch, as their algorithm does, would keep those
+too, and that is a memo under coinduction, held to the condition this
 section opens with.
 
 Exhaustion returns the conservative answer. That is sound by the contract above,
