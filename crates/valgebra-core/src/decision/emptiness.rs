@@ -22,7 +22,9 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 
 use crate::descr::classes::Reach;
-use crate::descr::lower::{Constants, Operand, an_empty_reading_stands, floats_meet, read_widened};
+use crate::descr::lower::{
+    Constants, Operand, an_empty_reading_stands, floats_meet, read_widened, words_narrowed_to,
+};
 use crate::ir::{
     Attribute, ClassIx, ConstIx, Constraint, Constraints, Field, MapClause, REACHED, Schema,
 };
@@ -2465,7 +2467,7 @@ fn distinct_members(element: &Schema, wanted: usize, oracle: &dyn LeafRelations)
     if most < wanted {
         return Verdict::Empty;
     }
-    if least >= wanted || literals_apart(element, wanted, oracle) {
+    if least >= wanted || counted_apart(element, wanted, oracle) {
         return Verdict::Inhabited;
     }
     Verdict::Unknown
@@ -2474,7 +2476,18 @@ fn distinct_members(element: &Schema, wanted: usize, oracle: &dyn LeafRelations)
 /// Whether this schema holds `wanted` values a set keeps apart, proved: the
 /// members of a set that long, and so the set.
 pub(super) fn holds_apart(schema: &Schema, wanted: usize, oracle: &dyn LeafRelations) -> bool {
-    value_count_bounds(schema, oracle).0 >= wanted || literals_apart(schema, wanted, oracle)
+    value_count_bounds(schema, oracle).0 >= wanted || counted_apart(schema, wanted, oracle)
+}
+
+/// Whether `wanted` values apart are found past the bounds of a schema's kind: among a
+/// union's literals ([`literals_apart`]), or the words a pattern or a length leaves of
+/// the strings, no two of them equal.
+///
+/// The words are read in this direction alone. That a language holds few proves nothing
+/// of a mapping keyed by it, whose keys may be of a `str` subclass equal to no word.
+fn counted_apart(schema: &Schema, wanted: usize, oracle: &dyn LeafRelations) -> bool {
+    literals_apart(schema, wanted, oracle)
+        || words_narrowed_to(schema).is_some_and(|words| words.holds_words(wanted))
 }
 
 /// Whether a union holds `wanted` literals of one kind, each a value and no

@@ -1,6 +1,6 @@
 use super::{
     Alphabet, COMPILED, COMPILED_BYTES, Compiled, Dfa, Handles, MAX_STATES, Products, RegularSet,
-    WITNESS_BYTES,
+    WITNESS_BYTES, WORDS_COUNTED,
 };
 use crate::descr::lattice_tests::Algebra;
 use proptest::prelude::*;
@@ -1499,4 +1499,29 @@ proptest! {
             }
         }
     }
+}
+
+/// A count of a language's words is proved up to the words it holds: every number where
+/// they run without end, and of a finite one no more than the list is read to.
+#[test]
+fn a_language_holds_as_many_words_as_it_is_counted_to() {
+    let holds = |pattern: &str, count| {
+        RegularSet::pattern(pattern, Alphabet::Text)
+            .unwrap()
+            .holds_words(count)
+    };
+    let most = |pattern: &str| {
+        (0..=2 * WORDS_COUNTED)
+            .take_while(|&count| holds(pattern, count))
+            .count()
+            - 1
+    };
+    assert!(RegularSet::empty().holds_words(0));
+    assert!(!RegularSet::empty().holds_words(1));
+    assert_eq!(most(""), 1);
+    assert_eq!(most("a|bc|bcd"), 3);
+    assert_eq!(most("[0-7][0-7]"), WORDS_COUNTED);
+    assert_eq!(most("[0-9][0-9]"), WORDS_COUNTED);
+    assert!(holds("a*", usize::MAX) && holds("b(ab)+", usize::MAX));
+    assert!(!holds(".", usize::MAX));
 }

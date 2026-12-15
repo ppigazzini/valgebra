@@ -1585,6 +1585,10 @@ fn write_a_word(hir: &Hir, word: &mut Vec<u8>) -> Option<()> {
     (word.len() <= WITNESS_BYTES).then_some(())
 }
 
+/// The most words of a finite language a count lists ([`RegularSet::holds_words`]): the
+/// list costs a word a count, and a length a caller writes over a set or a dict is short.
+const WORDS_COUNTED: usize = 64;
+
 /// The longest word a table accepts ([`Dfa::lengths`]).
 enum Longest {
     /// The longest word has this length.
@@ -1893,6 +1897,20 @@ impl RegularSet {
     #[must_use]
     pub(crate) fn words(&self, limit: usize) -> Option<Vec<Vec<u8>>> {
         self.dfa.words(limit)
+    }
+
+    /// Whether this set of text is proved to hold `count` words: any number where their
+    /// lengths grow without end, and up to [`WORDS_COUNTED`] of a finite set's, which are
+    /// listed to be counted.
+    #[must_use]
+    pub(crate) fn holds_words(&self, count: usize) -> bool {
+        let Some(fewer) = count.checked_sub(1) else {
+            return true;
+        };
+        (fewer < WORDS_COUNTED && self.words(fewer).is_none())
+            || self
+                .lengths(Alphabet::Text)
+                .is_some_and(|lengths| lengths.most.is_none())
     }
 
     /// The lengths of this set's words, in characters over `Alphabet::Text`

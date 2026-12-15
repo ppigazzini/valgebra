@@ -1030,6 +1030,18 @@ pub fn reads_as_words(key: &Schema) -> bool {
     narrowed_cover(key).is_some()
 }
 
+/// The words of `schema` that are a `str`, where it narrows the strings and a regular
+/// language reads what it leaves, as a key's are read ([`narrowed_cover`]). Every one is
+/// a value of it, whatever else it holds, so they are cut to text: a complement holds
+/// every other string of bytes ([`RegularSet::complement`]).
+pub(crate) fn words_narrowed_to(schema: &Schema) -> Option<RegularSet> {
+    if !narrows(schema) {
+        return None;
+    }
+    let (_, words) = narrowed_parts(schema)?;
+    words.intersect(&RegularSet::all(Alphabet::Text))
+}
+
 /// Whether a key holds a refinement under its connectives. A meet of whole kinds, as
 /// `int & ~bool`, stays out of a split: no language is asked for, and a clause over one
 /// is the rules' to read, as it is where a key holds any other part of a kind.

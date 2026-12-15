@@ -12547,6 +12547,50 @@ fn a_record_met_with_mappings_is_one_record() {
     assert_eq!(read(&[wide(), wide(), empty]), None);
 }
 
+// THEORY: a-set-is-a-powerset
+/// The words a pattern or a length leaves of the strings are counted apart, every one of
+/// them a value, and a language that ends is counted as far as its words are listed.
+#[test]
+fn the_words_a_schema_narrows_the_strings_to_are_counted_apart() {
+    let most = |schema: &Schema| {
+        (0..=80)
+            .take_while(|wanted| super::emptiness::holds_apart(schema, *wanted, &Pure))
+            .count()
+            - 1
+    };
+    let words =
+        |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.into())]);
+    let but = |schema: Schema| Schema::meet([Schema::Str, schema.complement()]);
+    assert_eq!(most(&words("a|b|")), 3);
+    assert_eq!(most(&words("a{0,63}")), 64);
+    assert_eq!(most(&words("a{0,70}")), 64);
+    for endless in [words("x.*"), words("(ab)+"), but(words("x.*"))] {
+        assert!(super::emptiness::holds_apart(&endless, usize::MAX, &Pure));
+    }
+    assert_eq!(
+        most(&length_bounded(Schema::Str, &[Constraint::MaxLen(0)])),
+        1
+    );
+    assert_eq!(
+        most(&length_bounded(Schema::Str, &[Constraint::MinLen(3)])),
+        80
+    );
+    // A union holds each member's, and a meet those of both.
+    assert_eq!(most(&Schema::union([words("a"), words("b|c")])), 3);
+    assert_eq!(most(&Schema::meet([words("a|b"), words("b|c")])), 1);
+    assert_eq!(most(&Schema::meet([words("a"), words("b")])), 0);
+    // What a complement holds of the strings is text: none where the inner schema holds
+    // every string, its other values left uncounted.
+    let sized = length_bounded(Schema::ANYTHING, &[Constraint::MinLen(0)]);
+    assert_eq!(most(&sized.complement()), 0);
+    // A union holding a member no language reads is not counted.
+    let mixed = Schema::union([
+        words("x.*"),
+        Schema::list(SeqShape::homogeneous(Schema::Int)),
+    ]);
+    assert_eq!(most(&mixed), 0);
+}
+
 /// The keys a mapping holds beside those it requires are counted once each: by its
 /// optional names that hold a value, and by one clause whose value does, whose keys are
 /// held apart from every name.
@@ -12601,13 +12645,13 @@ fn a_mapping_holds_the_keys_its_names_and_one_clause_count() {
     assert_eq!(most(&required(Schema::Int)), (5, 6));
     assert_eq!(holds(&required(Schema::Nothing), 1), Verdict::Empty);
     // A key type no count reads holds one key where it holds a value, and not two.
-    let word = length_bounded(Schema::Str, &[Constraint::MinLen(1)]);
-    let of_words = Schema::mapping(clause(word.clone(), Schema::Int));
-    assert_eq!(most(&of_words), (1, 12));
+    let uncounted = Schema::tuple(SeqShape::fixed(vec![Schema::Int]));
+    let of_uncounted = Schema::mapping(clause(uncounted.clone(), Schema::Int));
+    assert_eq!(most(&of_uncounted), (1, 12));
     assert_eq!(
         most(&of(
             vec![opt("a", Schema::Int)],
-            vec![clause(word, Schema::Int)]
+            vec![clause(uncounted, Schema::Int)]
         )),
         (1, 12)
     );
@@ -12680,20 +12724,20 @@ fn a_mapping_under_lengths_is_outside_another_where_an_entry_is() {
     assert!(!fits(&[min(usize::MAX)], &requires_a()));
     // `{}` alone, which no entry escapes from.
     assert!(!fits(&[max(0)], &str_to_int()));
-    // One entry needs no other, so its key type is not counted; two do, and a word
-    // type under a length is one no count reads.
-    let some_word = length_bounded(Schema::Str, &[min(1)]);
-    let of_words = |constraints: &[Constraint]| {
-        let words = map(some_word.clone(), mixed());
-        fits_the_lengths(&words, constraints, &str_to_int())
+    // One entry needs no other, so its key type is not counted; two do, and a tuple
+    // type is one no count reads.
+    let pair = Schema::tuple(SeqShape::fixed(vec![Schema::Int]));
+    let of_pairs = |constraints: &[Constraint]| {
+        let pairs = map(pair.clone(), mixed());
+        fits_the_lengths(&pairs, constraints, &str_to_int())
     };
-    assert!(of_words(&[min(1)]));
-    assert!(!of_words(&[min(2)]));
+    assert!(of_pairs(&[min(1)]));
+    assert!(!of_pairs(&[min(2)]));
     // So beside a key the mapping requires, and one entry past it.
     let record = Schema::keyed_map(
         vec![field("a", Schema::Int, true)],
         vec![MapClause {
-            key: some_word.clone(),
+            key: pair.clone(),
             value: mixed(),
         }],
     );

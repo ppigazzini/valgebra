@@ -1260,7 +1260,7 @@ These are the readings that refute, each with the value it stands on:
   leaves no key past those the refinement is the closed record of them, which
   answers for it. One other needs no count, being the escaping entry or one the
   refinement's own value holds; past it an element or a key no count reads, a
-  pattern or a class, declines.
+  class or a tuple, declines.
 - `refuted_by_a_multiple` — the subject is a refinement of `int` by one
   integer step and integer bounds, which holds exactly the multiples of the step
   between the bounds (`Multiples`), and one of them is no multiple of an integer
@@ -1507,7 +1507,8 @@ Regex("a")], int], MinLen(2)]` holds `{Apart("a"): 1, Apart("a"): 2}` for a `str
 is identity, and declines. Under the assumption on a `str` key
 ([the soundness page](../explanation/soundness.md)) it is empty, and a proof would stand against a value the
 walk accepts, for a schema no one writes on purpose. The assumption pays for proofs between a
-record and a mapping, and this is neither.
+record and a mapping, and this is neither. The words of a language are counted to refute
+alone, which rests on no assumption: two plain strings are two keys.
 
 **A plain value of a kind is outside a table of another exact type.** A literal pins
 `type(x)`, so `list[str]` is outside `Literal[Color.RED]` on `[]`, and `bool` outside
@@ -2605,7 +2606,9 @@ literals within one kind, since `1 == True` across two, in one question to the
 oracle, `literals_counted_apart`, which hashes the constants whose equality it
 trusts, and a pair at a time only where it declines: asked pairwise, a set
 over sixteen thousand literals put a hundred million questions to the
-interpreter), and
+interpreter, and the words a pattern or a length leaves of the strings off their
+language, every number of them where it has no longest word and up to
+`WORDS_COUNTED` where it has, a list of them being what the count costs), and
 `required_fields_refused` the value of a record's required fields alone. A
 value named by its length is given one at most `REACHED` (`ir.rs`), and so is
 an emptiness `refinement_verdict` reads inhabited: `LONGEST` is where no value
@@ -2635,7 +2638,8 @@ leaves, so `Annotated[set[Literal[1, 2]], Len(1, 1)]` is not read as `{1}` or `{
 against a union of sets.
 `a_set_is_as_long_as_the_values_its_element_holds_apart`,
 `literals_count_apart_within_one_kind`, `a_record_is_as_long_as_its_fields`,
-`a_mapping_holds_the_keys_its_names_and_one_clause_count` and
+`a_mapping_holds_the_keys_its_names_and_one_clause_count`,
+`the_words_a_schema_narrows_the_strings_to_are_counted_apart` and
 `the_empty_set_and_the_empty_dict_are_read_off_the_shapes` in `decision/tests.rs`
 hold them.
 

@@ -2101,6 +2101,20 @@ _LEDGERED: list[object] = [
         {"a": int, "b?": int, "c?": int},
         id="refine:{a?,b?,c?}-MinLen(2)!<={a,b?,c?}",
     ),
+    # The strings a pattern or a length leaves are values apart, so a set or a mapping
+    # of them holds one of a least length.
+    pytest.param(
+        "refutes",
+        Annotated[set[Annotated[str, at.MinLen(1)]], at.MinLen(2)],
+        set[Annotated[str, Regex("a.*")]],
+        id="refine:set[str-MinLen(1)]-MinLen(2)!<=set[a.*]",
+    ),
+    pytest.param(
+        "refutes",
+        Annotated[dict[Annotated[str, Regex("a|b")], int | str], at.MinLen(2)],
+        dict[Annotated[str, Regex("a|b")], int],
+        id="refine:dict[a|b,int|str]-MinLen(2)!<=dict[a|b,int]",
+    ),
 ]
 
 

@@ -14,8 +14,7 @@ All notable changes to valgebra are recorded here. The format follows
   the unbounded schema. It answers `"not_subset"` now, on the one entry that escapes beside as many
   others as the bound asks for, and so do a `set`, a `frozenset` and a dict schema requiring a key
   the subject does not. Past a length of one the element or the key type is one whose values are
-  counted, `str`, `int` or a union of literals among them, and one narrowed by a pattern stays
-  `"undecided"`.
+  counted, `str`, `int` or a union of literals among them.
 - **A meet of sets or of dicts under a length is read as one.** `intersection(dict[str, int],
   Annotated[dict, MinLen(1)])` is the set `Annotated[dict[str, int], MinLen(1)]` is, and the first
   was `"undecided"` below the second, where a meet of `list` schemas under a length was already
@@ -27,6 +26,11 @@ All notable changes to valgebra are recorded here. The format follows
   and `intersection({"a": object, str: object}, Annotated[dict[str, int], MinLen(2)])` is the set
   `{"a": int, str: int}` under that length is. Its keys are counted as the required ones, the
   optional ones that hold a value and those a `dict[K, V]` part holds apart.
+- **The strings a pattern or a length leaves are counted.** With `Word` for `Annotated[str,
+  MinLen(1)]`, `Annotated[set[Word], MinLen(2)]` was `"undecided"` against `nothing` and against
+  `set[Annotated[str, Regex("a.*")]]`, though two words are in it, and answers `"not_subset"`. So do
+  a `frozenset` and a `dict` keyed by such a type under a least length, and one with no length below
+  a greatest one. Past 64 strings, one whose strings end declines.
 
 ### Fixed
 
@@ -48,6 +52,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: a set or a dict outside another is outside it under its lengths
 - feat: a meet of sets or of mappings under a length is read as one
 - feat: a record under a length is read as a mapping is
+- feat: the words a pattern or a length leaves are counted apart
 -->
 
 ## [0.0.40] - 2026-12-13

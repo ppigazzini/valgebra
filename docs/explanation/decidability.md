@@ -572,7 +572,10 @@ answers `"undecided"`.
   it has a value, and `set[Literal[1, 2]]` is `not_subset` of
   `Annotated[set[int], MaxLen(1)]`, on `{1, 2}`, and `subset` of
   `Annotated[set[Literal[1, 2]], MaxLen(2)]`. Literals are counted apart within
-  one kind, since `1 == True` across two, and an element the rules cannot count
+  one kind, since `1 == True` across two, and so are the strings a pattern or a
+  length leaves, to 64 of a finite language's: `Annotated[set[Annotated[str,
+  Regex("x.*")]], MinLen(2)]` has a value. That such a type holds too few strings
+  proves nothing, a `str` subclass holding more, and an element the rules cannot count
   declines, but for one member, where its own value is the set's, a value that
   hashes or has a subclass that does: `Annotated[set[tuple[int]], MinLen(1)]` is
   `not_subset` of `nothing`, on `{(0,)}`, and a set of a class declines, `slice`
@@ -606,8 +609,8 @@ answers `"undecided"`.
   MinLen(2)]` is `not_subset` of `dict[str, int]`, and `Annotated[set[Literal["a",
   "b", "c"]], MinLen(2)]` of `set[Literal["a", "b"]]`. A dict schema's required
   keys stand beside the one that escapes, and are counted first. Past a length of
-  one the element or the key is one whose values are counted, so one narrowed by a
-  pattern or a class declines. A set or a dict
+  one the element or the key is one whose values are counted, so a class or a
+  tuple type declines. A set or a dict
   bounded to length zero holds the empty ones alone, and is below every set or
   dict shape of its kind holding each of them, a refinement under bounds that
   admit zero among them; below a complement it declines. A meet whose members
