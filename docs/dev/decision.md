@@ -2332,7 +2332,7 @@ spend, over drawn schemas.
 
 **A meet of sequences is asked as the one sequence of its items' meet, at every
 goal.** The meet arm asks it last, after the narrowed meet and under an allowance
-of its own as that meet is (`a_meet_respelled_below`, `one_sequence_below`): asked
+of its own as that meet is (`a_meet_respelled_below`, `one_container_below`): asked
 with the query's steps, it starved the readings after the arm of 49 refutations over
 60,000 drawn Boolean combinations of lists. The reading is the one sequence under
 every bound of the meet (`a_meet_of_sequences_as_one`), the canonical array of
@@ -2349,11 +2349,27 @@ below `{"a?": Annotated[list[str], MaxLen(5)]}` by its field's one sequence, whi
 lowering never reaches: the meet with the mapping is a level, and `J` unfolded once
 nests its `list[J]` past the depth. The one sequence is the meet's set, so a
 refutation it reaches stands on its value, and the witness guard reads a meet whose
-own reading is neither empty nor inhabited through it (`verdict_as_one_sequence`):
+own reading is neither empty nor inhabited through it (`verdict_as_one_container`):
 the words' meet above is neither as written, and its one sequence holds `[""]`. The
 respelling decides both ways, and `a_meet_of_sequences_is_the_one_sequence_it_is_read_as`
 holds the two to it over drawn meets, at the root and as a list's item. A meet with
 fewer than two sequences is counted and left before anything is built.
+
+**A meet of sets, or of mappings of one clause, is asked as the one of its parts'
+meets**, at the same place and under the same allowance (`a_meet_of_containers_as_one`,
+`a_meet_as_one_container`). It is the powerset of the elements' meet [FCB08, Lem. 6.30]
+or the mapping of the keys' and the values' meets [Cas23, (12)], under every bound of the
+meet, a length written over every value among them. The set representation decides such a
+meet with no bound and counts no length of either, so a bound beside one left the pair to
+the rules, which read a refinement in one spelling alone. `dict[str, int] &
+Annotated[dict[str, Any], MinLen(1)]`, what a translation from JSON Schema writes for
+`minProperties`, is `Annotated[dict[str, int], MinLen(1)]`. A union of sets or of mappings
+beside the others is not distributed, as one of sequences is, and a mapping with a field or
+with two clauses is not read; a length that counts a record's names is read by
+`the_record_a_length_leaves`. `a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as`
+proves both inclusions over drawn meets, and
+`a_meet_of_containers_under_lengths_answers_as_its_values_do` holds every answer to the
+values of small ones.
 
 **The universe bound reads a union one De Morgan step in, where the region
 walk passes over the member that covers the rest.** The complete walk carries

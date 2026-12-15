@@ -280,8 +280,11 @@ answers `"undecided"`.
   every member. A bound written over every value and met with a base is that
   bound over the base: `intersection(str, Annotated[object, MinLen(2)])` is the
   set `Annotated[str, MinLen(2)]` is, and `intersection(int, Annotated[object,
-  Gt(0)])` the set `Annotated[int, Gt(0)]` is. Met with a set or a dict, whose
-  lengths the set representation does not count, it declines. A `bool` base
+  Gt(0)])` the set `Annotated[int, Gt(0)]` is. The set representation does not
+  count the lengths of a set or a dict, so a meet of sets, or of `dict[K, V]`
+  shapes, is read as the one of their parts' meets under every length among
+  them: `intersection(dict[str, int], Annotated[dict, MinLen(1)])` is the set
+  `Annotated[dict[str, int], MinLen(1)]` is. A `bool` base
   counts too, because it subclasses `int`; a `float`
   base holds `0.5` between the same bounds, so they are not empty. A `float`,
   `Fraction` or `Decimal` operand over the integers is read at its floor or its

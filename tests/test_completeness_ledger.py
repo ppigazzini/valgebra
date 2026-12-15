@@ -2059,15 +2059,25 @@ _LEDGERED: list[object] = [
         {"a": int, str: int},
         id="refine:dict[str,int]-MinLen(2)!<={a:int,str:int}",
     ),
-    # A length bound over every value met with a mapping: the set
-    # representation counts no mapping's entries, so the bound has no part to
-    # be read within, and the rules read a meet over two bases member by member.
+    # A meet of mappings or of sets under a length, one written over every value or
+    # over every container of the kind, is the one of their parts' meets under it.
     pytest.param(
         "subtype",
         intersection(dict[str, int], Annotated[object, at.MinLen(2)]),
         Annotated[dict[str, int], at.MinLen(2)],
         id="refine:dict&object-MinLen(2)<=dict-MinLen(2)",
-        marks=_missed("a mapping's length is no part of the set representation"),
+    ),
+    pytest.param(
+        "equivalent",
+        intersection(dict[str, int], Annotated[dict[str, Any], at.MinLen(1)]),
+        Annotated[dict[str, int], at.MinLen(1)],
+        id="refine:dict[str,int]&dict-MinLen(1)==dict[str,int]-MinLen(1)",
+    ),
+    pytest.param(
+        "equivalent",
+        intersection(set[int], Annotated[set[Any], at.Len(1, 3)]),
+        Annotated[set[int], at.Len(1, 3)],
+        id="refine:set[int]&set-Len(1,3)==set[int]-Len(1,3)",
     ),
 ]
 

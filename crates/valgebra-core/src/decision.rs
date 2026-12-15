@@ -741,7 +741,7 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
 
 /// A meet respelled as the same set below `other`: narrowed by the complements
 /// beside its unions ([`narrowed_meet`]), then, a meet of sequences, read as the
-/// one sequence of its items' meet ([`one_sequence_below`]); `Unknown` where
+/// one sequence of its items' meet ([`one_container_below`]); `Unknown` where
 /// neither answers.
 ///
 /// Each is asked under an allowance of its own, [`RESPELLING`] steps of what the
@@ -782,7 +782,7 @@ fn a_meet_respelled_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) ->
             .map_or(Relation::Unknown, |narrowed| {
                 narrowed.is_subtype_rec(other, cx)
             })
-            .or_else(|| one_sequence_below(members, other, cx));
+            .or_else(|| one_container_below(members, other, cx));
     }
     let given = cx.budget.left().min(respelling());
     let key = (query, Arc::as_ptr(members).cast::<Schema>().addr(), given);
@@ -806,7 +806,7 @@ fn a_meet_respelled_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) ->
         .or_else(|| {
             let allowance = Budget::new(given);
             let _open = Narrowing::open(query);
-            one_sequence_below(members, other, &mut cx.within_this_query(&allowance))
+            one_container_below(members, other, &mut cx.within_this_query(&allowance))
         });
     ASKED_NARROWED.with_borrow_mut(|asked| {
         if asked.len() >= READINGS_HELD {
@@ -823,21 +823,23 @@ fn a_meet_respelled_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) ->
 /// A meet of sequences of one container below `other`, asked as the one sequence of
 /// its items' meet under every bound of the meet
 /// ([`readings::a_meet_of_sequences_as_one`]), the same set: an `allOf` of arrays is
-/// one array of the items' meet wherever it stands [HSHP20, §4.2]. A meet below a
+/// one array of the items' meet wherever it stands [HSHP20, §4.2]. A meet of sets, or
+/// of mappings of one clause, is asked as the one of its parts' meets alike
+/// ([`readings::a_meet_of_containers_as_one`]). A meet below a
 /// record's field, a list's items or a mapping's values is a goal of its own, so the
 /// reading is asked at every goal: `dict[str, J] & {"a?": list[J] & list[str] &
 /// Annotated[list[Any], MaxLen(5)]}`, for `J` the JSON value, is below `{"a?":
 /// Annotated[list[str], MaxLen(5)]}` by its field's one sequence, which no member of
 /// the field's meet is below alone.
 ///
-/// The one sequence is a goal of the closure the termination argument counts, each
+/// The one container is a goal of the closure the termination argument counts, each
 /// item a meet of the items the members hold at one position [LN26, §5.1]. Asked
 /// after every reading of the meet as written, and under the allowance a respelled
 /// meet is given ([`a_meet_respelled_below`]); a meet holding fewer than two
-/// sequences is counted and left at the first look.
+/// containers is counted and left at the first look.
 #[inline(never)]
-fn one_sequence_below(members: &[Schema], other: &Schema, cx: &mut Cx<'_>) -> Relation {
-    readings::a_meet_of_sequences_as_one(members, cx.defs)
+fn one_container_below(members: &[Schema], other: &Schema, cx: &mut Cx<'_>) -> Relation {
+    readings::a_meet_as_one_container(members, cx.defs)
         .map_or(Relation::Unknown, |one| one.is_subtype_rec(other, cx))
 }
 
@@ -2170,7 +2172,7 @@ impl Schema {
                 return answer;
             }
             let verdict = match self.verdict_rec(cx) {
-                Verdict::Unknown => self.verdict_as_one_sequence(cx),
+                Verdict::Unknown => self.verdict_as_one_container(cx),
                 verdict => verdict,
             };
             if verdict == Verdict::Unknown && cx.reads_leaves {
@@ -2184,7 +2186,9 @@ impl Schema {
     /// A meet of sequences read as the one sequence of its items' meet, where the meet's
     /// own reading leaves its emptiness open: the one sequence is the meet's set, an
     /// `allOf` of arrays being one array of the items' meet [HSHP20, §4.2]
-    /// ([`readings::a_meet_of_sequences_as_one`]). A refutation the one sequence reaches ([`one_sequence_below`])
+    /// ([`readings::a_meet_of_sequences_as_one`]), and a meet of sets or of mappings of
+    /// one clause is read alike ([`readings::a_meet_of_containers_as_one`]). A
+    /// refutation the one container reaches ([`one_container_below`])
     /// stands on a value of it: `list[J] & ([] | list[str]) & Annotated[list[Any],
     /// MinLen(1)]`, for `J` the JSON value, reads as neither empty nor inhabited as
     /// written, and its one sequence holds `[""]`.
@@ -2194,11 +2198,11 @@ impl Schema {
     /// trail of its own, so its verdict rests on no hypothesis of the query's. Read with
     /// the query's steps, it starved a refutation the readings after it reach.
     #[inline(never)]
-    fn verdict_as_one_sequence(&self, cx: &mut Cx<'_>) -> Verdict {
+    fn verdict_as_one_container(&self, cx: &mut Cx<'_>) -> Verdict {
         let Schema::Intersection(members) = self else {
             return Verdict::Unknown;
         };
-        let Some(one) = readings::a_meet_of_sequences_as_one(members, cx.defs) else {
+        let Some(one) = readings::a_meet_as_one_container(members, cx.defs) else {
             return Verdict::Unknown;
         };
         let query = cx.query();

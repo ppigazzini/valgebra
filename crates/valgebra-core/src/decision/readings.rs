@@ -15,7 +15,7 @@
 //! that cannot name a value declines, and the pair stays undecided.
 
 use crate::descr::regular::{Alphabet, RegularSet};
-use crate::ir::{ClassIx, CollKind, ConstIx, Constraint, REACHED, Schema, SeqKind};
+use crate::ir::{ClassIx, CollKind, ConstIx, Constraint, MapClause, REACHED, Schema, SeqKind};
 use crate::kind::{Kind, Region, Regions};
 use crate::verdict::{Relation, Verdict};
 
@@ -1174,6 +1174,101 @@ pub(crate) fn a_meet_of_sequences_as_one(members: &[Schema], defs: &[Schema]) ->
     Some(Schema::meet_within(rest, defs))
 }
 
+/// A meet holding two containers of one kind, read as the one container of their parts'
+/// meets: the one sequence of a meet of sequences, or the one set or mapping.
+pub(super) fn a_meet_as_one_container(members: &[Schema], defs: &[Schema]) -> Option<Schema> {
+    a_meet_of_sequences_as_one(members, defs).or_else(|| a_meet_of_containers_as_one(members, defs))
+}
+
+/// A meet of sets of one container, or of mappings of one clause, read as the one set or
+/// mapping of their parts' meets under every bound.
+///
+/// A meet of powersets is the powerset of the meet [FCB08, Lem. 6.30], two map atoms
+/// meet pointwise [Cas23, (12)], and a refinement is its base met with the bound
+/// [JV20, §3.2], so the one denotes what the meet does. A length written over every value
+/// is a length of the one. So `dict[str, int]` met with `Annotated[dict[str, Any],
+/// MinLen(1)]`, the meet a translation from JSON Schema writes for `minProperties`, is
+/// `Annotated[dict[str, int], MinLen(1)]`, the one spelling the rules read a refinement
+/// of a mapping in.
+///
+/// `None` where the meet holds no two such members, or two of two containers, whose
+/// meet the kinds read.
+pub(super) fn a_meet_of_containers_as_one(members: &[Schema], defs: &[Schema]) -> Option<Schema> {
+    if members.iter().filter(|m| a_container(m).is_some()).count() < 2 {
+        return None;
+    }
+    let mut sets: Vec<(CollKind, &Schema)> = Vec::new();
+    let mut maps: Vec<&MapClause> = Vec::new();
+    let (mut bounds, mut rest) = (Vec::new(), Vec::new());
+    for member in members {
+        let Some((part, held)) = a_container(member) else {
+            rest.push(member.clone());
+            continue;
+        };
+        match part {
+            Container::Members(kind, element) => sets.push((kind, element)),
+            Container::Entries(clause) => maps.push(clause),
+            Container::Every => {}
+        }
+        bounds.extend(held.iter().cloned());
+    }
+    let met = |parts: &mut dyn Iterator<Item = &Schema>| absorbed(&parts.collect::<Vec<_>>(), defs);
+    let one = match (&sets[..], &maps[..]) {
+        ([(kind, _), others @ ..], []) if others.iter().all(|(other, _)| other == kind) => {
+            let element = met(&mut sets.iter().map(|(_, element)| *element));
+            match kind {
+                CollKind::Set => Schema::set(element),
+                CollKind::FrozenSet => Schema::frozen_set(element),
+            }
+        }
+        ([], [_, ..]) => Schema::mapping(MapClause {
+            key: met(&mut maps.iter().map(|clause| &clause.key)),
+            value: met(&mut maps.iter().map(|clause| &clause.value)),
+        }),
+        _ => return None,
+    };
+    rest.push(if bounds.is_empty() {
+        one
+    } else {
+        Schema::refine(one, bounds)
+    });
+    Some(Schema::meet_within(rest, defs))
+}
+
+/// What a meet of sets or of mappings reads of one member.
+enum Container<'a> {
+    /// A set of a kind, by its element.
+    Members(CollKind, &'a Schema),
+    /// A mapping of one clause and no field.
+    Entries(&'a MapClause),
+    /// Every value of a length, which names no container of its own.
+    Every,
+}
+
+/// The set or the mapping of one clause `member` is, or is a refinement of, with its
+/// bounds, or the lengths it writes over every value.
+fn a_container(member: &Schema) -> Option<(Container<'_>, &[Constraint])> {
+    let (shape, bounds) = match member {
+        Schema::Refine { base, constraints } => (&**base, &constraints[..]),
+        shape => (shape, &[][..]),
+    };
+    let part = match shape {
+        Schema::Coll { container, element } => Container::Members(*container, element),
+        Schema::KeyedMap { fields, defaults } if fields.is_empty() => match &defaults[..] {
+            [clause] => Container::Entries(clause),
+            _ => return None,
+        },
+        Schema::Anything(_) if bounds.iter().all(a_length) => Container::Every,
+        _ => return None,
+    };
+    Some((part, bounds))
+}
+
+/// Whether a constraint bounds a length and nothing else.
+fn a_length(constraint: &Constraint) -> bool {
+    matches!(constraint, Constraint::MinLen(_) | Constraint::MaxLen(_))
+}
+
 /// The meet of `items`, less each that is a union holding another of them as a branch,
 /// `a ∩ (a ∪ b)` being `a` by absorption [FCB08, Def. 4.1], so `str` met with the JSON
 /// values is `str`. A reference is read through its definition, and the branches are
@@ -1875,11 +1970,8 @@ pub(super) fn an_escape_fits_the_lengths(
     other: &Schema,
     oracle: &dyn LeafRelations,
 ) -> bool {
-    let lengths = constraints
-        .iter()
-        .all(|c| matches!(c, Constraint::MinLen(_) | Constraint::MaxLen(_)));
     // The one container of length zero holds nothing that escapes.
-    if !lengths || longest(constraints.iter()) == Some(0) {
+    if !constraints.iter().all(a_length) || longest(constraints.iter()) == Some(0) {
         return false;
     }
     let (held, requires) = match (base, other) {

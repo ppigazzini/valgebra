@@ -304,7 +304,7 @@ and by the relation alike (`a_part_read_empty`).
 
 SOURCE: §13.1 "**The product decomposition.**"
 
-IMPLEMENTED-BY: decision/products.rs::fixed_components, decision/products.rs::product_subtype, decision/products.rs::seq_splits_across_union, decision/products.rs, decision/emptiness.rs::sequences_meeting_in_nothing, decision/readings.rs::a_meet_of_sequences_as_one, decision/readings.rs::absorbed, decision.rs::one_sequence_below, decision.rs::Schema::verdict_as_one_sequence, decision/emptiness.rs::Schema::a_value_the_leaves_read, decision/emptiness.rs::Schema::a_part_read_empty
+IMPLEMENTED-BY: decision/products.rs::fixed_components, decision/products.rs::product_subtype, decision/products.rs::seq_splits_across_union, decision/products.rs, decision/emptiness.rs::sequences_meeting_in_nothing, decision/readings.rs::a_meet_of_sequences_as_one, decision/readings.rs::absorbed, decision.rs::one_container_below, decision.rs::Schema::verdict_as_one_container, decision/emptiness.rs::Schema::a_value_the_leaves_read, decision/emptiness.rs::Schema::a_part_read_empty
 
 HELD-BY: a_fixed_sequence_splits_across_the_branches_that_share_its_shape, the_product_rule_is_lemma_6_5, test_a_product_splits_across_union_branches, the_product_rule_is_lemma_6_5_at_three_positions, the_product_rule_decides_every_covering_split, the_product_rule_decides_scalar_pairs_as_the_values_do, a_product_is_below_its_corners_and_refuted_by_a_missing_one, a_member_the_product_rule_sets_aside_withholds_its_refutation, a_meet_of_sequences_is_the_one_sequence_it_is_read_as, the_json_spelling_of_min_items_is_one_refined_list, a_list_of_at_least_one_word_is_refuted_below_a_list_of_records, one_sequence_beside_a_union_of_them_is_read_as_their_union, a_meet_of_sequences_below_a_meet_is_read_as_its_one_sequence, a_length_bound_tightened_below_a_meet_is_refuted, a_refutation_through_the_one_sequence_stands_on_its_value, a_meet_of_sequences_inside_a_one_sequence_question_is_read_as_one, a_product_beside_a_component_past_the_bounds_holds_a_value_by_its_components, a_product_beside_a_component_past_the_bounds_is_empty_by_its_components
 
@@ -943,7 +943,11 @@ elements is inside one of them, stated for the finite subsets a Python set is
 where `A <= B`. So a set outside another holds a member outside its element, as a
 dict outside a mapping holds an entry outside it or lacks a key it requires
 [Cas23, (21)], and a length that leaves room for that one refutes the refinement
-where the base is refuted (`an_escape_fits_the_lengths`).
+where the base is refuted (`an_escape_fits_the_lengths`). A meet of sets under
+lengths is asked as the one set of the elements' meet under them, and a meet of
+mappings of one clause as the one of their pointwise meet [Cas23, (12)], a
+refinement being its base met with its bounds [JV20, §3.2]
+(`a_meet_of_containers_as_one`).
 The set representation reads the lemma a line at a time: a line
 `P(T) ∧ ⋀ ¬P(Sⱼ)` is empty where some `Sⱼ` covers `T`. The converse is where
 Python departs: `==` joins values the element keeps apart, `1` and `True` among
@@ -952,9 +956,9 @@ inhabited only where one member escapes every `Sⱼ` or the letter keeps one
 member per `Sⱼ` apart (`Members::one_member_each` in `descr/sets.rs`).
 **[LOAD-BEARING: a-set-is-a-powerset]**
 
-IMPLEMENTED-BY: decision.rs::Schema::subtype_by_shape, decision/readings.rs::an_escape_fits_the_lengths, descr/sets.rs, descr/sets.rs::Line::emptiness, descr/sets.rs::Line::one_member_each, descr/sets.rs::Line::tidy, descr/sets.rs::<Line as Summand>::meet
+IMPLEMENTED-BY: decision.rs::Schema::subtype_by_shape, decision/readings.rs::an_escape_fits_the_lengths, decision/readings.rs::a_meet_of_containers_as_one, descr/sets.rs, descr/sets.rs::Line::emptiness, descr/sets.rs::Line::one_member_each, descr/sets.rs::Line::tidy, descr/sets.rs::<Line as Summand>::meet
 
-HELD-BY: the_structural_inclusion_rules_decide_without_the_descriptor, a_set_under_lengths_is_outside_another_where_a_set_of_them_is, a_mapping_under_lengths_is_outside_another_where_an_entry_is, a_meet_of_powersets_is_the_powerset_of_the_meet, a_line_is_empty_when_a_subtraction_covers_it, the_powerset_of_nothing_holds_the_empty_set, emptiness_agrees_with_the_sets, a_set_line_is_read_as_python_holds_its_members
+HELD-BY: the_structural_inclusion_rules_decide_without_the_descriptor, a_set_under_lengths_is_outside_another_where_a_set_of_them_is, a_mapping_under_lengths_is_outside_another_where_an_entry_is, a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as, a_meet_of_containers_under_lengths_answers_as_its_values_do, a_meet_of_powersets_is_the_powerset_of_the_meet, a_line_is_empty_when_a_subtraction_covers_it, the_powerset_of_nothing_holds_the_empty_set, emptiness_agrees_with_the_sets, a_set_line_is_read_as_python_holds_its_members
 
 **Two fixpoints, one procedure.** Emptiness reads a cycle back to a visiting
 reference, or to a meet held open on its path, as uninhabited, as a node met
@@ -1117,9 +1121,9 @@ recursive meet of maps is read under its cycle rather than unfolded again.
 
 SOURCE: §14.2 "Regularity bounds the number of distinct"
 
-IMPLEMENTED-BY: decision/emptiness.rs::meet_through_a_reference, valgebra-py/src/build.rs::refuse_a_growing_argument, decision.rs::Schema::split_on_a_set_it_negates, decision.rs::one_sequence_below
+IMPLEMENTED-BY: decision/emptiness.rs::meet_through_a_reference, valgebra-py/src/build.rs::refuse_a_growing_argument, decision.rs::Schema::split_on_a_set_it_negates, decision.rs::one_container_below
 
-HELD-BY: every_goal_a_query_asks_is_drawn_from_the_closure_of_its_subterms, a_supertype_union_is_respelled_through_its_nested_union_inside_the_closure, a_split_asks_its_halves_past_the_rules_inside_the_closure, a_half_asked_below_a_complement_asks_inside_the_closure, a_mapping_a_rule_rebuilds_is_asked_inside_the_closure, a_meet_of_sequences_is_asked_as_one_sequence_inside_the_closure, the_goals_a_query_asks_are_pairs_of_the_subterms, the_counter_sees_the_goals_a_query_asks, the_goals_a_drawn_query_asks_are_pairs_of_the_subterms, the_widened_unfolding_is_in_the_closure, a_recursive_meet_of_maps_is_decided_within_its_unfoldings
+HELD-BY: every_goal_a_query_asks_is_drawn_from_the_closure_of_its_subterms, a_supertype_union_is_respelled_through_its_nested_union_inside_the_closure, a_split_asks_its_halves_past_the_rules_inside_the_closure, a_half_asked_below_a_complement_asks_inside_the_closure, a_mapping_a_rule_rebuilds_is_asked_inside_the_closure, a_meet_of_sequences_is_asked_as_one_sequence_inside_the_closure, a_meet_of_containers_is_asked_as_one_inside_the_closure, the_goals_a_query_asks_are_pairs_of_the_subterms, the_counter_sees_the_goals_a_query_asks, the_goals_a_drawn_query_asks_are_pairs_of_the_subterms, the_widened_unfolding_is_in_the_closure, a_recursive_meet_of_maps_is_decided_within_its_unfoldings
 
 **A pair is split on one set its supertype negates.** `U ⊆ T` holds exactly
 where `U ∧ C ⊆ T` and `U ∧ ¬C ⊆ T` both hold, `C` any set: a decision tree's

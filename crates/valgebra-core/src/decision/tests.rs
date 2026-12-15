@@ -12293,6 +12293,15 @@ impl LeafRelations for Integers {
     }
 }
 
+/// The union of the literals of the constants below `count` whose bits `mask` sets.
+fn literals_of(mask: u8, count: usize) -> Schema {
+    Schema::union(
+        (0..count)
+            .filter(|place| mask & (1 << place) != 0)
+            .map(|place| Schema::Literal(ConstIx::new(place))),
+    )
+}
+
 // THEORY: a-set-is-a-powerset
 /// A set is outside another under its lengths exactly where some set of an admitted
 /// length is, over every two elements of four integers, every least length and every
@@ -12303,13 +12312,7 @@ impl LeafRelations for Integers {
 /// holds is among them, which leaves the one that escapes no room to be spare.
 #[test]
 fn a_set_under_lengths_is_outside_another_where_a_set_of_them_is() {
-    let of = |mask: u8| {
-        Schema::union(
-            (0..4)
-                .filter(|place| mask & (1 << place) != 0)
-                .map(|place| Schema::Literal(ConstIx::new(place))),
-        )
-    };
+    let of = |mask: u8| literals_of(mask, 4);
     for set in [Schema::set, Schema::frozen_set] {
         for (held, other) in (0..16u8).flat_map(|held| (0..16u8).map(move |other| (held, other))) {
             for (least, most) in (0..=5).flat_map(|least| (0..=5).map(move |most| (least, most))) {
@@ -12333,6 +12336,145 @@ fn a_set_under_lengths_is_outside_another_where_a_set_of_them_is() {
             }
         }
     }
+}
+
+// THEORY: a-set-is-a-powerset
+/// No answer about a meet of two sets, or of two mappings, under a least and a greatest
+/// length contradicts the values it holds, over every element of three integers and every
+/// key and value of two.
+///
+/// The meet is asked as the one container of its parts' meets, and the values are listed,
+/// so the answer is read against them and not against that reading.
+#[test]
+fn a_meet_of_containers_under_lengths_answers_as_its_values_do() {
+    let every = |bound| length_bounded(Schema::ANYTHING, &[bound]);
+    let agrees = |meet: [Schema; 2], other: &Schema, least, most, below: bool| {
+        let [left, right] = meet;
+        let subject = Schema::meet([
+            length_bounded(left, &[Constraint::MinLen(least)]),
+            right,
+            every(Constraint::MaxLen(most)),
+        ]);
+        let wrong = if below {
+            Relation::Fails
+        } else {
+            Relation::Holds
+        };
+        let answer = under_lengths(&subject, other, &Integers);
+        assert_ne!(answer, wrong, "{subject:?} below {other:?}");
+    };
+    let bounds = || (0..=3).flat_map(|least| (0..=3).map(move |most| (least, most)));
+    let part = |all: u16, at: u16, mask: u16| u8::try_from(all >> at & mask).expect("a few bits");
+
+    for set in [Schema::set, Schema::frozen_set] {
+        for (left, right, other) in
+            (0..512).map(|all| (part(all, 0, 7), part(all, 3, 7), part(all, 6, 7)))
+        {
+            let of = |mask| set(literals_of(mask, 3));
+            for (least, most) in bounds() {
+                let below = (0..8u8).all(|members| {
+                    let length = members.count_ones() as usize;
+                    members & !(left & right) != 0
+                        || members & !other == 0
+                        || !(least..=most).contains(&length)
+                });
+                agrees([of(left), of(right)], &of(other), least, most, below);
+            }
+        }
+    }
+    // A dict over two keys and two values, as the value its each key holds, if any.
+    let dicts: Vec<[Option<u8>; 2]> = [None, Some(0), Some(1)]
+        .into_iter()
+        .flat_map(|first| [None, Some(0), Some(1)].map(|second| [first, second]))
+        .collect();
+    for all in 0..4096 {
+        let [left, right, other] = [0, 4, 8].map(|at| (part(all, at, 3), part(all, at + 2, 3)));
+        let holds = |(keys, values): (u8, u8), dict: &[Option<u8>; 2]| {
+            (0..).zip(dict).all(|(key, held): (u8, _)| {
+                held.is_none_or(|value| keys & (1 << key) != 0 && values & (1 << value) != 0)
+            })
+        };
+        let of = |(keys, values)| {
+            Schema::mapping(MapClause {
+                key: literals_of(keys, 2),
+                value: literals_of(values, 2),
+            })
+        };
+        for (least, most) in bounds() {
+            let below = dicts.iter().all(|dict| {
+                let length = dict.iter().flatten().count();
+                !holds(left, dict)
+                    || !holds(right, dict)
+                    || holds(other, dict)
+                    || !(least..=most).contains(&length)
+            });
+            agrees([of(left), of(right)], &of(other), least, most, below);
+        }
+    }
+}
+
+/// The one container a meet of sets or of mappings is read as: its element or its key and
+/// value met, under every bound, with a member of another shape kept beside it. Nothing is
+/// read of one container alone, of containers of two kinds, or of a mapping with a field.
+#[test]
+fn a_meet_of_containers_is_read_as_one_under_every_bound() {
+    let read = |members: &[Schema]| super::readings::a_meet_of_containers_as_one(members, &[]);
+    let map = |key, value| Schema::mapping(MapClause { key, value });
+    let mixed = || Schema::union([Schema::Int, Schema::Str]);
+    let (some, few) = (Constraint::MinLen(1), Constraint::MaxLen(3));
+    let chosen = Constraint::Predicate(PredIx::new(0));
+    let class = || Schema::Instance(ClassIx::new(0));
+
+    for set in [Schema::set, Schema::frozen_set] {
+        let any = length_bounded(set(Schema::ANYTHING), core::slice::from_ref(&some));
+        let few_of_all = length_bounded(Schema::ANYTHING, core::slice::from_ref(&few));
+        assert_eq!(
+            read(&[set(Schema::Int), any.clone(), few_of_all.clone()]),
+            Some(length_bounded(
+                set(Schema::Int),
+                &[some.clone(), few.clone()]
+            ))
+        );
+        assert_eq!(
+            read(&[set(Schema::Int), class(), few_of_all]),
+            Some(Schema::meet([
+                class(),
+                length_bounded(set(Schema::Int), core::slice::from_ref(&few))
+            ]))
+        );
+        assert_eq!(
+            read(&[set(mixed()), set(Schema::Int)]),
+            Some(set(Schema::Int))
+        );
+        assert_eq!(read(&[any, class()]), None);
+    }
+    assert_eq!(
+        read(&[Schema::set(mixed()), Schema::frozen_set(mixed())]),
+        None
+    );
+    assert_eq!(
+        read(&[Schema::set(mixed()), map(Schema::Str, Schema::Int)]),
+        None
+    );
+
+    let refined = length_bounded(map(mixed(), Schema::Int), &[some.clone(), chosen.clone()]);
+    assert_eq!(
+        read(&[map(Schema::Str, mixed()), refined]),
+        Some(length_bounded(
+            map(Schema::Str, Schema::Int),
+            &[some.clone(), chosen.clone()]
+        ))
+    );
+    for record in [
+        closed(vec![field("a", Schema::Int, false)]),
+        open(vec![field("a", Schema::Int, false)]),
+    ] {
+        assert_eq!(read(&[map(Schema::Str, mixed()), record]), None);
+    }
+    // A predicate over every value is no length, and two lengths name no container.
+    let over_every = |bound| length_bounded(Schema::ANYTHING, &[bound]);
+    assert_eq!(read(&[map(Schema::Str, mixed()), over_every(chosen)]), None);
+    assert_eq!(read(&[over_every(some), over_every(few)]), None);
 }
 
 // THEORY: a-set-is-a-powerset
@@ -18433,12 +18575,12 @@ mod a_meet_of_sequences {
         let words = words_under(&json, at_least(list_of(Schema::Anything(Spelling::Any)), 1));
         let outside = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &defs, &outside);
-        assert_eq!(words.verdict_as_one_sequence(&mut cx), Verdict::Inhabited);
+        assert_eq!(words.verdict_as_one_container(&mut cx), Verdict::Inhabited);
         assert_eq!(outside.left(), DECISION_BUDGET);
         let inside = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &defs, &inside);
         let _open = Narrowing::open(cx.query());
-        assert_eq!(words.verdict_as_one_sequence(&mut cx), Verdict::Inhabited);
+        assert_eq!(words.verdict_as_one_container(&mut cx), Verdict::Inhabited);
         assert!(inside.left() < DECISION_BUDGET);
     }
 

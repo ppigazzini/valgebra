@@ -10467,6 +10467,53 @@ proptest! {
     }
 }
 
+proptest! {
+    // THEORY: a-set-is-a-powerset
+    /// A meet of sets, or of mappings of one clause, under length bounds, one of them
+    /// written over every value, is one set with the one it is read as, the powerset of
+    /// the elements' meet [FCB08, Lem. 6.30] or the mapping of the pointwise meet
+    /// [Cas23, (12)], and each inclusion between the two is proved.
+    #[test]
+    fn a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as(
+        parts in proptest::collection::vec(
+            prop_oneof![
+                Just(Schema::Int),
+                Just(Schema::Str),
+                Just(Schema::union([Schema::Int, Schema::Str])),
+                Just(Schema::union([Schema::Int, Schema::NoneType])),
+                Just(Schema::tuple(SeqShape::fixed([Schema::Int]))),
+                Just(Schema::Anything(Spelling::Any)),
+            ],
+            2..4,
+        ),
+        bound in proptest::collection::vec(a_length_bound(), 1..3),
+        of_every in a_length_bound(),
+        shape in 0usize..4,
+    ) {
+        let of = |part| match shape {
+            0 => Schema::set(part),
+            1 => Schema::frozen_set(part),
+            2 => Schema::mapping(MapClause { key: Schema::Str, value: part }),
+            _ => Schema::mapping(MapClause { key: part, value: Schema::Int }),
+        };
+        let one = Schema::refine(
+            of(Schema::meet(parts.clone())),
+            [bound.clone(), vec![of_every.clone()]].concat(),
+        );
+        let mut members: Vec<Schema> = parts.into_iter().map(of).collect();
+        members[0] = Schema::refine(members[0].clone(), bound);
+        members.push(Schema::refine(Schema::Anything(Spelling::Any), vec![of_every]));
+        let meet = Schema::meet(members);
+        for (below, above) in [(&one, &meet), (&meet, &one)] {
+            prop_assert_eq!(
+                below.subtype_relation_under(above, &NoLeafRelations, &[]),
+                Relation::Holds,
+                "{:?} below {:?}", below, above
+            );
+        }
+    }
+}
+
 fn a_length_bound() -> impl Strategy<Value = Constraint> {
     prop_oneof![
         (0usize..5).prop_map(Constraint::MinLen),

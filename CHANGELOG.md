@@ -16,6 +16,11 @@ All notable changes to valgebra are recorded here. The format follows
   the subject does not. Past a length of one the element or the key type is one whose values are
   counted, `str`, `int` or a union of literals among them, and one narrowed by a pattern stays
   `"undecided"`.
+- **A meet of sets or of dicts under a length is read as one.** `intersection(dict[str, int],
+  Annotated[dict, MinLen(1)])` is the set `Annotated[dict[str, int], MinLen(1)]` is, and the first
+  was `"undecided"` below the second, where a meet of `list` schemas under a length was already
+  proved. A meet of `set`s, of `frozenset`s or of `dict[K, V]` shapes, with a length on any of them
+  or over every value, answers `"subset"` now. A dict schema with a declared key is not read so.
 
 ### Fixed
 
@@ -35,6 +40,7 @@ answer of its own, or a repair to a change not yet released.
 
 - fix: records that meet in nothing are empty beside another member
 - feat: a set or a dict outside another is outside it under its lengths
+- feat: a meet of sets or of mappings under a length is read as one
 -->
 
 ## [0.0.40] - 2026-12-13
