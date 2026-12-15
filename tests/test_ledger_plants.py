@@ -5722,6 +5722,7 @@ UNPLANTED: dict[str, str] = {
     **_excuse(
         "test_citation_ledger.py",
         OWN_PLANT,
+        "test_a_note_is_absent_in_a_clone_and_missed_where_the_notes_are",
         "test_an_attribute_over_several_lines_keeps_the_doc_above_it",
         "test_the_reader_of_a_statement_tells_it_from_a_mention",
     ),

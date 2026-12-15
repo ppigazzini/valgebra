@@ -233,11 +233,13 @@ floor reads.
 tracked page to the maintainer's working notes, and the citation ledger holds a
 numbered result to the paper on the shelf; neither the notes nor the shelf is
 in the distribution, so both directions stand down in every clone but the
-author's. A check that stands down everywhere it runs is a check nobody runs,
-so those two run in the working tree before a push, as `AGENTS.md` lists, where
-what they read is present. What that buys is bounded and worth saying plainly:
-the page and the notes are held together on one machine, and a green matrix
-says nothing about them.
+author's. They fail where the notes are at hand and the one they read is not,
+since a note renamed or moved would otherwise stand them down there too
+(`working_note` in `tests/_tree.py`). A check that stands down everywhere it
+runs is a check nobody runs, so those two run in the working tree before a push,
+as `AGENTS.md` lists, where what they read is present. What that buys is bounded
+and worth saying plainly: the page and the notes are held together on one
+machine, and a green matrix says nothing about them.
 
 The last is a ledger over the rest, and it exists because reading a
 ledger cannot tell you whether it can fail. A filter of the shape `X and not

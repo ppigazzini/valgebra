@@ -39,6 +39,25 @@ KIND = ROOT / "crates" / "valgebra-core" / "src" / "kind.rs"
 #: The gate scripts, which are files rather than a package.
 SCRIPTS = ROOT / "scripts"
 
+#: The maintainer's working notes, which no clone carries. The name is assembled
+#: from its pieces, since `scripts/docs_lint.py` refuses a tracked file that spells it.
+NOTES = "__" + "DEV"
+
+
+def working_note(*parts: str, root: Path = ROOT) -> Path | None:
+    """Give a file or a folder of the working notes, or `None` in a clone.
+
+    A check stands down where it has no notes to read, and only there: with the
+    notes at hand and this one missing, it was moved or renamed, and every check
+    reading it would stand down as if in a clone. That fails here instead.
+    """
+    notes = root / NOTES
+    if not notes.is_dir():
+        return None
+    note = notes.joinpath(*parts)
+    assert note.exists(), f"the working notes are here and hold no {'/'.join(parts)}"
+    return note
+
 
 def scripts() -> list[Path]:
     """Give every script under `scripts/`, which is every file but a shared one.

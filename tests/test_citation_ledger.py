@@ -43,8 +43,9 @@ reader decides that a function is Lemma 4.7; this holds the citation once
 written.
 
 The shelf is not redistributed, so a clone has none: the rows that read it skip
-where it is absent rather than failing, and say so. The rest live entirely in
-the tree and hold in every clone.
+in one rather than failing, and say so, and fail where the notes holding it are
+here without it (`_tree.working_note`). The rest live entirely in the tree and
+hold in every clone.
 
 LEDGER: every citation is a label the theory page tables, at a number its paper prints
 """
@@ -59,7 +60,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
-from _tree import ROOT
+from _tree import NOTES, ROOT, working_note
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -67,12 +68,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.repository
 
 THEORY = ROOT / "docs" / "dev" / "theory.md"
-
-#: Where the shelf lives. Assembled from its pieces rather than written, for the
-#: reason `tests/test_commit_messages.py` assembles the same name: a tracked file
-#: that spells it is the reference `scripts/docs_lint.py` exists to refuse, since
-#: the directory reaches nobody who clones this repository.
-SHELF = ROOT / ("__" + "DEV") / "shelf"
 
 #: The files the citation rule holds, as globs from the root. A file joins when
 #: its citations are written in the form, which is the commit that writes them.
@@ -392,6 +387,18 @@ def _states(text: str, part: re.Match[str]) -> bool | None:
 _ABSENT = "the shelf is not redistributed, so a clone has none to read"
 
 
+def test_a_note_is_absent_in_a_clone_and_missed_where_the_notes_are(
+    tmp_path: Path,
+) -> None:
+    """A clone stands a check down, and a note moved out of the notes does not."""
+    assert working_note("shelf", root=tmp_path) is None
+    shelf = tmp_path / NOTES / "shelf"
+    shelf.mkdir(parents=True)
+    assert working_note("shelf", root=tmp_path) == shelf
+    with pytest.raises(AssertionError, match="hold no shelf/text"):
+        working_note("shelf", "text", root=tmp_path)
+
+
 def test_the_scope_cites_by_label() -> None:
     """The parse is the detector, so it is shown to have read something.
 
@@ -503,8 +510,8 @@ def test_every_locator_is_one_its_paper_states() -> None:
     Read against the shelf's text extractions, each part of a locator that names
     a statement of its own.
     """
-    texts = SHELF / "text"
-    if not texts.is_dir():
+    texts = working_note("shelf", "text")
+    if texts is None:
         pytest.skip(_ABSENT)
     unstated, checked = [], 0
     for citation in _citations():
@@ -568,12 +575,13 @@ def test_the_table_and_the_shelf_name_the_same_papers() -> None:
     no row in the shelf's table is a paper nothing says the use of, which is the
     whole selection rule the shelf is chosen by.
     """
-    if not SHELF.is_dir():
+    folder = working_note("shelf")
+    if folder is None:
         pytest.skip(_ABSENT)
-    held = {path.stem for path in SHELF.glob("*.pdf")}
+    held = {path.stem for path in folder.glob("*.pdf")}
     missing = sorted(stem for stem in LABELS.values() if stem not in held)
     assert not missing, f"labels whose paper the shelf does not hold: {missing}"
-    shelf = (SHELF / "README.md").read_text(encoding="utf-8")
+    shelf = (folder / "README.md").read_text(encoding="utf-8")
     rowed = set(re.findall(r"`([a-z0-9-]+(?:-[A-Za-z]+)?)\.pdf`", shelf))
     assert len(rowed) >= 10, sorted(rowed)
     absent = sorted(name for name in rowed if name not in held)

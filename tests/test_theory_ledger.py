@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
-from _tree import ROOT
+from _tree import ROOT, working_note
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -641,11 +641,10 @@ def test_every_marked_test_is_one_its_claim_names() -> None:
     )
 
 
-#: The argument the tracked page restates. Not redistributed, and both halves of
-#: the path are spelled from their pieces: the internal area and the note's own
-#: name each dangle for every reader but the author, and `docs_lint` refuses
-#: either written out -- here as much as on a page.
-ARGUMENT = ROOT / ("__" + "DEV") / ("5-" + "THEORY.md")
+#: The argument the tracked page restates, a working note (`_tree.working_note`).
+#: Its name is spelled from its pieces: it dangles for every reader but the author,
+#: and `docs_lint` refuses it written out -- here as much as on a page.
+ARGUMENT = "5-" + "THEORY.md"
 
 SOURCE = "SOURCE:"
 
@@ -680,11 +679,13 @@ _FOUNDATIONS_BELOW = 13
 
 
 def _argument() -> dict[str, str]:
-    """Read the argument's numbered sections, or `{}` where it is absent."""
-    if not ARGUMENT.exists():
+    """Read the argument's numbered sections, or `{}` in a clone, which has none."""
+    argument = working_note(ARGUMENT)
+    if argument is None:
         return {}
-    text = ARGUMENT.read_text(encoding="utf-8")
+    text = argument.read_text(encoding="utf-8")
     cuts = [(match.group(1), match.start()) for match in _SECTION.finditer(text)]
+    assert cuts, "the argument is here and no heading of it parses"
     return {
         number: text[start : cuts[index + 1][1] if index + 1 < len(cuts) else len(text)]
         for index, (number, start) in enumerate(cuts)
@@ -789,16 +790,16 @@ def _deviation_rows() -> tuple[Row, ...]:
     """Give every row of the argument's deviation table, with the id it names.
 
     Empty only where the argument is absent, which is every clone but the
-    author's. A table that is *there* and parses to nothing is the row pattern
-    having gone stale, and that reads exactly like a clone unless it is caught
+    author's. An argument that is *there* with its table's heading reworded, or a
+    table that parses to nothing, reads exactly like a clone unless it is caught
     here -- so the two are separated at the parse rather than at each caller.
     """
-    if not ARGUMENT.exists():
+    argument = working_note(ARGUMENT)
+    if argument is None:
         return ()
-    text = ARGUMENT.read_text(encoding="utf-8")
+    text = argument.read_text(encoding="utf-8")
     heading = text.find("# 15. The deviations")
-    if heading == -1:
-        return ()
+    assert heading != -1, "the argument is here and holds no table of deviations"
     found = tuple(Row(*row) for row in _DEVIATION_ROW.findall(text[heading:]))
     assert found, "the deviation table is present and no row parses"
     return found
