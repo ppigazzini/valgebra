@@ -2059,6 +2059,14 @@ _LEDGERED: list[object] = [
         {"a": int, str: int},
         id="refine:dict[str,int]-MinLen(2)!<={a:int,str:int}",
     ),
+    # One item that escapes, repeated, is a list of every length, whatever the set
+    # representation holds of it.
+    pytest.param(
+        "refutes",
+        intersection([union([_JSON], complement(list))], Annotated[list, at.MinLen(3)]),
+        list[int],
+        id="refine:[[J]|~list]-MinLen(3)!<=[int]",
+    ),
     # A meet of mappings or of sets under a length, one written over every value or
     # over every container of the kind, is the one of their parts' meets under it.
     pytest.param(

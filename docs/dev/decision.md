@@ -1246,9 +1246,9 @@ These are the readings that refute, each with the value it stands on:
   bare sequence shape, which holds the empty sequence that the bound leaves out.
   Read as a bare shape on purpose: a constraint on the subject may exclude the
   empty sequence too, and then there is no value left to stand on.
-- `an_escape_fits_the_lengths` — the subject is a set or a mapping under length
-  bounds, its base is outside the supertype, and a container of an admitted
-  length escapes as one of any length does. Elsewhere a refinement
+- `an_escape_fits_the_lengths` — the subject is a sequence, a set or a mapping
+  under length bounds, its base is outside the supertype, and a container of an
+  admitted length escapes as one of any length does. Elsewhere a refinement
   carries its base's proof alone, since a constraint may leave out every value
   that refutes. A set outside another holds one member outside its element
   [FCB08, Lem. 6.30], and a dict outside a mapping holds one entry outside it or
@@ -1260,7 +1260,9 @@ These are the readings that refute, each with the value it stands on:
   leaves no key past those the refinement is the closed record of them, which
   answers for it. One other needs no count, being the escaping entry or one the
   refinement's own value holds; past it an element or a key no count reads, a
-  class or a tuple, declines.
+  class or a tuple, declines. A sequence of one item type asks for no count, one
+  item repeated being a sequence of every length [HVP05, §2.1], and one with a
+  position of its own on either side is left to the set representation.
 - `refuted_by_a_multiple` — the subject is a refinement of `int` by one
   integer step and integer bounds, which holds exactly the multiples of the step
   between the bounds (`Multiples`), and one of them is no multiple of an integer

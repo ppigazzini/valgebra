@@ -610,7 +610,10 @@ answers `"undecided"`.
   "b", "c"]], MinLen(2)]` of `set[Literal["a", "b"]]`. A dict schema's required
   keys stand beside the one that escapes, and are counted first. Past a length of
   one the element or the key is one whose values are counted, so a class or a
-  tuple type declines. A set or a dict
+  tuple type declines. A list of one item type needs no count, since the item
+  that escapes is repeated to any length: for `J` a recursive JSON value, a list
+  of `union([J], complement(list))` under `MinLen(3)` is `not_subset` of
+  `list[int]`. A set or a dict
   bounded to length zero holds the empty ones alone, and is below every set or
   dict shape of its kind holding each of them, a refinement under bounds that
   admit zero among them; below a complement it declines. A meet whose members

@@ -1995,9 +1995,9 @@ fn pinned(member: &Schema, name: &str) -> Option<ConstIx> {
     }
 }
 
-/// Whether a set or a mapping outside `other` is outside it under `constraints` too,
-/// where each of them is a length: a container of an admitted length escapes as one of
-/// any length does. `base` is outside `other`, and the refinement holds a value, which
+/// Whether a sequence, a set or a mapping outside `other` is outside it under
+/// `constraints` too, where each of them is a length: a container of an admitted length
+/// escapes as one of any length does. `base` is outside `other`, and the refinement holds a value, which
 /// the witness guard reads of every refutation.
 ///
 /// A set is inside a set type where each member is inside its element [FCB08, Lem. 6.30],
@@ -2014,6 +2014,10 @@ fn pinned(member: &Schema, name: &str) -> Option<ConstIx> {
 /// the escaping entry's key is one at most, and of one more, so is a key lacked. One
 /// other is the escaping entry itself, or one the refinement's own value holds, and is
 /// not counted.
+///
+/// A sequence holds one value as often as its length asks. `list[S]` is the words `S*`
+/// [HVP05, §2.1], outside `list[T]` where an `S` is outside `T`, and that item repeated is
+/// a word of every length, outside `list[T]` at each but none.
 pub(super) fn an_escape_fits_the_lengths(
     base: &Schema,
     constraints: &[Constraint],
@@ -2054,6 +2058,18 @@ pub(super) fn an_escape_fits_the_lengths(
                 .saturating_add(usize::from(lacks));
             room_past(held)
                 && (beside <= 1 || keys_beside(fields, defaults, beside, cx) == Verdict::Inhabited)
+        }
+        (
+            Schema::Seq { container, shape },
+            Schema::Seq {
+                container: theirs,
+                shape: their_shape,
+            },
+        ) => {
+            container == theirs
+                && shape.prefix.is_empty()
+                && their_shape.prefix.is_empty()
+                && room_past(0)
         }
         _ => false,
     }

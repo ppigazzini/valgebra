@@ -1482,24 +1482,28 @@ def test_a_subject_of_finitely_many_values_is_related_by_each() -> None:
     """A subject of constants is related by the membership of each of its values.
 
     The spelling is the one a translation from JSON Schema writes for an array
-    constant, a one-item list met with its length, nested: `[[[["1"]]]]` is not a
-    list of lists of numbers, on the string at the bottom, which no rule reads
-    through four exact lengths. A predicate in the supertype leaves the pair
-    undecided, since its code may answer two calls differently.
+    constant, a sequence of one item schema met with its length, nested: the
+    tuple of a tuple of a tuple of `("1",)` holds no number, on the string at the
+    bottom, which no rule reads through four exact lengths below tuples naming their
+    first item apart. A predicate in the supertype leaves the pair undecided, since
+    its code may answer two calls differently.
     """
 
     def one(item: object) -> Validator[Any]:
-        return intersection(list[item], Annotated[list[Any], at.Len(1, 1)])  # ty: ignore[invalid-type-form]
+        return intersection(tuple[item, ...], Annotated[tuple[Any, ...], at.Len(1, 1)])  # ty: ignore[invalid-type-form]
+
+    def some(item: object) -> object:
+        return tuple[item, *tuple[item, ...]]  # ty: ignore[invalid-type-form]
 
     word = one(one(one(one(Literal["1"]))))
-    numbers = Validator(list[list[list[list[int | float]]]])
+    numbers = Validator(some(some(some(some(int | float)))))
     assert word.relation_to(numbers) == "not_subset"
     assert not word.is_subtype_of(numbers)
-    texts = Validator(list[list[list[list[str]]]])
+    texts = Validator(some(some(some(some(str)))))
     assert word.relation_to(texts) == "subset"
     assert word.is_subtype_of(texts)
     checked = Validator(
-        list[list[list[list[Annotated[int, at.Predicate(lambda _: True)]]]]]
+        some(some(some(some(Annotated[str, at.Predicate(lambda _: True)]))))
     )
     assert word.relation_to(checked) == "undecided"
 

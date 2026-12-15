@@ -15,6 +15,11 @@ All notable changes to valgebra are recorded here. The format follows
   others as the bound asks for, and so do a `set`, a `frozenset` and a dict schema requiring a key
   the subject does not. Past a length of one the element or the key type is one whose values are
   counted, `str`, `int` or a union of literals among them.
+- **A list outside another is refuted at every length, whatever its items.** A list of
+  `union([J], complement(list))`, for `J` a recursive JSON value, answered `"not_subset"` against
+  `list[int]` under `MinLen(2)` and `"undecided"` under `MinLen(3)`, where the set representation
+  holds no item of the length. One item that escapes, repeated, is a list of every length, and it
+  answers `"not_subset"` at each but none.
 - **A meet of sets or of dicts under a length is read as one.** `intersection(dict[str, int],
   Annotated[dict, MinLen(1)])` is the set `Annotated[dict[str, int], MinLen(1)]` is, and the first
   was `"undecided"` below the second, where a meet of `list` schemas under a length was already
@@ -53,6 +58,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: a meet of sets or of mappings under a length is read as one
 - feat: a record under a length is read as a mapping is
 - feat: the words a pattern or a length leaves are counted apart
+- feat: a list outside another is outside it under its lengths
 -->
 
 ## [0.0.40] - 2026-12-13

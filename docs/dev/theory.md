@@ -1045,13 +1045,16 @@ symbolic automaton that decides sequence inclusion [DV14, §2] has, at every
 state, edges that are pairwise disjoint and cover the letters; a product meets
 the guards of two edges and drops a meet that is empty [DV14, §1]; a complement
 flips the accepting states and no value flips twice; the lattice laws hold of
-the languages it denotes. **[LOAD-BEARING: a-sequence-is-a-language]**
+the languages it denotes. A sequence of one item type is that item repeated any
+number of times [HVP05, §2.1], so one outside another holds an item outside the
+other's, and that item repeated refutes at every length but none.
+**[LOAD-BEARING: a-sequence-is-a-language]**
 
 SOURCE: §13.3 "**Sequences as regular expression types.**"
 
-IMPLEMENTED-BY: descr/symbolic.rs, descr/symbolic.rs::SymbolicDfa::product
+IMPLEMENTED-BY: descr/symbolic.rs, descr/symbolic.rs::SymbolicDfa::product, decision/readings.rs::an_escape_fits_the_lengths
 
-HELD-BY: the_lattice_laws_hold_of_the_sequences, the_complement_laws_hold_of_the_sequences, the_edges_leaving_a_state_cover_the_letters, an_accepting_state_behind_an_undecided_letter_is_unproved
+HELD-BY: a_sequence_under_lengths_is_outside_another_where_a_sequence_of_them_is, the_lattice_laws_hold_of_the_sequences, the_complement_laws_hold_of_the_sequences, the_edges_leaving_a_state_cover_the_letters, an_accepting_state_behind_an_undecided_letter_is_unproved
 
 **`Any` is the top, spelled.** `typing.Any` builds the top with a spelling that
 `repr` reads to print and the sharing table reads to keep the two apart, and no

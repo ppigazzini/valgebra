@@ -12347,6 +12347,78 @@ fn a_set_under_lengths_is_outside_another_where_a_set_of_them_is() {
     }
 }
 
+// THEORY: a-sequence-is-a-language
+/// A sequence of one item type is outside another under its lengths exactly where some
+/// sequence of an admitted length is, over every two items of three integers, every least
+/// length and every most.
+///
+/// The sequences are listed, so a refutation is read where one escapes and none where none
+/// does. An item repeated is what escapes at every length, and the empty sequence alone
+/// escapes nothing.
+#[test]
+fn a_sequence_under_lengths_is_outside_another_where_a_sequence_of_them_is() {
+    let of = |mask: u8| SeqShape::homogeneous(literals_of(mask, 3));
+    let words = |length: u32| {
+        (0..3usize.pow(length)).map(move |word| {
+            (0..length).fold(0u8, |held, place| {
+                held | 1 << (word / 3usize.pow(place) % 3)
+            })
+        })
+    };
+    for sequence in [Schema::list, Schema::tuple] {
+        for (held, other) in (0..8u8).flat_map(|held| (0..8u8).map(move |other| (held, other))) {
+            for (least, most) in (0..=3).flat_map(|least| (0..=3).map(move |most| (least, most))) {
+                let escapes = (least..=most)
+                    .flat_map(|length| words(u32::try_from(length).expect("a short word")))
+                    .any(|items| items & !held == 0 && items & !other != 0);
+                let bounds = [Constraint::MinLen(least), Constraint::MaxLen(most)];
+                let subject = length_bounded(sequence(of(held)), &bounds);
+                let other = sequence(of(other));
+                let answer = under_lengths(&subject, &other, &Integers);
+                let pair = format!("{held:03b} {least}..={most} {other:?}");
+                assert_eq!(answer == Relation::Fails, escapes, "{pair}");
+                let read = fits_the_lengths(&sequence(of(held)), &bounds, &other);
+                assert_eq!(read, most > 0, "{pair}");
+            }
+        }
+    }
+    // A position of either shape is its own item or asks for one, and a list is no tuple.
+    let (few, some) = ([Constraint::MaxLen(2)], of(1));
+    let placed = || SeqShape::fixed(vec![literals_of(2, 3)]);
+    let read = |base: Schema, other: Schema| fits_the_lengths(&base, &few, &other);
+    assert!(read(
+        Schema::list(some.clone()),
+        Schema::list(SeqShape::fixed(Vec::new()))
+    ));
+    assert!(!read(Schema::list(placed()), Schema::list(some.clone())));
+    assert!(!read(Schema::list(some.clone()), Schema::list(placed())));
+    assert!(!read(Schema::list(some.clone()), Schema::tuple(some)));
+}
+
+/// An item the set representation does not lower refutes a list at every length: the
+/// guard `{"k": J, str: J} | ~dict`, for `J` the JSON value, holds values no integer is.
+#[test]
+fn a_list_of_a_guard_is_outside_another_under_a_length() {
+    let (json, defs) = a_part_at_a_time::json();
+    let rest = MapClause {
+        key: Schema::Str,
+        value: json.clone(),
+    };
+    let record = Schema::keyed_map(vec![field("k", json, true)], vec![rest]);
+    let every_dict = Schema::mapping(MapClause {
+        key: Schema::ANYTHING,
+        value: Schema::ANYTHING,
+    });
+    let guard = Schema::union([record, every_dict.complement()]);
+    let list = |item| Schema::list(SeqShape::homogeneous(item));
+    for least in 1..=4 {
+        let subject = length_bounded(list(guard.clone()), &[Constraint::MinLen(least)]);
+        let below = |other| subject.subtype_relation_under(&other, &NoLeafRelations, &defs);
+        assert_eq!(below(list(Schema::Int)), Relation::Fails, "{least}");
+        assert_eq!(below(list(guard.clone())), Relation::Holds, "{least}");
+    }
+}
+
 // THEORY: a-set-is-a-powerset
 /// No answer about a meet of two sets, or of two mappings, under a least and a greatest
 /// length contradicts the values it holds, over every element of three integers and every

@@ -1856,7 +1856,8 @@ def test_a_step_table_beneath_a_length_bound_keeps_to_the_memory_it_may_have(
 
     The table is what an operation reads and what each edge of the bound's
     automaton keeps, and a failed allocation in Rust ends the process, so the
-    answer is read from a child under a limit: it declines rather than aborts.
+    answer is read from a child under a limit: the sets decline rather than abort,
+    and the items of the two lists refute the pair.
     """
     code = textwrap.dedent(
         f"""
@@ -1901,7 +1902,7 @@ def test_a_step_table_beneath_a_length_bound_keeps_to_the_memory_it_may_have(
         check=False,
     )
     assert done.returncode == 0, done.stderr[-300:]
-    assert done.stdout.strip() == "undecided"
+    assert done.stdout.strip() == "not_subset"
 
 
 @pytest.mark.parametrize(
@@ -1919,17 +1920,18 @@ def test_a_relation_from_one_long_exact_length_builds_at_most_its_bound(
 ) -> None:
     """A subject of one value is read value by value up to 4,096 items.
 
-    `list[Literal[1]]` met with an exact length is one value, and the relation
-    reads it by building it where both deciders decline -- here on a bound past
-    120 bits, which `1` is below. At the bound the value is built and refuted;
-    past it nothing is built, since the length is the caller's and its
-    positions would otherwise be allocated first: a panic past `isize::MAX`
-    bytes, and an abort below it. The Rust row holds the bound's edge on each
-    of a value's parts.
+    `tuple[Literal[1], ...]` met with an exact length is one value, and the relation
+    reads it by building it where both deciders decline -- here on a supertype whose
+    first item is named apart from the others, over a bound past 120 bits that `1`
+    is below. At the bound the value is built and refuted; past it nothing is built,
+    since the length is the caller's and its positions would otherwise be allocated
+    first: a panic past `isize::MAX` bytes, and an abort below it. The Rust row holds
+    the bound's edge on each of a value's parts.
     """
     exactly = Annotated[
-        list[Any], annotated_types.MinLen(length), annotated_types.MaxLen(length)
+        tuple[Any, ...], annotated_types.MinLen(length), annotated_types.MaxLen(length)
     ]
-    subject = intersection(list[Literal[1]], exactly)
-    supertype = Validator(list[Annotated[int, annotated_types.Ge(2**121)]])
+    subject = intersection(tuple[Literal[1], ...], exactly)
+    big = Annotated[int, annotated_types.Ge(2**121)]
+    supertype = Validator(tuple[big, *tuple[big, ...]])
     assert subject.relation_to(supertype) == answer
