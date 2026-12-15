@@ -89,8 +89,8 @@ fn a_goal_answered_by_hypothesis_is_held_for_the_goal_that_opened_it() {
 fn a_reading_rests_on_what_was_open_before_it() {
     let budget = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
-    cx.trail.push((Schema::Int, Schema::Str));
-    cx.visiting.push(DefIx::new(0));
+    cx.opening().trail.push((Schema::Int, Schema::Str));
+    cx.opening().visiting.push(DefIx::new(0));
     let _open = OpenMeet::open(&budget, vec![Schema::Int]).expect("opened");
     let none = Hypotheses::NONE;
     let goals = |goals| Hypotheses { goals, ..none };

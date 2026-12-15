@@ -1355,6 +1355,11 @@ impl Schema {
         let first = self
             .is_subtype_rec(other, &mut cx)
             .or_else(|| self.decided_by_sets(other, &mut cx, true));
+        // A context that opened nothing owns nothing, and its drop is a call that frees
+        // nothing: asked of every question, 3% of the decision workload.
+        if cx.open.is_none() {
+            std::mem::forget(cx);
+        }
         let answer = if first == Relation::Unknown && asks_again(met, &budget) {
             asked_again(|budget| {
                 let mut cx = Cx::new(oracle, defs, budget);
@@ -2451,7 +2456,7 @@ impl Schema {
         // reference goal still being unfolded. Every recorded goal has a `Ref` on
         // one side, so the structural compare rejects a mismatched goal on the
         // discriminant before walking either subtree.
-        if let Some(goals) = cx.trail.iter().position(|(a, b)| a == self && b == other) {
+        if let Some(goals) = cx.trail().iter().position(|(a, b)| a == self && b == other) {
             Hypotheses::read(Hypotheses {
                 goals,
                 ..Hypotheses::NONE
@@ -2636,7 +2641,7 @@ impl Schema {
     /// its definition: an over-approximation of each set, and one that reads
     /// no hypothesis.
     fn shares_no_value_with_a_part_of_the_supertype(&self, part: &Schema, cx: &mut Cx<'_>) -> bool {
-        if cx.visiting.is_empty() {
+        if cx.visiting().is_empty() {
             return self.shares_no_value_with(part, cx);
         }
         self.disjoint_with(part, cx.oracle)
@@ -3797,14 +3802,10 @@ pub(super) struct Cx<'a> {
     oracle: &'a dyn LeafRelations,
     defs: &'a [Schema],
     budget: &'a Budget,
-    /// The `(subject, supertype)` goals the goal recursion is unfolding a
-    /// reference under, innermost last: a goal that comes back is answered by
-    /// hypothesis, which is the greatest fixpoint read coinductively.
-    trail: Vec<(Schema, Schema)>,
-    /// The definitions the emptiness recursion is resolving, innermost last: a
-    /// reference reached again is read as empty, the least fixpoint read
-    /// inductively.
-    visiting: Vec<DefIx>,
+    /// The hypotheses open, `None` until a first is: a query that unfolds no reference
+    /// opens none, and building and dropping two empty stacks was 7% of the decision
+    /// workload.
+    open: Option<Box<Open>>,
     /// The number this query's set readings are memoized under, given at the
     /// first one; zero until then ([`Readings`]).
     query: Cell<u64>,
@@ -3943,6 +3944,19 @@ thread_local! {
 /// The table of [`ASKED_NARROWED`].
 type AskedNarrowed = FxHashMap<(u64, usize, u32), Vec<(Members, Schema, Relation)>>;
 
+/// The hypotheses a query has open ([`Cx::open`]).
+#[derive(Default)]
+struct Open {
+    /// The `(subject, supertype)` goals the goal recursion is unfolding a
+    /// reference under, innermost last: a goal that comes back is answered by
+    /// hypothesis, which is the greatest fixpoint read coinductively.
+    trail: Vec<(Schema, Schema)>,
+    /// The definitions the emptiness recursion is resolving, innermost last: a
+    /// reference reached again is read as empty, the least fixpoint read
+    /// inductively.
+    visiting: Vec<DefIx>,
+}
+
 impl<'a> Cx<'a> {
     /// The context a query starts with: nothing assumed and nothing resolved.
     pub(super) fn new(
@@ -3954,8 +3968,7 @@ impl<'a> Cx<'a> {
             oracle,
             defs,
             budget,
-            trail: Vec::new(),
-            visiting: Vec::new(),
+            open: None,
             query: Cell::new(0),
             reads_leaves: false,
             holds_goals: false,
@@ -3975,6 +3988,24 @@ impl<'a> Cx<'a> {
             holds_goals: true,
             ..Self::new(oracle, defs, budget)
         }
+    }
+
+    /// The goals assumed to hold ([`Open::trail`]).
+    #[inline]
+    fn trail(&self) -> &[(Schema, Schema)] {
+        self.open.as_ref().map_or(&[], |open| &open.trail)
+    }
+
+    /// The definitions being resolved ([`Open::visiting`]).
+    #[inline]
+    fn visiting(&self) -> &[DefIx] {
+        self.open.as_ref().map_or(&[], |open| &open.visiting)
+    }
+
+    /// The hypotheses open, to open or close one.
+    #[inline(never)]
+    fn opening(&mut self) -> &mut Open {
+        self.open.get_or_insert_default()
     }
 
     /// The members of `members` the rules placed `subject` below at the root of
@@ -4023,8 +4054,8 @@ impl<'a> Cx<'a> {
     /// Whether no goal is assumed, no definition is being resolved and no meet is being
     /// unfolded, so what a goal answers here is a fact about its pair.
     fn rests_on_no_hypothesis(&self) -> bool {
-        self.trail.is_empty()
-            && self.visiting.is_empty()
+        self.trail().is_empty()
+            && self.visiting().is_empty()
             && !emptiness::OpenMeet::any_open(self.budget)
     }
 
@@ -4116,11 +4147,11 @@ impl<'a> Cx<'a> {
     ) -> Relation {
         #[cfg(test)]
         let _open = goal_tests::goals::held_open(&goal.0, &goal.1);
-        self.trail.push(goal);
+        self.opening().trail.push(goal);
         #[cfg(test)]
-        goal_tests::goals::trail(self.trail.len());
+        goal_tests::goals::trail(self.trail().len());
         let answer = decide(self);
-        self.trail.pop();
+        self.opening().trail.pop();
         answer
     }
 }

@@ -484,8 +484,7 @@ impl Words {
     /// open, and few hold a pattern.
     #[inline]
     fn of(base: &Schema, constraints: &[Constraint]) -> Option<Words> {
-        let a_pattern = |constraint: &Constraint| matches!(constraint, Constraint::Regex(_));
-        if matches!(base, Schema::Str) && constraints.iter().any(a_pattern) {
+        if a_pattern_narrows(base, constraints) {
             Words::matched_by(constraints)
         } else {
             None
@@ -559,6 +558,13 @@ pub(super) fn a_word_breaks_a_constraint(
     })
 }
 
+/// Whether `base` is the `str` and a pattern among `constraints` narrows it.
+#[inline]
+fn a_pattern_narrows(base: &Schema, constraints: &[Constraint]) -> bool {
+    let a_pattern = |constraint: &Constraint| matches!(constraint, Constraint::Regex(_));
+    matches!(base, Schema::Str) && constraints.iter().any(a_pattern)
+}
+
 /// Whether a `str` narrowed by patterns and lengths alone holds a word, read off the
 /// patterns' table ([`RegularSet::a_word_of_length`]), and `Unknown` of any other
 /// refinement. The set representation counts a length bound in states of its own, a few a
@@ -570,10 +576,13 @@ pub(super) fn a_word_breaks_a_constraint(
 /// their 44 million instructions building tables.
 #[inline]
 pub(super) fn a_word_of(base: &Schema, constraints: &[Constraint]) -> Verdict {
-    if matches!(base, Schema::Str) && a_word_is_written(constraints) {
+    if !a_pattern_narrows(base, constraints) {
+        return Verdict::Unknown;
+    }
+    if a_word_is_written(constraints) {
         return Verdict::Inhabited;
     }
-    Words::of(base, constraints).map_or(Verdict::Unknown, |words| {
+    Words::matched_by(constraints).map_or(Verdict::Unknown, |words| {
         words
             .matched
             .a_word_of_length(words.least, words.most, Alphabet::Text)

@@ -910,10 +910,17 @@ impl Schema {
     /// conservative. Literals, instances, refinements, content-bearing
     /// containers, and references are not scalar-decidable, so any combination
     /// holding one is `Unknown`.
+    #[inline]
     pub(crate) fn region_set(&self) -> Regions {
         if let Some(region) = self.atom_region() {
             return Regions::Known(region);
         }
+        self.region_set_of_its_parts()
+    }
+
+    /// [`region_set`](Self::region_set) of a node that is no scalar atom.
+    #[inline(never)]
+    fn region_set_of_its_parts(&self) -> Regions {
         Regions::Known(match self {
             Schema::Nothing => Region::EMPTY,
             Schema::Anything(_) => Region::ALL,

@@ -7944,9 +7944,9 @@ fn a_decision_leaves_the_trail_it_was_given() {
         let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
         let _ = sub.is_subtype_rec(&sup, &mut cx);
         assert!(
-            cx.trail.is_empty(),
+            cx.trail().is_empty(),
             "{sub:?} <= {sup:?} left {} assumption(s) behind",
-            cx.trail.len()
+            cx.trail().len()
         );
     }
 }
@@ -7967,9 +7967,13 @@ fn a_decision_leaves_an_assumption_it_did_not_make() {
         vec![(Schema::Str, Schema::Bytes), (Schema::Int, Schema::Float)];
     let budget = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
-    cx.trail = seeded.clone();
+    cx.opening().trail = seeded.clone();
     let _ = Schema::Ref(DefIx::new(0)).is_subtype_rec(&Schema::Ref(DefIx::new(0)), &mut cx);
-    assert_eq!(cx.trail, seeded, "the caller's assumptions did not survive");
+    assert_eq!(
+        cx.trail(),
+        seeded,
+        "the caller's assumptions did not survive"
+    );
 }
 
 proptest! {
@@ -8003,14 +8007,14 @@ proptest! {
         // A definition no drawn table holds, so the seed is never read as a
         // cycle and the verdict below is the one an empty list reaches.
         let visiting = vec![DefIx::new(defs.len())];
-        cx.trail.clone_from(&trail);
+        cx.opening().trail.clone_from(&trail);
         let _ = a.is_subtype_rec(&b, &mut cx);
-        prop_assert_eq!(&cx.trail, &trail);
-        prop_assert!(cx.visiting.is_empty());
-        cx.visiting.clone_from(&visiting);
+        prop_assert_eq!(cx.trail(), &trail);
+        prop_assert!(cx.visiting().is_empty());
+        cx.opening().visiting.clone_from(&visiting);
         let _ = a.verdict_rec(&mut cx);
-        prop_assert_eq!(&cx.visiting, &visiting);
-        prop_assert_eq!(&cx.trail, &trail);
+        prop_assert_eq!(cx.visiting(), &visiting);
+        prop_assert_eq!(cx.trail(), &trail);
     }
 
     // THEORY: two-fixpoints-one-procedure
@@ -8036,13 +8040,13 @@ proptest! {
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
             if hypothesis {
-                cx.visiting.push(DefIx::new(which));
+                cx.opening().visiting.push(DefIx::new(which));
             }
             let relation = a.is_subtype_rec(&b, &mut cx);
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
             if hypothesis {
-                cx.visiting.push(DefIx::new(which));
+                cx.opening().visiting.push(DefIx::new(which));
             }
             (relation, a.verdict_rec(&mut cx))
         };
@@ -8084,7 +8088,7 @@ fn a_definition_being_resolved_drops_no_branch_of_the_supertype() {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
         if resolving {
-            cx.visiting.push(DefIx::new(0));
+            cx.opening().visiting.push(DefIx::new(0));
         }
         let relation = subject.is_subtype_rec(&supertype, &mut cx);
         if resolving {
@@ -8269,7 +8273,7 @@ fn an_assumption_is_read_as_the_pair_it_is() {
     let decide = |sub: &Schema, sup: &Schema, seed: Vec<(Schema, Schema)>| {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
-        cx.trail = seed;
+        cx.opening().trail = seed;
         sub.is_subtype_rec(sup, &mut cx)
     };
 
@@ -13451,12 +13455,12 @@ fn a_narrowed_meet_is_held_where_it_rests_on_nothing() {
     };
     let decided = (Some(Verdict::Inhabited), None);
     assert_eq!(
-        assuming(&|cx| cx.trail.push((Schema::Int, Schema::Str))),
+        assuming(&|cx| cx.opening().trail.push((Schema::Int, Schema::Str))),
         decided,
         "a goal assumed"
     );
     assert_eq!(
-        assuming(&|cx| cx.visiting.push(DefIx::new(0))),
+        assuming(&|cx| cx.opening().visiting.push(DefIx::new(0))),
         decided,
         "a definition being resolved"
     );
@@ -13686,7 +13690,7 @@ fn a_pairs_meet_is_held_where_it_rests_on_nothing() {
     assert_eq!(plant(u32::MAX).0, Verdict::Inhabited, "read again");
     let budget = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
-    cx.trail.push((Schema::Int, Schema::Str));
+    cx.opening().trail.push((Schema::Int, Schema::Str));
     assert_eq!(
         records.0.verdict_beside(&records.1, &mut cx),
         Verdict::Inhabited
@@ -15619,12 +15623,12 @@ mod a_member_of_a_meet {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
         cx.reads_leaves = true;
-        cx.trail.push((Schema::Int, Schema::Str));
+        cx.opening().trail.push((Schema::Int, Schema::Str));
         assert_eq!(the_member_that_is_the_meet(&members, &mut cx), None);
-        cx.trail.clear();
-        cx.visiting.push(DefIx::new(0));
+        cx.opening().trail.clear();
+        cx.opening().visiting.push(DefIx::new(0));
         assert_eq!(the_member_that_is_the_meet(&members, &mut cx), None);
-        cx.visiting.clear();
+        cx.opening().visiting.clear();
         assert_eq!(
             the_member_that_is_the_meet(&members, &mut cx),
             Some(&narrow)
@@ -20013,7 +20017,7 @@ mod the_last_asking {
                 asked_distributed(|budget| {
                     let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
                     if assumed {
-                        cx.trail.push((Schema::Int, Schema::Str));
+                        cx.opening().trail.push((Schema::Int, Schema::Str));
                     }
                     assert_eq!(twice(&mut cx, other), (answer, true, true), "{assumed}");
                 });
@@ -20228,7 +20232,7 @@ mod the_last_asking {
                 let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
                 cx.reads_leaves = last;
                 if assumed {
-                    cx.trail.push((Schema::Int, Schema::Str));
+                    cx.opening().trail.push((Schema::Int, Schema::Str));
                 }
                 a_meet_without_what_a_member_implies(members, &mut cx)
             })

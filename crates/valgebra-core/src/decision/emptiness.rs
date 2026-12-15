@@ -97,7 +97,12 @@ impl Schema {
     pub fn is_empty_with(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
         let met = bounds_met();
         let budget = Budget::new(DECISION_BUDGET);
-        let first = self.emptiness_on(&mut Cx::new(oracle, defs, &budget));
+        let mut cx = Cx::new(oracle, defs, &budget);
+        let first = self.emptiness_on(&mut cx);
+        // As the relation's entry leaves one that opened nothing.
+        if cx.open.is_none() {
+            std::mem::forget(cx);
+        }
         let answer = if first == Verdict::Unknown && asks_again(met, &budget) {
             asked_again(|budget| self.emptiness_on(&mut Cx::new(oracle, defs, budget)))
         } else {
@@ -592,7 +597,19 @@ impl Schema {
         ))
     }
 
+    #[inline]
     pub(super) fn verdict_rec(&self, cx: &mut Cx<'_>) -> Verdict {
+        // An atom names a kind, and every kind has values. Read ahead of the fold, whose
+        // call keeps the registers of an arm for every node: a record's fields and a
+        // refutation's subject are atoms more often than not. It asks nothing below it, so
+        // it opens no level.
+        if self.atom_region().is_some() {
+            return if spend(cx.budget) {
+                Verdict::Inhabited
+            } else {
+                Verdict::Unknown
+            };
+        }
         self.empty_and_region(cx).0
     }
 
@@ -655,7 +672,7 @@ impl Schema {
                 // occurrence demands an infinite unfolding, so on its own it
                 // has no finite inhabitant [LN26, §5.1]. A union base case or
                 // an optional or starred position escapes before reaching here.
-                if let Some(definitions) = cx.visiting.iter().position(|open| open == id) {
+                if let Some(definitions) = cx.visiting().iter().position(|open| open == id) {
                     Hypotheses::read(Hypotheses {
                         definitions,
                         ..Hypotheses::NONE
@@ -668,9 +685,9 @@ impl Schema {
                     Some(def) => {
                         #[cfg(test)]
                         let _open = super::goal_tests::goals::held_open(self, &Schema::Nothing);
-                        cx.visiting.push(*id);
+                        cx.opening().visiting.push(*id);
                         let verdict = def.verdict_rec(cx);
-                        cx.visiting.pop();
+                        cx.opening().visiting.pop();
                         (verdict, Regions::Unknown)
                     }
                     // A reference no definition resolves says nothing about the
@@ -1300,7 +1317,7 @@ pub(super) enum ReadBack {
 #[inline(never)]
 pub(super) fn held_verdict(meet: Schema, read_back: ReadBack, cx: &mut Cx<'_>) -> Verdict {
     let query = cx.query();
-    if !(cx.trail.is_empty() && cx.visiting.is_empty()) {
+    if !(cx.trail().is_empty() && cx.visiting().is_empty()) {
         return meet.empty_and_region(cx).0;
     }
     let open = OpenMeet::any_open(cx.budget) || NARROWING.with(Cell::get) == query;

@@ -153,8 +153,8 @@ impl Hypotheses {
     /// The places the next hypotheses opened take: each one open here is before its own.
     fn open(cx: &Cx<'_>) -> Self {
         Self {
-            goals: cx.trail.len(),
-            definitions: cx.visiting.len(),
+            goals: cx.trail().len(),
+            definitions: cx.visiting().len(),
             meets: super::emptiness::OpenMeet::open_now(),
         }
     }
