@@ -1378,10 +1378,10 @@ impl Schema {
                 }
             })
             // A product holding a component read empty, as `is_empty` reads it,
-            // is below every set. Last, since its components' readings spend the
-            // query's steps: asked among the parts, they starved a refutation the
-            // respellings reach.
-            .or_else(|| Relation::proven(self.a_component_read_empty(cx)))
+            // is below every set, and so is a meet whose maps are. Last, since a
+            // part's readings spend the query's steps: asked among the parts, they
+            // starved a refutation the respellings reach.
+            .or_else(|| Relation::proven(self.a_part_read_empty(cx)))
             .or_else(|| self.below_by_emptiness(other, cx))
     }
 

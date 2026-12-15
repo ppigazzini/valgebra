@@ -6,6 +6,15 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Records that meet in nothing are empty beside another member.** A meet of dict schemas no dict
+  is in was `"undecided"` below `nothing`, and `is_empty()` answered `False`, where a class, a
+  protocol or a predicate stood beside them and the set representation could not empty the field
+  they meet in: `intersection(Tagged, dict[str, Node], {"id": None})`, `Tagged` and `Node` classes,
+  or a record nested in the values. The dict schemas alone were read empty, and the meet is below
+  them. It answers `"subset"` and `True`.
+
 <!-- changelog-roll
 
 Every feat/fix commit this section accounts for, oldest first; held to
@@ -13,6 +22,7 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- fix: records that meet in nothing are empty beside another member
 -->
 
 ## [0.0.40] - 2026-12-13

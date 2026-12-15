@@ -406,7 +406,8 @@ answers `"undecided"`.
     predicate say, leaves a proof standing; so does a record whose clause
     names part of a kind, an opened record keyed by `1`, which the key
     partition does not hold, beside an emptiness the set representation
-    reads of the rest. The meet holds a value where every
+    reads of the rest. Records that meet in nothing are empty beside such a
+    member too. The meet holds a value where every
     field it requires does -- the dict of those fields is in each record -- so
     a refutation of it stands on that value. A field's meet is a question of
     its own: a field one record guards to its kind over the JSON values,

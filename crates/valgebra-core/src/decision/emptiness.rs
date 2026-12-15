@@ -36,6 +36,7 @@ use super::constraints::{
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
 use super::records::{
     empty_without_the_maps_unread, keyed_map_meet_verdict, keyed_map_minus_keyed_maps,
+    maps_meeting_in_nothing_beside_a_member,
 };
 use super::{
     Budget, Cx, DECISION_BUDGET, DISTRIBUTING, LEAF_READING, LeafRelations, NARROWING,
@@ -441,7 +442,7 @@ impl Schema {
                             .holds())
                     || matches!(self, Schema::Union(members)
                         if members.iter().all(|member| member.empty_under(cx)))
-                    || self.a_component_read_empty(cx) =>
+                    || self.a_part_read_empty(cx) =>
             {
                 Verdict::Empty
             }
@@ -465,10 +466,16 @@ impl Schema {
     /// what follows the reading of the whole pair
     /// ([`decided_past_the_whole_pair`](Self::decided_past_the_whole_pair)), so the
     /// two answer one set alike.
-    pub(super) fn a_component_read_empty(&self, cx: &mut Cx<'_>) -> bool {
+    ///
+    /// A meet is read here for the part its keyed maps are, empty where they meet in
+    /// nothing ([`maps_meeting_in_nothing_beside_a_member`]).
+    pub(super) fn a_part_read_empty(&self, cx: &mut Cx<'_>) -> bool {
         if !matches!(
             self,
-            Schema::Seq { .. } | Schema::KeyedMap { .. } | Schema::AttrRecord { .. }
+            Schema::Seq { .. }
+                | Schema::KeyedMap { .. }
+                | Schema::AttrRecord { .. }
+                | Schema::Intersection(_)
         ) {
             return false;
         }
@@ -482,6 +489,7 @@ impl Schema {
             Schema::AttrRecord { fields } => {
                 fields.iter().any(|field| field.schema.empty_under(cx))
             }
+            Schema::Intersection(members) => maps_meeting_in_nothing_beside_a_member(members, cx),
             _ => false,
         })
     }

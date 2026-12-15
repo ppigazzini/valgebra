@@ -1098,7 +1098,7 @@ asks the rules and then the descriptor, and `is_empty` asks its own pair. Below
 `nothing` the two are one question, so `is_empty` reads what the relation there
 reads where the pair declines: a string subject's texts, a union a member at
 a time, each member's emptiness the rules' or the descriptor's, and a product a
-component at a time (`a_component_read_empty`), a product being empty where a
+component at a time (`a_part_read_empty`), a product being empty where a
 component is [FCB08, Lem. 6.5] and a record where a required field is
 [Cas23, (11)], which a reading of the whole misses where another component is
 past the build's bounds. The relation reads a product so last of what follows

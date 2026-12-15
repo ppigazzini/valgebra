@@ -2120,6 +2120,20 @@ _TRANSLATED: list[object] = [
         _INTEGER_TREE,
         id="json:tree&nested<=tree",
     ),
+    # Records that meet in nothing are empty beside a member of another shape, whose
+    # values the records' own meet leaves unread.
+    pytest.param(
+        "empty",
+        intersection(_Plain, dict[str, _Plain], {"k": None}),
+        None,
+        id="empty:class&dict[str,class]&{k:None}",
+    ),
+    pytest.param(
+        "empty",
+        intersection(_Plain, {str: _JSON}, {"k": {"a": bytes}}),
+        None,
+        id="json:class&dict[str,json]&{k:{a:bytes}}",
+    ),
     # A complement of a union is the meet of the complements, read one level in
     # and placed by membership: `~(X | ~Y)` is `~X & Y`, below `Y`.
     pytest.param(

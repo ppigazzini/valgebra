@@ -64,7 +64,9 @@ use super::{Cx, LEAF_READING, a_bound_is_met, descending, spend, spend_at_once};
 /// empty exactly where a label it requires is [Cas23, (11)]. The dict holding
 /// exactly the required labels, each at a value of its type, is then in every
 /// map. A clause keyed by constants is a name the partition does not read, and
-/// declines as before.
+/// declines as before. Beside a member of another shape the two rules above stand,
+/// and the one record is read where every reading declined
+/// ([`maps_meeting_in_nothing_beside_a_member`]).
 ///
 /// **The meet of a key's types is read under the caller's `visiting`.** It is a
 /// required position of the node being decided, so a reference already being
@@ -125,6 +127,26 @@ pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Ver
     } else {
         record_of_maps_verdict(members, cx)
     }
+}
+
+/// Whether the keyed maps of a meet holding another member meet in nothing as one
+/// record R◦: the meet is below its maps [FCB08, Def. 4.1]. A value they share may be
+/// one the member beside them leaves out, so nothing else is read of them.
+///
+/// Closed maps are read for their labels by [`keyed_map_meet_verdict`], so R◦ is built
+/// where a map has a clause. Asked of a question every other reading declined
+/// ([`Schema::a_part_read_empty`]): asked of each meet a query reads, it spent the
+/// steps two proofs that `(a ⊕ b) ⊕ c` is below `a ⊕ (b ⊕ c)` stand on.
+#[inline(never)]
+pub(super) fn maps_meeting_in_nothing_beside_a_member(members: &[Schema], cx: &mut Cx<'_>) -> bool {
+    let (mut maps, mut clauses) = (0, false);
+    for member in members {
+        if let Schema::KeyedMap { defaults, .. } = member {
+            maps += 1;
+            clauses |= !defaults.is_empty();
+        }
+    }
+    maps > 1 && maps < members.len() && clauses && record_of_maps_verdict(members, cx).is_empty()
 }
 
 /// A meet of keyed maps, one of them with clauses, read as R◦, their pointwise

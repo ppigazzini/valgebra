@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::records::keyed_map_meet_verdict;
+use super::records::{keyed_map_meet_verdict, maps_meeting_in_nothing_beside_a_member};
 use super::*;
 use crate::descr::classes::{Class, Reach};
 use crate::descr::lower::{BUDGET, Operand, lower_widened};
@@ -10088,6 +10088,86 @@ fn a_meet_is_disjoint_from_what_one_of_its_members_is() {
         Schema::Intersection(vec![Schema::Int, Schema::Complement(Arc::new(Schema::Str))].into());
     assert!(!not_str.disjoint(&Schema::Int));
     assert!(!Schema::Int.disjoint(&not_str));
+}
+
+// THEORY: a-record-splits-across-a-union
+/// Keyed maps that meet in nothing meet in nothing beside another member, the meet
+/// being below them [FCB08, Def. 4.1], and a value they share is claimed of no meet
+/// holding another member, which may leave it out.
+///
+/// The label that empties the maps is one map's field and the other's clause, which the
+/// two rules over the fields do not read.
+#[test]
+fn maps_that_meet_in_nothing_are_empty_beside_a_member() {
+    let universe = Schema::Ref(DefIx::new(0));
+    let defs = [Schema::union([
+        Schema::Str,
+        Schema::Int,
+        Schema::list(SeqShape::homogeneous(universe.clone())),
+    ])];
+    let verdict = |members: &[Schema]| {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
+        let verdict = keyed_map_meet_verdict(members, &mut cx);
+        (verdict, DECISION_BUDGET - budget.left())
+    };
+    let beside_a_member = |members: &[Schema]| {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
+        let empty = maps_meeting_in_nothing_beside_a_member(members, &mut cx);
+        (empty, budget.left() < DECISION_BUDGET)
+    };
+    let class = Schema::Instance(ClassIx::new(0));
+    let over = Schema::mapping(MapClause {
+        key: Schema::Str,
+        value: universe.clone(),
+    });
+    let holding = |schema, required| closed(vec![field("k", schema, required)]);
+
+    let bytes = [over.clone(), holding(Schema::Bytes, true)];
+    assert_eq!(verdict(&bytes).0, Verdict::Empty);
+    let beside = [&bytes[..], std::slice::from_ref(&class)].concat();
+    assert_eq!(beside_a_member(&beside), (true, true));
+    assert!(Schema::meet(beside.clone()).is_empty_under(&defs));
+    assert_eq!(
+        Schema::meet(beside.clone()).subtype_relation_under(
+            &Schema::Nothing,
+            &NoLeafRelations,
+            &defs
+        ),
+        Relation::Holds
+    );
+    // Left to the end of a question: the meet's own reading spends no step on it.
+    assert_eq!(verdict(&beside), (Verdict::Unknown, 0));
+
+    // An optional label empties nothing, so its maps are not read, and one beside a
+    // label required leaves them to be.
+    let optional = [over.clone(), holding(Schema::Bytes, false), class.clone()];
+    assert_eq!(beside_a_member(&optional), (false, false));
+    let one_required = closed(vec![
+        field("j", Schema::Int, false),
+        field("k", Schema::Bytes, true),
+    ]);
+    let one_required = [over.clone(), one_required, class.clone()];
+    assert_eq!(beside_a_member(&one_required), (true, true));
+    // A label with a value empties nothing, and neither does one no rule reads.
+    let unread = Schema::Instance(ClassIx::new(1));
+    let unread = [over.clone(), holding(unread, true), class.clone()];
+    assert_eq!(beside_a_member(&unread), (false, true));
+    let shared = [over, holding(Schema::Int, true)];
+    assert_eq!(verdict(&shared).0, Verdict::Inhabited);
+    let beside = [&shared[..], std::slice::from_ref(&class)].concat();
+    assert_eq!(beside_a_member(&beside), (false, true));
+    // No member stands beside these maps, and the meet's own reading holds them.
+    assert_eq!(beside_a_member(&bytes), (false, false));
+
+    // Closed maps are read by their fields alone, beside a member as without one.
+    let closed_maps = [holding(Schema::Int, true), holding(universe, true)];
+    let (alone, steps) = verdict(&closed_maps);
+    assert_eq!(alone, Verdict::Inhabited);
+    let beside = [&closed_maps[..], &[class]].concat();
+    assert_eq!(verdict(&beside), (Verdict::Unknown, steps));
+    assert_eq!(beside_a_member(&beside), (false, false));
 }
 
 // THEORY: a-record-splits-across-a-union
