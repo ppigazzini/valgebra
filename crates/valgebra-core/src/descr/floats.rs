@@ -40,7 +40,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::budget;
-use super::integers::MAX_PERIOD;
+use super::integers::{MAX_PERIOD, gcd, lcm};
 
 /// The floats from `lo` to `hi`, both held.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -319,11 +319,6 @@ fn in_stretch(first: f64, last: f64, spacing: f64, modulus: i64, residue: i64) -
         reason = "`found` is inside the stretch, so it times the spacing is a float"
     )]
     (found <= to).then_some(found as f64 * spacing)
-}
-
-/// The greatest common divisor, with `gcd(0, m)` the modulus.
-fn gcd(a: i64, b: i64) -> i64 {
-    if b == 0 { a } else { gcd(b, a % b) }
 }
 
 /// The inverse of `a` modulo `period`, which it is coprime to; every value is
@@ -884,7 +879,7 @@ impl FloatSet {
 
 /// The least common multiple of two periods, or `None` past [`MAX_PERIOD`].
 fn common_period(a: i64, b: i64) -> Option<i64> {
-    Some(a / gcd(a, b) * b).filter(|modulus| *modulus <= MAX_PERIOD)
+    lcm(a, b).filter(|modulus| *modulus <= MAX_PERIOD)
 }
 
 #[cfg(test)]

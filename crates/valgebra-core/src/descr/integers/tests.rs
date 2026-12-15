@@ -356,6 +356,9 @@ fn the_periods_meet_at_their_least_common_multiple() {
     assert_eq!(gcd(12, 18), 6);
     assert_eq!(gcd(7, 1), 1);
     assert_eq!(gcd(5, 5), 5);
+    assert_eq!(gcd(8, 12), 4);
+    // A spacing of floats is zero modulo a period it is a multiple of.
+    assert_eq!(gcd(0, 12), 12);
     assert_eq!(lcm(4, 6), Some(12));
     assert_eq!(lcm(3, 3), Some(3));
     assert_eq!(lcm(1, 7), Some(7));

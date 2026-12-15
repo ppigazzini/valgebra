@@ -641,8 +641,6 @@ fn an_inverse_is_the_inverse() {
         0,
         "every value is the inverse of every other modulo one"
     );
-    assert_eq!(gcd(0, 12), 12);
-    assert_eq!(gcd(8, 12), 4);
 }
 
 /// A residue holding fewer twos than the modulus has no float past the spacing its

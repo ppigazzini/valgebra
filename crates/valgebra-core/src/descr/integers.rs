@@ -421,21 +421,19 @@ impl PartialOrd for IntSet {
 /// product is far inside the range. `None` is what a broken bound reads as,
 /// and the callers refuse on it -- a combination declines, and two sets are
 /// read as two -- rather than carrying a modulus no set has.
-fn lcm(a: i64, b: i64) -> Option<i64> {
+pub(crate) fn lcm(a: i64, b: i64) -> Option<i64> {
     let divisor = gcd(a, b);
     debug_assert!(divisor > 0, "a modulus is at least one");
     (a / divisor.max(1)).checked_mul(b)
 }
 
-/// The greatest common divisor of two positive integers, by Euclid.
+/// The greatest common divisor of two integers of which neither is negative, by
+/// Euclid: `gcd(0, m)` is `m`.
+///
+/// The remainder is the truncated one, which of two such integers is Euclid's: the
+/// sign `rem_euclid` tests cost 2% of the instructions of whole steps asked of the sets.
 pub(crate) fn gcd(a: i64, b: i64) -> i64 {
-    let (mut a, mut b) = (a, b);
-    while b != 0 {
-        let remainder = a.rem_euclid(b);
-        a = b;
-        b = remainder;
-    }
-    a
+    if b == 0 { a } else { gcd(b, a % b) }
 }
 
 #[cfg(test)]
