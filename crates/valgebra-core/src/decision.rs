@@ -3357,13 +3357,39 @@ impl Schema {
             // Against a non-refinement, a refinement inherits its base's
             // supertypes -- and inherits nothing else, so a pair this leaves
             // unproven is a pair with no rule of its own.
-            (Schema::Refine { .. }, _) => self
-                .left_reduces_below(other, cx)
-                .or_else(|| self.unstructured(other, cx))
-                .or_else(|| spilled_past_a_table(self, other, cx)),
+            (Schema::Refine { base, constraints }, _) => {
+                self.a_refinement_below(base, constraints, other, cx)
+            }
             (_, Schema::Literal(_)) if spills_past_a_table(self, other, cx) => Relation::Fails,
             _ => self.unstructured(other, cx),
         }
+    }
+
+    /// A refinement below a schema that is none: below it where its base is, as
+    /// [`left_reduces_below`](Self::left_reduces_below) reads it, and outside it where its
+    /// base is and what escapes fits the refinement's lengths
+    /// ([`readings::an_escape_fits_the_lengths`]), which keeps the answer the base gave.
+    fn a_refinement_below(
+        &self,
+        base: &Schema,
+        constraints: &[Constraint],
+        other: &Schema,
+        cx: &mut Cx<'_>,
+    ) -> Relation {
+        let below = base.is_subtype_rec(other, cx);
+        below
+            .proof_only()
+            .or_else(|| self.unstructured(other, cx))
+            .or_else(|| spilled_past_a_table(self, other, cx))
+            .or_else(|| {
+                if below == Relation::Fails
+                    && readings::an_escape_fits_the_lengths(base, constraints, other, cx.oracle)
+                {
+                    Relation::Fails
+                } else {
+                    Relation::Unknown
+                }
+            })
     }
 
     /// An empty subject below `B` [BBC+26, (uninhabited)], asked where the rules

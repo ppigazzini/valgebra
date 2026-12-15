@@ -12277,6 +12277,145 @@ fn a_set_is_as_long_as_the_values_its_element_holds_apart() {
     }
 }
 
+/// An oracle each of whose constants is an integer of its own.
+struct Integers;
+impl Constants for Integers {}
+
+impl LeafRelations for Integers {
+    fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
+        None
+    }
+    fn literal_kind(&self, _: ConstIx) -> Option<Kind> {
+        Some(Kind::Int)
+    }
+    fn literals_disjoint(&self, left: ConstIx, right: ConstIx) -> Option<bool> {
+        Some(left != right)
+    }
+}
+
+// THEORY: a-set-is-a-powerset
+/// A set is outside another under its lengths exactly where some set of an admitted
+/// length is, over every two elements of four integers, every least length and every
+/// most.
+///
+/// The sets are listed, so the answer is read against them both ways: a refutation where
+/// a set escapes and none where no set does. A least length of every value the element
+/// holds is among them, which leaves the one that escapes no room to be spare.
+#[test]
+fn a_set_under_lengths_is_outside_another_where_a_set_of_them_is() {
+    let of = |mask: u8| {
+        Schema::union(
+            (0..4)
+                .filter(|place| mask & (1 << place) != 0)
+                .map(|place| Schema::Literal(ConstIx::new(place))),
+        )
+    };
+    for set in [Schema::set, Schema::frozen_set] {
+        for (held, other) in (0..16u8).flat_map(|held| (0..16u8).map(move |other| (held, other))) {
+            for (least, most) in (0..=5).flat_map(|least| (0..=5).map(move |most| (least, most))) {
+                let escapes = (0..16u8).any(|members| {
+                    let length = members.count_ones() as usize;
+                    members & !held == 0
+                        && members & !other != 0
+                        && least <= length
+                        && length <= most
+                });
+                let subject = length_bounded(
+                    set(of(held)),
+                    &[Constraint::MinLen(least), Constraint::MaxLen(most)],
+                );
+                let answer = under_lengths(&subject, &set(of(other)), &Integers);
+                assert_eq!(
+                    answer == Relation::Fails,
+                    escapes,
+                    "{held:04b} {least}..={most} {other:04b}"
+                );
+            }
+        }
+    }
+}
+
+// THEORY: a-set-is-a-powerset
+/// A dict outside a mapping is outside it under a length that leaves room for what
+/// escapes: the entry, beside others under keys of their own, or the absence of a key the
+/// mapping requires, which a length is met without where the key type holds one key more.
+#[test]
+fn a_mapping_under_lengths_is_outside_another_where_an_entry_is() {
+    let map = |key, value| Schema::mapping(MapClause { key, value });
+    let mixed = || Schema::union([Schema::Int, Schema::Str]);
+    let (min, max) = (Constraint::MinLen, Constraint::MaxLen);
+    let requires_a = || Schema::KeyedMap {
+        fields: vec![field("a", Schema::Int, true)].into(),
+        defaults: vec![MapClause {
+            key: Schema::Str,
+            value: Schema::Int,
+        }]
+        .into(),
+    };
+    for bounds in [
+        vec![min(1)],
+        vec![min(2)],
+        vec![max(1)],
+        vec![min(3), max(3)],
+    ] {
+        let outside = |low, high| under_lengths(&length_bounded(low, &bounds), &high, &Integers);
+        assert_eq!(
+            outside(map(Schema::Str, mixed()), str_to_int()),
+            Relation::Fails
+        );
+        assert_eq!(
+            outside(map(mixed(), Schema::Int), str_to_int()),
+            Relation::Fails
+        );
+        assert_eq!(outside(str_to_int(), requires_a()), Relation::Fails);
+    }
+    // A base the rules cannot place leaves the refinement unplaced: no integer is named
+    // that the predicate refuses.
+    let chosen = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    for set in [Schema::set, Schema::frozen_set] {
+        let some = length_bounded(set(Schema::Int), &[min(1)]);
+        assert_eq!(
+            under_lengths(&some, &set(chosen.clone()), &Integers),
+            Relation::Unknown
+        );
+    }
+
+    // A key type of two keys fills a length of two, and leaves none of them out of it.
+    let fits = |constraints: &[Constraint], other: &Schema| {
+        let flags = map(Schema::Bool, mixed());
+        super::readings::an_escape_fits_the_lengths(&flags, constraints, other, &Integers)
+    };
+    assert!(fits(&[min(2)], &str_to_int()));
+    assert!(!fits(&[min(3)], &str_to_int()));
+    assert!(fits(&[min(1)], &requires_a()));
+    assert!(!fits(&[min(2)], &requires_a()));
+    assert!(!fits(&[min(usize::MAX)], &requires_a()));
+    // `{}` alone, which no entry escapes from.
+    assert!(!fits(&[max(0)], &str_to_int()));
+    // One entry needs no other, so its key type is not counted; two do, and a word
+    // type under a length is one no count reads.
+    let some_word = length_bounded(Schema::Str, &[min(1)]);
+    let of_words = |constraints: &[Constraint]| {
+        let words = map(some_word.clone(), mixed());
+        super::readings::an_escape_fits_the_lengths(&words, constraints, &str_to_int(), &Integers)
+    };
+    assert!(of_words(&[min(1)]));
+    assert!(!of_words(&[min(2)]));
+    // A bound that is no length may leave out every value that escapes.
+    assert!(!fits(
+        &[min(1), Constraint::Predicate(PredIx::new(0))],
+        &str_to_int()
+    ));
+    // Two containers of two kinds share no value, which is another rule's answer.
+    let sets = |set: fn(Schema) -> Schema| set(mixed());
+    assert!(!super::readings::an_escape_fits_the_lengths(
+        &sets(Schema::set),
+        &[min(1)],
+        &sets(Schema::frozen_set),
+        &Integers,
+    ));
+}
+
 /// An oracle over five constants, for the count of literals apart: `0` and `1`
 /// are one integer written twice, `2` another, `3` a string, and `4` an integer
 /// constant equal to nothing, so its literal has no value.

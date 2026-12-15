@@ -2038,6 +2038,27 @@ _LEDGERED: list[object] = [
         id="set:set[1|1.0]<=set[1]|set[1.0]",
         marks=_missed("the members it takes are one number in two kinds"),
     ),
+    # A set or a mapping outside another is outside it under its lengths: the member
+    # that escapes beside as many as the bound asks for, or a dict without the key
+    # the supertype requires.
+    pytest.param(
+        "refutes",
+        Annotated[dict[str, int | str], at.MinLen(2)],
+        dict[str, int],
+        id="refine:dict[str,int|str]-MinLen(2)!<=dict[str,int]",
+    ),
+    pytest.param(
+        "refutes",
+        Annotated[set[Literal["a", "b", "c"]], at.MinLen(3)],
+        set[Literal["a", "b"]],
+        id="refine:set[a|b|c]-MinLen(3)!<=set[a|b]",
+    ),
+    pytest.param(
+        "refutes",
+        Annotated[dict[str, int], at.MinLen(2)],
+        {"a": int, str: int},
+        id="refine:dict[str,int]-MinLen(2)!<={a:int,str:int}",
+    ),
     # A length bound over every value met with a mapping: the set
     # representation counts no mapping's entries, so the bound has no part to
     # be read within, and the rules read a meet over two bases member by member.

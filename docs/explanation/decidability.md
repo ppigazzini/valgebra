@@ -594,6 +594,12 @@ answers `"undecided"`.
   more keys than its fields and those each clause's key type holds apart, so
   `dict[bool, int]` and `dict[Literal["a", "b"], int]` are `subset` of
   `Annotated[dict, MaxLen(2)]`. A set or a dict
+  outside another is outside it under its own lengths too, on the one member that
+  escapes beside as many others as they ask for: `Annotated[dict[str, int | str],
+  MinLen(2)]` is `not_subset` of `dict[str, int]`, and `Annotated[set[Literal["a",
+  "b", "c"]], MinLen(2)]` of `set[Literal["a", "b"]]`. Past a length of one the
+  element or the key is one whose values are counted, so one narrowed by a pattern
+  or a class declines. A set or a dict
   bounded to length zero holds the empty ones alone, and is below every set or
   dict shape of its kind holding each of them, a refinement under bounds that
   admit zero among them; below a complement it declines. A meet whose members

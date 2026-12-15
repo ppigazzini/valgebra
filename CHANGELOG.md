@@ -6,6 +6,17 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A set or a dict outside another is refuted under a length bound.**
+  `Annotated[dict[str, int | str], MinLen(2)]` against `dict[str, int]` answered `"undecided"`,
+  though the same question of a `list` is answered: a bound may leave out the value that refutes
+  the unbounded schema. It answers `"not_subset"` now, on the one entry that escapes beside as many
+  others as the bound asks for, and so do a `set`, a `frozenset` and a dict schema requiring a key
+  the subject does not. Past a length of one the element or the key type is one whose values are
+  counted, `str`, `int` or a union of literals among them, and one narrowed by a pattern stays
+  `"undecided"`.
+
 ### Fixed
 
 - **Records that meet in nothing are empty beside another member.** A meet of dict schemas no dict
@@ -23,6 +34,7 @@ a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
 - fix: records that meet in nothing are empty beside another member
+- feat: a set or a dict outside another is outside it under its lengths
 -->
 
 ## [0.0.40] - 2026-12-13

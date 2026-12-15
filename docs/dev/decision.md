@@ -1246,6 +1246,18 @@ These are the readings that refute, each with the value it stands on:
   bare sequence shape, which holds the empty sequence that the bound leaves out.
   Read as a bare shape on purpose: a constraint on the subject may exclude the
   empty sequence too, and then there is no value left to stand on.
+- `an_escape_fits_the_lengths` — the subject is a set or a one-clause mapping
+  under length bounds, its base is outside the supertype, and a container of an
+  admitted length escapes as one of any length does. Elsewhere a refinement
+  carries its base's proof alone, since a constraint may leave out every value
+  that refutes. A set outside another holds one member outside its element
+  [FCB08, Lem. 6.30], and a dict outside a mapping holds one entry outside it or
+  lacks a key it requires [Cas23, (21)], so the witness is that member beside
+  others the least length asks for, or a dict without the key. The others are
+  counted: of as many values held apart as the least length, the one that escapes
+  equals one at most, and of one more, the required key does. An element or a key
+  no count reads, a pattern or a class, is refuted under a least length of one and
+  declines past it.
 - `refuted_by_a_multiple` — the subject is a refinement of `int` by one
   integer step and integer bounds, which holds exactly the multiples of the step
   between the bounds (`Multiples`), and one of them is no multiple of an integer

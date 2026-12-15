@@ -940,7 +940,10 @@ all lie in `T`. A meet of powersets is the powerset of the meet, and a meet of
 powersets is inside a union of powersets exactly where the meet of their
 elements is inside one of them, stated for the finite subsets a Python set is
 [FCB08, Lem. 6.30], which with one of each reads `set[A] <= set[B]` exactly
-where `A <= B`.
+where `A <= B`. So a set outside another holds a member outside its element, as a
+dict outside a mapping holds an entry outside it or lacks a key it requires
+[Cas23, (21)], and a length that leaves room for that one refutes the refinement
+where the base is refuted (`an_escape_fits_the_lengths`).
 The set representation reads the lemma a line at a time: a line
 `P(T) ∧ ⋀ ¬P(Sⱼ)` is empty where some `Sⱼ` covers `T`. The converse is where
 Python departs: `==` joins values the element keeps apart, `1` and `True` among
@@ -949,9 +952,9 @@ inhabited only where one member escapes every `Sⱼ` or the letter keeps one
 member per `Sⱼ` apart (`Members::one_member_each` in `descr/sets.rs`).
 **[LOAD-BEARING: a-set-is-a-powerset]**
 
-IMPLEMENTED-BY: decision.rs::Schema::subtype_by_shape, descr/sets.rs, descr/sets.rs::Line::emptiness, descr/sets.rs::Line::one_member_each, descr/sets.rs::Line::tidy, descr/sets.rs::<Line as Summand>::meet
+IMPLEMENTED-BY: decision.rs::Schema::subtype_by_shape, decision/readings.rs::an_escape_fits_the_lengths, descr/sets.rs, descr/sets.rs::Line::emptiness, descr/sets.rs::Line::one_member_each, descr/sets.rs::Line::tidy, descr/sets.rs::<Line as Summand>::meet
 
-HELD-BY: the_structural_inclusion_rules_decide_without_the_descriptor, a_meet_of_powersets_is_the_powerset_of_the_meet, a_line_is_empty_when_a_subtraction_covers_it, the_powerset_of_nothing_holds_the_empty_set, emptiness_agrees_with_the_sets, a_set_line_is_read_as_python_holds_its_members
+HELD-BY: the_structural_inclusion_rules_decide_without_the_descriptor, a_set_under_lengths_is_outside_another_where_a_set_of_them_is, a_mapping_under_lengths_is_outside_another_where_an_entry_is, a_meet_of_powersets_is_the_powerset_of_the_meet, a_line_is_empty_when_a_subtraction_covers_it, the_powerset_of_nothing_holds_the_empty_set, emptiness_agrees_with_the_sets, a_set_line_is_read_as_python_holds_its_members
 
 **Two fixpoints, one procedure.** Emptiness reads a cycle back to a visiting
 reference, or to a meet held open on its path, as uninhabited, as a node met

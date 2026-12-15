@@ -1852,3 +1852,57 @@ fn pinned(member: &Schema, name: &str) -> Option<ConstIx> {
         _ => None,
     }
 }
+
+/// Whether a set or a mapping outside `other` is outside it under `constraints` too,
+/// where each of them is a length: a container of an admitted length escapes as one of
+/// any length does. `base` is outside `other`, and the refinement holds a value, which
+/// the witness guard reads of every refutation.
+///
+/// A set is inside a set type where each member is inside its element [FCB08, Lem. 6.30],
+/// so a set outside one holds a member outside it, and that member refutes in any set
+/// holding it. A dict is inside a map type where it holds every key the type requires and
+/// each of its entries is the type's [Cas23, (21)], so a dict outside one holds an entry
+/// that refutes in any dict holding it, or lacks a required key and refutes with any
+/// entries under others.
+///
+/// What stands beside the member is counted up to `==`, as a set and a dict keep their
+/// members apart. Of `least` values apart the one that escapes equals one at most, which
+/// leaves the rest of the length beside it; and of one more, a required key equals one at
+/// most, which leaves the length without it.
+pub(super) fn an_escape_fits_the_lengths(
+    base: &Schema,
+    constraints: &[Constraint],
+    other: &Schema,
+    oracle: &dyn LeafRelations,
+) -> bool {
+    let lengths = constraints
+        .iter()
+        .all(|c| matches!(c, Constraint::MinLen(_) | Constraint::MaxLen(_)));
+    // The one container of length zero holds nothing that escapes.
+    if !lengths || longest(constraints.iter()) == Some(0) {
+        return false;
+    }
+    let (held, requires) = match (base, other) {
+        (
+            Schema::Coll { container, element },
+            Schema::Coll {
+                container: theirs, ..
+            },
+        ) if container == theirs => (&**element, false),
+        (
+            Schema::KeyedMap { fields, defaults },
+            Schema::KeyedMap {
+                fields: their_fields,
+                ..
+            },
+        ) if fields.is_empty() => {
+            let [clause] = &defaults[..] else {
+                return false;
+            };
+            (&clause.key, their_fields.iter().any(|field| field.required))
+        }
+        _ => return false,
+    };
+    let apart = shortest(constraints.iter()).saturating_add(usize::from(requires));
+    apart <= 1 || holds_apart(held, apart, oracle)
+}
