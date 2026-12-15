@@ -105,6 +105,8 @@ reaches.
 lattice operation with `Unknown` absorbing both, and naming the absorbing
 element is what lets a fold over members stop at it: past an opaque member no
 later one can change the result.
+`the_region_set_is_a_monoid_with_an_absorbing_element` reads the laws over its
+129 elements.
 
 `Kind`, in the same file, is the partition the descriptor is indexed by: the
 type a value's `type(x)` is, so two schemas carrying different kinds share no

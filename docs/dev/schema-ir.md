@@ -523,10 +523,13 @@ child set holds the other half of that argument. It is written in two places,
 `push_children` for one that only reads, both exhaustive, so a walk that only
 descends inherits the child set instead of restating it, and
 `the_functor_and_the_traversal_describe_the_same_children` holds the two to one
-set. `remapped_where_moved`, behind `Schema::remapped_by`, takes no wildcard
-on purpose:
-a future variant carrying a pooled index must be a compile error there rather
-than a node that silently keeps an index into the wrong pool.
+set. The rebuild is a functor on the children:
+`the_functor_keeps_the_identity_and_composition` holds it to adding nothing, over
+every variant, and `a_rewrite_of_one_child_keeps_the_rest_of_its_node` holds a
+rewrite that moves some of them to leaving the others. `remapped_where_moved`,
+behind `Schema::remapped_by`, takes no wildcard on purpose: a future variant
+carrying a pooled index must be a compile error there rather than a node that
+silently keeps an index into the wrong pool.
 
 The laws in `crates/valgebra-core/src/index_laws.rs` hold both entry points to
 moving every payload by its own space's distance, counted through an enumeration

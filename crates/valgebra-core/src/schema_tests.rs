@@ -1270,6 +1270,56 @@ fn the_functor_and_the_traversal_describe_the_same_children() {
     }
 }
 
+/// A node rebuilt with its own children is the node, and rebuilt by two steps in
+/// turn is rebuilt by the two composed: so a rewrite split into passes over one
+/// level reads as the one pass it is, and the rebuild adds nothing of its own.
+#[test]
+fn the_functor_keeps_the_identity_and_composition() {
+    let listed = |s: &Schema| Schema::list(SeqShape::homogeneous(s.clone()));
+    let set = |s: &Schema| Schema::set(s.clone());
+    let named = |_: &Schema| Schema::Str;
+    let steps: [&dyn Fn(&Schema) -> Schema; 4] = [&listed, &set, &named, &Schema::clone];
+    for schema in every_variant() {
+        assert_eq!(schema.map_children(&Schema::clone), schema);
+        for first in steps {
+            for then in steps {
+                assert_eq!(
+                    schema.map_children(&first).map_children(&then),
+                    schema.map_children(&|child| then(&first(child))),
+                    "{schema:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A rewrite that moves one child of a node leaves the others and the payloads where
+/// they stand: the node it gives is the node built with that child moved. A record's
+/// clauses are kept where only a field moves, and its fields where only a clause does.
+#[test]
+fn a_rewrite_of_one_child_keeps_the_rest_of_its_node() {
+    let class = |index| Schema::Instance(ClassIx::new(index));
+    for schema in every_variant() {
+        for moved in 0..schema.children().count() {
+            let holding = |index| {
+                let at = Cell::new(0);
+                schema.map_children(&|child| {
+                    if at.replace(at.get() + 1) == moved {
+                        class(index)
+                    } else {
+                        child.clone()
+                    }
+                })
+            };
+            assert_eq!(
+                holding(0).reindexed(&[1], DefShift::new(0)),
+                holding(1),
+                "{schema:?}"
+            );
+        }
+    }
+}
+
 /// Both size measures read the same child set and differ only in what each
 /// node contributes on its own: a node is always one level, and always one
 /// node plus the constraints a refinement carries, which are payloads rather

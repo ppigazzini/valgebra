@@ -56,7 +56,8 @@ fn the_region_operations_are_the_set_operations() {
 /// operation, and `Unknown` absorbs both. The absorbing element is what lets a
 /// fold over members stop: once it appears, no later member can change the
 /// result, and the walk that continues spends the decision budget on an answer
-/// already fixed.
+/// already fixed. The monoid's laws, and that each operation commutes, are read
+/// over every element there is.
 #[test]
 fn the_region_set_is_a_monoid_with_an_absorbing_element() {
     let known = |r| Regions::Known(r);
@@ -90,6 +91,28 @@ fn the_region_set_is_a_monoid_with_an_absorbing_element() {
         bool_int.intersect(known(Kind::Bool.region())),
         known(Kind::Bool.region())
     );
+
+    // Over every element, each has its identity and associates, so a fold may group
+    // its members as it likes, and commutes, so it may take them in any order.
+    let every: Vec<Regions> = (0..=Region::ALL.0)
+        .map(|bits| known(Region(bits)))
+        .chain([unknown])
+        .collect();
+    for (combine, unit) in [
+        (Regions::union as fn(_, _) -> _, Regions::UNION_UNIT),
+        (Regions::intersect, Regions::MEET_UNIT),
+    ] {
+        for &a in &every {
+            assert_eq!(combine(a, unit), a);
+            for &b in &every {
+                let left = combine(a, b);
+                assert_eq!(left, combine(b, a));
+                for &c in &every {
+                    assert_eq!(combine(left, c), combine(a, combine(b, c)));
+                }
+            }
+        }
+    }
 }
 
 // THEORY: kinds-decompose-emptiness
