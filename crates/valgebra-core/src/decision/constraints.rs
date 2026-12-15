@@ -229,10 +229,10 @@ impl Multiples {
 
     /// Whether one of these multiples is no multiple of `other`.
     ///
-    /// `k * step` is a multiple of `other` exactly where `other / gcd(step,
-    /// other)` divides `k`. Of two consecutive `k`, a divisor past one divides
-    /// at most one, so a range of two `k` or more holds such a multiple, and a
-    /// range of one is asked at its one `k`.
+    /// `other` divides `k * step` exactly where `other / gcd(step, other)`
+    /// divides `k` [Alu21, Cor. 1.11]. Of two consecutive `k`, a divisor past one
+    /// divides at most one, so a range of two `k` or more holds a multiple outside,
+    /// and a range of one is asked at its one `k`.
     pub(super) fn one_outside(self, other: i64) -> bool {
         let Some(other) = other.checked_abs().filter(|&other| other != 0) else {
             return false;

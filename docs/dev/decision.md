@@ -1572,11 +1572,12 @@ for `2**60` of them. Every sequence of the meet is read at once, the item-wise m
 them never empties. A member of fixed shape that ends before a held position holds no value of
 that length.
 
-**A length on the map atom, not built.** `dict` under length bounds declines 756 of 5,000
-drawn Boolean terms of two levels, from 922 before the rules read its lengths and a meet of
-its refinements as one, so a length component would decide some of those. A map type holds no such thing [Cas23, §4.4]; each
-map atom would hold one, every operation over atoms would meet it, and the frozen mapping
-refused in [the schema IR page](schema-ir.md) read +2% to +7% for a part of the same cost.
+**A length on the map atom, not built.** Of 5,000 drawn pairs of Boolean terms, two levels
+of unions, meets and complements over `dict` under a `MinLen` or a `MaxLen` of at most five,
+about 310 are declined, and a listed value refutes half of those, so a length component would
+decide some of them. A map type holds no such thing [Cas23, §4.4]; each map atom would hold
+one, every operation over atoms would meet it, and the frozen mapping refused in
+[the schema IR page](schema-ir.md) read +2% to +7% for a part of the same cost.
 No caller has reported the shape past a fuzz harness, and it is not prototyped.
 
 **A nested meet distributed under a narrowed one, refused.** Narrowing a meet at the top

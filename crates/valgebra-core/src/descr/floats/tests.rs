@@ -549,6 +549,7 @@ fn a_class_is_found_where_it_first_has_a_float() {
     assert!(at(2.0f64.powi(1000), 3, 2).is_some());
 }
 
+// THEORY: a-multiple-is-found-through-the-gcd
 /// The search for a class's next float agrees with walking the floats, from a few
 /// floats short of each place the spacing changes, on both sides of zero: a stretch
 /// read too long names a float that is not there, and one read too short misses one.
@@ -625,6 +626,7 @@ fn a_class_search_is_the_floats_a_walk_finds() {
     }
 }
 
+// THEORY: a-multiple-is-found-through-the-gcd
 /// An inverse is read off the two sequences Euclid's algorithm keeps, each step of which
 /// matters past the first few quotients.
 #[test]

@@ -52,6 +52,7 @@ preprint and the published version can number a result apart.
 |---|---|---|---|---|
 | `ABC+22` | Attouche, Baazizi, Colazzo, Ghelli, Sartiani & Scherzinger, "Witness Generation for JSON Schema", *PVLDB* 15(13), 2022 | a value outside a schema built by pushing its negation through each operator | the published article | [doi:10.14778/3565838.3565852](https://doi.org/10.14778/3565838.3565852) |
 | `AC93` | Amadio & Cardelli, "Subtyping Recursive Types", *TOPLAS* 15(4), 1993 | the trail of recursive subtyping, the unfolding of a reference | the published article | [doi:10.1145/155183.155231](https://doi.org/10.1145/155183.155231) |
+| `Alu21` | Aluffi, *Algebra: Notes from the Underground*, Cambridge University Press, 2021 | the integers: a residue and a quotient, the common multiples, a congruence solved | the published book | [doi:10.1017/9781108955911](https://doi.org/10.1017/9781108955911) |
 | `BBC+26` | Baazizi, Ben Ali, Colazzo, Ghelli, Klessinger, Sartiani & Scherzinger, "JSON Schema Inclusion through Refutational Normalization" | the rules of a structural inclusion: the uninhabited subject, the unions on either side, the arrays | the preprint, v4 of 10 August 2026 | [arXiv:2603.25306v4](https://arxiv.org/abs/2603.25306v4) |
 | `Cas23` | Castagna, "Typing Records, Maps, and Structs", *PACMPL* 7(ICFP), Article 196, 2023 | records and maps: the atoms, their operations, the backtrack-free rules | the published article, with its appendices | [doi:10.1145/3607838](https://doi.org/10.1145/3607838) |
 | `Cas24` | Castagna, "Programming with Union, Intersection, and Negation Types", *The French School of Programming*, Springer, 2024, pp. 309-378 | subtyping as inclusion, the membership predicate | the preprint, v4 of 27 March 2024 (arXiv:2111.03354v4) | [doi:10.1007/978-3-031-34518-0_12](https://doi.org/10.1007/978-3-031-34518-0_12) |
@@ -791,34 +792,67 @@ IMPLEMENTED-BY: descr/automaton.rs, descr/automaton.rs::refine, descr/symbolic.r
 
 HELD-BY: a_complement_of_a_sequence_language_is_already_minimal, the_rounds_from_the_distances_end_where_the_rounds_from_one_block_do
 
-## Two representations with no paper here
+## The integers, a residue at a time
+
+**A set of integers that repeats is an interval set per residue.** For a period
+`m` every integer is `r + m*k` for exactly one residue `r` in `0..m` and one `k`
+[Alu21, Thm. 1.3]. So a set of integers is one set of `k` per residue, and a
+union, an intersection and a complement are each taken a residue at a time,
+where finite unions of intervals are closed under all three. The class of `r`
+modulo `m` is the classes of `r + m*j` modulo `t*m`, for `j` in `0..t`, and
+`r + m*k` falls in the one where `k = j + t*k'`. That map increases, so an
+interval's preimage is an interval and reading a set at a longer period is
+exact. Two periods then meet at any common multiple, and each of those is a
+multiple of the least [Alu21, §5.6, p. 95]. These are the sets one variable of
+Presburger arithmetic defines, held as intervals rather than as an automaton.
+The closure is proved here and not cited: the work above states the two facts it
+stands on, and the theorem for semilinear sets is stated over the integers that
+are not negative. **[LOAD-BEARING: a-repeating-set-is-an-interval-set-a-residue]**
+
+IMPLEMENTED-BY: descr/integers.rs, descr/integers.rs::IntSet::table_at, descr/integers.rs::lcm
+
+HELD-BY: descr/integers/tests.rs::the_lattice_laws_hold_of_the_integers, descr/integers/tests.rs::the_complement_laws_hold_of_the_integers, a_table_at_a_multiple_period_holds_the_same_integers, the_periods_meet_at_their_least_common_multiple
+
+**A multiple is found through the greatest common divisor.** `a*t` and `c` agree
+modulo `m` for some `t` exactly where `gcd(a, m)` divides `c`, since the divisor
+is a combination of the two [Alu21, Thm. 1.8] and divides every other. Divided by
+it, `a` has an inverse modulo what is left of `m` [Alu21, Prop. 2.16], which names
+the one class of `t`: that is the next float of a residue in a stretch of equally
+spaced floats. And `k*s` is a multiple of `d` exactly where `d / gcd(s, d)`
+divides `k`, being prime to `s / gcd(s, d)` [Alu21, Cor. 1.11], which is how a
+range of multiples is refuted below another step.
+**[LOAD-BEARING: a-multiple-is-found-through-the-gcd]**
+
+IMPLEMENTED-BY: descr/floats.rs::in_stretch, descr/floats.rs::inverse, decision/constraints.rs::Multiples::one_outside
+
+HELD-BY: an_inverse_is_the_inverse, a_class_search_is_the_floats_a_walk_finds, a_step_is_refuted_where_one_of_its_multiples_is_outside
+
+## One representation with no paper here
 
 The page's contract is that a citation names a line that exists because of it.
-Two components of the descriptor ship and have **no row above**, and saying so is
+One component of the descriptor ships and has **no row above**, and saying so is
 what keeps the rest of the page readable as a complete account rather than a
-selective one. Neither is an unbuilt idea -- each is code, with a test suite, in
-the file named -- and each carries the construction the literature would
-attribute it to, written here as a description rather than as a citation because
-no work on the shelf states it:
+selective one. It is no unbuilt idea -- it is code, with a test suite, in the
+file named -- and it carries the construction the literature would attribute it
+to, written here as a description rather than as a citation because no work on
+the shelf states it:
 
 | where | the construction | the work it belongs to |
 |---|---|---|
-| `crates/valgebra-core/src/descr/integers.rs` | eventually periodic sets as an interval set per residue class, two periods meeting at their least common multiple | the ultimately periodic sets, which are the **one-variable fragment of Presburger arithmetic**. The representation is semilinear rather than automaton-based |
 | `crates/valgebra-core/src/descr/floats.rs` | closed intervals of floats with `nan` held apart in a bit of its own, an open end written as the neighboring float and `-0.0` read as `0.0`, and once a step touches a set, one list of intervals per residue class of the whole floats beside the floats no step holds, the next float of a class found by solving a congruence in each stretch of equally spaced floats | the order of IEEE 754 doubles, which are discrete: a union of closed intervals is the integers' representation, and the residues are theirs over the whole floats, which run out |
 
-**Why they are described and not cited.** A citation here is held to the rule the
-rest of the page is: the theorem was read, and matched to what the code does. For
-these two no work on the shelf states the construction, so a row above would be
-an attribution from memory -- which is the failure mode this page exists to
-avoid, in a politer form than quoting a theorem number a secondary source
-reported. The reading that can be done here has been: each description above is
-against the code.
+**Why it is described and not cited.** A citation here is held to the rule the
+rest of the page is: the theorem was read, and matched to what the code does. No
+work on the shelf states this construction, so a row above would be an
+attribution from memory -- which is the failure mode this page exists to avoid,
+in a politer form than quoting a theorem number a secondary source reported. The
+reading that can be done here has been: the description above is against the code.
 
-The consequence worth stating: **the integer and float components are the part
-of this design least anchored in a read source.** They are held by their own
-test modules and by the completeness ledger rather than by a theorem, which is a
-weaker guarantee than the rest of the page offers and is the honest place to
-start looking if one of them is wrong.
+The consequence worth stating: **the float component is the part of this design
+least anchored in a read source.** It is held by its own test module and by the
+completeness ledger rather than by a theorem, which is a weaker guarantee than
+the rest of the page offers and is the honest place to start looking if it is
+wrong.
 
 ## Property-based testing
 
@@ -1727,9 +1761,9 @@ relation. And the interning that shares a name with hash consing is a table of
 nodes, not a decision procedure. Where a page here says otherwise, the page is
 wrong.
 
-**And two components are attributed to no source at all**, which is a
-different and larger gap than any of the above: see [Two representations with
-no paper here](#two-representations-with-no-paper-here).
+**And one component is attributed to no source at all**, which is a
+different and larger gap than any of the above: see [One representation with
+no paper here](#one-representation-with-no-paper-here).
 
 The departures are tagged rows in [the ledger above](#where-this-tree-departs-from-its-sources),
 each with the tests that hold its cost.

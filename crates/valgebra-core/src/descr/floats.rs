@@ -291,7 +291,9 @@ fn ceiling(modulus: i64, residue: i64) -> f64 {
     (EVERY_INTEGER * 2.0f64.powi(twos)).next_down()
 }
 
-/// The least `t * spacing` from `first` to `last` congruent to `residue`.
+/// The least `t * spacing` from `first` to `last` congruent to `residue`: one
+/// exists somewhere exactly where the common divisor of the spacing and the modulus
+/// divides the residue [Alu21, Thm. 1.8].
 fn in_stretch(first: f64, last: f64, spacing: f64, modulus: i64, residue: i64) -> Option<f64> {
     #[expect(
         clippy::cast_precision_loss,
@@ -321,8 +323,8 @@ fn in_stretch(first: f64, last: f64, spacing: f64, modulus: i64, residue: i64) -
     (found <= to).then_some(found as f64 * spacing)
 }
 
-/// The inverse of `a` modulo `period`, which it is coprime to; every value is
-/// the inverse of every other modulo one.
+/// The inverse of `a` modulo `period`, which it is coprime to and so has one
+/// [Alu21, Prop. 2.16]; every value is the inverse of every other modulo one.
 fn inverse(a: i64, period: i64) -> i64 {
     let (mut low, mut high) = (a.rem_euclid(period), period);
     let (mut coefficient, mut other) = (1, 0);

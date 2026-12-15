@@ -759,10 +759,11 @@ pub const WORK: u64 = 8192;
 /// `lower_nested_records_depth{0,2,4,6}`, run under [`Bounds::UNHELD`]. Breadth
 /// is not the exponential and is bounded by [`BUDGET`] instead.
 ///
-/// Set from both sides. Every relation the descriptor decides and the rules do
-/// not nests its containers five deep or less -- `lower_container_meet`,
-/// `lower_tuple_meet`, `lower_regular_language` and `lower_step_divides` are
-/// those four. The shapes that blow up nest ten and deeper.
+/// Set from both sides. The shapes `benches/core.rs` times because the descriptor
+/// decides them and the rules do not nest their containers five deep or less --
+/// `lower_container_meet`, `lower_tuple_meet`, `lower_regular_language` and
+/// `lower_step_divides` -- and the shapes that blow up nest ten and deeper. A drawn
+/// relation between the two may be one a deeper build decides and this one declines.
 /// `lower_sibling_union_difference_{unheld,held}` is the pair that shows what
 /// the bound buys, on one shape, from this number alone.
 ///

@@ -10,8 +10,9 @@
 //! The representation makes the three operations pointwise. A set is a modulus
 //! `m` together with an [`IntervalSet`] per residue `r` in `0..m`, and the
 //! interval set is read in the residue class's *own* coordinates: it holds `k`
-//! exactly when the set holds `r + m*k`. A residue class is order-isomorphic to
-//! the integers, so nothing is lost, and every operation becomes the interval
+//! exactly when the set holds `r + m*k`. Every integer is that for one residue and
+//! one `k` [Alu21, Thm. 1.3], and a residue class is order-isomorphic to the
+//! integers, so nothing is lost, and every operation becomes the interval
 //! operation applied residue by residue.
 //!
 //! An operation between two periods reads both tables at the least common
@@ -226,8 +227,9 @@ impl IntSet {
     /// This set's table read at `modulus`, which its period must divide, or
     /// `None` for a period past [`MAX_PERIOD`].
     ///
-    /// A class `r` mod `m` splits into `t = modulus / m` classes `r + m*j`, and
-    /// each keeps the integers of the original that land in it: `r + m*k` is in
+    /// A class `r` mod `m` splits into `t = modulus / m` classes `r + m*j`, one
+    /// for each remainder `j` of `k` by `t` [Alu21, Thm. 1.3], and each
+    /// keeps the integers of the original that land in it: `r + m*k` is in
     /// the new class `r + m*j` exactly when `k = j + t*k'`, so the new class's
     /// interval set is the preimage of the old one under that map.
     ///
@@ -415,7 +417,8 @@ impl PartialOrd for IntSet {
 }
 
 /// The least common multiple of two positive integers, or `None` where it is
-/// past the range of an `i64`.
+/// past the range of an `i64`. Every period the two can share is a multiple of it
+/// [Alu21, §5.6, p. 95].
 ///
 /// No two periods here reach that: each is at most [`MAX_PERIOD`], so their
 /// product is far inside the range. `None` is what a broken bound reads as,

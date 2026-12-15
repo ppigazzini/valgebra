@@ -10856,7 +10856,7 @@ fn a_step_is_refuted_by_one_of_its_multiples() {
 }
 
 proptest! {
-    // THEORY: a-refinement-narrows-its-base
+    // THEORY: a-refinement-narrows-its-base, a-multiple-is-found-through-the-gcd
     /// A refinement of `int` by one step and integer bounds is refuted below
     /// another step exactly where one of its multiples is no multiple of that
     /// step, and its emptiness is read exactly.

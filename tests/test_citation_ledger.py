@@ -141,6 +141,7 @@ _TEST_MODULE = re.compile(r"(?:^|/)(?:(?:\w+_)?tests|laws)\.rs$")
 LABELS: dict[str, str] = {
     "ABC+22": "attouche-et-al-2022-witness-generation-json-schema",
     "AC93": "amadio-cardelli-1993-subtyping-recursive-types",
+    "Alu21": "aluffi-2021-algebra-notes-from-the-underground",
     "BBC+26": "baazizi-et-al-2026-json-schema-inclusion-refutational-normalization",
     "CD24": "castagna-duboc-2024-guard-analysis-safe-erasure-elixir",
     "Cas23": "castagna-2023-typing-records-maps-structs-ICFP",
