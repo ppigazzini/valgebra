@@ -3373,6 +3373,8 @@ impl Schema {
     /// [`left_reduces_below`](Self::left_reduces_below) reads it, and outside it where its
     /// base is and what escapes fits the refinement's lengths
     /// ([`readings::an_escape_fits_the_lengths`]), which keeps the answer the base gave.
+    /// Where the lengths count a mapping's names the refinement is one record
+    /// ([`records::the_record_a_refinement_leaves`]), which answers for it.
     fn a_refinement_below(
         &self,
         base: &Schema,
@@ -3386,12 +3388,13 @@ impl Schema {
             .or_else(|| self.unstructured(other, cx))
             .or_else(|| spilled_past_a_table(self, other, cx))
             .or_else(|| {
-                if below == Relation::Fails
-                    && readings::an_escape_fits_the_lengths(base, constraints, other, cx.oracle)
-                {
+                if below != Relation::Fails {
+                    Relation::Unknown
+                } else if readings::an_escape_fits_the_lengths(base, constraints, other, cx) {
                     Relation::Fails
                 } else {
-                    Relation::Unknown
+                    records::the_record_a_refinement_leaves(self, cx)
+                        .map_or(Relation::Unknown, |record| record.is_subtype_rec(other, cx))
                 }
             })
     }

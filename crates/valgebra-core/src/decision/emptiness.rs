@@ -2126,10 +2126,11 @@ fn refinement_verdict(base: &Schema, constraints: &Constraints, cx: &mut Cx<'_>)
     // inhabited let a kind mismatch refute an inclusion that holds vacuously.
     // A shape that holds a value of every length from some least one
     // ([`Schema::every_length_from`]) -- a string, a bytes, a sequence past its
-    // prefix, a mapping with one clause keyed by every value of a kind with no
-    // end of them -- holds one of a length a bound the lengths satisfy admits:
-    // the least is the prefix's length, which the check above has read against
-    // the bound's most.
+    // prefix -- holds one of a length a bound the lengths satisfy admits: the
+    // least is the prefix's length, which the check above has read against the
+    // bound's most. A mapping holds a dict of the least length where its keys
+    // are counted that many ([`a_dict_of`]), or of its required keys,
+    // which the check above has read alike.
     let least = shortest(constraints.iter());
     let verdict = match repeated_element(base) {
         Some(_) if least == 0 => Verdict::Inhabited,
@@ -2147,8 +2148,11 @@ fn refinement_verdict(base: &Schema, constraints: &Constraints, cx: &mut Cx<'_>)
                 Verdict::Unknown
             }
         }),
-        None if base.every_length_from(cx).is_some() => Verdict::Inhabited,
-        None => a_mapping_of_its_required_fields(base, constraints, cx),
+        None => match base {
+            Schema::KeyedMap { fields, defaults } => a_dict_of(fields, defaults, least, cx),
+            base if base.every_length_from(cx).is_some() => Verdict::Inhabited,
+            _ => Verdict::Unknown,
+        },
     };
     // A value of the least length is the witness, and one longer than every
     // interpreter builds is none: `Annotated[list[int], MinLen(2**60 + 1)]`
@@ -2372,30 +2376,80 @@ fn a_value_of_it_can_hash(schema: &Schema) -> bool {
     }
 }
 
-/// `Inhabited` where a mapping's value holding its required fields and nothing else
-/// has a length the bounds admit and each of those fields holds a value.
-fn a_mapping_of_its_required_fields(
-    base: &Schema,
-    constraints: &Constraints,
+/// Whether a mapping holds a dict of `length` keys, or of its required ones where those
+/// are more: each required field holds a value, and the mapping holds as many keys beside
+/// them as the length asks for ([`keys_beside`]).
+pub(super) fn a_dict_of(
+    fields: &[Field],
+    defaults: &[MapClause],
+    length: usize,
     cx: &mut Cx<'_>,
 ) -> Verdict {
-    let Schema::KeyedMap { fields, .. } = base else {
-        return Verdict::Unknown;
-    };
-    let mut required = fields.iter().filter(|field| field.required);
-    let count = required.clone().count();
-    if count < shortest(constraints.iter())
-        || longest(constraints.iter()).is_some_and(|most| most < count)
-    {
-        return Verdict::Unknown;
-    }
     #[cfg(test)]
     let _crossing = super::goal_tests::goals::crossing();
-    if required.all(|field| field.schema.verdict_rec(cx) == Verdict::Inhabited) {
-        Verdict::Inhabited
+    let mut required = 0;
+    let mut held = Verdict::Inhabited;
+    for field in fields.iter().filter(|field| field.required) {
+        held = Verdict::every([held, field.schema.verdict_rec(cx)].into_iter());
+        required += 1;
+    }
+    if held != Verdict::Inhabited {
+        return held;
+    }
+    keys_beside(fields, defaults, length.saturating_sub(required), cx)
+}
+
+/// Whether a mapping holds `wanted` keys beside those it requires, each with a value it
+/// admits: a dict holding its required keys is a value of it with any of these added,
+/// since each entry of a dict is read alone [Cas23, (21)].
+///
+/// A clause holds as many as its key holds apart, less one for each name a field
+/// declares, which reads a key equal to it, and an optional field whose type holds a
+/// value is one more. One clause is counted and not their sum, since two may hold one
+/// key. At most the mapping holds each optional field whose type is not empty and every
+/// key of each clause ([`most_keys`]), so fewer of those than `wanted` is none.
+pub(super) fn keys_beside(
+    fields: &[Field],
+    defaults: &[MapClause],
+    wanted: usize,
+    cx: &mut Cx<'_>,
+) -> Verdict {
+    #[cfg(test)]
+    let _crossing = super::goal_tests::goals::crossing();
+    let held_by_a_clause = |wanted: usize, cx: &mut Cx<'_>| {
+        wanted == 0
+            || defaults.iter().any(|clause| {
+                holds_members_apart(&clause.key, wanted.saturating_add(fields.len()), cx)
+                    && clause.value.verdict_rec(cx) == Verdict::Inhabited
+            })
+    };
+    if held_by_a_clause(wanted, cx) {
+        return Verdict::Inhabited;
+    }
+    let (mut named, mut at_most) = (0, 0);
+    for field in fields.iter().filter(|field| !field.required) {
+        let verdict = field.schema.verdict_rec(cx);
+        named += usize::from(verdict == Verdict::Inhabited);
+        at_most += usize::from(verdict != Verdict::Empty);
+    }
+    if named != 0 && held_by_a_clause(wanted.saturating_sub(named), cx) {
+        return Verdict::Inhabited;
+    }
+    let by_clauses = most_keys(&[], defaults, cx.oracle, |value| read_empty(value, cx));
+    if by_clauses.is_some_and(|keys| keys.saturating_add(at_most) < wanted) {
+        Verdict::Empty
     } else {
         Verdict::Unknown
     }
+}
+
+/// [`holds_apart`], and one value where the schema is proved to hold one a set or a dict
+/// can hold.
+fn holds_members_apart(schema: &Schema, wanted: usize, cx: &mut Cx<'_>) -> bool {
+    holds_apart(schema, wanted, cx.oracle)
+        || (wanted == 1
+            && a_value_of_it_can_hash(schema)
+            && schema.verdict_rec(cx) == Verdict::Inhabited)
 }
 
 /// Whether a set of `wanted` members of this schema exists.

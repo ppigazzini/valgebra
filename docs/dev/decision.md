@@ -1246,18 +1246,21 @@ These are the readings that refute, each with the value it stands on:
   bare sequence shape, which holds the empty sequence that the bound leaves out.
   Read as a bare shape on purpose: a constraint on the subject may exclude the
   empty sequence too, and then there is no value left to stand on.
-- `an_escape_fits_the_lengths` — the subject is a set or a one-clause mapping
-  under length bounds, its base is outside the supertype, and a container of an
-  admitted length escapes as one of any length does. Elsewhere a refinement
+- `an_escape_fits_the_lengths` — the subject is a set or a mapping under length
+  bounds, its base is outside the supertype, and a container of an admitted
+  length escapes as one of any length does. Elsewhere a refinement
   carries its base's proof alone, since a constraint may leave out every value
   that refutes. A set outside another holds one member outside its element
   [FCB08, Lem. 6.30], and a dict outside a mapping holds one entry outside it or
   lacks a key it requires [Cas23, (21)], so the witness is that member beside
   others the least length asks for, or a dict without the key. The others are
   counted: of as many values held apart as the least length, the one that escapes
-  equals one at most, and of one more, the required key does. An element or a key
-  no count reads, a pattern or a class, is refuted under a least length of one and
-  declines past it.
+  equals one at most, and of one more, the required key does. A mapping's count
+  starts past the keys it requires (`keys_beside`), and where a greatest length
+  leaves no key past those the refinement is the closed record of them, which
+  answers for it. One other needs no count, being the escaping entry or one the
+  refinement's own value holds; past it an element or a key no count reads, a
+  pattern or a class, declines.
 - `refuted_by_a_multiple` — the subject is a refinement of `int` by one
   integer step and integer bounds, which holds exactly the multiples of the step
   between the bounds (`Multiples`), and one of them is no multiple of an integer
@@ -2355,7 +2358,7 @@ respelling decides both ways, and `a_meet_of_sequences_is_the_one_sequence_it_is
 holds the two to it over drawn meets, at the root and as a list's item. A meet with
 fewer than two sequences is counted and left before anything is built.
 
-**A meet of sets, or of mappings of one clause, is asked as the one of its parts'
+**A meet of sets, or of mappings, is asked as the one of its parts'
 meets**, at the same place and under the same allowance (`a_meet_of_containers_as_one`,
 `a_meet_as_one_container`). It is the powerset of the elements' meet [FCB08, Lem. 6.30]
 or the mapping of the keys' and the values' meets [Cas23, (12)], under every bound of the
@@ -2363,13 +2366,15 @@ meet, a length written over every value among them. The set representation decid
 meet with no bound and counts no length of either, so a bound beside one left the pair to
 the rules, which read a refinement in one spelling alone. `dict[str, int] &
 Annotated[dict[str, Any], MinLen(1)]`, what a translation from JSON Schema writes for
-`minProperties`, is `Annotated[dict[str, int], MinLen(1)]`. A union of sets or of mappings
-beside the others is not distributed, as one of sequences is, and a mapping with a field or
-with two clauses is not read; a length that counts a record's names is read by
-`the_record_a_length_leaves`. `a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as`
-proves both inclusions over drawn meets, and
-`a_meet_of_containers_under_lengths_answers_as_its_values_do` holds every answer to the
-values of small ones.
+`minProperties`, is `Annotated[dict[str, int], MinLen(1)]`. One of the mappings may be a
+record or have several clauses, where each other reads its names alike, under a key of
+`str` or of every value: a field's type is met with each value, and a clause with each
+(`one_mapping`). Two such mappings are not met here, the meet of two records being R◦'s,
+and a union of sets or of mappings beside the others is not distributed, as one of
+sequences is. `a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as` proves both
+inclusions over drawn meets, and `a_meet_of_containers_under_lengths_answers_as_its_values_do`
+and `a_mapping_under_lengths_answers_as_its_dicts_do` hold every answer to the values of
+small ones.
 
 **The universe bound reads a union one De Morgan step in, where the region
 walk passes over the member that covers the rest.** The complete walk carries
@@ -2614,17 +2619,25 @@ refinement at most zero long is the empty container of its base's kind,
 (`admits_the_empty`), and a subject holding that container refuted below a
 supertype refusing it (`the_empty_refused`, both sides read by
 `holds_the_exact_empty`). `length_refused` reads a sized base written bare as
-its refinement under no bound, and a set's lengths up to the values its
-element holds apart, and the law
-`a_sized_base_and_its_least_length_zero_are_read_alike` holds the two
-spellings to one answer. Two counts are left loose: an optional field that can
-hold no value counts toward a closed record's most, and a refinement of a set
-is not split into the sets its length leaves, so `Annotated[set[Literal[1,
-2]], Len(1, 1)]` is not read as `{1}` or `{2}` against a union of sets.
+its refinement under no bound, a set's lengths up to the values its element
+holds apart and a mapping's up to the keys it is counted to hold (`a_dict_of`), and
+the law `a_sized_base_and_its_least_length_zero_are_read_alike` holds the two
+spellings to one answer. The count of a mapping's keys is one function read for
+three questions, a refinement's emptiness among them: a dict of a length is its
+required keys and, beside them, the optional fields that hold a value and the keys
+one clause holds apart less the declared names (`keys_beside`), and there is none
+where the fields and clauses that can hold a value are fewer. A clause's keys are
+told apart from every name and not from those its key holds, so `{"b?": int,
+Literal["a"]: str}` under `MinLen(2)` declines. Two counts are left loose: an
+optional field that can hold no value counts toward the most a closed record's
+shape entails, and a refinement of a set is not split into the sets its length
+leaves, so `Annotated[set[Literal[1, 2]], Len(1, 1)]` is not read as `{1}` or `{2}`
+against a union of sets.
 `a_set_is_as_long_as_the_values_its_element_holds_apart`,
-`literals_count_apart_within_one_kind`, `a_record_is_as_long_as_its_fields`
-and `the_empty_set_and_the_empty_dict_are_read_off_the_shapes` in
-`decision/tests.rs` hold the four.
+`literals_count_apart_within_one_kind`, `a_record_is_as_long_as_its_fields`,
+`a_mapping_holds_the_keys_its_names_and_one_clause_count` and
+`the_empty_set_and_the_empty_dict_are_read_off_the_shapes` in `decision/tests.rs`
+hold them.
 
 ## Three more places a shape would stand in for the question
 

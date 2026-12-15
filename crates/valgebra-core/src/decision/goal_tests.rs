@@ -654,7 +654,7 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// a meet. A sequence or a mapping below a union asks its item against the
 /// union of what the branches hold at one position, which are children of the
 /// branches ([`readings::one_item_outside`]). A meet of sequences, of sets or of
-/// mappings of one clause is asked as the one of its parts' meets
+/// mappings is asked as the one of its parts' meets
 /// ([`one_container_of`]). And a complement or a meet folds to a bound, the top or the bottom. Each of the seven is a
 /// subset, a sign or a meet of the subterms, or the sign of such a meet, so the
 /// closure is finite because they are.
@@ -691,7 +691,7 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
 /// Whether `term` is a container a meet of them among `subterms` is asked as
 /// ([`readings::a_meet_of_sequences_as_one`]): at each position the meet of the
 /// items the subterms hold there, under bounds the subterms carry. A set's element and
-/// a mapping's key and value are read alike
+/// a mapping's fields, keys and values are read alike
 /// ([`readings::a_meet_of_containers_as_one`]).
 ///
 /// The product step of [LN26, §5.1], which pushes the intersection below the
@@ -714,8 +714,11 @@ fn one_container_of(term: &Schema, subterms: &[Schema]) -> bool {
     let parts = match one {
         Schema::Seq { shape, .. } => shape.prefix.iter().chain(shape.tail.as_deref()).all(item),
         Schema::Coll { element, .. } => item(element),
-        Schema::KeyedMap { fields, defaults } if fields.is_empty() => {
-            matches!(&defaults[..], [clause] if item(&clause.key) && item(&clause.value))
+        Schema::KeyedMap { fields, defaults } => {
+            fields.iter().all(|field| item(&field.schema))
+                && defaults
+                    .iter()
+                    .all(|clause| item(&clause.key) && item(&clause.value))
         }
         _ => false,
     };
@@ -1410,8 +1413,8 @@ fn a_meet_of_sequences_is_asked_as_one_sequence_inside_the_closure() {
 }
 
 // THEORY: regularity-bounds-the-goals
-/// A meet of sets, or of mappings of one clause, is asked as the one container of its
-/// parts' meets inside the closure, under a length bound and beside a reference.
+/// A meet of sets, or of mappings, one of them a record, is asked as the one container of
+/// its parts' meets inside the closure, under a length bound and beside a reference.
 #[test]
 fn a_meet_of_containers_is_asked_as_one_inside_the_closure() {
     let json = Schema::Ref(DefIx::new(0));
@@ -1440,6 +1443,24 @@ fn a_meet_of_containers_is_asked_as_one_inside_the_closure() {
         assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
         assert!(built >= 1, "{subject:?} reached no reading that builds");
     }
+    let record = |value: Schema| {
+        let field = Field {
+            name: "a".into(),
+            schema: numbers_or_bytes(),
+            required: false,
+        };
+        let key = Schema::Str;
+        Schema::keyed_map(vec![field], vec![MapClause { key, value }])
+    };
+    let subject = Schema::meet([
+        map(json.clone()),
+        record(numbers_or_bytes()),
+        some(map(Schema::ANYTHING)),
+    ]);
+    let supertype = some(record(Schema::Int));
+    let (outside, built) = outside_the_closure(&subject, &supertype, &defs);
+    assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
+    assert!(built >= 1, "{subject:?} reached no reading that builds");
 }
 
 /// The same bound, asked of drawn pairs over drawn definitions.

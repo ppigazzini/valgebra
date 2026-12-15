@@ -945,8 +945,8 @@ dict outside a mapping holds an entry outside it or lacks a key it requires
 [Cas23, (21)], and a length that leaves room for that one refutes the refinement
 where the base is refuted (`an_escape_fits_the_lengths`). A meet of sets under
 lengths is asked as the one set of the elements' meet under them, and a meet of
-mappings of one clause as the one of their pointwise meet [Cas23, (12)], a
-refinement being its base met with its bounds [JV20, §3.2]
+mappings, one of them a record, as the one of their pointwise meet
+[Cas23, (12)], a refinement being its base met with its bounds [JV20, §3.2]
 (`a_meet_of_containers_as_one`).
 The set representation reads the lemma a line at a time: a line
 `P(T) ∧ ⋀ ¬P(Sⱼ)` is empty where some `Sⱼ` covers `T`. The converse is where
@@ -956,9 +956,9 @@ inhabited only where one member escapes every `Sⱼ` or the letter keeps one
 member per `Sⱼ` apart (`Members::one_member_each` in `descr/sets.rs`).
 **[LOAD-BEARING: a-set-is-a-powerset]**
 
-IMPLEMENTED-BY: decision.rs::Schema::subtype_by_shape, decision/readings.rs::an_escape_fits_the_lengths, decision/readings.rs::a_meet_of_containers_as_one, descr/sets.rs, descr/sets.rs::Line::emptiness, descr/sets.rs::Line::one_member_each, descr/sets.rs::Line::tidy, descr/sets.rs::<Line as Summand>::meet
+IMPLEMENTED-BY: decision.rs::Schema::subtype_by_shape, decision/readings.rs::an_escape_fits_the_lengths, decision/readings.rs::a_meet_of_containers_as_one, decision/readings.rs::one_mapping, decision/emptiness.rs::keys_beside, descr/sets.rs, descr/sets.rs::Line::emptiness, descr/sets.rs::Line::one_member_each, descr/sets.rs::Line::tidy, descr/sets.rs::<Line as Summand>::meet
 
-HELD-BY: the_structural_inclusion_rules_decide_without_the_descriptor, a_set_under_lengths_is_outside_another_where_a_set_of_them_is, a_mapping_under_lengths_is_outside_another_where_an_entry_is, a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as, a_meet_of_containers_under_lengths_answers_as_its_values_do, a_meet_of_powersets_is_the_powerset_of_the_meet, a_line_is_empty_when_a_subtraction_covers_it, the_powerset_of_nothing_holds_the_empty_set, emptiness_agrees_with_the_sets, a_set_line_is_read_as_python_holds_its_members
+HELD-BY: the_structural_inclusion_rules_decide_without_the_descriptor, a_set_under_lengths_is_outside_another_where_a_set_of_them_is, a_mapping_under_lengths_is_outside_another_where_an_entry_is, a_record_under_lengths_is_outside_another_where_a_dict_of_them_is, a_record_met_with_mappings_is_one_record, a_mapping_under_lengths_answers_as_its_dicts_do, a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as, a_meet_of_containers_under_lengths_answers_as_its_values_do, a_meet_of_powersets_is_the_powerset_of_the_meet, a_line_is_empty_when_a_subtraction_covers_it, the_powerset_of_nothing_holds_the_empty_set, emptiness_agrees_with_the_sets, a_set_line_is_read_as_python_holds_its_members
 
 **Two fixpoints, one procedure.** Emptiness reads a cycle back to a visiting
 reference, or to a meet held open on its path, as uninhabited, as a node met

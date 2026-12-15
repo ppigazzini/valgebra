@@ -2079,6 +2079,28 @@ _LEDGERED: list[object] = [
         Annotated[set[int], at.Len(1, 3)],
         id="refine:set[int]&set-Len(1,3)==set[int]-Len(1,3)",
     ),
+    # A record under a length is read as a mapping is, its keys counted past those it
+    # requires: met with a mapping, and outside another on an entry or on a key lacked.
+    pytest.param(
+        "equivalent",
+        intersection(
+            {"a": object, str: object}, Annotated[dict[str, int], at.MinLen(2)]
+        ),
+        Annotated[Validator({"a": int, str: int}), at.MinLen(2)],  # ty: ignore[invalid-type-form]
+        id="refine:{a:object,str:object}&dict[str,int]-MinLen(2)=={a:int,str:int}-MinLen(2)",
+    ),
+    pytest.param(
+        "refutes",
+        Annotated[Validator({"a": int, str: int | str}), at.MinLen(2)],  # ty: ignore[invalid-type-form]
+        {"a": int, str: int},
+        id="refine:{a:int,str:int|str}-MinLen(2)!<={a:int,str:int}",
+    ),
+    pytest.param(
+        "refutes",
+        Annotated[Validator({"a?": int, "b?": int, "c?": int}), at.MinLen(2)],  # ty: ignore[invalid-type-form]
+        {"a": int, "b?": int, "c?": int},
+        id="refine:{a?,b?,c?}-MinLen(2)!<={a,b?,c?}",
+    ),
 ]
 
 

@@ -10514,6 +10514,129 @@ proptest! {
     }
 }
 
+/// A mapping over the names `a`, `b` and `c`: two fields, each left out, optional or
+/// required, and up to two clauses keyed by some of the three names or by `str`, each with
+/// a type of its own.
+fn a_mapping_of_three_names() -> impl Strategy<Value = Schema> {
+    let part = || {
+        prop_oneof![
+            Just(Schema::Int),
+            Just(Schema::Str),
+            Just(Schema::union([Schema::Int, Schema::Str])),
+            Just(Schema::Nothing),
+        ]
+    };
+    let key = prop_oneof![
+        Just(Schema::Str),
+        (1usize..8).prop_map(|mask| {
+            let named = (0..3).filter(move |place| mask >> place & 1 == 1);
+            Schema::union(named.map(|place| Schema::Literal(ConstIx::new(place))))
+        }),
+    ];
+    let field = || proptest::option::of((part(), any::<bool>()));
+    let clause = (key, part()).prop_map(|(key, value)| MapClause { key, value });
+    (field(), field(), proptest::collection::vec(clause, 0..3)).prop_map(|(a, b, clauses)| {
+        let fields = [("a", a), ("b", b)]
+            .into_iter()
+            .filter_map(|(name, field)| {
+                let (schema, required) = field?;
+                Some(crate::ir::Field {
+                    name: name.into(),
+                    schema,
+                    required,
+                })
+            })
+            .collect();
+        Schema::keyed_map(fields, clauses)
+    })
+}
+
+/// Every dict over five names and two values, the three a schema names spelled as the
+/// exact `str` or as a subclass, which a field reads alike and a literal key does not.
+fn the_dicts_of_five_names() -> Vec<Obj> {
+    let mut dicts = vec![Vec::new()];
+    for (name, named) in [
+        ("a", true),
+        ("b", true),
+        ("c", true),
+        ("x", false),
+        ("y", false),
+    ] {
+        let spelled: &[fn(&'static str) -> Key] = if named {
+            &[Key::Exact, Key::Subclass]
+        } else {
+            &[Key::Exact]
+        };
+        let longer: Vec<Vec<(Key, Obj)>> = dicts
+            .iter()
+            .flat_map(|dict| {
+                spelled.iter().flat_map(move |spell| {
+                    [Obj::Int(0), Obj::Str("v")].map(|value| {
+                        let mut dict = dict.clone();
+                        dict.push((spell(name), value));
+                        dict
+                    })
+                })
+            })
+            .collect();
+        dicts.extend(longer);
+    }
+    dicts.into_iter().map(Obj::Map).collect()
+}
+
+proptest! {
+    // THEORY: a-set-is-a-powerset
+    /// A mapping under lengths, alone or met with a mapping of every name, answers below
+    /// another as its dicts do, and is empty where it holds none: a refutation has a dict
+    /// outside and a proof none, read by the walk over every dict of five names.
+    ///
+    /// The counts behind a refutation are of keys apart from the names the fields read,
+    /// from the key that escapes and from the one a supertype requires, so a name in a
+    /// clause's key, a name required and a length of every key are all drawn.
+    #[test]
+    fn a_mapping_under_lengths_answers_as_its_dicts_do(
+        low in a_mapping_of_three_names(),
+        high in a_mapping_of_three_names(),
+        least in 0usize..4,
+        most in proptest::option::of(0usize..5),
+        met_with in proptest::option::of(prop_oneof![
+            Just(Schema::Int),
+            Just(Schema::union([Schema::Int, Schema::NoneType])),
+        ]),
+    ) {
+        let bounds: Vec<Constraint> = core::iter::once(Constraint::MinLen(least))
+            .chain(most.map(Constraint::MaxLen))
+            .collect();
+        let subject = match met_with {
+            None => Schema::refine(low.clone(), bounds),
+            Some(value) => Schema::meet([
+                low.clone(),
+                Schema::refine(
+                    Schema::mapping(MapClause { key: Schema::Str, value }),
+                    bounds,
+                ),
+            ]),
+        };
+        let pool = [Obj::Str("a"), Obj::Str("b"), Obj::Str("c")];
+        let oracle = ConstantWalk { pool: pool.to_vec(), defs: Vec::new() };
+        let held: Vec<Obj> = the_dicts_of_five_names()
+            .into_iter()
+            .filter(|dict| member_full(&subject, dict, &pool))
+            .collect();
+        let outside = held.iter().find(|dict| !member_full(&high, dict, &pool));
+        match subject.subtype_relation_under(&high, &oracle, &[]) {
+            Relation::Holds => prop_assert_eq!(outside, None, "{:?} below {:?}", subject, high),
+            Relation::Fails => prop_assert!(outside.is_some(), "{:?} below {:?}", subject, high),
+            Relation::Unknown => {}
+        }
+        match subject.verdict_under(&oracle) {
+            Verdict::Empty => prop_assert!(held.is_empty(), "{:?}", subject),
+            Verdict::Inhabited => prop_assert!(!held.is_empty(), "{:?}", subject),
+            Verdict::Unknown => {}
+        }
+    }
+}
+
 fn a_length_bound() -> impl Strategy<Value = Constraint> {
     prop_oneof![
         (0usize..5).prop_map(Constraint::MinLen),

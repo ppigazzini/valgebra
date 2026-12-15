@@ -20,7 +20,13 @@ All notable changes to valgebra are recorded here. The format follows
   Annotated[dict, MinLen(1)])` is the set `Annotated[dict[str, int], MinLen(1)]` is, and the first
   was `"undecided"` below the second, where a meet of `list` schemas under a length was already
   proved. A meet of `set`s, of `frozenset`s or of `dict[K, V]` shapes, with a length on any of them
-  or over every value, answers `"subset"` now. A dict schema with a declared key is not read so.
+  or over every value, answers `"subset"` now.
+- **A dict schema with declared keys is read under a length as `dict[K, V]` is.** The two entries
+  above hold of one: `{"a": int, str: int | str}` under `MinLen(2)` was `"undecided"` against
+  `{"a": int, str: int}` and is `"not_subset"`, on an undeclared key holding a `str` beside `"a"`;
+  and `intersection({"a": object, str: object}, Annotated[dict[str, int], MinLen(2)])` is the set
+  `{"a": int, str: int}` under that length is. Its keys are counted as the required ones, the
+  optional ones that hold a value and those a `dict[K, V]` part holds apart.
 
 ### Fixed
 
@@ -41,6 +47,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: records that meet in nothing are empty beside another member
 - feat: a set or a dict outside another is outside it under its lengths
 - feat: a meet of sets or of mappings under a length is read as one
+- feat: a record under a length is read as a mapping is
 -->
 
 ## [0.0.40] - 2026-12-13

@@ -12293,6 +12293,15 @@ impl LeafRelations for Integers {
     }
 }
 
+/// [`readings::an_escape_fits_the_lengths`] over the integers' oracle.
+///
+/// [`readings::an_escape_fits_the_lengths`]: super::readings::an_escape_fits_the_lengths
+fn fits_the_lengths(base: &Schema, constraints: &[Constraint], other: &Schema) -> bool {
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&Integers, &[], &budget);
+    super::readings::an_escape_fits_the_lengths(base, constraints, other, &mut cx)
+}
+
 /// The union of the literals of the constants below `count` whose bits `mask` sets.
 fn literals_of(mask: u8, count: usize) -> Schema {
     Schema::union(
@@ -12415,7 +12424,7 @@ fn a_meet_of_containers_under_lengths_answers_as_its_values_do() {
 
 /// The one container a meet of sets or of mappings is read as: its element or its key and
 /// value met, under every bound, with a member of another shape kept beside it. Nothing is
-/// read of one container alone, of containers of two kinds, or of a mapping with a field.
+/// read of one container alone, or of containers of two kinds.
 #[test]
 fn a_meet_of_containers_is_read_as_one_under_every_bound() {
     let read = |members: &[Schema]| super::readings::a_meet_of_containers_as_one(members, &[]);
@@ -12465,16 +12474,150 @@ fn a_meet_of_containers_is_read_as_one_under_every_bound() {
             &[some.clone(), chosen.clone()]
         ))
     );
-    for record in [
-        closed(vec![field("a", Schema::Int, false)]),
-        open(vec![field("a", Schema::Int, false)]),
-    ] {
-        assert_eq!(read(&[map(Schema::Str, mixed()), record]), None);
-    }
     // A predicate over every value is no length, and two lengths name no container.
     let over_every = |bound| length_bounded(Schema::ANYTHING, &[bound]);
     assert_eq!(read(&[map(Schema::Str, mixed()), over_every(chosen)]), None);
     assert_eq!(read(&[over_every(some), over_every(few)]), None);
+}
+
+// THEORY: a-set-is-a-powerset
+/// One record, or one mapping of several clauses, met with mappings of one clause: each
+/// name and each clause takes the meet of what the mappings give it, a name stays required
+/// where the record requires it, and a clause left no value is left out.
+#[test]
+fn a_record_met_with_mappings_is_one_record() {
+    let read = |members: &[Schema]| super::readings::a_meet_of_containers_as_one(members, &[]);
+    let map = |key, value| Schema::mapping(MapClause { key, value });
+    let mixed = || Schema::union([Schema::Int, Schema::Str]);
+    let clause = |key, value| MapClause { key, value };
+    let record = |value: Schema, clauses| {
+        let fields = vec![
+            field("a", value.clone(), true),
+            field("b", value.clone(), false),
+        ];
+        Schema::keyed_map(fields, clauses)
+    };
+    let some = || vec![Constraint::MinLen(1)];
+    let word = || Schema::Literal(ConstIx::new(0));
+
+    let wide = || record(mixed(), vec![clause(Schema::Str, Schema::ANYTHING)]);
+    let narrow = record(Schema::Int, vec![clause(Schema::Str, Schema::Int)]);
+    for key in [Schema::Str, Schema::ANYTHING] {
+        let bounded = length_bounded(map(key, Schema::Int), &some());
+        for members in [[wide(), bounded.clone()], [bounded, wide()]] {
+            assert_eq!(
+                read(&members),
+                Some(length_bounded(narrow.clone(), &some()))
+            );
+        }
+    }
+    let two = Schema::keyed_map(
+        Vec::new(),
+        vec![clause(word(), mixed()), clause(Schema::Bytes, Schema::Int)],
+    );
+    let both = Schema::keyed_map(
+        Vec::new(),
+        vec![
+            clause(word(), Schema::Int),
+            clause(Schema::Bytes, Schema::Int),
+        ],
+    );
+    let of_int = map(Schema::ANYTHING, Schema::Int);
+    for members in [[two.clone(), of_int.clone()], [of_int, two.clone()]] {
+        assert_eq!(read(&members), Some(both.clone()));
+    }
+    // A mapping with no clause holds `{}` alone, which lacks the name required.
+    let empty = closed(Vec::new());
+    assert_eq!(
+        read(&[wide(), empty.clone()]),
+        Some(record(Schema::Nothing, Vec::new()))
+    );
+
+    // A key of some names alone is not placed, nor one of no name, and neither are two
+    // such mappings. The mappings of one clause are one beside them.
+    for key in [word(), Schema::Int, Schema::Bytes] {
+        assert_eq!(read(&[wide(), map(key, Schema::Int)]), None);
+    }
+    let words = map(Schema::union([word(), Schema::Int]), Schema::Int);
+    assert_eq!(
+        read(&[wide(), words.clone(), map(Schema::ANYTHING, mixed())]),
+        Some(Schema::meet([wide(), words]))
+    );
+    assert_eq!(read(&[wide(), two.clone()]), None);
+    assert_eq!(read(&[wide(), wide(), empty]), None);
+}
+
+/// The keys a mapping holds beside those it requires are counted once each: by its
+/// optional names that hold a value, and by one clause whose value does, whose keys are
+/// held apart from every name.
+#[test]
+fn a_mapping_holds_the_keys_its_names_and_one_clause_count() {
+    let holds = |base: &Schema, length| {
+        let Schema::KeyedMap { fields, defaults } = base else {
+            unreachable!("a mapping is asked")
+        };
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&Integers, &[], &budget);
+        super::emptiness::a_dict_of(fields, defaults, length, &mut cx)
+    };
+    // The longest length the mapping is proved to hold a dict of, and the longest it is
+    // not proved to hold none of.
+    let most = |base: &Schema| {
+        let up_to = |read: &dyn Fn(Verdict) -> bool| {
+            (0..=12)
+                .take_while(|length| read(holds(base, *length)))
+                .count()
+                - 1
+        };
+        let proved = up_to(&|verdict| verdict == Verdict::Inhabited);
+        (proved, up_to(&|verdict| verdict != Verdict::Empty))
+    };
+    let of = |fields, clauses| Schema::keyed_map(fields, clauses);
+    let clause = |key, value| MapClause { key, value };
+    let opt = |name, value| field(name, value, false);
+
+    let named = || {
+        vec![
+            opt("a", Schema::Int),
+            opt("b", Schema::Nothing),
+            opt("c", Schema::Str),
+        ]
+    };
+    // A name of no value is no key.
+    assert_eq!(most(&of(named(), Vec::new())), (2, 2));
+    // Five keys apart less the three names, beside the two that hold a value.
+    let five = |value| clause(literals_of(31, 5), value);
+    assert_eq!(most(&of(named(), vec![five(Schema::Int)])), (4, 7));
+    assert_eq!(most(&of(named(), vec![five(Schema::Nothing)])), (2, 2));
+    // Two clauses may hold one key, so the wider is counted and not their sum.
+    let two = clause(Schema::Bool, Schema::Str);
+    assert_eq!(
+        most(&of(Vec::new(), vec![five(Schema::Int), two.clone()])),
+        (5, 7)
+    );
+    assert_eq!(most(&of(Vec::new(), vec![two])), (2, 2));
+    // A name required counts as one, and empties the mapping where it holds no value.
+    let required = |value| of(vec![field("a", value, true)], vec![five(Schema::Int)]);
+    assert_eq!(most(&required(Schema::Int)), (5, 6));
+    assert_eq!(holds(&required(Schema::Nothing), 1), Verdict::Empty);
+    // A key type no count reads holds one key where it holds a value, and not two.
+    let word = length_bounded(Schema::Str, &[Constraint::MinLen(1)]);
+    let of_words = Schema::mapping(clause(word.clone(), Schema::Int));
+    assert_eq!(most(&of_words), (1, 12));
+    assert_eq!(
+        most(&of(
+            vec![opt("a", Schema::Int)],
+            vec![clause(word, Schema::Int)]
+        )),
+        (1, 12)
+    );
+    let every = Schema::mapping(clause(Schema::Str, Schema::Int));
+    assert_eq!(holds(&every, usize::MAX), Verdict::Inhabited);
+    // A value no rule reads is neither a key the mapping holds nor one it lacks, under a
+    // name and under a clause.
+    let opaque = || Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    assert_eq!(most(&of(vec![opt("a", opaque())], Vec::new())), (0, 1));
+    assert_eq!(most(&of(Vec::new(), vec![five(opaque())])), (0, 5));
 }
 
 // THEORY: a-set-is-a-powerset
@@ -12525,11 +12668,14 @@ fn a_mapping_under_lengths_is_outside_another_where_an_entry_is() {
     // A key type of two keys fills a length of two, and leaves none of them out of it.
     let fits = |constraints: &[Constraint], other: &Schema| {
         let flags = map(Schema::Bool, mixed());
-        super::readings::an_escape_fits_the_lengths(&flags, constraints, other, &Integers)
+        fits_the_lengths(&flags, constraints, other)
     };
     assert!(fits(&[min(2)], &str_to_int()));
     assert!(!fits(&[min(3)], &str_to_int()));
     assert!(fits(&[min(1)], &requires_a()));
+    // A key the supertype leaves optional is none a dict has to lack.
+    let reads_a = Schema::keyed_map(vec![field("a", Schema::Int, false)], Vec::new());
+    assert!(fits(&[min(2)], &reads_a));
     assert!(!fits(&[min(2)], &requires_a()));
     assert!(!fits(&[min(usize::MAX)], &requires_a()));
     // `{}` alone, which no entry escapes from.
@@ -12539,10 +12685,21 @@ fn a_mapping_under_lengths_is_outside_another_where_an_entry_is() {
     let some_word = length_bounded(Schema::Str, &[min(1)]);
     let of_words = |constraints: &[Constraint]| {
         let words = map(some_word.clone(), mixed());
-        super::readings::an_escape_fits_the_lengths(&words, constraints, &str_to_int(), &Integers)
+        fits_the_lengths(&words, constraints, &str_to_int())
     };
     assert!(of_words(&[min(1)]));
     assert!(!of_words(&[min(2)]));
+    // So beside a key the mapping requires, and one entry past it.
+    let record = Schema::keyed_map(
+        vec![field("a", Schema::Int, true)],
+        vec![MapClause {
+            key: some_word.clone(),
+            value: mixed(),
+        }],
+    );
+    assert!(fits_the_lengths(&record, &[min(2)], &str_to_int()));
+    assert!(!fits_the_lengths(&record, &[min(3)], &str_to_int()));
+    assert!(!fits_the_lengths(&record, &[max(1)], &str_to_int()));
     // A bound that is no length may leave out every value that escapes.
     assert!(!fits(
         &[min(1), Constraint::Predicate(PredIx::new(0))],
@@ -12550,12 +12707,94 @@ fn a_mapping_under_lengths_is_outside_another_where_an_entry_is() {
     ));
     // Two containers of two kinds share no value, which is another rule's answer.
     let sets = |set: fn(Schema) -> Schema| set(mixed());
-    assert!(!super::readings::an_escape_fits_the_lengths(
+    assert!(!fits_the_lengths(
         &sets(Schema::set),
         &[min(1)],
-        &sets(Schema::frozen_set),
-        &Integers,
+        &sets(Schema::frozen_set)
     ));
+}
+
+// THEORY: a-set-is-a-powerset
+/// A record is outside another under its lengths exactly where a dict of an admitted
+/// length is, over every two records of two names, each left out, optional or required,
+/// with and without a clause of every other name.
+///
+/// The dicts over those names and three more are listed, so the answer is read against
+/// them both ways. Among the bounds are one that leaves no key beside the required ones,
+/// one that counts every name, and one that asks for more keys than a record requires.
+#[test]
+fn a_record_under_lengths_is_outside_another_where_a_dict_of_them_is() {
+    const NAMES: [&str; 5] = ["a", "b", "x", "y", "z"];
+    let mixed = || Schema::union([Schema::Int, Schema::Str]);
+    // A type by whether it holds the second of a dict's two values, `Int`'s and `Str`'s.
+    let part = |wide: bool| if wide { mixed() } else { Schema::Int };
+    let slots = [
+        None,
+        Some((false, false)),
+        Some((false, true)),
+        Some((true, false)),
+        Some((true, true)),
+    ];
+    let dicts: Vec<[Option<bool>; 5]> = (0..243)
+        .map(|at| {
+            core::array::from_fn(|name| {
+                [None, Some(false), Some(true)][at / [1, 3, 9, 27, 81][name] % 3]
+            })
+        })
+        .collect();
+    let mut records = Vec::new();
+    for (a, b) in slots.into_iter().flat_map(|a| slots.map(|b| (a, b))) {
+        for rest in [None, Some(false), Some(true)] {
+            let fields = NAMES.into_iter().zip([a, b]).filter_map(|(name, slot)| {
+                let (required, wide) = slot?;
+                Some(field(name, part(wide), required))
+            });
+            let clauses = rest.map(|wide| MapClause {
+                key: Schema::Str,
+                value: part(wide),
+            });
+            let held: Vec<bool> = dicts
+                .iter()
+                .map(|dict| {
+                    let slots = [a, b, None, None, None];
+                    dict.iter()
+                        .zip(slots)
+                        .all(|(value, slot)| match (value, slot) {
+                            (None, slot) => !slot.is_some_and(|(required, _)| required),
+                            (Some(str_held), Some((_, wide))) => wide || !str_held,
+                            (Some(str_held), None) => rest.is_some_and(|wide| wide || !str_held),
+                        })
+                })
+                .collect();
+            records.push((
+                Schema::keyed_map(fields.collect(), clauses.into_iter().collect()),
+                held,
+            ));
+        }
+    }
+    let bounds = (0..=3).flat_map(|least| [0, 1, 2, 5].map(|most| (least, most)));
+    for (least, most) in bounds {
+        let admitted: Vec<bool> = dicts
+            .iter()
+            .map(|dict| (least..=most).contains(&dict.iter().flatten().count()))
+            .collect();
+        let lengths = [Constraint::MinLen(least), Constraint::MaxLen(most)];
+        for (record, held) in &records {
+            let subject = length_bounded(record.clone(), &lengths);
+            for (other, theirs) in &records {
+                let escapes = held
+                    .iter()
+                    .zip(theirs)
+                    .zip(&admitted)
+                    .any(|((held, theirs), admitted)| *admitted && *held && !theirs);
+                assert_eq!(
+                    under_lengths(&subject, other, &Integers) == Relation::Fails,
+                    escapes,
+                    "{subject:?} below {other:?}"
+                );
+            }
+        }
+    }
 }
 
 /// An oracle over five constants, for the count of literals apart: `0` and `1`
@@ -15268,11 +15507,23 @@ mod one_member {
         assert_ne!(a_value_can_hash_and_holds(with_a_class), Relation::Fails);
     }
 
-    /// A class's values need not hash.
+    /// A class's values need not hash, so one is no member and no key.
     #[test]
     fn a_set_of_a_class_is_not_read_by_one_value() {
         let class = Schema::Instance(ClassIx::new(0));
-        assert_ne!(holding(&at_least(set_of(class), 1)), Relation::Fails);
+        assert_ne!(
+            holding(&at_least(set_of(class.clone()), 1)),
+            Relation::Fails
+        );
+        let keyed_by = |key| {
+            Schema::mapping(MapClause {
+                key,
+                value: Schema::Int,
+            })
+        };
+        assert_ne!(holding(&at_least(keyed_by(class), 1)), Relation::Fails);
+        let word = at_least(Schema::Str, 1);
+        assert_eq!(holding(&at_least(keyed_by(word), 1)), Relation::Fails);
     }
 
     fn field(name: &str, schema: Schema, required: bool) -> Field {
@@ -15366,21 +15617,25 @@ mod one_member {
         // A least length counting every name of a closed record leaves the
         // record requiring them, whose value it holds.
         assert_eq!(holding(&at_least(optional, 1)), Relation::Fails);
-        // Past the required fields, and short of every name, the bound asks for
-        // more than this reads.
-        let two = Schema::keyed_map(
-            vec![
-                field("a", Schema::Int, false),
-                field("b", Schema::Int, false),
-            ],
-            Vec::new(),
-        );
-        assert_ne!(holding(&at_least(two, 1)), Relation::Fails);
-        // A required field with no reading of a value leaves the mapping open.
+        // Past the required fields, and short of every name, as many optional ones
+        // as the bound asks for hold a value, and one with no reading of a value is
+        // not counted.
         let opaque = Schema::refine(
             Schema::ANYTHING,
             vec![Constraint::Predicate(PredIx::new(0))],
         );
+        let four = Schema::keyed_map(
+            vec![
+                field("a", Schema::Int, false),
+                field("b", opaque.clone(), false),
+                field("c", Schema::Int, false),
+                field("d", opaque.clone(), false),
+            ],
+            Vec::new(),
+        );
+        assert_eq!(holding(&at_least(four.clone(), 2)), Relation::Fails);
+        assert_ne!(holding(&at_least(four, 3)), Relation::Fails);
+        // A required field with no reading of a value leaves the mapping open.
         let unread = Schema::keyed_map(vec![field("a", opaque, true)], Vec::new());
         assert_ne!(holding(&at_least(unread, 1)), Relation::Fails);
     }
