@@ -480,6 +480,26 @@ pub(crate) fn denotes_a_set_within(
     every_node_within(schema, definitions, |node| asks_no_callback(node, oracle))
 }
 
+/// [`denotes_a_set_within`] definitions each of which denotes one, `named` of them, so a
+/// reference to one is read without its body.
+pub(crate) fn denotes_a_set_beside(
+    schema: &Schema,
+    oracle: &dyn LeafRelations,
+    named: usize,
+) -> bool {
+    let mut pending: Vec<&Schema> = Vec::new();
+    let mut root = Some(schema);
+    while let Some(node) = root.take().or_else(|| pending.pop()) {
+        match node {
+            Schema::Ref(index) if index.get() < named => {}
+            Schema::Ref(_) | Schema::SelfRef(_) => return false,
+            node if !asks_no_callback(node, oracle) => return false,
+            node => node.push_children(&mut pending),
+        }
+    }
+    true
+}
+
 /// Whether one node runs no user code to answer membership: no predicate, and
 /// no class whose `isinstance` the bindings cannot vouch for.
 ///

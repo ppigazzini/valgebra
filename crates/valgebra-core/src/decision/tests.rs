@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::held::{GOALS, Keyed};
 use super::records::{keyed_map_meet_verdict, maps_meeting_in_nothing_beside_a_member};
 use super::*;
 use crate::descr::classes::{Class, Reach};
@@ -13276,6 +13277,45 @@ fn three_to_one_long() -> Schema {
     }
 }
 
+/// A question reads its definitions for whether each denotes a set once, and answers of any
+/// schema what a walk through their bodies does: a predicate a reference reaches is found
+/// under it, and another question reads its own definitions.
+#[test]
+fn a_schema_denotes_a_set_where_its_definitions_do() {
+    let (one, other) = (Schema::Ref(DefIx::new(0)), Schema::Ref(DefIx::new(1)));
+    let hidden = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let list = |of: &Schema| Schema::list(SeqShape::homogeneous(of.clone()));
+    let tables = [
+        vec![],
+        vec![list(&one)],
+        vec![list(&one), list(&one)],
+        vec![list(&other), Schema::union([hidden.clone(), list(&one)])],
+        vec![list(&one), hidden.clone()],
+    ];
+    let schemas = [
+        one.clone(),
+        other.clone(),
+        closed(vec![
+            field("a", one.clone(), true),
+            field("b", Schema::Int, true),
+        ]),
+        closed(vec![field("a", one, true), field("b", hidden, true)]),
+        Schema::SelfRef(0),
+        Schema::Int,
+    ];
+    let budget = Budget::new(DECISION_BUDGET);
+    for defs in &tables {
+        let cx = Cx::new(&NoLeafRelations, defs, &budget);
+        for schema in schemas.iter().chain(&schemas) {
+            assert_eq!(
+                cx.denotes_a_set(schema),
+                denotes_a_set_within(schema, &NoLeafRelations, defs),
+                "{schema:?} under {defs:?}"
+            );
+        }
+    }
+}
+
 /// A query reads an emptiness once, keeps the answer under its own number, and
 /// shares it with the parts of itself and with no other query.
 ///
@@ -13293,7 +13333,7 @@ fn a_query_keeps_its_readings_to_itself() {
         READINGS.with(|readings| {
             readings
                 .borrow()
-                .get(&(cx.query(), schema.clone()))
+                .get(&(cx.query(), Keyed(schema.clone())))
                 .copied()
         })
     };
@@ -13327,7 +13367,7 @@ fn the_readings_held_are_bounded() {
         let mut readings = readings.borrow_mut();
         readings.clear();
         for query in 0..READINGS_HELD {
-            readings.insert((u64::MAX - query as u64, Schema::Int), false);
+            readings.insert((u64::MAX - query as u64, Keyed(Schema::Int)), false);
         }
     });
     let budget = Budget::new(DECISION_BUDGET);
@@ -13363,7 +13403,7 @@ fn a_narrowed_meet_is_held_where_it_rests_on_nothing() {
     let held = |members: &[Schema], cx: &Cx<'_>| {
         let narrowed = narrowed_meet(members, cx, ReadFor::Emptiness).expect("the guard narrows");
         VERDICTS.with_borrow(|held| {
-            held.get(&(cx.query(), narrowed))
+            held.get(&(cx.query(), Keyed(narrowed)))
                 .map(|&(verdict, _)| verdict)
         })
     };
@@ -13455,12 +13495,12 @@ fn a_meet_read_under_an_open_one_is_held_where_it_met_none_again() {
         let _crossing = super::goal_tests::goals::crossing();
         if let Some(planted) = planted {
             VERDICTS.with_borrow_mut(|held| {
-                held.insert((cx.query(), schema.clone()), (planted, 0));
+                held.insert((cx.query(), Keyed(schema.clone())), (planted, 0));
             });
         }
         let verdict = held_verdict(schema.clone(), ReadBack::Spared, &mut cx);
         let held = VERDICTS.with_borrow(|held| {
-            held.get(&(cx.query(), schema.clone()))
+            held.get(&(cx.query(), Keyed(schema.clone())))
                 .map(|&(verdict, _)| verdict)
         });
         (verdict, held)
@@ -13520,7 +13560,7 @@ fn a_meet_read_under_an_open_one_is_held_where_it_met_none_again() {
         Verdict::Inhabited
     );
     assert_eq!(
-        VERDICTS.with_borrow(|held| held.get(&(cx.query(), ties)).map(|&(v, _)| v)),
+        VERDICTS.with_borrow(|held| held.get(&(cx.query(), Keyed(ties))).map(|&(v, _)| v)),
         Some(Verdict::Inhabited),
         "a meet met again inside its own reading"
     );
@@ -13536,7 +13576,7 @@ fn the_narrowed_meets_held_are_bounded() {
         held.clear();
         for query in 0..READINGS_HELD {
             held.insert(
-                (u64::MAX - query as u64, Schema::Int),
+                (u64::MAX - query as u64, Keyed(Schema::Int)),
                 (Verdict::Unknown, 0),
             );
         }
@@ -13588,7 +13628,7 @@ fn a_pairs_meet_is_held_where_it_rests_on_nothing() {
     );
     let key = |pair: &(Schema, Schema), cx: &Cx<'_>| {
         let meet = Schema::meet_within([pair.0.clone(), pair.1.clone()], cx.defs);
-        (cx.query(), meet)
+        (cx.query(), Keyed(meet))
     };
     let held = |pair: &(Schema, Schema), cx: &Cx<'_>| {
         VERDICTS.with_borrow(|held| held.get(&key(pair, cx)).copied())
@@ -13711,7 +13751,7 @@ proptest! {
         let left = budget.left();
         let back = a.verdict_beside(&b, &mut cx);
         let read_back = left - budget.left();
-        let meet = (cx.query(), Schema::meet_within([a.clone(), b.clone()], cx.defs));
+        let meet = (cx.query(), Keyed(Schema::meet_within([a.clone(), b.clone()], cx.defs)));
         VERDICTS.with_borrow_mut(|held| held.remove(&meet));
         let left = budget.left();
         let again = a.verdict_beside(&b, &mut cx);
@@ -13740,7 +13780,10 @@ fn a_meet_read_back_spends_what_a_reading_of_it_spends_now() {
     let total = DECISION_BUDGET - budget.left();
     let meet = (
         cx.query(),
-        Schema::meet_within([object.clone(), guard.clone()], cx.defs),
+        Keyed(Schema::meet_within(
+            [object.clone(), guard.clone()],
+            cx.defs,
+        )),
     );
     let (held, spent) = VERDICTS
         .with_borrow(|held| held.get(&meet).copied())
@@ -15148,7 +15191,7 @@ mod leaves {
         let cx = Cx::new(&Pure, &[], &budget);
         assert_eq!(leaf.a_value_the_sets_read(&cx), Verdict::Inhabited);
         let spent = DECISION_BUDGET - budget.left();
-        let key = (cx.query(), leaf.clone());
+        let key = (cx.query(), Keyed(leaf.clone()));
         assert_eq!(
             VALUES.with_borrow(|held| held.get(&key).copied()),
             Some(true)
@@ -15162,7 +15205,7 @@ mod leaves {
         let second = pattern("b").complement();
         assert_eq!(second.a_value_the_sets_read(&another), Verdict::Inhabited);
         let held = |schema: &Schema| {
-            VALUES.with_borrow(|held| held.contains_key(&(another.query(), schema.clone())))
+            VALUES.with_borrow(|held| held.contains_key(&(another.query(), Keyed(schema.clone()))))
         };
         assert!(held(&leaf) && held(&second), "the memo keeps both answers");
     }
@@ -15174,7 +15217,7 @@ mod leaves {
         VALUES.with_borrow_mut(|held| {
             held.clear();
             for query in 0..READINGS_HELD {
-                held.insert((u64::MAX - query as u64, Schema::Int), false);
+                held.insert((u64::MAX - query as u64, Keyed(Schema::Int)), false);
             }
         });
         let budget = Budget::new(DECISION_BUDGET);
@@ -19750,8 +19793,8 @@ fn a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone
 mod the_last_asking {
     use super::super::readings::{a_meet_as_one_container, a_meet_of_containers_as_one};
     use super::super::{
-        Cx, DISTRIBUTING, MEETS_ASKED, a_meet_below_what_it_leaves_out,
-        a_meet_without_what_a_member_implies, asked_distributed,
+        Cx, DISTRIBUTING, a_meet_below_what_it_leaves_out, a_meet_without_what_a_member_implies,
+        asked_distributed,
     };
     use super::a_part_at_a_time::json;
     use super::*;
@@ -19834,10 +19877,10 @@ mod the_last_asking {
     fn asked_last(subject: &Schema, supertype: &Schema) -> (Relation, u32) {
         let (_, defs) = json();
         asked_distributed(|budget| {
-            let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+            let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
             cx.reads_leaves = true;
             let answer = subject.is_subtype_rec(supertype, &mut cx);
-            (answer, DECISION_BUDGET - budget.left())
+            (answer, FURTHER_ASKING - budget.left())
         })
     }
 
@@ -19931,69 +19974,62 @@ mod the_last_asking {
         }
     }
 
-    /// A meet's decided goal is held for the query with nothing assumed, and read back for
-    /// the step of asking it; one that declined, one read under a goal, and one of any other asking are
-    /// held nowhere. The memo is emptied when it holds its bound.
+    // THEORY: a-memo-is-revertible-or-absent, a-memo-is-charged-as-read
+    /// A goal a further asking answered is read back for the step of asking it, under an
+    /// assumption it did not rest on too, and one that declined with no bound met beside
+    /// it. Any other asking holds none, and the memo is emptied at its bound.
     #[test]
-    fn a_decided_meet_s_goal_is_held_for_its_query() {
+    fn a_goal_is_held_for_its_further_asking() {
         let (value, defs) = json();
         let subject = Schema::meet([open(vec![field("a", Schema::Int, true)]), value]);
         let below = open(Vec::new());
         let hidden = Schema::refine(below.clone(), vec![Constraint::Predicate(PredIx::new(0))]);
-        let asked = |other: &Schema, last: bool, assumed: bool| {
-            asked_distributed(|budget| {
-                let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
-                cx.reads_leaves = last;
-                if assumed {
-                    cx.trail.push((Schema::Int, Schema::Str));
-                }
-                MEETS_ASKED.with_borrow_mut(std::collections::HashMap::clear);
-                let first = subject.is_subtype_rec(other, &mut cx);
-                let goal = (cx.query(), subject.clone(), other.clone());
-                let kept = MEETS_ASKED.with_borrow(|held| held.contains_key(&goal));
-                let left = budget.left();
-                assert_eq!(subject.is_subtype_rec(other, &mut cx), first);
-                (first, kept, left - budget.left() == 1)
-            })
+        let twice = |cx: &mut Cx<'_>, other: &Schema| {
+            let first = subject.is_subtype_rec(other, cx);
+            let goal = (cx.query(), Keyed(subject.clone()), Keyed(other.clone()));
+            let kept = GOALS.with_borrow(|held| held.contains_key(&goal));
+            let left = cx.budget.left();
+            assert_eq!(subject.is_subtype_rec(other, cx), first);
+            (first, kept, left - cx.budget.left() == 1)
         };
-        assert_eq!(asked(&below, true, false), (Relation::Holds, true, true));
-        assert_eq!(asked(&below, true, true), (Relation::Holds, false, false));
-        assert_eq!(asked(&below, false, false), (Relation::Holds, false, false));
-        let (answer, kept, _) = asked(&hidden, true, false);
-        assert_eq!((answer, kept), (Relation::Unknown, false));
+        for (other, answer) in [(&below, Relation::Holds), (&hidden, Relation::Unknown)] {
+            for assumed in [false, true] {
+                asked_distributed(|budget| {
+                    let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
+                    if assumed {
+                        cx.trail.push((Schema::Int, Schema::Str));
+                    }
+                    assert_eq!(twice(&mut cx, other), (answer, true, true), "{assumed}");
+                });
+            }
+        }
+        // Read back for a step, so a spent asking reads nothing back.
+        asked_distributed(|budget| {
+            let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
+            assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Holds);
+            while spend(budget) {}
+            assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Unknown);
+        });
 
-        // Outside the last asking a goal read by its leaves is held nowhere.
+        GOALS.with_borrow_mut(std::collections::HashMap::clear);
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
         cx.reads_leaves = true;
-        MEETS_ASKED.with_borrow_mut(std::collections::HashMap::clear);
-        assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Holds);
-        assert!(MEETS_ASKED.with_borrow(std::collections::HashMap::is_empty));
-
-        // Held with nothing assumed, it is read back under an assumption too.
-        asked_distributed(|budget| {
-            let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
-            cx.reads_leaves = true;
-            assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Holds);
-            cx.trail.push((Schema::Int, Schema::Str));
-            let left = budget.left();
-            assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Holds);
-            assert_eq!(left - budget.left(), 1);
-        });
+        assert_eq!(twice(&mut cx, &below), (Relation::Holds, false, false));
+        assert!(GOALS.with_borrow(std::collections::HashMap::is_empty));
 
         asked_distributed(|budget| {
-            let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
-            cx.reads_leaves = true;
+            let mut cx = Cx::asked_further(&NoLeafRelations, &[], budget);
             let mut held_after = |size: usize| {
-                MEETS_ASKED.with_borrow_mut(|held| {
+                GOALS.with_borrow_mut(|held| {
                     held.clear();
                     for query in 0..size {
-                        let key = (u64::MAX - query as u64, Schema::Int, Schema::Int);
-                        held.insert(key, Relation::Holds);
+                        let int = || Keyed(Schema::Int);
+                        held.insert((u64::MAX - query as u64, int(), int()), Relation::Holds);
                     }
                 });
-                subject.is_subtype_rec(&below, &mut cx);
-                MEETS_ASKED.with_borrow(std::collections::HashMap::len)
+                below.is_subtype_rec(&below, &mut cx);
+                GOALS.with_borrow(std::collections::HashMap::len)
             };
             assert_eq!(held_after(READINGS_HELD - 1), READINGS_HELD);
             assert_eq!(held_after(READINGS_HELD), 1);

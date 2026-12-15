@@ -1211,14 +1211,14 @@ neither turns a backtracked assumption into a cached falsehood.
 What holds it is a **placement** test, and what that test holds is a sentence
 rather than a property: a map keyed by a goal pair inside the procedure fails
 until the condition is written beside it, and nothing mechanical reads whether
-the sentence is true. The obligation is vacuous while there is no memo, which
-is exactly when a reader is least likely to remember it -- so the guard's job
+the sentence is true -- so the guard's job
 is to make writing the sentence a deliberate act a reviewer sees rather than
-an omission nobody does. **[OBLIGATION: a-memo-is-revertible-or-absent]**
+an omission nobody does. The tables there are hold results alone, and the tests
+below plant a hypothesis under each. **[OBLIGATION: a-memo-is-revertible-or-absent]**
 
 SOURCE: §14.3 "A cache under coinduction must be revertible"
 
-HELD-BY: test_a_memo_without_a_revert_condition_fails_placement, test_the_detector_finds_a_memo_and_reads_the_sentence, a_narrowed_meet_is_held_where_it_rests_on_nothing, a_meet_read_under_an_open_one_is_held_where_it_met_none_again, a_pairs_meet_is_held_where_it_rests_on_nothing, a_meet_read_back_spends_what_a_reading_of_it_spends_now, a_meet_read_back_is_a_reading_of_it, a_narrowed_meet_is_asked_once_a_query_an_allowance, a_narrowed_meet_read_back_is_a_reading_of_it
+HELD-BY: test_a_memo_without_a_revert_condition_fails_placement, test_the_detector_finds_a_memo_and_reads_the_sentence, a_goal_is_held_for_its_further_asking, a_goal_answered_by_hypothesis_is_held_for_the_goal_that_opened_it, an_emptiness_read_under_its_own_definition_is_held_for_the_definition_alone, a_goal_read_back_is_a_goal_asked, a_narrowed_meet_is_held_where_it_rests_on_nothing, a_meet_read_under_an_open_one_is_held_where_it_met_none_again, a_pairs_meet_is_held_where_it_rests_on_nothing, a_meet_read_back_spends_what_a_reading_of_it_spends_now, a_meet_read_back_is_a_reading_of_it, a_narrowed_meet_is_asked_once_a_query_an_allowance, a_narrowed_meet_read_back_is_a_reading_of_it
 
 **An exhaustible procedure is searched, not enumerated.** Where the decision is
 structural rather than the emptiness reduction, a missing arm is a silent
@@ -1522,9 +1522,9 @@ and not as a cache" [LN26, §5.1]. Under fuel a memo is seen through the steps
 it saves, and a saved step can move an answer, so a meet's verdict held for a
 query is read back charged the steps a reading of it spends now, or for no
 step where one narrowed meet is asked a hundred times over, or for one where a
-question's last asking meets a decided meet's goal again: its state is
-definitive, resting on no assumption [LN26, §5.1], and no asking is left for the
-steps to decide in. The read-back is exact where the reading's path does not turn
+question's further asking meets a goal again: its state is
+definitive, resting on no assumption [LN26, §5.1], or undecided with no bound met, and
+what the steps saved decide is that asking's alone. The read-back is exact where the reading's path does not turn
 on the steps it has left, and two readings do: the lattice bounds read again only
 at no step left, and every respelling's allowance, the lesser of what is left and
 its cap. There the verdict read back is one the terms have either way, since a
@@ -1532,9 +1532,9 @@ reading answers soundly or declines. **[DEVIATION: a-memo-is-charged-as-read]**
 
 SOURCE: §14.3 "restricted to results that rested on no open hypothesis"; §14.2 "a memo table is both **finite and complete**"
 
-IMPLEMENTED-BY: decision/emptiness.rs::held_verdict, decision/emptiness.rs::OpenMeet::reading, decision.rs::Schema::a_meet_read_back, decision.rs::Schema::hold_a_meet_s_answer
+IMPLEMENTED-BY: decision/emptiness.rs::held_verdict, decision/emptiness.rs::OpenMeet::reading, decision/held.rs, decision/held.rs::Schema::goal_held, decision/held.rs::Schema::emptiness_held
 
-HELD-BY: a_nested_goal_is_asked_once_a_query, a_meet_read_back_is_a_reading_of_it, a_meet_read_back_spends_what_a_reading_of_it_spends_now, a_spent_query_reads_its_bounds_under_steps_of_its_own, a_respelled_pair_stops_at_its_allowance
+HELD-BY: a_nested_goal_is_asked_once_a_query, a_goal_is_held_for_its_further_asking, a_meet_read_back_is_a_reading_of_it, a_meet_read_back_spends_what_a_reading_of_it_spends_now, a_spent_query_reads_its_bounds_under_steps_of_its_own, a_respelled_pair_stops_at_its_allowance
 
 **A meet is distributed four clauses wide, and narrowed past that.** The
 sources decide a meet on its normal form [FCB08, Def. 6.1, Lem. 6.2], the

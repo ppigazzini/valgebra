@@ -14,10 +14,10 @@ hypothesis -- and a memo that is neither turns an assumption the procedure
 abandoned into a cached falsehood, which is a wrong `True` from a relation whose
 whole contract is that a `True` is a proof.
 
-There is no memo in the tree, and the obligation is vacuous until one arrives.
-That is exactly when a reader is least likely to remember it: the decision not
-to memoize rests on a measured count (`decision/goal_tests.rs`), and a later
-reader who moves that count adds the table without meeting the condition.
+The tables of a question's further askings (`decision/held.rs`, `Leaves` in
+`decision.rs`) are the second kind. The decision not to hold a goal in the askings
+before them rests on a measured count (`decision/goal_tests.rs`), and a later
+reader who moves that count adds a table without meeting the condition.
 
 This holds the hazard in the tree rather than in memory. A map keyed by a pair
 of schemas inside the coinductive procedure fails here until the sentence that
@@ -83,8 +83,10 @@ _BESIDE = 24
 
 
 def _is_goal_keyed(key: str) -> bool:
-    """Whether a map's key is a subtyping goal: a pair of schemas."""
-    return key.count("Schema") >= 2 or bool(re.search(r"Goal|SubtypeKey", key))
+    """Whether a map's key is a subtyping goal: a pair of schemas, or of their keys."""
+    return len(re.findall(r"\b(?:Schema|Keyed)\b", key)) >= 2 or bool(
+        re.search(r"Goal|SubtypeKey", key)
+    )
 
 
 def _without_test_items(text: str) -> str:
@@ -137,7 +139,7 @@ def test_the_detector_finds_a_memo_and_reads_the_sentence() -> None:
     A guard that silently matches nothing passes on the tree it was meant to
     watch, which is the failure `tests/test_ledger_plants.py` exists to rule out
     for the ledgers. This one carries its own plant, because what it reads is a
-    shape the tree does not have yet.
+    shape a reading of the tree alone would not show it telling apart.
     """
     undischarged = """
     /// The goals already decided, so a repeat is answered from the table.
@@ -153,6 +155,10 @@ def test_the_detector_finds_a_memo_and_reads_the_sentence() -> None:
     """
     assert len(_memos(discharged)) == 1
     assert _DISCHARGED.search(_memos(discharged)[0][1])
+
+    # A pair of schemas' keys is a goal as a pair of schemas is.
+    keyed = "cache: FxHashMap<(u64, Keyed, Keyed), Relation>,"
+    assert len(_memos(keyed)) == 1
 
     # And a map that is not keyed by a goal is not this obligation's business.
     by_name = """
@@ -179,9 +185,8 @@ def test_the_detector_finds_a_memo_and_reads_the_sentence() -> None:
 def test_a_memo_without_a_revert_condition_fails_placement() -> None:
     """A table over goals in the coinductive procedure says how it reverts.
 
-    Vacuous while no memo is built, and that is the point: the sentence is owed
-    by whatever memo is ever built, and a vacuous guard is what makes the debt
-    outlive the reader who measured it away.
+    The sentence is owed by whatever table is ever built, so the debt outlives the
+    reader who wrote the ones there are.
     """
     undischarged: list[str] = []
     for path in PROCEDURE:

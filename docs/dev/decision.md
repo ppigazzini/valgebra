@@ -402,7 +402,7 @@ bounded by the bytes it holds, `COMPILED_BYTES`, and starts over past it.
 **A meet holding a union is asked as its clauses, in a further asking**
 (`a_meet_distributed_below`, `asked_distributed`). Where a root question every asking
 leaves undecided has a meet holding a union for its subject, it is asked once more, with a
-budget of its own, and in that asking a meet subject the other readings decline is brought
+budget of its own (`FURTHER_ASKING`), and in that asking a meet subject the other readings decline is brought
 to almost-DNF a union at a time [BBC+26, §5.2], so the widest union among its members is
 distributed, each branch met with the members beside it and that union's copies dropped,
 and the meet is below the supertype where every clause is [BBC+26, (anyOf-l)] and outside it
@@ -439,11 +439,11 @@ in one record (`one_record`), and a branch that guards another kind is dropped w
 subject's parts are (`a_guard_leaves_out`). Asked earlier, they take answers away: 22 of 60,000
 drawn associativity questions are declined with them in every asking. The first is asked of no
 subject's own question, where its goals a pair of members spent the steps five answers of 158
-translated schemas are given with. A meet's decided goal is
-read back within the query (`a_meet_read_back`), since each reading asks the goals beneath it
-again; `a_nested_goal_is_asked_once_a_query` holds the steps to a factor under three a level, and
+translated schemas are given with. `a_nested_goal_is_asked_once_a_query` holds the steps to a
+factor under three a level, and
 `a_pair_that_parts_under_nested_guards_is_refuted` the answers at up to three levels of five shapes. A
-pair it leaves open is asked the rules' further asking too where that applies, each with its
+pair is asked the rules' further asking first where that applies, since it reads no leaf and
+answers in fewer steps where it answers, each with its
 own budget, so neither takes an answer from the other. A universe is asked none, as a scalar is,
 so `anything` below the complement of a set answers as the set's emptiness does.
 
@@ -535,8 +535,8 @@ the memo is bounded by `COMPILED_BYTES` too.
 **An enumeration of words is one table, built once** (`Dfa::of_words` in
 `descr/regular.rs`, asked by `a_union_of_constants` in `descr/lower.rs`). The
 words of a kind in a union are met with one class, the builtin itself, so they
-are one line, and a table a word joined two at a time minimizes about four for
-each: an `enum` of 900 names minimized 3,800. A table of finitely many words
+are one line, where a table a word joined two at a time minimizes about four for
+each. A table of finitely many words
 has no cycle but its sink, and one with none is minimized in linear time
 [DV14, §8]. Read in order, the words name each state by whether a word ends at
 it and where its bytes lead, so a state is built once and no two are alike. A relation
@@ -1813,6 +1813,28 @@ decision workload; a query is numbered at its first reading, a part of it read
 under the same sets shares the number, and the memo is emptied at
 `READINGS_HELD` answers. `a_query_keeps_its_readings_to_itself` and
 `the_readings_held_are_bounded` in `decision/tests.rs` hold the two claims.
+
+**A further asking answers a goal once** (`decision/held.rs`). A distributed meet asks the
+goals beneath it again at every clause and every level, so in the two further askings the
+answers of the goals are held beside the query (`GOALS`), the emptiness and the regions of the
+schemas beside them (`EMPTINESS`), each read back for the one step of asking. What is held is a
+goal's definitive state [LN26, §5.1]. Each place that answers by a hypothesis -- a goal on the
+trail, a definition being resolved, a meet being unfolded -- says which one, and an answer is held
+where its reading read none that was open before it began. An answer that decided nothing is held
+too, where no bound stopped it: it claims nothing, so it makes no answer false, and asked under
+other hypotheses the goal might decide, which the question forgoes. The askings before these
+repeat next to no goal and hold none. Over 16,542 relations between real JSON Schemas and edits of
+them the memo takes none of the answers given without it and gives two more, in 5.0 seconds where
+they took 7.0.
+`a_goal_is_held_for_its_further_asking`,
+`a_goal_answered_by_hypothesis_is_held_for_the_goal_that_opened_it`,
+`an_emptiness_read_under_its_own_definition_is_held_for_the_definition_alone`,
+`a_goal_a_bound_stopped_is_held_nowhere` and `a_goal_read_back_is_a_goal_asked` hold the claims.
+
+A goal's schemas are hundreds of nodes, so the memos of a query are keyed by them through
+`Keyed`, hashed by the first `NODES_HASHED` nodes and told apart by comparing them, which ends at
+the first node two schemas share: over the whole of each, the hash was over half of what the memo
+spent.
 
 **A goal the last asking hands the sets is read once a query.** `a_goal_declined`
 reads each goal the rules decline by the sets,

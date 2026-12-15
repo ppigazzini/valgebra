@@ -29,12 +29,12 @@ use crate::ir::{
     Attribute, ClassIx, ConstIx, Constraint, Constraints, Field, MapClause, REACHED, Schema,
 };
 use crate::kind::{Kind, Region, Regions};
-use crate::oracle::denotes_a_set_within;
 use crate::verdict::{Relation, Verdict};
 
 use super::constraints::{
     Density, Multiples, a_word_of, bounds_unsatisfiable, longest, shortest, tightest_bounds,
 };
+use super::held::{Hypotheses, Keyed};
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
 use super::records::{
     empty_without_the_maps_unread, keyed_map_meet_verdict, keyed_map_minus_keyed_maps,
@@ -97,9 +97,9 @@ impl Schema {
     pub fn is_empty_with(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
         let met = bounds_met();
         let budget = Budget::new(DECISION_BUDGET);
-        let first = self.emptiness_on(oracle, defs, &budget);
+        let first = self.emptiness_on(&mut Cx::new(oracle, defs, &budget));
         let answer = if first == Verdict::Unknown && asks_again(met, &budget) {
-            asked_again(|budget| self.emptiness_on(oracle, defs, budget))
+            asked_again(|budget| self.emptiness_on(&mut Cx::new(oracle, defs, budget)))
         } else {
             first
         };
@@ -119,21 +119,16 @@ impl Schema {
         if !a_meet_holding_a_union(self) {
             return false;
         }
-        asked_distributed(|budget| self.emptiness_on(oracle, defs, budget)) == Verdict::Empty
+        asked_distributed(|budget| self.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)))
+            == Verdict::Empty
     }
 
     /// The verdict [`is_empty_with`](Self::is_empty_with) reads, in one
-    /// asking under `budget`: the readings of the set; then a meet the sets find
+    /// asking under `cx`: the readings of the set; then a meet the sets find
     /// a value in ([`the_sets_find_a_value`](Self::the_sets_find_a_value)),
     /// which is inhabited; then a meet holding complements and a complement read
     /// as the relations they are.
-    fn emptiness_on(
-        &self,
-        oracle: &dyn LeafRelations,
-        defs: &[Schema],
-        budget: &Budget,
-    ) -> Verdict {
-        let cx = &mut Cx::new(oracle, defs, budget);
+    fn emptiness_on(&self, cx: &mut Cx<'_>) -> Verdict {
         match self.emptiness_under(cx) {
             Verdict::Unknown if self.the_sets_find_a_value(cx) => Verdict::Inhabited,
             Verdict::Unknown
@@ -261,9 +256,7 @@ impl Schema {
             .iter()
             .enumerate()
             .filter_map(|(at, member)| match member {
-                Schema::Complement(inner) if denotes_a_set_within(inner, cx.oracle, cx.defs) => {
-                    Some((at, &**inner))
-                }
+                Schema::Complement(inner) if cx.denotes_a_set(inner) => Some((at, &**inner)),
                 _ => None,
             })
             .collect();
@@ -618,6 +611,9 @@ impl Schema {
     /// on exhaustion it returns the conservative "not proven empty" with an unknown
     /// region.
     pub(super) fn empty_and_region(&self, cx: &mut Cx<'_>) -> (Verdict, Regions) {
+        if cx.holds_goals && self.is_looked_up(cx) {
+            return self.emptiness_held(cx);
+        }
         // One level of the recursion, and a level past the depth bound is a
         // frame the stack may not have, which proves nothing.
         descending(cx.budget, (Verdict::Unknown, Regions::Unknown), || {
@@ -659,7 +655,11 @@ impl Schema {
                 // occurrence demands an infinite unfolding, so on its own it
                 // has no finite inhabitant [LN26, §5.1]. A union base case or
                 // an optional or starred position escapes before reaching here.
-                if cx.visiting.contains(id) {
+                if let Some(definitions) = cx.visiting.iter().position(|open| open == id) {
+                    Hypotheses::read(Hypotheses {
+                        definitions,
+                        ..Hypotheses::NONE
+                    });
                     #[cfg(test)]
                     super::goal_tests::goals::met_again(self, &Schema::Nothing);
                     return (Verdict::Empty, Regions::Unknown);
@@ -1304,7 +1304,7 @@ pub(super) fn held_verdict(meet: Schema, read_back: ReadBack, cx: &mut Cx<'_>) -
         return meet.empty_and_region(cx).0;
     }
     let open = OpenMeet::any_open(cx.budget) || NARROWING.with(Cell::get) == query;
-    let key = (query, meet);
+    let key = (query, Keyed(meet));
     if let Some((known, spent)) = VERDICTS.with_borrow(|held| held.get(&key).copied())
         && !(open && known == Verdict::Unknown)
     {
@@ -1317,7 +1317,7 @@ pub(super) fn held_verdict(meet: Schema, read_back: ReadBack, cx: &mut Cx<'_>) -
     let before = bounds_met();
     let left = cx.budget.left();
     let spared = SPARED.with(Cell::get);
-    let (verdict, met_again) = OpenMeet::reading(|| key.1.empty_and_region(cx).0);
+    let (verdict, met_again) = OpenMeet::reading(|| key.1.0.empty_and_region(cx).0);
     let rests_on_nothing = if open {
         verdict != Verdict::Unknown && !met_again
     } else {
@@ -1560,7 +1560,7 @@ impl Pushed {
 fn complements_pushed_in(members: &[Schema], cx: &Cx<'_>) -> Option<Pushed> {
     fn push(member: &Schema, members: &[Schema], pushed: &mut Pushed, cx: &Cx<'_>) -> bool {
         if let Schema::Complement(inner) = member
-            && denotes_a_set_within(inner, cx.oracle, cx.defs)
+            && cx.denotes_a_set(inner)
         {
             match &**inner {
                 Schema::Union(branches) => {
@@ -1626,7 +1626,7 @@ fn shares_nothing_beside(branch: &Schema, members: &[Schema], at: usize, cx: &Cx
             .filter(move |(i, _)| *i != at)
             .map(|(_, m)| m)
     };
-    let a_set = |schema: &Schema| denotes_a_set_within(schema, cx.oracle, cx.defs);
+    let a_set = |schema: &Schema| cx.denotes_a_set(schema);
     if let Schema::Complement(inner) = branch {
         let held = match &**inner {
             Schema::Intersection(parts) => parts.iter().all(|part| beside().any(|m| m == part)),
@@ -1710,7 +1710,7 @@ fn has_a_pattern_and_its_complement(members: &[Schema], cx: &mut Cx<'_>) -> bool
             && members.iter().any(|other| {
                 matches!(other, Schema::Refine { constraints: ours, .. } if ours == constraints)
             })
-            && denotes_a_set_within(inner, cx.oracle, cx.defs)
+            && cx.denotes_a_set(inner)
             && Schema::Str.is_subtype_rec(base, cx).holds()
     })
 }
@@ -1935,7 +1935,7 @@ thread_local! {
     /// ([`held_verdict`]). Held beside the query for the reason
     /// [`Readings`](super::Readings) is, and emptied at [`READINGS_HELD`]
     /// verdicts as that memo is.
-    pub(super) static VERDICTS: RefCell<FxHashMap<(u64, Schema), (Verdict, u32)>> =
+    pub(super) static VERDICTS: RefCell<FxHashMap<(u64, Keyed), (Verdict, u32)>> =
         RefCell::new(FxHashMap::default());
     /// The steps the readings held to be read back for none spent, summed over
     /// this thread's queries: read before and after a reading, what moved is
@@ -1954,9 +1954,6 @@ thread_local! {
     /// On the context its teardown would read 10.6% more instructions on the
     /// decision workload, whose queries take a few hundred each.
     static OPEN_MEETS: RefCell<Vec<(usize, Vec<Schema>)>> = const { RefCell::new(Vec::new()) };
-    /// The least place on [`OPEN_MEETS`] at which a meet was met again since
-    /// the reading [`OpenMeet::reading`] reads began.
-    static MET_AGAIN: Cell<usize> = const { Cell::new(usize::MAX) };
 }
 
 /// A meet held open on [`OPEN_MEETS`] while the path below decides it, and
@@ -1972,7 +1969,7 @@ impl OpenMeet {
 
     /// Open `goal` for the query `budget` belongs to, or `None` where that
     /// query holds it open already, a node met during its own traversal being
-    /// empty [LN26, §5.1]; where it is met again is kept ([`MET_AGAIN`]).
+    /// empty [LN26, §5.1]; where it is met again is kept ([`Hypotheses::read`]).
     pub(super) fn open(budget: &Budget, goal: Vec<Schema>) -> Option<Self> {
         let query = std::ptr::from_ref(budget) as usize;
         OPEN_MEETS.with_borrow_mut(|open| {
@@ -1980,12 +1977,15 @@ impl OpenMeet {
                 .iter()
                 .position(|(owner, held)| *owner == query && *held == goal)
             {
+                Hypotheses::read(Hypotheses {
+                    meets: at,
+                    ..Hypotheses::NONE
+                });
                 #[cfg(test)]
                 super::goal_tests::goals::met_again(
                     &Schema::Intersection(goal.into()),
                     &Schema::Nothing,
                 );
-                MET_AGAIN.with(|least| least.set(least.get().min(at)));
                 return None;
             }
             #[cfg(test)]
@@ -2004,11 +2004,15 @@ impl OpenMeet {
     /// rests on, as a node met again in an unknown state is for every node
     /// read since it was entered [LN26, §5.1].
     pub(super) fn reading<T>(read: impl FnOnce() -> T) -> (T, bool) {
-        let depth = OPEN_MEETS.with_borrow(Vec::len);
-        let outer = MET_AGAIN.with(|least| least.replace(usize::MAX));
+        let depth = Self::open_now();
+        let outer = Hypotheses::begin();
         let answer = read();
-        let least = MET_AGAIN.with(|least| least.replace(outer.min(least.get())));
-        (answer, least < depth)
+        (answer, Hypotheses::end(outer).meets < depth)
+    }
+
+    /// How many meets the queries on this thread hold open.
+    pub(super) fn open_now() -> usize {
+        OPEN_MEETS.with_borrow(Vec::len)
     }
 }
 

@@ -21,7 +21,6 @@ use crate::descr::lower::key_cover;
 use crate::descr::maps::{KEY_KINDS, Label, PARTS, key_slot};
 use crate::ir::{Attribute, Constraint, Field, MapClause, Schema};
 use crate::kind::Kind;
-use crate::oracle::denotes_a_set_within;
 use crate::verdict::{Relation, Verdict};
 
 use super::literals::finite_set;
@@ -1192,7 +1191,7 @@ pub(super) fn keyed_map_splits_across_union(
 /// reads.
 ///
 /// **A complement is read here only where its inner denotes a set**, the
-/// guard the complement law takes ([`denotes_a_set_within`]). The rule
+/// guard the complement law takes ([`Cx::denotes_a_set`]). The rule
 /// relates the subject to each removed map through the subtyping rules, which
 /// prove a predicate below itself by identity, so `R ∧ ¬R` would read as
 /// empty for an `R` carrying one -- and a predicate may answer its two
@@ -1212,7 +1211,7 @@ pub(super) fn keyed_map_minus_keyed_maps(members: &[Schema], cx: &mut Cx<'_>) ->
         return Verdict::Unknown;
     }
     let sets = members.iter().all(|member| match member {
-        Schema::Complement(inner) => denotes_a_set_within(inner, cx.oracle, cx.defs),
+        Schema::Complement(inner) => cx.denotes_a_set(inner),
         _ => true,
     });
     if !sets {

@@ -276,6 +276,11 @@ ADMITTED_CYCLES: dict[frozenset[str], str] = {
         "values, polarity union, sequence automaton, step tables and word products "
         "spend the Budget, which reads the WORK allowance descr/lower.rs defines"
     ),
+    frozenset(CORE + "decision/" + name for name in ("emptiness.rs", "held.rs")): (
+        "the emptiness rules hand a goal a further asking repeats to held.rs, "
+        "which reads OpenMeet's count of the meets being unfolded to say what an "
+        "answer rests on"
+    ),
     frozenset(PY + name for name in ("build.rs", "validator.rs", "render.rs")): (
         "a compiled validator is itself a schema description, so the frontend "
         "reads Validator and the validator compiles through the frontend; it "
