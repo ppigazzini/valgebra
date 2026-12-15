@@ -120,6 +120,15 @@ class _CarriesGreen(Protocol):
 _JSON = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
 
 
+def _one_of_two_names() -> Validator[object]:
+    """Return what a translation writes for an object of ``oneOf`` two names."""
+    a, b = (union({name: _JSON, str: _JSON}, complement(dict)) for name in ("a", "b"))
+    alternatives = union(
+        intersection(a, complement(b), _JSON), intersection(b, complement(a), _JSON)
+    )
+    return intersection({str: _JSON}, alternatives)
+
+
 def _properties(fields: dict[str, object]) -> Validator[object]:
     """Return what a translation writes for ``properties`` with no ``type``."""
     return intersection(union({**fields, str: _JSON}, complement(dict)), _JSON)
@@ -2080,6 +2089,20 @@ _LEDGERED: list[object] = [
             _properties({"a?": _properties({"b?": str})}), _properties({"c": _JSON})
         ),
         id="guard:{a?:{}}&{c:J}!<={a?:{b?:str}}&{c:J}",
+    ),
+    # An object of one of two alternatives, as a translation writes `oneOf`, is apart
+    # from one that states another property.
+    pytest.param(
+        "refutes",
+        _one_of_two_names(),
+        {"z?": str, str: _JSON},
+        id="oneOf:{a:J}^{b:J}!<={z?:str}",
+    ),
+    pytest.param(
+        "refutes",
+        _one_of_two_names(),
+        intersection(_one_of_two_names(), {"z?": str, str: _JSON}),
+        id="oneOf:{a:J}^{b:J}!<=itself&{z?:str}",
     ),
     # A pattern beside a length past the set representation holds a word between
     # them, written as one refinement or, as a translation writes it, as a meet of two.

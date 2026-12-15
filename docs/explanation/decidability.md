@@ -941,6 +941,29 @@ answers `"undecided"`.
     assert Validator(old).relation_to(new) == "not_subset"
     ```
 
+  A `oneOf` leaves each alternative out of the others, and an object of one of
+  two is related by its fields the same way:
+
+    ```python
+    from valgebra import Validator, complement, intersection, recursive, union
+
+    json = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
+
+
+    def requires(name):
+        return union({name: json, str: json}, complement(dict))
+
+
+    a, b = requires("a"), requires("b")
+    alternatives = union(
+        intersection(a, complement(b), json), intersection(b, complement(a), json)
+    )
+    either = intersection({str: json}, alternatives)
+    noted = {"note?": str, str: json}
+    assert Validator(either).relation_to(noted) == "not_subset"
+    assert Validator(intersection(either, noted)).relation_to(either) == "subset"
+    ```
+
     ```python
     from valgebra import intersection, recursive, union
 

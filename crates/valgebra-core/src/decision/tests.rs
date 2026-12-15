@@ -19750,7 +19750,8 @@ fn a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone
 mod the_last_asking {
     use super::super::readings::{a_meet_as_one_container, a_meet_of_containers_as_one};
     use super::super::{
-        Cx, DISTRIBUTING, MEETS_ASKED, a_meet_without_what_a_member_implies, asked_distributed,
+        Cx, DISTRIBUTING, MEETS_ASKED, a_meet_below_what_it_leaves_out,
+        a_meet_without_what_a_member_implies, asked_distributed,
     };
     use super::a_part_at_a_time::json;
     use super::*;
@@ -19997,6 +19998,112 @@ mod the_last_asking {
             assert_eq!(held_after(READINGS_HELD - 1), READINGS_HELD);
             assert_eq!(held_after(READINGS_HELD), 1);
         });
+    }
+
+    /// What a translation writes for `{"type": "object", "oneOf": [{"required": [name]},
+    /// ...]}`, over the JSON values or over `value`: each alternative a guard beside the
+    /// complements of the others.
+    fn one_of(names: &[&str], value: &Schema) -> Schema {
+        let clause = |key| MapClause {
+            key,
+            value: value.clone(),
+        };
+        let top = Schema::mapping(MapClause {
+            key: Schema::ANYTHING,
+            value: Schema::ANYTHING,
+        });
+        let requires = |name: &str| {
+            let record = Schema::keyed_map(
+                vec![field(name, value.clone(), true)],
+                vec![clause(Schema::Str)],
+            );
+            Schema::union([record, top.clone().complement()])
+        };
+        let alternatives = names.iter().map(|own| {
+            let others = names.iter().filter(|name| *name != own);
+            let outside = others.map(|name| requires(name).complement());
+            Schema::meet(core::iter::once(requires(own)).chain(outside))
+        });
+        Schema::meet([
+            Schema::mapping(clause(Schema::Str)),
+            Schema::union(alternatives),
+        ])
+    }
+
+    // THEORY: semantic-subtyping
+    /// Alternatives that leave one another out are related to a record by its fields: a
+    /// property the second states apart from the first is a value outside it, with two
+    /// alternatives and with three.
+    #[test]
+    fn an_object_of_one_alternative_is_told_from_one_of_another_property() {
+        let (value, defs) = json();
+        let ask =
+            |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, &NoLeafRelations, &defs);
+        for names in [&["a", "b"][..], &["a", "b", "c"]] {
+            let one = one_of(names, &value);
+            let stated = open(vec![field("z", Schema::Str, false)]);
+            let both = Schema::meet([one.clone(), stated.clone()]);
+            assert_eq!(ask(&one, &stated), Relation::Fails, "{names:?}");
+            assert_eq!(ask(&one, &both), Relation::Fails, "{names:?}");
+            assert_eq!(ask(&both, &one), Relation::Holds, "{names:?}");
+            assert_eq!(ask(&one, &open(Vec::new())), Relation::Holds, "{names:?}");
+            assert!(!one.is_empty_with(&NoLeafRelations, &defs));
+        }
+    }
+
+    // THEORY: semantic-subtyping
+    /// A meet holding a guard's complement is its other members below that guard and the
+    /// supertype, and empty where they are below the guard alone, in the last asking. A
+    /// meet of complements alone is every value below them. A complement the rules read as
+    /// written and a predicate's are asked no such thing.
+    #[test]
+    fn a_meet_is_asked_below_what_it_leaves_out() {
+        let (value, defs) = json();
+        let holding = |name| open(vec![field(name, value.clone(), true)]);
+        let top = Schema::mapping(MapClause {
+            key: Schema::ANYTHING,
+            value: Schema::ANYTHING,
+        });
+        let guard = |name| Schema::union([holding(name), top.clone().complement()]);
+        let stated = open(vec![field("z", Schema::Str, false)]);
+        let read = |members: &[Schema], other: &Schema, last: bool| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+                cx.reads_leaves = last;
+                a_meet_below_what_it_leaves_out(members, other, &mut cx)
+            })
+        };
+        let beside = [holding("a"), guard("b").complement()];
+        assert_eq!(read(&beside, &stated, true), Relation::Fails);
+        assert_eq!(read(&beside, &holding("a"), true), Relation::Holds);
+        assert_eq!(read(&beside, &stated, false), Relation::Unknown);
+        assert_eq!(read(&beside, &Schema::Nothing, true), Relation::Fails);
+        let empty = [holding("a"), guard("a").complement()];
+        assert_eq!(read(&empty, &Schema::Nothing, true), Relation::Holds);
+        let written = [holding("a"), holding("b").complement()];
+        assert_eq!(read(&written, &stated, true), Relation::Unknown);
+        // Below its own predicate's union as written, and not read empty by it: the code
+        // may answer the two calls apart.
+        let passing = Schema::refine(holding("a"), vec![Constraint::Predicate(PredIx::new(0))]);
+        let hidden = Schema::union([passing.clone(), Schema::Int]).complement();
+        assert_eq!(
+            read(&[passing, hidden], &Schema::Nothing, true),
+            Relation::Unknown
+        );
+        let alone = [guard("a").complement(), guard("b").complement()];
+        assert_eq!(read(&alone, &top, true), Relation::Holds);
+        assert_eq!(read(&alone, &Schema::Int, true), Relation::Fails);
+
+        let verdict = |members: &[Schema], last: bool| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+                cx.reads_leaves = last;
+                Schema::Intersection(members.into()).verdict_as_one_container(&mut cx)
+            })
+        };
+        assert_eq!(verdict(&beside, true), Verdict::Inhabited);
+        assert_eq!(verdict(&empty, true), Verdict::Empty);
+        assert_eq!(verdict(&beside, false), Verdict::Unknown);
     }
 
     // THEORY: a-meet-is-distributed-four-clauses-wide

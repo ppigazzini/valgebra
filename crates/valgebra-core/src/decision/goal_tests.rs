@@ -639,7 +639,7 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// drawn from.
 ///
 /// A rule asks a pair of the children of the pair it was asked, or unfolds a
-/// reference into the definition `subterms` holds, except in eight places. The
+/// reference into the definition `subterms` holds, except in nine places. The
 /// product rule meets a component with the complement of a branch's
 /// component, one conjunct per narrowing, so what it asks is a meet of
 /// subterms and of their complements. The union rule asks the subject against
@@ -656,10 +656,10 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// branches ([`readings::one_item_outside`]). A meet of sequences, of sets or of
 /// mappings is asked as the one of its parts' meets
 /// ([`one_container_of`]), and a meet of refinements of one base as the one
-/// refinement of it ([`one_refinement_among`]). And a complement or a meet folds to
-/// a bound, the top or the bottom. Each of the eight is a subset, a sign or a meet
-/// of the subterms, or the sign of such a meet, so the closure is finite because
-/// they are.
+/// refinement of it ([`one_refinement_among`]). A meet's complements moved to its
+/// supertype make a union of subterms. And a complement or a meet folds to a bound,
+/// the top or the bottom. Each of the nine is a subset, a sign or a meet of the
+/// subterms, or the sign of such a meet, so the closure is finite because they are.
 fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
     let signed = |t: &Schema| {
         subterms.contains(t) || matches!(t, Schema::Complement(inner) if subterms.contains(inner))
@@ -1526,6 +1526,53 @@ fn a_meet_of_refinements_is_asked_as_one_inside_the_closure() {
         &refined(Schema::Str, Constraint::MaxLen(1)),
         &held
     ));
+}
+
+// THEORY: regularity-bounds-the-goals
+/// The complements a meet holds, moved to its supertype, ask a union of subterms: one
+/// alternative of a translation of `oneOf`, a guarded record beside the complement of
+/// another, is asked below the supertype with the guarded record the complement holds.
+#[test]
+fn a_meets_complements_are_moved_across_inside_the_closure() {
+    use crate::ir::MapClause;
+    let json = Schema::Ref(DefIx::new(0));
+    let map = |key, value| Schema::mapping(MapClause { key, value });
+    let defs = [Schema::union([
+        Schema::NoneType,
+        Schema::Str,
+        list_of(json.clone()),
+        map(Schema::Str, json.clone()),
+    ])];
+    let record = |name: &str, value, required| {
+        let name = name.into();
+        let field = Field {
+            name,
+            schema: value,
+            required,
+        };
+        let clause = MapClause {
+            key: Schema::Str,
+            value: json.clone(),
+        };
+        Schema::keyed_map(vec![field], vec![clause])
+    };
+    let guard = || map(Schema::ANYTHING, Schema::ANYTHING).complement();
+    let guarded = |name| Schema::union([record(name, json.clone(), true), guard()]);
+    let subject = Schema::meet([
+        map(Schema::Str, json.clone()),
+        guarded("a"),
+        guarded("b").complement(),
+    ]);
+    let supertype = record("z", Schema::Str, false);
+    let (_, asked) =
+        goals::recorded(|| subject.subtype_relation_under(&supertype, &PlainClasses, &defs));
+    let moved = |(_, wider): &(Schema, Schema)| {
+        matches!(wider, Schema::Union(members)
+            if members.contains(&supertype) && members.contains(&record("b", json.clone(), true)))
+    };
+    assert!(asked.iter().any(moved), "no complement was moved across");
+    let (outside, _) = outside_the_closure(&subject, &supertype, &defs);
+    assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
 }
 
 /// The same bound, asked of drawn pairs over drawn definitions.

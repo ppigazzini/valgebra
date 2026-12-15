@@ -433,7 +433,7 @@ question. The asking's flag is restored, not cleared, when one opened inside ano
 first are related by goals that are themselves such meets, and the readings that refute one at
 the root are asked of a root alone, or under an allowance. The last asking has nothing after it
 to starve: it distributes a meet as above, reads each goal's leaves by the sets with its whole
-budget, and adds three readings no other asking spends steps on. A meet whose emptiness is
+budget, and adds four readings no other asking spends steps on. A meet whose emptiness is
 asked drops each member another is below (`a_meet_without_what_a_member_implies`), records meet
 in one record (`one_record`), and a branch that guards another kind is dropped whatever the
 subject's parts are (`a_guard_leaves_out`). Asked earlier, they take answers away: 22 of 60,000
@@ -446,6 +446,20 @@ again; `a_nested_goal_is_asked_once_a_query` holds the steps to a factor under t
 pair it leaves open is asked the rules' further asking too where that applies, each with its
 own budget, so neither takes an answer from the other. A universe is asked none, as a scalar is,
 so `anything` below the complement of a set answers as the set's emptiness does.
+
+The fourth moves a complement across (`a_meet_below_what_it_leaves_out`). `oneOf` is written as
+a union of meets, each alternative beside the complements of the others, and an alternative with
+no `type` is a guard, so its complement is that of a union. The rules relate a record to a union
+of records by its fields, and of `D & {"a": J, str: J} & ~({"b": J, str: J} | ~dict)`, for `D` the
+objects of JSON, they read neither the relation nor whether it holds a value. Asked as `D & {"a":
+J, str: J}` below the guard and the supertype it is the pair they read, and with nothing for the
+supertype it is the meet's emptiness, the witness a refutation stands on. The sets cut a
+reference once and so prove such a meet and never refute it, which is why the complement pushed
+in, `D & {"a": J, str: J} & ~{"b": J, str: J} & dict`, gained nothing as a goal. Over 30,000 drawn
+triples the associativity of the symmetric difference, whose terms are such meets, is proved on
+1,283 more; moved for a complement of every shape it was proved on fewer, the rules reading a
+record's as written. `an_object_of_one_alternative_is_told_from_one_of_another_property` holds
+two alternatives and three, and `a_meet_is_asked_below_what_it_leaves_out` the reading alone.
 
 **A pattern's lengths answer a length bound without counting it** (`Dfa::lengths` in
 `descr/regular.rs`). Whether a regular language lies within the words of at most `n`
@@ -1973,7 +1987,10 @@ meet of sequences is asked as the one sequence of its items' meets under the
 members' bounds, each item a meet of the items the members hold at one
 position. A meet of refinements of one base is asked as the one refinement of it,
 under constraints the members carry in the constructor's order
-(`a_meet_of_refinements_is_asked_as_one_inside_the_closure`). And a meet or a
+(`a_meet_of_refinements_is_asked_as_one_inside_the_closure`). A meet's
+complements, moved to its supertype, make a union of it and the sets they leave
+out, each of them a subterm
+(`a_meets_complements_are_moved_across_inside_the_closure`). And a meet or a
 complement folds to the top or the bottom. So every
 goal is a pair drawn from a finite closure `C` -- which stands where the `N(A)`
 of [FCB08, §6.9] stands, the normal forms over the atoms a type mentions, read

@@ -754,7 +754,7 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
         })
         .max_by_key(|(_, branches)| branches.len());
     let Some((union, branches)) = widest else {
-        return Relation::Unknown;
+        return a_meet_below_what_it_leaves_out(members, other, cx);
     };
     let clause = |branch: &Schema| {
         Schema::meet(
@@ -772,6 +772,46 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
             .iter()
             .map(|branch| clause(branch).is_subtype_rec(other, cx)),
     )
+}
+
+/// A meet holding the complement of a union, asked below `other` with every set it
+/// complements on the other side: `A ∩ ¬B ⊆ C` is `A ⊆ B ∪ C`, the identity of
+/// [FCB08, §4.1] with the complement moved across.
+///
+/// A translation from JSON Schema writes `oneOf` as such meets, each alternative beside
+/// the complements of the others, and an alternative with no `type` is a guard,
+/// `record | ~dict`. The rules relate a record to a union of records by its fields, and of
+/// a meet holding a guard's complement they read neither the relation nor the emptiness,
+/// so a question is asked either way here ([`Schema::verdict_as_one_container`]).
+///
+/// Asked in a question's last asking alone: asked in every distribution it spent the
+/// steps a schema of 10 kB is proved below its edit with. `Unknown` of a meet
+/// complementing no union, which the rules read as written. A predicate's complement
+/// is no set's and stays, and of a meet of complements alone what stays is every value.
+fn a_meet_below_what_it_leaves_out(
+    members: &[Schema],
+    other: &Schema,
+    cx: &mut Cx<'_>,
+) -> Relation {
+    if !cx.is_the_last_asking() {
+        return Relation::Unknown;
+    }
+    let (mut left_out, mut kept) = (Vec::new(), Vec::new());
+    for member in members {
+        match member {
+            Schema::Complement(inner) if denotes_a_set_within(inner, cx.oracle, cx.defs) => {
+                left_out.push((**inner).clone());
+            }
+            _ => kept.push(member.clone()),
+        }
+    }
+    let a_union = |inner: &Schema| matches!(inner, Schema::Union(_));
+    if !left_out.iter().any(a_union) {
+        return Relation::Unknown;
+    }
+    left_out.push(other.clone());
+    let wider = Schema::union_within(left_out, cx.defs);
+    Schema::meet_within(kept, cx.defs).is_subtype_rec(&wider, cx)
 }
 
 /// A meet respelled as the same set below `other`: narrowed by the complements
@@ -2265,7 +2305,10 @@ impl Schema {
     /// In a question's last asking the meet is read first less the members another is
     /// below ([`a_meet_without_what_a_member_implies`]). It is read here and not by the
     /// emptiness beside it: a call from there to the relation's recursion takes the rules
-    /// out of line in every goal, 7.3% of the rules workload's instructions.
+    /// out of line in every goal, 7.3% of the rules workload's instructions. A meet no one
+    /// container is, beside the complement of a union, is empty where its other
+    /// members are below what it complements, and holds a value where they are not
+    /// ([`a_meet_below_what_it_leaves_out`]).
     #[inline(never)]
     pub(super) fn verdict_as_one_container(&self, cx: &mut Cx<'_>) -> Verdict {
         let Schema::Intersection(members) = self else {
@@ -2277,7 +2320,11 @@ impl Schema {
             return fewer;
         }
         let Some(one) = readings::a_meet_as_one_container(members, cx) else {
-            return Verdict::Unknown;
+            return match a_meet_below_what_it_leaves_out(members, &Schema::Nothing, cx) {
+                Relation::Holds => Verdict::Empty,
+                Relation::Fails => Verdict::Inhabited,
+                Relation::Unknown => Verdict::Unknown,
+            };
         };
         let query = cx.query();
         if NARROWING.with(Cell::get) == query || cx.is_the_last_asking() {

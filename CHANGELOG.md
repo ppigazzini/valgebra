@@ -49,6 +49,12 @@ All notable changes to valgebra are recorded here. The format follows
   and no more. Both answer `"not_subset"` now. So does the string against another pattern, and it is
   `"subset"` of `nothing` where no string its pattern matches has a length the bounds allow. A
   `MaxLen` lowered by less than the pattern's table has states still declines.
+- **An object of `oneOf` is told from one that states another property.** A translation from JSON
+  Schema writes `oneOf` as alternatives that each leave the others out, and
+  `{"type": "object", "oneOf": [{"required": ["a"]}, {"required": ["b"]}]}` answered `"undecided"`
+  against the same with `"properties": {"z": {"type": "string"}}`, where `anyOf` answered
+  `"not_subset"`. Both do now. Two spellings of one symmetric difference, `(a ^ b) ^ c` and
+  `a ^ (b ^ c)`, are proved equal more often too.
 
 ### Fixed
 
@@ -80,6 +86,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: a question's last asking reads its nested goals as its root
 - fix: the standard library read from its archive is the interpreter's
 - feat: a pattern beside a length is read for a word between the two
+- feat: the last asking moves a meet's complements to the supertype
 -->
 
 ## [0.0.40] - 2026-12-13
