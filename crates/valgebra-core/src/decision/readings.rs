@@ -16,7 +16,7 @@
 
 use crate::descr::regular::{Alphabet, RegularSet};
 use crate::ir::{
-    ClassIx, CollKind, ConstIx, Constraint, Field, MapClause, REACHED, Schema, SeqKind,
+    ClassIx, CollKind, ConstIx, Constraint, Field, MapClause, REACHED, Schema, SeqKind, name_order,
 };
 use crate::kind::{Kind, Region, Regions};
 use crate::verdict::{Relation, Verdict};
@@ -767,6 +767,17 @@ impl Schema {
         a_container_of_anything(inner).map(|kind| EVERY_KIND & !bit(kind))
     }
 
+    /// Whether `guard` is the complement of a container of anything
+    /// ([`kinds_a_guard_holds`](Self::kinds_a_guard_holds)) and this schema of that
+    /// container's kind, so the two share no value [FCB08, Def. 4.1]. `list[X]` is apart
+    /// from `~list[Any]` whatever `X` is, which the sets cannot say of an `X` they do not
+    /// lower.
+    pub(super) fn a_guard_leaves_out(&self, guard: &Schema) -> bool {
+        guard
+            .kinds_a_guard_holds()
+            .is_some_and(|held| self.type_tag().is_some_and(|kind| held & bit(kind) == 0))
+    }
+
     /// Whether this schema is a guard ([`kinds_a_guard_holds`](Self::kinds_a_guard_holds))
     /// that may hold no kind some member of a meet other than the one at `at` may,
     /// where `kinds` are what each member may hold: a value is of one kind
@@ -1172,9 +1183,13 @@ pub(crate) fn a_meet_of_sequences_as_one(members: &[Schema], defs: &[Schema]) ->
 }
 
 /// A meet holding two containers of one kind, read as the one container of their parts'
-/// meets: the one sequence of a meet of sequences, or the one set or mapping.
-pub(super) fn a_meet_as_one_container(members: &[Schema], defs: &[Schema]) -> Option<Schema> {
-    a_meet_of_sequences_as_one(members, defs).or_else(|| a_meet_of_containers_as_one(members, defs))
+/// meets: the one sequence of a meet of sequences, or the one set or mapping. Records
+/// meet in one in a question's last asking alone: the rules read a meet of maps by its
+/// record R◦ in every asking, and asked of their one record as well the first askings
+/// spent the steps 22 answers of 60,000 drawn associativity questions are given with.
+pub(super) fn a_meet_as_one_container(members: &[Schema], cx: &Cx<'_>) -> Option<Schema> {
+    a_meet_of_sequences_as_one(members, cx.defs)
+        .or_else(|| a_meet_of_containers_as_one(members, cx.defs, cx.is_the_last_asking()))
 }
 
 /// A meet of sets of one container, or of mappings, read as the one set or mapping of
@@ -1190,9 +1205,15 @@ pub(super) fn a_meet_as_one_container(members: &[Schema], defs: &[Schema]) -> Op
 ///
 /// One member may be a record, or a mapping of several clauses, where each other mapping
 /// reads its names alike ([`reads_every_name`]); past that the mappings of one clause are
-/// read as one beside the records. `None` where the meet holds no two members to read as
-/// one, or sets of two kinds or a set beside a mapping, whose meet the kinds read.
-pub(super) fn a_meet_of_containers_as_one(members: &[Schema], defs: &[Schema]) -> Option<Schema> {
+/// read as one beside the records. With `records_meet`, two records or more are read as
+/// one too, where every mapping reads every name alike ([`one_record`]). `None` where the
+/// meet holds no two members to read as one, or sets of two kinds or a set beside a
+/// mapping, whose meet the kinds read.
+pub(super) fn a_meet_of_containers_as_one(
+    members: &[Schema],
+    defs: &[Schema],
+    records_meet: bool,
+) -> Option<Schema> {
     if members.iter().filter(|m| a_container(m).is_some()).count() < 2 {
         return None;
     }
@@ -1223,6 +1244,11 @@ pub(super) fn a_meet_of_containers_as_one(members: &[Schema], defs: &[Schema]) -
         }
         ([], maps, [record]) if maps.iter().all(reads_every_name) => {
             one_mapping(*record, maps, defs)
+        }
+        ([], maps, [_, _, ..])
+            if records_meet && maps.iter().chain(&records).all(reads_every_name) =>
+        {
+            one_record(&[&records[..], maps].concat(), defs)
         }
         ([], [map, others @ ..], records) if records.is_empty() || !others.is_empty() => {
             rest.extend(
@@ -1283,6 +1309,41 @@ fn one_mapping(first: Entries<'_>, maps: &[Entries<'_>], defs: &[Schema]) -> Sch
         })
         .filter(|clause| !matches!(clause.value, Schema::Nothing));
     Schema::keyed_map(fields.collect(), clauses.collect())
+}
+
+/// The record `maps` meet in, each of one clause or none that reads every name alike
+/// ([`reads_every_name`]): a name one of them declares takes the meet of what each reads
+/// it under, its field or its clause, and is required where one requires it, and the
+/// clauses meet in one [Cas23, (12)]. A mapping with no clause leaves the record none.
+fn one_record(maps: &[Entries<'_>], defs: &[Schema]) -> Schema {
+    let mut declared: Vec<(&Field, usize)> = maps
+        .iter()
+        .enumerate()
+        .flat_map(|(at, (fields, _))| fields.iter().map(move |field| (field, at)))
+        .collect();
+    declared.sort_by(|(a, _), (b, _)| name_order(&a.name, &b.name));
+    let fields = declared.chunk_by(|(a, _), (b, _)| a.name == b.name);
+    let fields = fields.filter_map(|of_a_name| {
+        let (first, _) = of_a_name.first()?;
+        let undeclared = maps
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| of_a_name.iter().all(|(_, of)| of != at))
+            .map(|(_, (_, clauses))| clauses.first().map_or(&Schema::Nothing, |c| &c.value));
+        let types = of_a_name.iter().map(|(field, _)| &field.schema);
+        Some(Field {
+            name: first.name.clone(),
+            schema: absorbed(&types.chain(undeclared).collect::<Vec<_>>(), defs),
+            required: of_a_name.iter().any(|(field, _)| field.required),
+        })
+    });
+    let clauses: Option<Vec<&MapClause>> =
+        maps.iter().map(|(_, clauses)| clauses.first()).collect();
+    let clause = clauses.map(|clauses| MapClause {
+        key: absorbed(&clauses.iter().map(|c| &c.key).collect::<Vec<_>>(), defs),
+        value: absorbed(&clauses.iter().map(|c| &c.value).collect::<Vec<_>>(), defs),
+    });
+    Schema::keyed_map(fields.collect(), clause.into_iter().collect())
 }
 
 /// What a meet of sets or of mappings reads of one member.

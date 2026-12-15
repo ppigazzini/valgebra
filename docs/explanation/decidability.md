@@ -911,7 +911,29 @@ answers `"undecided"`.
   as the universe below its complement, and so is a branch that is itself a
   meet holding a union, the shape a translation from JSON Schema writes for an
   `anyOf` of records beside `properties`: each branch a guarded record met with
-  its kind.
+  its kind. Where the subject is a record, a list or another container, or a
+  meet or a union of them, the goals beneath its fields and items are read so
+  too, with steps of their own, so two schemas that part two levels down are
+  told apart as two that part at the root are:
+
+    ```python
+    from valgebra import Validator, complement, intersection, recursive, union
+
+    json = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
+
+
+    def properties(fields):
+        return intersection(union({**fields, str: json}, complement(dict)), json)
+
+
+    def user(age):
+        return properties({"user?": properties({"age?": age})})
+
+
+    old, new = user(union(int, str)), user(str)
+    assert Validator(new).relation_to(old) == "subset"
+    assert Validator(old).relation_to(new) == "not_subset"
+    ```
 
     ```python
     from valgebra import intersection, recursive, union

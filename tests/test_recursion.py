@@ -1512,7 +1512,7 @@ def test_a_finite_subject_is_not_refuted_where_the_walk_stopped() -> None:
     """A value the walk stopped on is not put outside the supertype.
 
     `1` under twenty one-item tuples is a member of the fixpoint below, whose
-    body admits every such nesting, but each level of it spends a dozen meets of
+    body admits every such nesting, but each level of it spends twenty meets of
     the walk's depth, so the walk passes the depth bound and stops. The bound
     past 120 bits leaves both deciders declining, so the relation reads the
     subject's one value, and a stop read as a refusal would answer
@@ -1522,7 +1522,7 @@ def test_a_finite_subject_is_not_refuted_where_the_walk_stopped() -> None:
 
     def body(placeholder: Validator) -> object:
         inner: object = placeholder
-        for _ in range(12):
+        for _ in range(20):
             inner = intersection(union(inner, int), complement(str))
         return union(Validator(tuple[inner]), int, big)  # ty: ignore[invalid-type-form]
 

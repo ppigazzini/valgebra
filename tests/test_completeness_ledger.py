@@ -119,6 +119,12 @@ class _CarriesGreen(Protocol):
 # what makes a meet with a seventh decidable once the body is unfolded.
 _JSON = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
 
+
+def _properties(fields: dict[str, object]) -> Validator[object]:
+    """Return what a translation writes for ``properties`` with no ``type``."""
+    return intersection(union({**fields, str: _JSON}, complement(dict)), _JSON)
+
+
 # Two refinements the rules cannot read, since each runs a predicate: a depth
 # into either declines, from `int` or from the other.
 _POSITIVE = Annotated[int, at.Predicate(lambda value: value > 0)]
@@ -2058,6 +2064,22 @@ _LEDGERED: list[object] = [
         Annotated[dict[str, int], at.MinLen(2)],
         {"a": int, str: int},
         id="refine:dict[str,int]-MinLen(2)!<={a:int,str:int}",
+    ),
+    # A schema translated with no `type` is a guard at every level, and two that part
+    # under a property, or beside a second required name, are apart as at the root.
+    pytest.param(
+        "refutes",
+        _properties({"a?": _properties({"b?": union(int, str)})}),
+        _properties({"a?": _properties({"b?": str})}),
+        id="guard:{a?:{b?:int|str}}!<={a?:{b?:str}}",
+    ),
+    pytest.param(
+        "refutes",
+        intersection(_properties({"a?": _properties({})}), _properties({"c": _JSON})),
+        intersection(
+            _properties({"a?": _properties({"b?": str})}), _properties({"c": _JSON})
+        ),
+        id="guard:{a?:{}}&{c:J}!<={a?:{b?:str}}&{c:J}",
     ),
     # One item that escapes, repeated, is a list of every length, whatever the set
     # representation holds of it.

@@ -382,8 +382,7 @@ pub(super) fn descending<T>(budget: &Budget, refused: T, descent: impl FnOnce() 
 /// only where it rests on nothing.
 #[inline(never)]
 fn the_member_that_is_the_meet<'m>(members: &'m [Schema], cx: &mut Cx<'_>) -> Option<&'m Schema> {
-    if !(cx.trail.is_empty() && cx.visiting.is_empty()) || emptiness::OpenMeet::any_open(cx.budget)
-    {
+    if !cx.rests_on_no_hypothesis() {
         return None;
     }
     let is_a_table = |member: &Schema| match member {
@@ -397,6 +396,39 @@ fn the_member_that_is_the_meet<'m>(members: &'m [Schema], cx: &mut Cx<'_>) -> Op
                 core::ptr::eq(member, candidate) || candidate.is_subtype_rec(member, cx).holds()
             })
     })
+}
+
+/// The meet of `members` less each member another of them is below, the same set:
+/// `A ∩ B` is `A` where `A ⊆ B` [FCB08, Def. 4.1], and where `A` is itself a meet that
+/// no one member is. Two records met with the JSON values are the two records, which
+/// are read as one ([`readings::a_meet_as_one_container`]) where the three are not.
+/// `None` where no member is dropped.
+///
+/// Read for a meet's emptiness and not for the meet's own question, where its goals
+/// spend the steps other answers are given with.
+///
+/// Asked in a question's last asking alone ([`Cx::is_the_last_asking`]), since it is a
+/// goal per pair of members, and with no hypothesis open, for the reason
+/// [`the_member_that_is_the_meet`] gives. Of two members that are one set the later
+/// stands, the earlier being dropped before the later is read.
+#[inline(never)]
+fn a_meet_without_what_a_member_implies(members: &[Schema], cx: &mut Cx<'_>) -> Option<Schema> {
+    if !cx.is_the_last_asking() || !cx.rests_on_no_hypothesis() {
+        return None;
+    }
+    let mut kept: Vec<&Schema> = Vec::with_capacity(members.len());
+    let mut unread = members.iter();
+    while let Some(member) = unread.next() {
+        let implied = kept
+            .iter()
+            .copied()
+            .chain(unread.clone())
+            .any(|other| other.is_subtype_rec(member, cx).holds());
+        if !implied {
+            kept.push(member);
+        }
+    }
+    (kept.len() < members.len()).then(|| Schema::meet(kept.into_iter().cloned()))
 }
 
 /// Whether `sub ⊆ sup` holds by membership alone: the subject is a branch of a
@@ -759,7 +791,9 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
 /// again at every goal its narrowed meet asked, each time with fresh steps and
 /// a trail that had forgotten the goal: the query never ended. Asked on the
 /// question's trail, the goal met again is the assumption it is, and the pair
-/// is `subset`.
+/// is `subset`. A question's last asking is asked the same way
+/// ([`Cx::is_the_last_asking`]): an allowance's question reads no leaf, and no reading
+/// is left for the asking's steps to decide with.
 ///
 /// A respelled meet asked outside another's question is asked once a query for
 /// a supertype and an allowance, and its answer read back after
@@ -777,7 +811,7 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
 #[inline(never)]
 fn a_meet_respelled_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) -> Relation {
     let query = cx.query();
-    if NARROWING.with(Cell::get) == query {
+    if NARROWING.with(Cell::get) == query || cx.is_the_last_asking() {
         return narrowed_meet(members, cx, ReadFor::Relation)
             .map_or(Relation::Unknown, |narrowed| {
                 narrowed.is_subtype_rec(other, cx)
@@ -839,7 +873,7 @@ fn a_meet_respelled_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) ->
 /// containers is counted and left at the first look.
 #[inline(never)]
 fn one_container_below(members: &[Schema], other: &Schema, cx: &mut Cx<'_>) -> Relation {
-    readings::a_meet_as_one_container(members, cx.defs)
+    readings::a_meet_as_one_container(members, cx)
         .map_or(Relation::Unknown, |one| one.is_subtype_rec(other, cx))
 }
 
@@ -1287,9 +1321,22 @@ impl Schema {
         answer
     }
 
-    /// A root question every asking left undecided, asked once more
-    /// ([`asked_distributed`]) where its subject is a meet holding a union or
-    /// its supertype the complement of one, and `Unknown` for any other pair.
+    /// A root question every asking left undecided, asked further
+    /// ([`asked_distributed`]): where its subject is made of parts, with its goals read
+    /// by their leaves too, the question's last asking ([`Cx::is_the_last_asking`]);
+    /// and where that declines, or was not asked, as the rules alone read it, where the
+    /// subject is a meet holding a union or the supertype the complement of one. Each
+    /// has steps of its own, so neither takes an answer the other gives.
+    ///
+    /// A schema a translation from JSON Schema writes with no `type` is a guard at every
+    /// level, `{"a?": X, str: J} | ~dict` met with the JSON values `J`, and two that part
+    /// below the first are related by the goals under their fields and items, each a
+    /// meet of its own. The leaves are read with the asking's whole budget, and not an
+    /// allowance of it as the first askings read them
+    /// ([`decided_by_its_leaves`](Schema::decided_by_its_leaves)): nothing is left to
+    /// decide after them. A universe is asked no such reading, so `anything` below the
+    /// complement of a set is answered as the set's emptiness is.
+    ///
     /// Below `nothing` the question is the subject's emptiness, so it is asked
     /// further as [`Schema::is_empty_with`] asks it, and the two procedures
     /// give one answer where either asks again.
@@ -1311,15 +1358,29 @@ impl Schema {
                 Relation::Unknown
             };
         }
-        if !(a_meet_holding_a_union(self)
-            || matches!(other, Schema::Complement(inner) if a_meet_holding_a_union(inner)))
+        let read_by_its_leaves = match self {
+            Schema::Refine { base, .. } => base.holds_parts(),
+            schema => schema.holds_parts(),
+        };
+        let distributed = |reads_leaves| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::new(oracle, defs, budget);
+                cx.reads_leaves = reads_leaves;
+                self.is_subtype_rec(other, &mut cx)
+            })
+        };
+        let answer = if read_by_its_leaves {
+            distributed(true)
+        } else {
+            Relation::Unknown
+        };
+        if answer == Relation::Unknown
+            && (a_meet_holding_a_union(self)
+                || matches!(other, Schema::Complement(inner) if a_meet_holding_a_union(inner)))
         {
-            return Relation::Unknown;
+            return distributed(false);
         }
-        asked_distributed(|budget| {
-            let mut cx = Cx::new(oracle, defs, budget);
-            self.is_subtype_rec(other, &mut cx)
-        })
+        answer
     }
 
     /// The set representation of the pair, then both deciders asked of its
@@ -2197,16 +2258,26 @@ impl Schema {
     /// question with its steps, and outside one under an allowance of its own and on a
     /// trail of its own, so its verdict rests on no hypothesis of the query's. Read with
     /// the query's steps, it starved a refutation the readings after it reach.
+    ///
+    /// In a question's last asking the meet is read first less the members another is
+    /// below ([`a_meet_without_what_a_member_implies`]). It is read here and not by the
+    /// emptiness beside it: a call from there to the relation's recursion takes the rules
+    /// out of line in every goal, 7.3% of the rules workload's instructions.
     #[inline(never)]
-    fn verdict_as_one_container(&self, cx: &mut Cx<'_>) -> Verdict {
+    pub(super) fn verdict_as_one_container(&self, cx: &mut Cx<'_>) -> Verdict {
         let Schema::Intersection(members) = self else {
             return Verdict::Unknown;
         };
-        let Some(one) = readings::a_meet_as_one_container(members, cx.defs) else {
+        let fewer = a_meet_without_what_a_member_implies(members, cx)
+            .map_or(Verdict::Unknown, |fewer| fewer.verdict_rec(cx));
+        if fewer != Verdict::Unknown {
+            return fewer;
+        }
+        let Some(one) = readings::a_meet_as_one_container(members, cx) else {
             return Verdict::Unknown;
         };
         let query = cx.query();
-        if NARROWING.with(Cell::get) == query {
+        if NARROWING.with(Cell::get) == query || cx.is_the_last_asking() {
             return one.verdict_rec(cx);
         }
         let allowance = Budget::new(cx.budget.left().min(respelling()));
@@ -2255,6 +2326,43 @@ impl Schema {
             return self.a_goal_declined(other, cx);
         }
         self.witnessed(answer, cx)
+    }
+
+    /// The answer this query's last asking gave a meet's goal ([`MEETS_ASKED`]).
+    ///
+    /// A meet's goal asks its members, its clauses, the meet less what a member implies
+    /// and its one container, each of which asks the goals beneath it again, so a
+    /// question of nested guards asks its innermost goal some twelve times a level,
+    /// which spends the asking's million at four levels of records. Read back, each
+    /// level doubles the steps.
+    ///
+    /// What is held is a goal's definitive state, read back under any assumption
+    /// [LN26, §5.1]. That is a decided answer alone, since one that declined did so with the
+    /// steps it had, and it is read for the one step of asking, the goals beneath it being
+    /// asked again by none.
+    #[inline(never)]
+    fn a_meet_read_back(&self, other: &Schema, cx: &Cx<'_>) -> Option<Relation> {
+        if !cx.is_the_last_asking() {
+            return None;
+        }
+        let key = (cx.query(), self.clone(), other.clone());
+        MEETS_ASKED.with_borrow(|held| held.get(&key).copied())
+    }
+
+    /// Holds a meet's decided goal for [`a_meet_read_back`](Self::a_meet_read_back), its
+    /// definitive state once nothing is assumed [LN26, §5.1].
+    #[inline(never)]
+    fn hold_a_meet_s_answer(&self, other: &Schema, answer: Relation, cx: &Cx<'_>) {
+        if answer == Relation::Unknown || !cx.is_the_last_asking() || !cx.rests_on_no_hypothesis() {
+            return;
+        }
+        let key = (cx.query(), self.clone(), other.clone());
+        MEETS_ASKED.with_borrow_mut(|held| {
+            if held.len() >= READINGS_HELD {
+                held.clear();
+            }
+            held.insert(key, answer);
+        });
     }
 
     /// The rules' answer before the witness reads it: reflexivity, the scalar
@@ -2737,7 +2845,8 @@ impl Schema {
             if full {
                 !self.shares_no_value_with_a_part_of_the_supertype(member, cx)
             } else {
-                !self.disjoint_with(member, cx.oracle)
+                !(self.disjoint_with(member, cx.oracle)
+                    || cx.is_the_last_asking() && self.a_guard_leaves_out(member))
             }
         };
         // Asked before the branches are collected, because the common answer is
@@ -3161,6 +3270,32 @@ impl Schema {
         .or_else(|| self.below_a_reference(other, cx))
     }
 
+    /// A meet below `other`, by its members, as a table, whole and respelled, in that
+    /// order, each asked where those before it decline. A question's last asking reads a
+    /// meet's goal back where it answered it before.
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: left to `#[inline]` the matrix workload reads 1.1% more \
+                  instructions, as one arm of the match none"
+    )]
+    #[inline(always)]
+    fn a_meet_subject_below(&self, members: &Members, other: &Schema, cx: &mut Cx<'_>) -> Relation {
+        if cx.reads_leaves
+            && let Some(answer) = self.a_meet_read_back(other, cx)
+        {
+            return answer;
+        }
+        let answer = self
+            .meet_below(other, members, cx)
+            .or_else(|| finite_meet_below(members, other, cx.oracle))
+            .or_else(|| self.a_meet_read_whole(members, other, cx))
+            .or_else(|| a_meet_rewritten_below(members, other, cx));
+        if cx.reads_leaves {
+            self.hold_a_meet_s_answer(other, answer, cx);
+        }
+        answer
+    }
+
     /// The arms that match a pair by the shapes on its two sides.
     ///
     /// They are rules of the kind a rule-based inclusion states: a union is
@@ -3194,11 +3329,7 @@ impl Schema {
             // their pointwise meet, asked below a map or a union of maps; and a
             // meet below a complement is a meet sharing no value with its inner,
             // asked as the arm below asks it of any other subject.
-            (Schema::Intersection(members), _) => self
-                .meet_below(other, members, cx)
-                .or_else(|| finite_meet_below(members, other, cx.oracle))
-                .or_else(|| self.a_meet_read_whole(members, other, cx))
-                .or_else(|| a_meet_rewritten_below(members, other, cx)),
+            (Schema::Intersection(members), _) => self.a_meet_subject_below(members, other, cx),
             // A table of constants is a union of literals, and holds no kind of
             // infinitely many values whole, which the branches read alone
             // cannot say; asked where the branches have declined.
@@ -3742,6 +3873,10 @@ thread_local! {
     static GOALS_POOL: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
     /// The pairs the last askings on this thread read by the sets, by query number.
     static LEAVES: RefCell<Leaves> = RefCell::new(Leaves::default());
+    /// The meets' goals the last askings on this thread decided with no hypothesis
+    /// open, by query number ([`Schema::a_meet_read_back`]): each answer is a fact
+    /// about its pair, which a failed disjunct has nothing in to roll back.
+    static MEETS_ASKED: RefCell<Leaves> = RefCell::new(Leaves::default());
     /// The values the last askings on this thread read by the sets, by query number.
     static VALUES: RefCell<Values> = RefCell::new(Values::default());
     /// The query whose respelled meet is being asked on this thread, or zero
@@ -3834,6 +3969,22 @@ impl<'a> Cx<'a> {
         let cx = Self::new(self.oracle, self.defs, budget);
         cx.query.set(self.query());
         cx
+    }
+
+    /// Whether the asking under way is a question's last, which distributes its meets
+    /// and reads its leaves ([`Schema::asked_further`]). A reading that spends many
+    /// steps is asked here alone: the askings before it have declined, so it starves
+    /// none of their answers.
+    pub(super) fn is_the_last_asking(&self) -> bool {
+        self.reads_leaves && DISTRIBUTING.with(Cell::get)
+    }
+
+    /// Whether no goal is assumed, no definition is being resolved and no meet is being
+    /// unfolded, so what a goal answers here is a fact about its pair.
+    fn rests_on_no_hypothesis(&self) -> bool {
+        self.trail.is_empty()
+            && self.visiting.is_empty()
+            && !emptiness::OpenMeet::any_open(self.budget)
     }
 
     /// This query's number, given at its first reading.

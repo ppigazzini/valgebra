@@ -12499,7 +12499,8 @@ fn a_meet_of_containers_under_lengths_answers_as_its_values_do() {
 /// read of one container alone, or of containers of two kinds.
 #[test]
 fn a_meet_of_containers_is_read_as_one_under_every_bound() {
-    let read = |members: &[Schema]| super::readings::a_meet_of_containers_as_one(members, &[]);
+    let read =
+        |members: &[Schema]| super::readings::a_meet_of_containers_as_one(members, &[], false);
     let map = |key, value| Schema::mapping(MapClause { key, value });
     let mixed = || Schema::union([Schema::Int, Schema::Str]);
     let (some, few) = (Constraint::MinLen(1), Constraint::MaxLen(3));
@@ -12558,7 +12559,8 @@ fn a_meet_of_containers_is_read_as_one_under_every_bound() {
 /// where the record requires it, and a clause left no value is left out.
 #[test]
 fn a_record_met_with_mappings_is_one_record() {
-    let read = |members: &[Schema]| super::readings::a_meet_of_containers_as_one(members, &[]);
+    let read =
+        |members: &[Schema]| super::readings::a_meet_of_containers_as_one(members, &[], false);
     let map = |key, value| Schema::mapping(MapClause { key, value });
     let mixed = || Schema::union([Schema::Int, Schema::Str]);
     let clause = |key, value| MapClause { key, value };
@@ -19534,4 +19536,472 @@ fn a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone
         union.subtype_relation_under(&Schema::Nothing, &NoLeafRelations, &[]),
         Relation::Fails
     );
+}
+
+/// The reading a question left undecided is asked last, its goals read by their leaves
+/// with the asking's whole budget ([`Schema::asked_further`]): schemas as a translation
+/// from JSON Schema writes them with no `type`, a guard at every level.
+mod the_last_asking {
+    use super::super::readings::{a_meet_as_one_container, a_meet_of_containers_as_one};
+    use super::super::{
+        Cx, DISTRIBUTING, MEETS_ASKED, a_meet_without_what_a_member_implies, asked_distributed,
+    };
+    use super::a_part_at_a_time::json;
+    use super::*;
+
+    /// The JSON values met with `shape`, or with any value that is no container of its
+    /// kind: what a keyword of one kind says of the others.
+    fn guarded(shape: Schema) -> Schema {
+        let (json, _) = json();
+        let top = match shape {
+            Schema::KeyedMap { .. } => Schema::mapping(MapClause {
+                key: Schema::ANYTHING,
+                value: Schema::ANYTHING,
+            }),
+            _ => list_of(Schema::ANYTHING),
+        };
+        Schema::meet([Schema::union([shape, top.complement()]), json])
+    }
+
+    fn list_of(element: Schema) -> Schema {
+        Schema::list(SeqShape::homogeneous(element))
+    }
+
+    /// An object of `fields` whose other keys hold any JSON value.
+    fn open(fields: Vec<Field>) -> Schema {
+        let (value, _) = json();
+        let rest = MapClause {
+            key: Schema::Str,
+            value,
+        };
+        Schema::keyed_map(fields, vec![rest])
+    }
+
+    /// `{"properties": {"under": inner}}`.
+    fn property(inner: Schema) -> Schema {
+        guarded(open(vec![field("under", inner, false)]))
+    }
+
+    /// `{"items": inner}`.
+    fn items(inner: Schema) -> Schema {
+        guarded(list_of(inner))
+    }
+
+    /// `{"items": inner, "minItems": 1}`.
+    fn some_items(inner: Schema) -> Schema {
+        let some = Schema::refine(list_of(Schema::ANYTHING), vec![Constraint::MinLen(1)]);
+        Schema::meet([items(inner), guarded(some)])
+    }
+
+    /// `{"properties": {"under": inner}, "required": ["beside"]}`.
+    fn property_beside_a_required_name(inner: Schema) -> Schema {
+        let (value, _) = json();
+        let beside = guarded(open(vec![field("beside", value, true)]));
+        Schema::meet([property(inner), beside])
+    }
+
+    /// Pairs the first of which holds a JSON value the second does not.
+    fn parted() -> Vec<(Schema, Schema)> {
+        let (value, _) = json();
+        let string = || guarded(open(vec![field("new", Schema::Str, false)]));
+        let holding = |name| guarded(open(vec![field(name, value.clone(), true)]));
+        let closed_on = |fields| guarded(closed(fields));
+        vec![
+            (guarded(open(Vec::new())), string()),
+            (holding("old"), string()),
+            (holding("old"), holding("new")),
+            (
+                closed_on(vec![field("new", value.clone(), false)]),
+                closed_on(Vec::new()),
+            ),
+            (Schema::union([Schema::Int, Schema::Str]), Schema::Str),
+        ]
+    }
+
+    fn relation(subject: &Schema, supertype: &Schema) -> Relation {
+        let (_, defs) = json();
+        subject.subtype_relation_under(supertype, &NoLeafRelations, &defs)
+    }
+
+    /// The last asking of `subject` below `supertype` alone, and the steps it spent.
+    fn asked_last(subject: &Schema, supertype: &Schema) -> (Relation, u32) {
+        let (_, defs) = json();
+        asked_distributed(|budget| {
+            let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+            cx.reads_leaves = true;
+            let answer = subject.is_subtype_rec(supertype, &mut cx);
+            (answer, DECISION_BUDGET - budget.left())
+        })
+    }
+
+    // THEORY: a-meet-is-distributed-four-clauses-wide
+    /// A pair that parts under a property, an item or a mix of them is refuted at every
+    /// depth, whatever stands beside the part, and its converse is never refuted where
+    /// the second of the pair is inside the first.
+    #[test]
+    fn a_pair_that_parts_under_nested_guards_is_refuted() {
+        type Around = fn(Schema) -> Schema;
+        let around: [(&str, usize, Around); 5] = [
+            ("property", 3, property),
+            ("items", 3, items),
+            ("some items", 2, some_items),
+            ("beside a name", 2, property_beside_a_required_name),
+            ("a property of items", 1, |inner| {
+                property(some_items(inner))
+            }),
+        ];
+        for (at, (subject, supertype)) in parted().into_iter().enumerate() {
+            for (name, deepest, around) in around {
+                let (mut subject, mut supertype) = (subject.clone(), supertype.clone());
+                for depth in 1..=deepest {
+                    (subject, supertype) = (around(subject), around(supertype));
+                    let pair = format!("pair {at} under {depth} of {name}");
+                    assert_eq!(relation(&subject, &supertype), Relation::Fails, "{pair}");
+                    if depth > 1 {
+                        continue;
+                    }
+                    assert_ne!(
+                        asked_last(&subject, &supertype).0,
+                        Relation::Holds,
+                        "{pair}"
+                    );
+                    if at != 1 && at != 2 {
+                        assert_ne!(relation(&supertype, &subject), Relation::Fails, "{pair}");
+                        assert_ne!(
+                            asked_last(&supertype, &subject).0,
+                            Relation::Fails,
+                            "{pair}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // THEORY: a-meet-is-distributed-four-clauses-wide
+    /// A subject that states its kinds is refuted below one that states none, where the
+    /// refutation stands on the one container a field's meet is, read with the asking's
+    /// own steps: an allowance's question reads no leaf.
+    #[test]
+    fn a_subject_of_stated_kinds_is_refuted_below_nested_guards() {
+        let (value, _) = json();
+        let typed = |fields| Schema::meet([open(fields), value.clone()]);
+        let some = |inner| {
+            let some = Schema::refine(list_of(Schema::ANYTHING), vec![Constraint::MinLen(1)]);
+            Schema::meet([list_of(inner), some, value.clone()])
+        };
+        let under = |inner| typed(vec![field("under", inner, false)]);
+        let string = || guarded(open(vec![field("new", Schema::Str, false)]));
+        let one = |of| typed(vec![field("old", of, true)]);
+        let words = Schema::refine(Schema::Str, vec![Constraint::Regex("a+".into())]);
+        let rows = [
+            (under(some(value.clone())), property(items(string()))),
+            (under(some(one(words.clone()))), property(items(string()))),
+            (
+                under(typed(vec![field("to", some(one(words)), true)])),
+                property(guarded(open(vec![field("new", value.clone(), true)]))),
+            ),
+        ];
+        for (at, (subject, supertype)) in rows.iter().enumerate() {
+            assert_eq!(relation(subject, supertype), Relation::Fails, "row {at}");
+        }
+    }
+
+    // THEORY: a-memo-is-charged-as-read
+    /// A goal a level asks from several places is asked of the level below once, so the
+    /// steps of a question grow by a factor under three a level.
+    #[test]
+    fn a_nested_goal_is_asked_once_a_query() {
+        let (subject, supertype) = parted().swap_remove(1);
+        let (mut subject, mut supertype) = (property(subject), property(supertype));
+        let (_, mut before) = asked_last(&subject, &supertype);
+        for depth in 2..=5 {
+            (subject, supertype) = (property(subject), property(supertype));
+            let (answer, steps) = asked_last(&subject, &supertype);
+            assert_eq!(answer, Relation::Fails, "{depth} levels");
+            assert!(steps < before * 3, "{depth} levels: {before} to {steps}");
+            before = steps;
+        }
+    }
+
+    /// A meet's decided goal is held for the query with nothing assumed, and read back for
+    /// the step of asking it; one that declined, one read under a goal, and one of any other asking are
+    /// held nowhere. The memo is emptied when it holds its bound.
+    #[test]
+    fn a_decided_meet_s_goal_is_held_for_its_query() {
+        let (value, defs) = json();
+        let subject = Schema::meet([open(vec![field("a", Schema::Int, true)]), value]);
+        let below = open(Vec::new());
+        let hidden = Schema::refine(below.clone(), vec![Constraint::Predicate(PredIx::new(0))]);
+        let asked = |other: &Schema, last: bool, assumed: bool| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+                cx.reads_leaves = last;
+                if assumed {
+                    cx.trail.push((Schema::Int, Schema::Str));
+                }
+                MEETS_ASKED.with_borrow_mut(std::collections::HashMap::clear);
+                let first = subject.is_subtype_rec(other, &mut cx);
+                let goal = (cx.query(), subject.clone(), other.clone());
+                let kept = MEETS_ASKED.with_borrow(|held| held.contains_key(&goal));
+                let left = budget.left();
+                assert_eq!(subject.is_subtype_rec(other, &mut cx), first);
+                (first, kept, left - budget.left() == 1)
+            })
+        };
+        assert_eq!(asked(&below, true, false), (Relation::Holds, true, true));
+        assert_eq!(asked(&below, true, true), (Relation::Holds, false, false));
+        assert_eq!(asked(&below, false, false), (Relation::Holds, false, false));
+        let (answer, kept, _) = asked(&hidden, true, false);
+        assert_eq!((answer, kept), (Relation::Unknown, false));
+
+        // Outside the last asking a goal read by its leaves is held nowhere.
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
+        cx.reads_leaves = true;
+        MEETS_ASKED.with_borrow_mut(std::collections::HashMap::clear);
+        assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Holds);
+        assert!(MEETS_ASKED.with_borrow(std::collections::HashMap::is_empty));
+
+        // Held with nothing assumed, it is read back under an assumption too.
+        asked_distributed(|budget| {
+            let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+            cx.reads_leaves = true;
+            assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Holds);
+            cx.trail.push((Schema::Int, Schema::Str));
+            let left = budget.left();
+            assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Holds);
+            assert_eq!(left - budget.left(), 1);
+        });
+
+        asked_distributed(|budget| {
+            let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+            cx.reads_leaves = true;
+            let mut held_after = |size: usize| {
+                MEETS_ASKED.with_borrow_mut(|held| {
+                    held.clear();
+                    for query in 0..size {
+                        let key = (u64::MAX - query as u64, Schema::Int, Schema::Int);
+                        held.insert(key, Relation::Holds);
+                    }
+                });
+                subject.is_subtype_rec(&below, &mut cx);
+                MEETS_ASKED.with_borrow(std::collections::HashMap::len)
+            };
+            assert_eq!(held_after(READINGS_HELD - 1), READINGS_HELD);
+            assert_eq!(held_after(READINGS_HELD), 1);
+        });
+    }
+
+    // THEORY: a-meet-is-distributed-four-clauses-wide
+    /// A guard leaves out every shape of the container it complements, whatever its parts,
+    /// and no shape of another kind, nor a schema of no one kind.
+    #[test]
+    fn a_guard_leaves_out_its_own_kind() {
+        let (value, _) = json();
+        let dict = Schema::mapping(MapClause {
+            key: Schema::ANYTHING,
+            value: Schema::ANYTHING,
+        });
+        let guards = [list_of(Schema::ANYTHING).complement(), dict.complement()];
+        let shapes = [list_of(value.clone()), open(vec![field("a", value, true)])];
+        for (own, shape) in shapes.iter().enumerate() {
+            for (at, guard) in guards.iter().enumerate() {
+                assert_eq!(
+                    shape.a_guard_leaves_out(guard),
+                    own == at,
+                    "{shape:?} {guard:?}"
+                );
+            }
+        }
+        assert!(!Schema::ANYTHING.a_guard_leaves_out(&guards[0]));
+        assert!(!shapes[0].a_guard_leaves_out(&shapes[0]));
+        assert!(!shapes[0].a_guard_leaves_out(&shapes[0].clone().complement()));
+    }
+
+    /// The asking is a question's last alone: a scalar's question and a universe's ask
+    /// none, the flag is down after every answer, and the first askings read no records
+    /// as one.
+    #[test]
+    fn the_last_asking_is_asked_of_a_subject_made_of_parts() {
+        let (value, defs) = json();
+        let hidden = Schema::refine(
+            Schema::ANYTHING,
+            vec![Constraint::Predicate(PredIx::new(0))],
+        );
+        for (subject, asked) in [
+            (property(value.clone()), true),
+            (list_of(Schema::Int), true),
+            (
+                length_bounded(list_of(Schema::Int), &[Constraint::MinLen(1)]),
+                true,
+            ),
+            (Schema::Int, false),
+            (Schema::ANYTHING, false),
+            (
+                Schema::refine(Schema::Int, vec![Constraint::MinLen(1)]),
+                false,
+            ),
+        ] {
+            let before = super::super::QUERIES.with(Cell::get);
+            let answer = subject.asked_further(&hidden, &NoLeafRelations, &defs);
+            assert_eq!(answer, Relation::Unknown, "{subject:?}");
+            let read = super::super::QUERIES.with(Cell::get) != before;
+            assert_eq!(read, asked, "{subject:?}");
+            assert!(!DISTRIBUTING.with(Cell::get));
+        }
+    }
+
+    /// A meet is read without the members another of them is below, one of two equal sets
+    /// kept, and only where the asking is the last and nothing is assumed.
+    #[test]
+    fn a_meet_drops_a_member_another_is_below() {
+        let (value, defs) = json();
+        let holding = |name| open(vec![field(name, value.clone(), true)]);
+        let read = |members: &[Schema], last: bool, assumed: bool| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+                cx.reads_leaves = last;
+                if assumed {
+                    cx.trail.push((Schema::Int, Schema::Str));
+                }
+                a_meet_without_what_a_member_implies(members, &mut cx)
+            })
+        };
+        let (a, b) = (holding("a"), holding("b"));
+        let beside = [a.clone(), b.clone(), value.clone()];
+        let both = Schema::meet([a.clone(), b.clone()]);
+        assert_eq!(read(&beside, true, false), Some(both));
+        assert_eq!(read(&beside, false, false), None);
+        assert_eq!(read(&beside, true, true), None);
+        assert_eq!(read(&[a.clone(), b], true, false), None);
+        assert_eq!(read(&[value, a.clone()], true, false), Some(a.clone()));
+        let spelled = |first: Schema, second: Schema| Schema::Union(vec![first, second].into());
+        let (one, other) = (
+            spelled(Schema::Int, Schema::Str),
+            spelled(Schema::Str, Schema::Int),
+        );
+        assert_eq!(read(&[one, other.clone()], true, false), Some(other));
+
+        // The meet's emptiness is read so, where no one container is the meet.
+        let guard = list_of(Schema::ANYTHING).complement();
+        let held = |last: bool| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+                cx.reads_leaves = last;
+                let meet = Schema::Intersection([a.clone(), guard.clone()].into());
+                assert_eq!(
+                    a_meet_as_one_container(&[a.clone(), guard.clone()], &cx),
+                    None
+                );
+                meet.verdict_as_one_container(&mut cx)
+            })
+        };
+        assert_eq!(held(true), Verdict::Inhabited);
+        assert_eq!(held(false), Verdict::Unknown);
+    }
+
+    // THEORY: a-set-is-a-powerset
+    /// Two records of one clause or none read as one hold the dicts both hold, over every
+    /// pair of records of two names, two values and a third name neither declares.
+    #[test]
+    fn two_records_are_the_record_of_their_meet() {
+        fn admits(schema: &Schema, value: usize) -> bool {
+            match schema {
+                Schema::Nothing => false,
+                Schema::Literal(constant) => constant.get() == value,
+                Schema::Union(members) => members.iter().any(|m| admits(m, value)),
+                Schema::Intersection(members) => members.iter().all(|m| admits(m, value)),
+                other => panic!("no table: {other:?}"),
+            }
+        }
+        fn holds(record: &Schema, dict: &[(&str, Option<usize>)]) -> bool {
+            let Schema::KeyedMap { fields, defaults } = record else {
+                panic!("no record: {record:?}")
+            };
+            dict.iter().all(|&(name, value)| {
+                let declared = fields.iter().find(|field| *field.name == *name);
+                match (declared, value) {
+                    (Some(field), Some(value)) => admits(&field.schema, value),
+                    (Some(field), None) => !field.required,
+                    (None, Some(value)) => defaults.iter().any(|rest| admits(&rest.value, value)),
+                    (None, None) => true,
+                }
+            })
+        }
+        let declared = |name: &'static str| {
+            let read = (1..4u8).flat_map(move |mask| {
+                [true, false].map(|required| vec![field(name, literals_of(mask, 2), required)])
+            });
+            core::iter::once(Vec::new()).chain(read)
+        };
+        let records: Vec<Schema> = declared("a")
+            .flat_map(|a| declared("b").map(move |b| [a.clone(), b].concat()))
+            .filter(|fields| !fields.is_empty())
+            .flat_map(|fields| {
+                (0..4u8).map(move |mask| {
+                    let rest = MapClause {
+                        key: Schema::Str,
+                        value: literals_of(mask, 2),
+                    };
+                    let rest = (mask != 0).then_some(rest);
+                    Schema::keyed_map(fields.clone(), rest.into_iter().collect())
+                })
+            })
+            .collect();
+        let values = [None, Some(0), Some(1)];
+        let dicts: Vec<[(&str, Option<usize>); 3]> = values
+            .into_iter()
+            .flat_map(|a| values.into_iter().map(move |b| (a, b)))
+            .flat_map(|(a, b)| values.map(|c| [("a", a), ("b", b), ("c", c)]))
+            .collect();
+        for (left, right) in records
+            .iter()
+            .flat_map(|left| records.iter().map(move |right| (left, right)))
+        {
+            let members = [left.clone(), right.clone()];
+            assert_eq!(a_meet_of_containers_as_one(&members, &[], false), None);
+            let one = a_meet_of_containers_as_one(&members, &[], true).expect("two records");
+            for dict in &dicts {
+                assert_eq!(
+                    holds(&one, dict),
+                    holds(left, dict) && holds(right, dict),
+                    "{left:?} and {right:?} on {dict:?}"
+                );
+            }
+        }
+        // A clause whose key leaves names out gives a name the other declares no one type.
+        let (value, _) = json();
+        let beside = |key| {
+            let rest = MapClause {
+                key,
+                value: value.clone(),
+            };
+            Schema::keyed_map(vec![field("a", Schema::Int, true)], vec![rest])
+        };
+        let read = |key| {
+            let members = [beside(key), open(vec![field("b", Schema::Int, true)])];
+            a_meet_of_containers_as_one(&members, &[], true).is_some()
+        };
+        assert!(read(Schema::Str) && read(Schema::ANYTHING));
+        assert!(!read(Schema::Int));
+    }
+
+    /// Two records are read as one where the asking is a question's last, and stay the
+    /// record the rules read in every other; a record beside a mapping is one in each.
+    #[test]
+    fn two_records_are_one_in_the_last_asking_alone() {
+        let (value, defs) = json();
+        let records = ["a", "b"].map(|name| open(vec![field(name, value.clone(), true)]));
+        let beside = [records[0].clone(), open(Vec::new())];
+        let read = |members: &[Schema], last: bool| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
+                cx.reads_leaves = last;
+                a_meet_as_one_container(members, &cx).is_some()
+            })
+        };
+        assert!(read(&records, true) && !read(&records, false));
+        assert!(read(&beside, true) && read(&beside, false));
+    }
 }

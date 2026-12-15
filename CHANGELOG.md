@@ -20,6 +20,12 @@ All notable changes to valgebra are recorded here. The format follows
   `list[int]` under `MinLen(2)` and `"undecided"` under `MinLen(3)`, where the set representation
   holds no item of the length. One item that escapes, repeated, is a list of every length, and it
   answers `"not_subset"` at each but none.
+- **Two schemas with no `type` that part under a property are told apart.** A translation from JSON
+  Schema writes `properties` with no `type` as `(record | ~dict) & J`, at every level. Two that
+  part at the root were refuted, and one whose `age` two levels down goes from an integer or a
+  string to a string alone answered `"undecided"`, as did one whose part stands beside a second
+  `required` or a `minItems`. They answer `"not_subset"` now: a question every other reading
+  leaves is asked last with the goals beneath its fields and items read as the root is.
 - **A meet of sets or of dicts under a length is read as one.** `intersection(dict[str, int],
   Annotated[dict, MinLen(1)])` is the set `Annotated[dict[str, int], MinLen(1)]` is, and the first
   was `"undecided"` below the second, where a meet of `list` schemas under a length was already
@@ -59,6 +65,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: a record under a length is read as a mapping is
 - feat: the words a pattern or a length leaves are counted apart
 - feat: a list outside another is outside it under its lengths
+- feat: a question's last asking reads its nested goals as its root
 -->
 
 ## [0.0.40] - 2026-12-13

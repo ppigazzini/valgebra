@@ -427,6 +427,26 @@ askings decline a meet the emptiness's clauses prove empty is below `nothing` to
 of such meets is read a member at a time and asked none, so the cost falls on a meet's
 question. The asking's flag is restored, not cleared, when one opened inside another closes.
 
+**A subject made of parts is asked last with its goals read by their leaves**
+(`asked_further`, `is_the_last_asking`). A schema a translation from JSON Schema writes with no
+`type` is a guard at every level, `({"a?": X, str: J} | ~dict) & J`, so two that part below the
+first are related by goals that are themselves such meets, and the readings that refute one at
+the root are asked of a root alone, or under an allowance. The last asking has nothing after it
+to starve: it distributes a meet as above, reads each goal's leaves by the sets with its whole
+budget, and adds three readings no other asking spends steps on. A meet whose emptiness is
+asked drops each member another is below (`a_meet_without_what_a_member_implies`), records meet
+in one record (`one_record`), and a branch that guards another kind is dropped whatever the
+subject's parts are (`a_guard_leaves_out`). Asked earlier, they take answers away: 22 of 60,000
+drawn associativity questions are declined with them in every asking. The first is asked of no
+subject's own question, where its goals a pair of members spent the steps five answers of 158
+translated schemas are given with. A meet's decided goal is
+read back within the query (`a_meet_read_back`), since each reading asks the goals beneath it
+again; `a_nested_goal_is_asked_once_a_query` holds the steps to a factor under three a level, and
+`a_pair_that_parts_under_nested_guards_is_refuted` the answers at up to three levels of five shapes. A
+pair it leaves open is asked the rules' further asking too where that applies, each with its
+own budget, so neither takes an answer from the other. A universe is asked none, as a scalar is,
+so `anything` below the complement of a set answers as the set's emptiness does.
+
 **A pattern's lengths answer a length bound without counting it** (`Dfa::lengths` in
 `descr/regular.rs`). Whether a regular language lies within the words of at most `n`
 symbols asks its longest word alone, so the least and the most length of a pattern's
@@ -2373,10 +2393,14 @@ Annotated[dict[str, Any], MinLen(1)]`, what a translation from JSON Schema write
 `minProperties`, is `Annotated[dict[str, int], MinLen(1)]`. One of the mappings may be a
 record or have several clauses, where each other reads its names alike, under a key of
 `str` or of every value: a field's type is met with each value, and a clause with each
-(`one_mapping`). Two such mappings are not met here, the meet of two records being R◦'s,
-and a union of sets or of mappings beside the others is not distributed, as one of
-sequences is. `a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as` proves both
-inclusions over drawn meets, and `a_meet_of_containers_under_lengths_answers_as_its_values_do`
+(`one_mapping`). Two records are met so in a question's last asking alone
+(`one_record`), a name one of them declares taking the meet of what each reads it under:
+the rules read their meet by R◦ in every asking, and asked of the one record there too
+the first askings spend steps other answers are given with. A union of sets or of
+mappings beside the others is not distributed, as one of sequences is.
+`a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as` proves both inclusions over
+drawn meets, `two_records_are_the_record_of_their_meet` reads the one record against every
+dict of two records' names, and `a_meet_of_containers_under_lengths_answers_as_its_values_do`
 and `a_mapping_under_lengths_answers_as_its_dicts_do` hold every answer to the values of
 small ones.
 

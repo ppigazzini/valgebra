@@ -1069,10 +1069,27 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
                     Verdict::Unknown
                 }
             })
-            .or_else(|| meet.a_value_the_leaves_read(cx)),
+            .or_else(|| meet.a_value_the_leaves_read(cx))
+            .or_else(|| the_meet_respelled_s_verdict(meet, cx)),
         settled => settled,
     };
     (verdict, region)
+}
+
+/// The verdict of a meet the rules and its leaves leave open, read in a question's last
+/// asking in the two spellings that are the same set, less the members another is below
+/// and as the one container its members are
+/// ([`Schema::verdict_as_one_container`]). A refutation beneath a field stands on a value
+/// of the record around it, which holds one where each field it requires does
+/// [Cas23, (11)], so a field's meet is read as the subject's own is. `Unknown` in every
+/// other asking.
+#[inline(never)]
+fn the_meet_respelled_s_verdict(meet: &Schema, cx: &mut Cx<'_>) -> Verdict {
+    if cx.is_the_last_asking() {
+        meet.verdict_as_one_container(cx)
+    } else {
+        Verdict::Unknown
+    }
 }
 
 /// A meet holding a class, read through the complement law: `C ∧ R` holds

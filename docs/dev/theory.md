@@ -979,8 +979,8 @@ dict outside a mapping holds an entry outside it or lacks a key it requires
 [Cas23, (21)], and a length that leaves room for that one refutes the refinement
 where the base is refuted (`an_escape_fits_the_lengths`). A meet of sets under
 lengths is asked as the one set of the elements' meet under them, and a meet of
-mappings, one of them a record, as the one of their pointwise meet
-[Cas23, (12)], a refinement being its base met with its bounds [JV20, §3.2]
+mappings, one of them a record, or of records in a question's last asking, as the
+one of their pointwise meet [Cas23, (12)], a refinement being its base met with its bounds [JV20, §3.2]
 (`a_meet_of_containers_as_one`).
 The set representation reads the lemma a line at a time: a line
 `P(T) ∧ ⋀ ¬P(Sⱼ)` is empty where some `Sⱼ` covers `T`. The converse is where
@@ -990,9 +990,9 @@ inhabited only where one member escapes every `Sⱼ` or the letter keeps one
 member per `Sⱼ` apart (`Members::one_member_each` in `descr/sets.rs`).
 **[LOAD-BEARING: a-set-is-a-powerset]**
 
-IMPLEMENTED-BY: decision.rs::Schema::subtype_by_shape, decision/readings.rs::an_escape_fits_the_lengths, decision/readings.rs::a_meet_of_containers_as_one, decision/readings.rs::one_mapping, decision/emptiness.rs::keys_beside, descr/sets.rs, descr/sets.rs::Line::emptiness, descr/sets.rs::Line::one_member_each, descr/sets.rs::Line::tidy, descr/sets.rs::<Line as Summand>::meet
+IMPLEMENTED-BY: decision.rs::Schema::subtype_by_shape, decision/readings.rs::an_escape_fits_the_lengths, decision/readings.rs::a_meet_of_containers_as_one, decision/readings.rs::one_mapping, decision/readings.rs::one_record, decision/emptiness.rs::keys_beside, descr/sets.rs, descr/sets.rs::Line::emptiness, descr/sets.rs::Line::one_member_each, descr/sets.rs::Line::tidy, descr/sets.rs::<Line as Summand>::meet
 
-HELD-BY: the_structural_inclusion_rules_decide_without_the_descriptor, a_set_under_lengths_is_outside_another_where_a_set_of_them_is, a_mapping_under_lengths_is_outside_another_where_an_entry_is, a_record_under_lengths_is_outside_another_where_a_dict_of_them_is, a_record_met_with_mappings_is_one_record, a_mapping_under_lengths_answers_as_its_dicts_do, the_words_a_schema_narrows_the_strings_to_are_counted_apart, a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as, a_meet_of_containers_under_lengths_answers_as_its_values_do, a_meet_of_powersets_is_the_powerset_of_the_meet, a_line_is_empty_when_a_subtraction_covers_it, the_powerset_of_nothing_holds_the_empty_set, emptiness_agrees_with_the_sets, a_set_line_is_read_as_python_holds_its_members
+HELD-BY: the_structural_inclusion_rules_decide_without_the_descriptor, a_set_under_lengths_is_outside_another_where_a_set_of_them_is, a_mapping_under_lengths_is_outside_another_where_an_entry_is, a_record_under_lengths_is_outside_another_where_a_dict_of_them_is, a_record_met_with_mappings_is_one_record, two_records_are_the_record_of_their_meet, a_mapping_under_lengths_answers_as_its_dicts_do, the_words_a_schema_narrows_the_strings_to_are_counted_apart, a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as, a_meet_of_containers_under_lengths_answers_as_its_values_do, a_meet_of_powersets_is_the_powerset_of_the_meet, a_line_is_empty_when_a_subtraction_covers_it, the_powerset_of_nothing_holds_the_empty_set, emptiness_agrees_with_the_sets, a_set_line_is_read_as_python_holds_its_members
 
 **Two fixpoints, one procedure.** Emptiness reads a cycle back to a visiting
 reference, or to a meet held open on its path, as uninhabited, as a node met
@@ -1496,18 +1496,20 @@ relation verified [HVP05, §4.2], and a visited set kept "to handle recursion,
 and not as a cache" [LN26, §5.1]. Under fuel a memo is seen through the steps
 it saves, and a saved step can move an answer, so a meet's verdict held for a
 query is read back charged the steps a reading of it spends now, or for no
-step where one narrowed meet is asked a hundred times over. The read-back is
-exact where the reading's path does not turn on the steps it has left, and
-two readings do: the lattice bounds read again only at no step left, and every
-respelling's allowance, the lesser of what is left and its cap. There the
-verdict read back is one the terms have either way, since a reading answers
-soundly or declines. **[DEVIATION: a-memo-is-charged-as-read]**
+step where one narrowed meet is asked a hundred times over, or for one where a
+question's last asking meets a decided meet's goal again: its state is
+definitive, resting on no assumption [LN26, §5.1], and no asking is left for the
+steps to decide in. The read-back is exact where the reading's path does not turn
+on the steps it has left, and two readings do: the lattice bounds read again only
+at no step left, and every respelling's allowance, the lesser of what is left and
+its cap. There the verdict read back is one the terms have either way, since a
+reading answers soundly or declines. **[DEVIATION: a-memo-is-charged-as-read]**
 
 SOURCE: §14.3 "restricted to results that rested on no open hypothesis"; §14.2 "a memo table is both **finite and complete**"
 
-IMPLEMENTED-BY: decision/emptiness.rs::held_verdict, decision/emptiness.rs::OpenMeet::reading
+IMPLEMENTED-BY: decision/emptiness.rs::held_verdict, decision/emptiness.rs::OpenMeet::reading, decision.rs::Schema::a_meet_read_back, decision.rs::Schema::hold_a_meet_s_answer
 
-HELD-BY: a_meet_read_back_is_a_reading_of_it, a_meet_read_back_spends_what_a_reading_of_it_spends_now, a_spent_query_reads_its_bounds_under_steps_of_its_own, a_respelled_pair_stops_at_its_allowance
+HELD-BY: a_nested_goal_is_asked_once_a_query, a_meet_read_back_is_a_reading_of_it, a_meet_read_back_spends_what_a_reading_of_it_spends_now, a_spent_query_reads_its_bounds_under_steps_of_its_own, a_respelled_pair_stops_at_its_allowance
 
 **A meet is distributed four clauses wide, and narrowed past that.** The
 sources decide a meet on its normal form [FCB08, Def. 6.1, Lem. 6.2], the
@@ -1529,8 +1531,13 @@ asking, which `is_empty` asks of a meet holding a union and the relation of the
 complement of one, a meet is distributed past four clauses the same way, a
 union's branch that is a meet holding a union spliced into its clause, so the
 set, the set below `nothing` and the universe below its complement answer
-alike. Four is a peer's tuning and no result. The narrowing and the capped distribution split one budget between
-two readings that each decide answers the other cannot, so a repair that
+alike. Where the subject is made of parts the further asking reads its goals by
+their leaves too, so a meet under a field or an item is refuted as one at the
+root is: a meet drops a member another is below and a union a branch that guards
+another kind than the subject's [FCB08, Def. 4.1], and a field's meet holds a value
+where the one record it is does [Cas23, (11)]. Four is a peer's
+tuning and no result. The narrowing and the capped distribution split one budget
+between two readings that each decide answers the other cannot, so a repair that
 moves the split trades answers rather than adding them. A binary decision tree
 holds the combination as one structure, its paths the clauses [LN26, §3]; it
 is not built here, since on the narrowing family the cost is in the meets the
@@ -1539,9 +1546,9 @@ rules build as they descend, each a term of its own.
 
 SOURCE: §13.1 "**product** of the sub-forms. That blow-up is why a DNF-based decision needs"
 
-IMPLEMENTED-BY: decision/emptiness.rs::normal_form_within, decision/emptiness.rs::one_clause, decision/emptiness.rs::narrowed_by_its_members, decision/emptiness.rs::in_its_clause, decision.rs::a_meet_distributed_below, decision/emptiness.rs::meet_through_a_reference, decision.rs::asked_distributed
+IMPLEMENTED-BY: decision/emptiness.rs::normal_form_within, decision/emptiness.rs::one_clause, decision/emptiness.rs::narrowed_by_its_members, decision/emptiness.rs::in_its_clause, decision.rs::a_meet_distributed_below, decision/emptiness.rs::meet_through_a_reference, decision.rs::asked_distributed, decision.rs::a_meet_without_what_a_member_implies, decision/emptiness.rs::the_meet_respelled_s_verdict, decision/readings.rs::Schema::a_guard_leaves_out
 
-HELD-BY: a_union_holding_a_reference_is_distributed_into_the_meet, a_union_in_a_meet_is_narrowed_by_the_members_beside_it, test_a_narrowed_meet_left_open_is_distributed_as_written, a_meet_of_atoms_is_one_clause_and_a_meet_of_unions_is_not, test_a_branch_that_is_a_meet_of_records_is_one_clause, test_a_meet_holding_a_union_is_asked_as_its_clauses, test_a_meet_holding_a_union_answers_as_its_distribution_wherever_it_decides, a_branch_of_a_union_is_read_in_its_clause, test_a_translation_s_not_if_any_of_and_one_of_are_read_beside_the_object, test_a_meet_read_for_its_emptiness_is_narrowed_as_written, a_meet_holding_a_union_is_asked_as_its_clauses, a_meet_of_unions_is_below_what_each_clause_is_below, a_meet_whose_union_s_branches_hold_a_union_is_read_empty_by_its_clauses
+HELD-BY: a_union_holding_a_reference_is_distributed_into_the_meet, a_union_in_a_meet_is_narrowed_by_the_members_beside_it, test_a_narrowed_meet_left_open_is_distributed_as_written, a_meet_of_atoms_is_one_clause_and_a_meet_of_unions_is_not, test_a_branch_that_is_a_meet_of_records_is_one_clause, test_a_meet_holding_a_union_is_asked_as_its_clauses, test_a_meet_holding_a_union_answers_as_its_distribution_wherever_it_decides, a_branch_of_a_union_is_read_in_its_clause, test_a_translation_s_not_if_any_of_and_one_of_are_read_beside_the_object, test_a_meet_read_for_its_emptiness_is_narrowed_as_written, a_meet_holding_a_union_is_asked_as_its_clauses, a_meet_of_unions_is_below_what_each_clause_is_below, a_meet_whose_union_s_branches_hold_a_union_is_read_empty_by_its_clauses, a_pair_that_parts_under_nested_guards_is_refuted, a_subject_of_stated_kinds_is_refuted_below_nested_guards, a_guard_leaves_out_its_own_kind
 
 **The descriptor holds no cycle.** A recursive reference is cut after one
 unfolding, to the top where it is read positively and to the bottom under a
