@@ -1918,6 +1918,59 @@ fn an_unfolding_builds_one_body_a_definition_depth_and_polarity() {
     assert_eq!(built, 3, "{built} bodies built for {unfolded:?}");
 }
 
+/// The bodies unfolded of one table of definitions stand while it is the one asked under,
+/// equal tables being one wherever they are held, and another's are its own.
+#[test]
+fn an_unfolded_body_is_read_back_under_its_own_definitions() {
+    let reference = Schema::Ref(DefIx::new(0));
+    let defs = |of: Schema| {
+        vec![Schema::Union(
+            vec![of, Schema::list(SeqShape::homogeneous(reference.clone()))].into(),
+        )]
+    };
+    let built = |defs: &[Schema], unfolds| {
+        crate::ir::BODIES_UNFOLDED.with(|built| built.set(0));
+        let unfolded = reference.unfolded(defs, unfolds, Polarity::Widen);
+        let count = crate::ir::BODIES_UNFOLDED.with(std::cell::Cell::get);
+        (unfolded, count)
+    };
+    let once = |of: &Schema| {
+        Schema::Union(
+            vec![
+                of.clone(),
+                Schema::list(SeqShape::homogeneous(Schema::ANYTHING)),
+            ]
+            .into(),
+        )
+    };
+    let (int, text) = (defs(Schema::Int), defs(Schema::Str));
+    assert_eq!(built(&int, 1), (once(&Schema::Int), 1));
+    assert_eq!(built(&int, 1), (once(&Schema::Int), 0));
+    assert_eq!(
+        built(&defs(Schema::Int), 1).1,
+        0,
+        "an equal table's are the same"
+    );
+    assert_eq!(built(&int, 2).1, 1, "one level more is one body more");
+    assert_eq!(
+        built(&text, 1),
+        (once(&Schema::Str), 1),
+        "another's are not"
+    );
+    assert_eq!(built(&int, 1), (once(&Schema::Int), 1));
+    assert_eq!(
+        reference.unfolded(&int, 1, Polarity::Narrow),
+        Schema::Union(
+            vec![
+                Schema::Int,
+                Schema::list(SeqShape::homogeneous(Schema::Nothing))
+            ]
+            .into()
+        ),
+        "nor is the other polarity's"
+    );
+}
+
 /// A reference is found under every variant that holds a child, so the caller
 /// that skips the rebuild for reference-free schemas skips none that need it.
 #[test]

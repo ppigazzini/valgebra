@@ -285,6 +285,25 @@ impl Polarity {
     }
 }
 
+/// The unfolded bodies of definitions, by the definition, the unfoldings left at the
+/// reference and the polarity.
+type Bodies = FxHashMap<(DefIx, u32, Polarity), Schema>;
+
+/// The bodies [`Schema::unfolded`] built of the definitions it was last asked under.
+///
+/// An unfolding is a function of the definitions, so the bodies stand while those are the
+/// same and are dropped with them: a thread holds one table's. The tables are compared
+/// whole, which ends at the first node two bodies share, as those of one relation do.
+#[derive(Default)]
+struct Unfolded {
+    definitions: Vec<Schema>,
+    bodies: RefCell<Bodies>,
+}
+
+thread_local! {
+    static UNFOLDED: RefCell<Unfolded> = RefCell::default();
+}
+
 impl Schema {
     /// This schema with its references unfolded, and the cut replaced by the
     /// bound the position makes sound: an unfolding denotes what the reference
@@ -321,7 +340,9 @@ impl Schema {
     /// one handle. A body naming its definition `m` times unfolded twice is
     /// then two copies of the body, where a copy per reference is `m` copies of
     /// `m`: a fixpoint of thousands of keys built that many million nodes, which
-    /// the lowering then refused past its budget unread.
+    /// the lowering then refused past its budget unread. The bodies outlast the call
+    /// ([`Unfolded`]): a relation unfolds schema after schema over one table of
+    /// definitions.
     #[must_use]
     pub(crate) fn unfolded(
         &self,
@@ -329,7 +350,15 @@ impl Schema {
         unfolds: u32,
         polarity: Polarity,
     ) -> Schema {
-        self.unfolded_sharing(definitions, unfolds, polarity, &RefCell::default())
+        UNFOLDED.with_borrow_mut(|held| {
+            if held.definitions != definitions {
+                *held = Unfolded {
+                    definitions: definitions.to_vec(),
+                    bodies: RefCell::default(),
+                };
+            }
+            self.unfolded_sharing(definitions, unfolds, polarity, &held.bodies)
+        })
     }
 
     /// [`unfolded`](Self::unfolded), with the bodies already unfolded, by
@@ -339,7 +368,7 @@ impl Schema {
         definitions: &[Schema],
         unfolds: u32,
         polarity: Polarity,
-        bodies: &RefCell<FxHashMap<(DefIx, u32, Polarity), Schema>>,
+        bodies: &RefCell<Bodies>,
     ) -> Schema {
         let cut = || match polarity {
             Polarity::Widen => Schema::ANYTHING,

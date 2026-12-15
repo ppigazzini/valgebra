@@ -646,7 +646,9 @@ of a body for each definition, unfoldings left and polarity
 (`Schema::unfolded`), and every reference to it holds that handle: a body
 naming its definition `m` times unfolded twice is two copies of the body,
 where a copy per reference is `m` copies of `m`, built in full before the
-lowering refused it past its budget unread. The other
+lowering refused it past its budget unread. The copies stand for as long as a
+thread asks under one table of definitions (`Unfolded` in `ir/transform.rs`),
+since a relation unfolds schema after schema over its own. The other
 refusals are size: each representation has a ceiling it will not exceed, because
 a union too wide is complemented into one too *narrow*, so rounding is never the
 alternative to refusing. `descr/budget.rs` bounds the work spent reaching a

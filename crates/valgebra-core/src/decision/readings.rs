@@ -1380,8 +1380,9 @@ fn a_length(constraint: &Constraint) -> bool {
 /// The meet of `items`, less each that is a union holding another of them as a branch,
 /// `a ∩ (a ∪ b)` being `a` by absorption [FCB08, Def. 4.1], so `str` met with the JSON
 /// values is `str`. A reference is read through its definition, and the branches are
-/// compared as written.
-fn absorbed(items: &[&Schema], defs: &[Schema]) -> Schema {
+/// compared as written. An item written twice is read once, as the records of a clause of
+/// a distributed meet write one name's type.
+pub(super) fn absorbed(items: &[&Schema], defs: &[Schema]) -> Schema {
     fn branches<'a>(item: &'a Schema, defs: &'a [Schema]) -> Option<&'a [Schema]> {
         let item = match item {
             Schema::Ref(at) => defs.get(at.get())?,
@@ -1392,6 +1393,16 @@ fn absorbed(items: &[&Schema], defs: &[Schema]) -> Schema {
             _ => None,
         }
     }
+    let mut distinct: Vec<&Schema> = Vec::with_capacity(items.len());
+    for item in items {
+        if !distinct.contains(item) {
+            distinct.push(item);
+        }
+    }
+    let items = match distinct[..] {
+        [item] => return item.clone(),
+        ref items => items,
+    };
     let kept = items.iter().enumerate().filter(|&(place, item)| {
         !branches(item, defs).is_some_and(|branches| {
             items

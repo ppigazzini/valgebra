@@ -13277,6 +13277,22 @@ fn three_to_one_long() -> Schema {
     }
 }
 
+/// The meet of a clause's items reads each once, a union holding another of them as a
+/// branch dropped, whether it is written there or through its definition.
+#[test]
+fn a_clauses_items_are_met_once_each() {
+    let values = Schema::union([Schema::Str, Schema::Int, Schema::Bytes]);
+    let (reference, defs) = (Schema::Ref(DefIx::new(0)), [values.clone()]);
+    let met = |items: &[&Schema]| super::readings::absorbed(items, &defs);
+    assert_eq!(met(&[&Schema::Str, &Schema::Str]), Schema::Str);
+    assert_eq!(met(&[&values, &values]), values);
+    assert_eq!(met(&[&values, &Schema::Str, &values]), Schema::Str);
+    assert_eq!(met(&[&reference, &Schema::Str]), Schema::Str);
+    let apart = Schema::meet_within([values.clone(), Schema::Float], &defs);
+    assert_eq!(met(&[&values, &Schema::Float, &values]), apart);
+    assert_eq!(met(&[]), Schema::ANYTHING);
+}
+
 /// A question reads its definitions for whether each denotes a set once, and answers of any
 /// schema what a walk through their bodies does: a predicate a reference reaches is found
 /// under it, and another question reads its own definitions.
