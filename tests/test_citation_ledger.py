@@ -72,7 +72,7 @@ THEORY = ROOT / "docs" / "dev" / "theory.md"
 #: reason `tests/test_commit_messages.py` assembles the same name: a tracked file
 #: that spells it is the reference `scripts/docs_lint.py` exists to refuse, since
 #: the directory reaches nobody who clones this repository.
-SHELF = ROOT / ("__" + "DEV") / "papers"
+SHELF = ROOT / ("__" + "DEV") / "shelf"
 
 #: The files the citation rule holds, as globs from the root. A file joins when
 #: its citations are written in the form, which is the commit that writes them.
