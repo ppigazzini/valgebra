@@ -499,6 +499,19 @@ those. Profile guidance is not what a stable-ABI build gives up: training needs
 an interpreter to run the instrumented build, and nothing about the ABI. Held by
 `test_no_build_targets_the_stable_abi` in `tests/test_refusals_ledger.py`.
 
+**Publishing the core as a crate.** The core has one consumer, the bindings, and
+its Rust interface moves with every reading a decider gains, so a version of it on
+an index would promise what the next commit changes. The core also reads no value:
+an embedder states its own through `LeafRelations` and `Constants`, and one
+that states them wrong is answered wrong with no sign of it. A number's two
+spellings kept apart, a pattern's `\d` read over Unicode where the schema means ASCII,
+a universe wider than the values the embedder holds, each is the embedder's, and the
+core alone would hand every user the same mistakes to make. A Rust caller depends on a
+release's tag by git. A proposal starts from a Rust project that asks for it, and is
+one crate, `valgebra`, from this repository, holding a reader of JSON values beside the
+core with the tests that hold it to them. Held by `test_no_crate_is_published` in
+`tests/test_refusals_ledger.py`.
+
 **One decider in place of two.** Each reaches what the other cannot: the
 descriptor builds no cycle, predicate or hooked class, and the rules decline
 pairs it decides. Where both reach, a set costs about two orders of magnitude

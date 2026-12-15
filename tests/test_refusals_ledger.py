@@ -359,6 +359,23 @@ def test_no_build_targets_the_stable_abi() -> None:
     )
 
 
+# --- no crate is published ------------------------------------------------------
+
+
+def test_no_crate_is_published() -> None:
+    crates = [ROOT / "fuzz" / "Cargo.toml", *(ROOT / "crates").glob("*/Cargo.toml")]
+    assert len(crates) > 2, f"the crates read as {crates}"
+    for manifest in crates:
+        package = load(manifest)["package"]
+        assert package.get("publish") is False, (
+            f"{manifest.relative_to(ROOT)} may be published"
+        )
+    for workflow in WORKFLOW.parent.glob("*.yml"):
+        assert "cargo publish" not in "\n".join(runs(workflow)), (
+            f"{workflow.name} publishes a crate"
+        )
+
+
 # --- the deciders read the normal form construction builds ----------------------
 
 

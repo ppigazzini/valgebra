@@ -2019,6 +2019,18 @@ PLANTS = (
         trips=("test_every_crate_takes_the_workspace_lints",),
     ),
     Plant(
+        # The core's manifest open to an index.
+        "tests/test_refusals_ledger.py",
+        ("crates/valgebra-core/Cargo.toml",),
+        lambda tree: _edit(
+            tree,
+            "crates/valgebra-core/Cargo.toml",
+            "publish = false\n",
+            "publish = true\n",
+        ),
+        trips=("test_no_crate_is_published",),
+    ),
+    Plant(
         # A command the contributor gate gains and the agent's copy does not:
         # an agent running its own list skips a step the guide calls the gate.
         "tests/test_build_surfaces.py",
