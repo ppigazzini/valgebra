@@ -124,7 +124,10 @@ Elsewhere, name the functions the diff changes, then the shapes of
 them, and read those. A rise against the last release is restored even under the
 gate's ceiling: `symbols` names the function that spends it, and the repair is
 folded into the commit of the window that made it. One that stays is named in
-the version's section with what it buys. A figure a page states is taken again
+the version's section with what it buys. Each `perf:` commit of the window has its
+technique, its owner and its reading under
+[How the speed is made](../guides/performance.md#how-the-speed-is-made), and what it
+measured and did not take under the section after it. A figure a page states is taken again
 where the code behind it changed, by the reading its section names;
 `scripts/page_figures.py`, which takes every figure of two pages, is no part of
 a cut.
