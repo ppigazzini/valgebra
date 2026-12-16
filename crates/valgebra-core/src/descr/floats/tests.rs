@@ -318,7 +318,8 @@ fn the_infinities_are_values_of_the_set() {
 
 /// The floats a law over steps is read at: whole floats of every residue the
 /// drawn steps tell apart, on both sides of each edge where the spacing changes,
-/// and the floats no step holds.
+/// and the floats no step holds. Below 2^52 the floats are halves apart, so a
+/// residue of each takes twice the steps' [`PERIOD`].
 fn stepped_universe() -> Vec<f64> {
     let edges = [
         -f64::MAX,
@@ -347,7 +348,7 @@ fn stepped_universe() -> Vec<f64> {
         let mut below = edge;
         let mut above = edge;
         floats.push(edge);
-        for _ in 0..6 {
+        for _ in 0..2 * PERIOD {
             below = below.next_down();
             above = above.next_up();
             floats.extend([below, above]);
@@ -359,6 +360,9 @@ fn stepped_universe() -> Vec<f64> {
 
 /// The steps the laws draw, whose periods meet inside the bound.
 const STEPS: [i64; 6] = [1, 2, 3, 4, 6, -3];
+
+/// The least period of them all.
+const PERIOD: usize = 12;
 
 /// Whether `value % step == 0`, which is the remainder Python reads: exact, of a
 /// finite float, and `nan` for an infinity.
@@ -417,6 +421,36 @@ fn stepped_set() -> impl Strategy<Value = FloatSet> {
             inner.prop_map(|a| a.complement()),
         ]
     })
+}
+
+/// Every two edges a drawn set is bounded by hold a whole float of every residue between
+/// them, where any stand there at all: a set of one residue is told from the empty one.
+#[test]
+fn the_universe_over_steps_holds_every_residue_between_the_edges() {
+    let period = i64::try_from(PERIOD).expect("a small period");
+    assert!(STEPS.iter().all(|step| period % step == 0));
+    let universe = stepped_universe();
+    let edge = |power| 2.0f64.powi(power);
+    for (low, high) in [
+        (-edge(53), -3.0),
+        (4.0, edge(52)),
+        (edge(52), edge(53)),
+        (edge(53), edge(63)),
+    ] {
+        for residue in 0..period {
+            let of_it = |value: &&f64| {
+                let place = FloatSet::multiples_of(period).expect("a small step");
+                #[expect(clippy::cast_precision_loss, reason = "the residues are small")]
+                let shifted = **value - residue as f64;
+                low < **value && **value < high && place.holds(shifted)
+            };
+            // Past 2^53 the floats are two apart, so an odd residue is no float's.
+            assert!(
+                universe.iter().any(|value| of_it(&value)) || (low >= edge(53) && residue % 2 == 1),
+                "no float of residue {residue} between {low} and {high}"
+            );
+        }
+    }
 }
 
 proptest! {
