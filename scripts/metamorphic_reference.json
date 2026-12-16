@@ -95,7 +95,7 @@
   "~int&~str": true,
   "~~int": true
  },
- "commit": "2c4f9e1ebf1c8c23332ecc67370c2e3bb5f6aef6",
+ "commit": "2023f3976cab1166d7712cd95bba3c39f842e590",
  "decisions": {
   "(int|str)&(str|none) <= (int|str)&(str|none)": "s",
   "(int|str)&(str|none) <= (int|str)&~str": "n",
@@ -226,7 +226,7 @@
   "(int|str)&~str <= ~int&~str": "n",
   "(int|str)&~str <= ~~int": "s",
   "a-dict-of-literal-keys.left <= a-dict-of-literal-keys.right": "n",
-  "a-step-table-beneath-a-bound.left <= a-step-table-beneath-a-bound.right": "u",
+  "a-step-table-beneath-a-bound.left <= a-step-table-beneath-a-bound.right": "n",
   "a-word-table-beneath-lists.left <= a-word-table-beneath-lists.right": "n",
   "anything <= (int|str)&(str|none)": "n",
   "anything <= (int|str)&~str": "n",
@@ -825,7 +825,7 @@
   "guarded-4 <= int-ge-0-le-9": "n",
   "guarded-4 <= int-ge-5-le-1": "n",
   "guarded-4 <= integer-cell": "n",
-  "guarded-4 <= integer-tree": "u",
+  "guarded-4 <= integer-tree": "n",
   "guarded-4 <= integer-tree&nested-closed": "n",
   "guarded-4 <= int|bool": "n",
   "guarded-4 <= int|str": "n",
@@ -889,7 +889,7 @@
   "guarded-4|str <= int-ge-0-le-9": "n",
   "guarded-4|str <= int-ge-5-le-1": "n",
   "guarded-4|str <= integer-cell": "n",
-  "guarded-4|str <= integer-tree": "u",
+  "guarded-4|str <= integer-tree": "n",
   "guarded-4|str <= integer-tree&nested-closed": "n",
   "guarded-4|str <= int|bool": "n",
   "guarded-4|str <= int|str": "n",
@@ -3032,7 +3032,7 @@
   "pred-dict-xy-even <= pred-list-ints-ascending": "u",
   "pred-dict-xy-even <= pred-str-a+-short": "u",
   "pred-dict-xy-even <= pred-xy&object-even": "s",
-  "pred-dict-xy-even <= pred-xy-even": "u",
+  "pred-dict-xy-even <= pred-xy-even": "s",
   "pred-dict-xy-even <= range-less-32": "u",
   "pred-dict-xy-even <= record-x": "u",
   "pred-dict-xy-even <= record-x-str": "u",
@@ -3217,7 +3217,7 @@
   "pred-str-a+-short <= none": "n",
   "pred-str-a+-short <= nothing": "n",
   "pred-str-a+-short <= open-a&open-b": "n",
-  "pred-str-a+-short <= pred-a+-short": "u",
+  "pred-str-a+-short <= pred-a+-short": "s",
   "pred-str-a+-short <= pred-dict-even": "n",
   "pred-str-a+-short <= pred-dict-xy-even": "n",
   "pred-str-a+-short <= pred-ints-ascending": "n",
@@ -8381,5 +8381,5 @@
   "~~int @ tuple-1-2": "n",
   "~~int @ tuple-1-a": "n"
  },
- "version": "0.0.40"
+ "version": "0.0.41"
 }
