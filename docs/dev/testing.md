@@ -860,7 +860,9 @@ region floor per file beside the branch figure, ratcheted the same way, and a
 file that loses its tests fails under its own name. Both directions: a floor
 for a file the measurement no longer carries fails too, since a scope that
 quietly stops measuring a file would otherwise read as a file that never
-regressed.
+regressed. `test_every_file_that_runs_carries_a_floor` holds the recorded names
+to the core's files, so a file added with no floor fails where it is pushed and
+not at night.
 
 And a nightly lane counts the **arms**. A region is a span the compiler emits,
 and a two-armed branch inside one span contributes one region — so the core's

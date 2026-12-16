@@ -14,6 +14,7 @@ code is the contract: a lane reads that and nothing else.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -177,3 +178,30 @@ def test_the_recorded_floor_is_under_what_the_tree_measures() -> None:
     floor = float(recorded["floor"])
     assert 50 <= floor <= 100, floor
     assert recorded["_comment"].strip(), "the record carries no reason"
+
+
+def _files_that_run() -> set[str]:
+    """Return the core's files the measurement carries, as the record names them.
+
+    The measurement leaves out the tests and the laws, and a file of constants alone
+    holds nothing that runs.
+    """
+    core = ROOT / "crates" / "valgebra-core" / "src"
+    return {
+        path.relative_to(core).as_posix()
+        for path in core.rglob("*.rs")
+        if not path.name.endswith(("tests.rs", "laws.rs"))
+        and re.search(r"\bfn \w+", path.read_text(encoding="utf-8"))
+    }
+
+
+def test_every_file_that_runs_carries_a_floor() -> None:
+    """A file added to the core is named in the record by the change that adds it.
+
+    The measurement refuses one that is not, and it runs at night: read from the tree,
+    the same file is refused where it is pushed.
+    """
+    recorded = json.loads(
+        (ROOT / "scripts" / "branch_coverage.json").read_text(encoding="utf-8")
+    )
+    assert set(recorded["files"]) == _files_that_run()
