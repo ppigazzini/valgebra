@@ -193,10 +193,11 @@ CI or tests alone is a `ci`, `test` or `build`, and has none.
    the version, dated the day of this commit rather than the day the tag lands,
    open it with a paragraph saying what a user gets, and add its compare and tag
    links. The message says which checks ran, what they read, and what was not
-   measured. Push it to `github_ci`, and land it on `main` once its `ci` check is
-   green there, so the merge gates run against the tree that is about to be
-   published. A lane a commit of the window broke is repaired by amending that
-   commit, and the bump stays the tip.
+   measured. Push it to `main`, on the maintainer's word: the `ci` run of that push
+   gates the tree that is about to be published, and is the one the publish job asks
+   for. A lane a commit of the window broke is repaired by amending that commit, and
+   the bump stays the tip, so the repair is a push that replaces unreleased commits
+   and waits for a word of its own.
 
    The changelog ledger (`tests/test_changelog_ledger.py`) reads the *page* for
    which version is released and measures the roll against that version's tag.

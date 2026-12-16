@@ -1150,7 +1150,8 @@ mechanism:
 the workflow, and `main` moves to a commit only once its `ci` check is green
 there, by a fast-forward to that same commit, so the hash the check was read on
 is the one `main` carries. A red push lane is repaired on `github_ci`. A push
-to `main` runs the workflow too.
+to `main` runs the workflow too, and a release's cut is read there alone
+([the order](releasing.md#the-order)).
 
 **Text names its encoding, on every platform.** The suite's two steps in the
 `python` job turn `EncodingWarning` on, and `pyproject.toml` makes it an error:
