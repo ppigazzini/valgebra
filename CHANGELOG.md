@@ -6,6 +6,41 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+<!-- changelog-roll
+
+Every feat/fix commit this section accounts for, oldest first; held to
+`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
+a caller cannot see: a step of the set representation that changed no
+answer of its own, or a repair to a change not yet released.
+
+-->
+
+## [0.0.41] - 2026-12-16
+
+A release of nine kinds of relation answered where 0.0.40 said `"undecided"`, of two more repaired,
+and of relations asked in a fifth of the time, with no node. Sets and dicts are compared under a
+length bound, patterns beside a length of any size, objects of `oneOf`, and schemas that part some
+levels down. Over 16,588 relations between translated JSON Schemas, 0.0.40 leaves 148 undecided in
+6.2 seconds and this release leaves 20 in 1.3, the other answers as they were. Two records of 400
+pattern keys are related in 0.55 seconds, where 0.0.40 takes 1.32.
+
+Not every relation is faster. Of the 1,036 among those that take 0.0.40 a tenth of a millisecond or
+more, 888 take at least a tenth less and 55 at least a tenth more. One that stays undecided is put
+to more readings before it is declined, 84 ms against 47 at the most. One the set representation
+answers is put to the split and to its leaves first, the order that answers the rest sooner: the
+schema `{}` against one of `prefixItems` beside `uniqueItems` takes 3.1 ms against 2.2.
+
+Read against 0.0.40 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
+46 of the fifty shapes of `scripts/perf_shapes.py` level, the relation 4.45% lower, the build of a
+union 0.14% and of a record 0.07% lower, and a list of records `load` builds 0.55% dearer, which is
+ahash 0.8.17 in jiter's string cache: on a quiet box that shape takes the same time with it as with
+0.8.14, so it is held back no longer. The instruction gate's twelve decision workloads and its
+relation between two dataclasses read 0.01% to 24.26% lower. A list under `MaxLen(3)` against the
+same under `MaxLen(5)` costs 17 instructions more in 1,903, the price of asking whether a question
+holds the goal's answer already. PyO3 0.30.1, jiter 0.19.0 and num-bigint 0.5.1 are held back: PyO3
+0.30.1 overflows the stack where a detached thread drops a validator, jiter 0.19.0 requires it, and
+PyO3 converts no `BigInt` of num-bigint 0.5.
+
 ### Added
 
 - **A set or a dict outside another is refuted under a length bound.**
@@ -5913,7 +5948,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.40...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.41...HEAD
+[0.0.41]: https://github.com/ppigazzini/valgebra/compare/v0.0.40...v0.0.41
 [0.0.40]: https://github.com/ppigazzini/valgebra/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/ppigazzini/valgebra/compare/v0.0.38...v0.0.39
 [0.0.38]: https://github.com/ppigazzini/valgebra/compare/v0.0.37...v0.0.38
