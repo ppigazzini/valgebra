@@ -1886,7 +1886,9 @@ reading of the same terms gives with as many steps left and no deeper, and a
 reading with fewer steps or deeper gives it too or stops at a bound, so the memo
 takes no answer away; an `Unknown` a bound stopped is not held, since more steps
 may decide it. The memo is emptied at `READINGS_HELD` verdicts as the readings
-are. Two sites ask through it, and they differ in what a read-back spends. A
+are, and at the first verdict of another query, as the goals held are
+(`the_verdicts_held_are_one_querys`): a read-back spares steps, so with other queries'
+verdicts in it a question near a bound was decided or not by what was asked before. Two sites ask through it, and they differ in what a read-back spends. A
 union in a meet narrowed by the complements beside it
 (`narrowed_by_its_members`) is read back for no step: a record of guarded
 records three deep, below the complement of a record, read its narrowed fields

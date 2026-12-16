@@ -1352,7 +1352,7 @@ pub(super) fn held_verdict(meet: Schema, read_back: ReadBack, cx: &mut Cx<'_>) -
             SPARED.with(|total| total.set(total.get() + u64::from(spent)));
         }
         VERDICTS.with_borrow_mut(|held| {
-            if held.len() >= READINGS_HELD {
+            if VERDICTS_OF.replace(query) != query || held.len() >= READINGS_HELD {
                 held.clear();
             }
             held.insert(key, (verdict, spent));
@@ -1952,13 +1952,16 @@ fn one_clause(branch: &Schema) -> bool {
 }
 
 thread_local! {
-    /// The verdicts of the meets the queries on this thread read resting on no
-    /// open hypothesis, each with the steps its reading spent, by query number
-    /// ([`held_verdict`]). Held beside the query for the reason
-    /// [`Readings`](super::Readings) is, and emptied at [`READINGS_HELD`]
-    /// verdicts as that memo is.
+    /// The verdicts of the meets one query read resting on no open hypothesis,
+    /// each with the steps its reading spent, by query number ([`held_verdict`]).
+    /// Held beside the query for the reason [`Readings`](super::Readings) is, and
+    /// emptied at [`READINGS_HELD`] verdicts as that memo is, and at the first of
+    /// another query: what is read back spares steps, so what a question decides
+    /// near a bound would turn on the questions asked before it.
     pub(super) static VERDICTS: RefCell<FxHashMap<(u64, Keyed), (Verdict, u32)>> =
         RefCell::new(FxHashMap::default());
+    /// The query whose verdicts [`VERDICTS`] holds.
+    static VERDICTS_OF: Cell<u64> = const { Cell::new(0) };
     /// The steps the readings held to be read back for none spent, summed over
     /// this thread's queries: read before and after a reading, what moved is
     /// what a reading of the same meet now spends less ([`held_verdict`]).

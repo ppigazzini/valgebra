@@ -87,6 +87,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: the standard library read from its archive is the interpreter's
 - feat: a pattern beside a length is read for a word between the two
 - feat: the last asking moves a meet's complements to the supertype
+- fix: the verdicts a question holds are its own -- internal
 -->
 
 ## [0.0.40] - 2026-12-13

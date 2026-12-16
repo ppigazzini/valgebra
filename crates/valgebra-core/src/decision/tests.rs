@@ -13588,39 +13588,44 @@ fn a_meet_read_under_an_open_one_is_held_where_it_met_none_again() {
 #[test]
 fn the_narrowed_meets_held_are_bounded() {
     use super::emptiness::{VERDICTS, narrowed_by_its_members};
-    VERDICTS.with_borrow_mut(|held| {
-        held.clear();
-        for query in 0..READINGS_HELD {
-            held.insert(
-                (u64::MAX - query as u64, Keyed(Schema::Int)),
-                (Verdict::Unknown, 0),
-            );
-        }
-    });
-    let object = open(Vec::new());
-    let guarded = |tag: Schema| {
-        [
-            object.clone(),
-            Schema::union([
-                object.clone().complement(),
-                open(vec![field("tag", tag, true)]),
-            ]),
-        ]
-    };
     let budget = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
-    let _int = narrowed_by_its_members(&guarded(Schema::Int), &mut cx);
-    assert_eq!(
-        VERDICTS.with_borrow(std::collections::HashMap::len),
-        1,
-        "emptied"
-    );
-    let _str = narrowed_by_its_members(&guarded(Schema::Str), &mut cx);
-    assert_eq!(
-        VERDICTS.with_borrow(std::collections::HashMap::len),
-        2,
-        "kept below it"
-    );
+    let held = || VERDICTS.with_borrow(std::collections::HashMap::len);
+    let _bool = narrowed_by_its_members(&guarded_by_a_tag(Schema::Bool), &mut cx);
+    assert_eq!(held(), 1);
+    VERDICTS.with_borrow_mut(|held| {
+        for at in 1..READINGS_HELD {
+            let key = (cx.query(), Keyed(Schema::Ref(DefIx::new(at))));
+            held.insert(key, (Verdict::Unknown, 0));
+        }
+    });
+    let _int = narrowed_by_its_members(&guarded_by_a_tag(Schema::Int), &mut cx);
+    assert_eq!(held(), 1, "emptied");
+    let _str = narrowed_by_its_members(&guarded_by_a_tag(Schema::Str), &mut cx);
+    assert_eq!(held(), 2, "held beside");
+}
+
+/// The verdicts held are one query's: another's first starts the table over, so a question
+/// spares the steps it would asked alone, whatever was asked before it.
+#[test]
+fn the_verdicts_held_are_one_querys() {
+    use super::emptiness::{VERDICTS, narrowed_by_its_members};
+    let held = || VERDICTS.with_borrow(std::collections::HashMap::len);
+    let budget = Budget::new(DECISION_BUDGET);
+    for _ in 0..2 {
+        let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+        for (at, tag) in [Schema::Int, Schema::Str].into_iter().enumerate() {
+            let _read = narrowed_by_its_members(&guarded_by_a_tag(tag), &mut cx);
+            assert_eq!(held(), at + 1);
+        }
+    }
+}
+
+/// `object & (~object | {tag: t})`, which narrows to the record.
+fn guarded_by_a_tag(tag: Schema) -> [Schema; 2] {
+    let object = open(Vec::new());
+    let record = open(vec![field("tag", tag, true)]);
+    [object.clone(), Schema::union([object.complement(), record])]
 }
 
 /// The meet a pair builds to ask whether the two share a value is held for the
