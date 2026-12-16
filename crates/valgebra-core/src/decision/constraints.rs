@@ -13,6 +13,8 @@
 //! looser one, which is what makes a refinement a subtype of a weaker
 //! refinement of the same base.
 
+use std::rc::Rc;
+
 use crate::descr::integers::gcd;
 use crate::descr::lower::{Operand, a_pattern_keeps_to};
 use crate::descr::regular::{Alphabet, RegularSet};
@@ -523,14 +525,23 @@ impl Words {
             == Verdict::Inhabited
     }
 
-    /// Whether one of these words is outside the words `pattern` matches.
-    fn one_outside(&self, pattern: &str) -> bool {
-        RegularSet::pattern(pattern, Alphabet::Text)
-            .and_then(|theirs| self.matched.intersect(&theirs.complement()))
-            .is_some_and(|outside| {
-                outside.a_word_of_length(self.least, self.most, Alphabet::Text)
-                    == Verdict::Inhabited
-            })
+    /// Whether one of these words is outside the words `pattern` matches: `written`, the one
+    /// their own pattern writes ([`a_word_written`]), or one the two tables leave.
+    ///
+    /// Two patterns that share no word are told apart by the first, where the second builds
+    /// and minimizes a table: a record of 200 pattern keys asks it of every two of them.
+    fn one_outside(&self, pattern: &str, written: Option<&str>) -> bool {
+        let Some(theirs) = RegularSet::pattern(pattern, Alphabet::Text) else {
+            return false;
+        };
+        written.is_some_and(|word| !theirs.holds(word.as_bytes()))
+            || self
+                .matched
+                .intersect(&theirs.complement())
+                .is_some_and(|outside| {
+                    outside.a_word_of_length(self.least, self.most, Alphabet::Text)
+                        == Verdict::Inhabited
+                })
     }
 }
 
@@ -553,7 +564,7 @@ pub(super) fn a_word_breaks_a_constraint(
         Constraint::MinLen(least) => least
             .checked_sub(1)
             .is_some_and(|short| words.one_of_length(0, short)),
-        Constraint::Regex(pattern) => words.one_outside(pattern),
+        Constraint::Regex(pattern) => words.one_outside(pattern, a_word_written(narrow).as_deref()),
         _ => false,
     })
 }
@@ -570,7 +581,7 @@ fn a_pattern_narrows(base: &Schema, constraints: &[Constraint]) -> bool {
 /// refinement. The set representation counts a length bound in states of its own, a few a
 /// character, and holds none past some hundreds.
 ///
-/// The word the pattern writes is read first ([`a_word_is_written`]), since the rules ask
+/// The word the pattern writes is read first ([`a_word_written`]), since the rules ask
 /// this of every `str` a pattern narrows, and building its table is the dearest step of a
 /// small question: 400 of them over schemas translated from JSON Schema spent 39 of
 /// their 44 million instructions building tables.
@@ -579,7 +590,7 @@ pub(super) fn a_word_of(base: &Schema, constraints: &[Constraint]) -> Verdict {
     if !a_pattern_narrows(base, constraints) {
         return Verdict::Unknown;
     }
-    if a_word_is_written(constraints) {
+    if a_word_written(constraints).is_some() {
         return Verdict::Inhabited;
     }
     Words::matched_by(constraints).map_or(Verdict::Unknown, |words| {
@@ -589,25 +600,23 @@ pub(super) fn a_word_of(base: &Schema, constraints: &[Constraint]) -> Verdict {
     })
 }
 
-/// Whether the one pattern among these constraints, the others lengths, writes a word of a
-/// length they admit ([`RegularSet::length_written`]): a word of the refinement, read with
-/// no table built.
+/// The word the one pattern among these constraints, the others lengths, writes, where the
+/// lengths admit it ([`RegularSet::word_written`]): a word of the refinement, read with no
+/// table built.
 #[inline(never)]
-pub(super) fn a_word_is_written(constraints: &[Constraint]) -> bool {
+pub(super) fn a_word_written(constraints: &[Constraint]) -> Option<Rc<str>> {
     let mut written = None;
     for constraint in constraints {
         match constraint {
             Constraint::Regex(pattern) if written.is_none() => {
-                let Some(length) = RegularSet::length_written(pattern) else {
-                    return false;
-                };
-                written = Some(length);
+                written = Some(RegularSet::word_written(pattern)?);
             }
             Constraint::MinLen(_) | Constraint::MaxLen(_) => {}
-            _ => return false,
+            _ => return None,
         }
     }
-    written.is_some_and(|length| {
+    written.filter(|word| {
+        let length = word.chars().count();
         shortest(constraints.iter()) <= length
             && longest(constraints.iter()).is_none_or(|most| length <= most)
     })

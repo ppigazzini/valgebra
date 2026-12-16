@@ -496,7 +496,9 @@ refinement its value or its emptiness (`a_word_of`), and refutes a constraint of
 supertype: a `MaxLen` on a word past it, a `MinLen` on one short of it and a `Regex` on a
 word of the difference of the two languages. The rules ask it of every string a pattern
 narrows, so the word the pattern's own syntax writes is read first, with no table built
-(`length_written`). A translation from JSON Schema writes the
+(`word_written`), for the refinement's value and against the supertype's pattern: two
+patterns that share no word are told apart by it, where the difference is a table built
+and minimized for every two of them. A translation from JSON Schema writes the
 two as a meet of refinements of `str`, which is asked as the one refinement it is
 (`one_refinement_of`), in a relation as in an emptiness. A stretch shorter than the
 table's states declines, so `MaxLen(4000)` beside `[a-z]+` is `undecided` against

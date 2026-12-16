@@ -42,6 +42,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use super::automaton::{MAX_STATES, Reached, canonical_order, chain_fits, reaches};
@@ -1538,14 +1539,13 @@ static EVERY_WORD: OnceLock<Arc<Dfa>> = OnceLock::new();
 pub(crate) const COMPILED_BYTES: usize = 4 * MAX_STATES * 256 * 4;
 
 /// The languages this thread built, by the text built from: one map for text
-/// read as UTF-8 and one for text read as bytes, beside the length of the word
-/// each pattern writes ([`RegularSet::length_written`]), and the bytes they hold
-/// together.
+/// read as UTF-8 and one for text read as bytes, beside the word each pattern
+/// writes ([`RegularSet::word_written`]), and the bytes they hold together.
 #[derive(Default)]
 struct Compiled {
     utf8: FxHashMap<Box<str>, Option<RegularSet>>,
     raw: FxHashMap<Box<str>, Option<RegularSet>>,
-    written: FxHashMap<Box<str>, Option<usize>>,
+    written: FxHashMap<Box<str>, Option<Rc<str>>>,
     held: usize,
 }
 
@@ -1564,11 +1564,11 @@ impl Compiled {
         }
     }
 
-    /// Keep the `length` of the word `pattern` writes, weighed and bounded as
+    /// Keep the `word` that `pattern` writes, weighed and bounded as
     /// [`keep`](Self::keep) keeps a language.
-    fn keep_written(&mut self, pattern: &str, length: Option<usize>) {
-        if self.makes_room_for(pattern.len()) {
-            self.written.insert(pattern.into(), length);
+    fn keep_written(&mut self, pattern: &str, word: Option<Rc<str>>) {
+        if self.makes_room_for(pattern.len() + word.as_ref().map_or(0, |word| word.len())) {
+            self.written.insert(pattern.into(), word);
         }
     }
 
@@ -1805,7 +1805,7 @@ fn write_a_word(hir: &Hir, word: &mut Vec<u8>) -> Option<()> {
 
 /// The word [`write_a_word`] writes of a pattern that asserts nothing but `^` before
 /// everything and `$` after it, so the pattern matches it
-/// ([`RegularSet::length_written`]).
+/// ([`RegularSet::word_written`]).
 fn a_sure_word(pattern: &Hir) -> Option<String> {
     let asserts = |part: &Hir, look| matches!(part.kind(), HirKind::Look(held) if *held == look);
     let mut parts = match pattern.kind() {
@@ -1959,8 +1959,8 @@ impl RegularSet {
         String::from_utf8(word).ok()
     }
 
-    /// The length in characters of one word `pattern` matches whole, read off its
-    /// parsed tree with no table built, or `None` where the tree names none.
+    /// One word `pattern` matches whole, read off its parsed tree with no table built, or
+    /// `None` where the tree names none.
     ///
     /// The word is the one [`a_text_of`](Self::a_text_of) guesses, and it is a match
     /// where the pattern asserts nothing but `^` before everything and `$` after
@@ -1968,16 +1968,16 @@ impl RegularSet {
     /// it, whatever stands beside it. Any other assertion reads `None`, and so does
     /// a class of no character. Kept by the pattern, a parse being linear in it.
     #[must_use]
-    pub(crate) fn length_written(pattern: &str) -> Option<usize> {
-        if let Some(held) = COMPILED.with_borrow(|memo| memo.written.get(pattern).copied()) {
+    pub(crate) fn word_written(pattern: &str) -> Option<Rc<str>> {
+        if let Some(held) = COMPILED.with_borrow(|memo| memo.written.get(pattern).cloned()) {
             return held;
         }
-        let length = syntax::parse_with(pattern, &syntax::Config::new())
+        let word: Option<Rc<str>> = syntax::parse_with(pattern, &syntax::Config::new())
             .ok()
             .and_then(|parsed| a_sure_word(&parsed))
-            .map(|word| word.chars().count());
-        COMPILED.with_borrow_mut(|memo| memo.keep_written(pattern, length));
-        length
+            .map(Rc::from);
+        COMPILED.with_borrow_mut(|memo| memo.keep_written(pattern, word.clone()));
+        word
     }
 
     /// The language of a pattern this module writes, anchored as it is written.

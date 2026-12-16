@@ -1079,8 +1079,9 @@ fn the_memo_starts_over_at_its_bound() {
     memo.keep(true, "c", None);
     assert_eq!(memo.held, 1);
     assert_eq!(memo.utf8.len() + memo.raw.len(), 1);
-    memo.keep_written("d", Some(1));
-    assert_eq!((memo.held, memo.written.len()), (2, 1));
+    memo.keep_written("d{3}", Some("ddd".into()));
+    memo.keep_written("(", None);
+    assert_eq!((memo.held, memo.written.len()), (9, 2));
     memo.keep(false, &"d".repeat(COMPILED_BYTES), None);
     assert_eq!(
         memo.held, COMPILED_BYTES,
@@ -1175,30 +1176,35 @@ fn a_guess_reads_each_part_at_its_least() {
 /// table is built for one.
 #[test]
 fn a_word_is_written_where_the_pattern_is_sure_to_match_it() {
-    for (pattern, length) in [
-        ("", Some(0)),
-        ("^", Some(0)),
-        ("$", Some(0)),
-        ("^$", Some(0)),
-        ("^[a-z]{2,}$", Some(2)),
-        ("^é+", Some(1)),
+    let (full, over) = ("a".repeat(4096), "a{4097}");
+    for (pattern, word) in [
+        ("", Some("")),
+        ("^", Some("")),
+        ("$", Some("")),
+        ("^$", Some("")),
+        ("^[a-z]{2,}$", Some("aa")),
+        ("^é+", Some("é")),
         ("a|bcd$", None),
-        ("x|yz", Some(1)),
+        ("x|yz", Some("x")),
         ("$^", None),
         ("^^a", None),
         ("a$$", None),
-        ("(?:^a)", Some(1)),
+        ("(?:^a)", Some("a")),
         ("(^a)b", None),
         (r"a\b", None),
         (r"\ba", None),
         ("(?m)^a", None),
         ("[a&&b]", None),
         ("a)|(b", None),
-        ("a{4096}", Some(4096)),
-        ("a{4097}", None),
+        ("a{4096}", Some(full.as_str())),
+        (over, None),
     ] {
         for _ in 0..2 {
-            assert_eq!(RegularSet::length_written(pattern), length, "{pattern}");
+            assert_eq!(
+                RegularSet::word_written(pattern).as_deref(),
+                word,
+                "{pattern}"
+            );
         }
     }
     COMPILED.with_borrow(|memo| {

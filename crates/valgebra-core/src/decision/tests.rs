@@ -19448,14 +19448,9 @@ proptest! {
     ) {
         let most = (least + width).min(8);
         let matcher = regex::Regex::new(&format!(r"\A(?:{pattern})\z")).expect("a drawn pattern compiles");
-        // The word it writes is as long as one it matches.
-        if let Some(length @ 0..=8) = RegularSet::length_written(&format!("^{pattern}$")) {
-            let of_the_length = (0..1u32 << length).any(|bits| {
-                let word: String =
-                    (0..length).map(|at| if bits >> at & 1 == 1 { 'b' } else { 'a' }).collect();
-                matcher.is_match(&word)
-            });
-            prop_assert!(of_the_length, "{} is the length of no word of {}", length, pattern);
+        // The word it writes is one it matches.
+        if let Some(word) = RegularSet::word_written(&format!("^{pattern}$")) {
+            prop_assert!(matcher.is_match(&word), "{word} of {pattern}");
         }
         let matched = (least..=most).any(|length| {
             (0..1u32 << length).any(|bits| {
@@ -19651,6 +19646,27 @@ fn a_word_under_lengths_breaks_a_constraint_at_any_length() {
     ));
 }
 
+/// A pattern is outside another on the word it writes, with no table of the two built, which
+/// the allowance here refuses. A word the other matches, and one the lengths leave out, prove
+/// nothing, and the table is asked.
+#[test]
+fn a_written_word_tells_two_patterns_apart_with_no_table_of_the_two() {
+    let regex = |pattern: &str| Constraint::Regex(pattern.into());
+    let breaks = |narrow: &[Constraint], pattern: &str| {
+        let ask =
+            || constraints::a_word_breaks_a_constraint(&Schema::Str, narrow, &[regex(pattern)]);
+        (crate::descr::budget::under(0, ask), ask())
+    };
+    assert_eq!(breaks(&[regex(r"a\w*")], r"b\w*"), (true, true));
+    assert_eq!(breaks(&[regex(r"\w*")], r"b?\w?"), (false, true));
+    assert_eq!(
+        breaks(&[regex(r"a\w*"), Constraint::MinLen(2)], r"b\w*"),
+        (false, true)
+    );
+    assert_eq!(breaks(&[regex(r"a\w*")], r"\w*"), (false, false));
+    assert_eq!(breaks(&[regex(r"a\w*")], "("), (false, false));
+}
+
 /// The word one pattern writes answers for the refinement where the lengths beside it
 /// admit it, with no table asked; two patterns, a length it falls outside of and a
 /// constraint of another kind are left to the table and the rules.
@@ -19658,7 +19674,7 @@ fn a_word_under_lengths_breaks_a_constraint_at_any_length() {
 fn a_word_is_written_where_one_pattern_stands_beside_lengths() {
     let regex = |pattern: &str| Constraint::Regex(pattern.into());
     let (least, most) = (Constraint::MinLen, Constraint::MaxLen);
-    let written = |constraints: &[Constraint]| constraints::a_word_is_written(constraints);
+    let written = |constraints: &[Constraint]| constraints::a_word_written(constraints).is_some();
     assert!(written(&[regex("[a-z]{3}")]));
     assert!(written(&[least(3), regex("[a-z]{3}"), most(3)]));
     assert!(!written(&[regex("[a-z]{3}"), least(4)]));
