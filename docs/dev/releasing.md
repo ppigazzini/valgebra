@@ -514,8 +514,10 @@ surface, and each holds answers this tree's gates do not. What that asks of a re
   read on, and every release after it. A ceiling cannot be lifted from a published version, so a
   capped companion would owe a release of its own to every release of this package, and until it
   shipped no resolver would install the two together. A release that moves a companion's answers
-  is read against it first, as above, and each companion's `Upstream` workflow runs its suite on
-  this package's `main` every Monday, so a change that breaks one shows before the cut ships it.
+  is read against it first, as above. `valgebra-jsonschema`'s `Upstream` workflow runs those same
+  studies on this package's `main` every Monday, so a change that breaks it shows before the cut
+  ships it. `valgebra-vtjson` has no such workflow: a change that breaks it shows in the run above
+  alone, so a release with no `feat` to the deciders can ship one unread.
   A companion moves its floor in a release of its own when it needs what a release here adds.
 - **The floor and the matrix are theirs too.** A companion's `requires-python` follows
   [Which interpreters a release supports](#which-interpreters-a-release-supports), and it builds no
