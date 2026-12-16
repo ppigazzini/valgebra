@@ -1427,6 +1427,21 @@ as a list against a length-bounded list of the same element.
   over `\w` beneath four lists read 3.7 s before a bound declined the whole. Charged by
   its entries, the reading of the whole refuses early, the leaves are read apart,
   and the pair answers in 0.5 s, with no answer lost over the word families.
+- **An enumeration of words is one table, built once.** A union of string literals was a
+  table a word, joined two at a time. Read in order, the words name each state of the one
+  table as it is built (`Dfa::of_words` in `descr/regular.rs`), and two published schemas
+  of five enumerations, the widest 811 names, relate in 39 ms where they took 977.
+- **Two patterns are told apart by a word one writes.** Whether a string under one pattern
+  is outside another is asked of every two pattern keys of two records. The word the first
+  pattern's syntax writes is tried against the second's table, and the difference of the two
+  is built only where the word is in both (`one_outside` in `decision/constraints.rs`). Two
+  records of 400 pattern keys that relate as undecided take 0.58 s, where a table for each
+  pair took 4.5.
+- **A question answers a goal once.** A union distributed asks the goals beneath it at
+  every branch, so a question past its first 256 steps holds each goal's answer beside it
+  and reads it back for one step (`decision/held.rs`). A smaller question repeats next to
+  none, and a goal of atoms costs less than its key, so neither holds one. 16,542 relations
+  between real JSON Schemas and edits of them took 3.6 seconds where they took 4.6.
 - **A table of constants beside its kind is the table.** A translation from JSON Schema
   writes an `enum` of strings as `str` met with the literals, and the relation between
   two read as a product of the automata of their words: 60 words against 400 took
