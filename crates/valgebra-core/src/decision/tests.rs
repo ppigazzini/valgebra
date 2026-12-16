@@ -6419,6 +6419,17 @@ fn a_nested_map_is_refuted_by_its_values_at_any_depth() {
             "{depth} deep"
         );
     }
+    let spent = |depth: usize| {
+        let budget = Budget::new(DECISION_BUDGET);
+        let (ints, texts) = (nest(Schema::Int, depth), nest(Schema::Str, depth));
+        let _refuted = ints.subtype_relation(&texts, &NoLeafRelations, &[], &budget);
+        DECISION_BUDGET - budget.left()
+    };
+    assert_eq!(
+        spent(4) - spent(3),
+        spent(2) - spent(1),
+        "a level costs what the one above it does"
+    );
 }
 
 /// What a key schema holds of a kind, constructor by constructor.
@@ -10166,6 +10177,18 @@ fn maps_that_meet_in_nothing_are_empty_beside_a_member() {
     assert_eq!(beside_a_member(&beside), (false, true));
     // No member stands beside these maps, and the meet's own reading holds them.
     assert_eq!(beside_a_member(&bytes), (false, false));
+    // One map meets no other, and its own reading holds it.
+    let bytes_alone = Schema::keyed_map(
+        vec![field("k", Schema::Bytes, true)],
+        vec![MapClause {
+            key: Schema::Str,
+            value: Schema::Int,
+        }],
+    );
+    assert_eq!(
+        beside_a_member(&[bytes_alone, class.clone()]),
+        (false, false)
+    );
 
     // Closed maps are read by their fields alone, beside a member as without one.
     let closed_maps = [holding(Schema::Int, true), holding(universe, true)];
@@ -12343,12 +12366,15 @@ fn a_set_under_lengths_is_outside_another_where_a_set_of_them_is() {
                     set(of(held)),
                     &[Constraint::MinLen(least), Constraint::MaxLen(most)],
                 );
+                let pair = format!("{held:04b} {least}..={most} {other:04b}");
                 let answer = under_lengths(&subject, &set(of(other)), &Integers);
-                assert_eq!(
-                    answer == Relation::Fails,
-                    escapes,
-                    "{held:04b} {least}..={most} {other:04b}"
-                );
+                assert_eq!(answer == Relation::Fails, escapes, "{pair}");
+                // Of a value that escapes, the element holds as many apart as the
+                // lengths ask for, and one is the value itself.
+                let bounds = [Constraint::MinLen(least), Constraint::MaxLen(most)];
+                let room = most > 0 && (least <= 1 || least <= held.count_ones() as usize);
+                let read = fits_the_lengths(&set(of(held)), &bounds, &set(of(other)));
+                assert_eq!(read, room, "{pair}");
             }
         }
     }
@@ -13127,6 +13153,16 @@ fn a_refinement_admits_the_empty_container_where_its_base_and_bounds_do() {
     };
     let list = Schema::list(SeqShape::homogeneous(Schema::Int));
     let one = Schema::list(SeqShape::fixed([Schema::Int]));
+    let record = |required| closed(vec![field("a", Schema::Int, required)]);
+    assert!(refined(record(false), Constraint::MaxLen(1)).admits_the_empty(Kind::Dict));
+    assert!(
+        !record(true).admits_the_empty(Kind::Dict),
+        "a field required"
+    );
+    assert!(
+        !record(false).admits_the_empty(Kind::List),
+        "a dict is no list"
+    );
     assert!(refined(list.clone(), Constraint::MaxLen(1)).admits_the_empty(Kind::List));
     assert!(
         !refined(list, Constraint::MinLen(1)).admits_the_empty(Kind::List),
@@ -13332,6 +13368,16 @@ fn a_schema_denotes_a_set_where_its_definitions_do() {
                 denotes_a_set_within(schema, &NoLeafRelations, defs),
                 "{schema:?} under {defs:?}"
             );
+            if !defs.is_empty() {
+                let each_does = defs
+                    .iter()
+                    .all(|body| denotes_a_set_within(body, &NoLeafRelations, defs));
+                assert_eq!(
+                    EACH_DEFINITION_DENOTES_A_SET.get(),
+                    (cx.query(), each_does),
+                    "what the question read of {defs:?} is kept"
+                );
+            }
         }
     }
 }
@@ -13584,6 +13630,37 @@ fn a_meet_read_under_an_open_one_is_held_where_it_met_none_again() {
         Some(Verdict::Inhabited),
         "a meet met again inside its own reading"
     );
+}
+
+/// The meets open are counted, and a reading says whether it met again one open before
+/// it: one it opened itself is its own to settle.
+// THEORY: a-memo-is-revertible-or-absent
+#[test]
+fn the_meets_open_are_counted() {
+    use super::emptiness::OpenMeet;
+    let budget = Budget::new(DECISION_BUDGET);
+    let open = |schema: Schema| OpenMeet::open(&budget, vec![schema]);
+    let twice = |schema: Schema| {
+        let ((), met_again) = OpenMeet::reading(|| {
+            let _below = super::goal_tests::goals::crossing();
+            let _first = open(schema.clone());
+            let _further = super::goal_tests::goals::crossing();
+            assert!(open(schema.clone()).is_none(), "open already");
+        });
+        met_again
+    };
+    assert_eq!(OpenMeet::open_now(), 0);
+    assert!(!twice(Schema::Int), "its own, with none open before it");
+    let _one = open(Schema::Int).expect("opened");
+    assert_eq!(OpenMeet::open_now(), 1);
+    assert!(!twice(Schema::Str), "its own, past the one open");
+    let _two = open(Schema::Str).expect("opened");
+    assert_eq!(OpenMeet::open_now(), 2);
+    assert!(
+        twice(Schema::Int) && twice(Schema::Str),
+        "each open before it"
+    );
+    assert!(!twice(Schema::Bytes));
 }
 
 /// The narrowed meets held are emptied at the readings' bound, and what is
@@ -15727,6 +15804,17 @@ mod one_member {
         assert_eq!(a_value_can_hash_and_holds(item), Relation::Fails);
         let record = Schema::keyed_map(vec![field("a", Schema::Int, true)], Vec::new());
         assert_eq!(a_value_can_hash_and_holds(record), Relation::Fails);
+        let rows = Schema::list(SeqShape::homogeneous(Schema::Int));
+        assert_eq!(
+            a_value_can_hash_and_holds(at_least(rows, 1)),
+            Relation::Fails,
+            "a refinement holds values of its base"
+        );
+        let hidden = Schema::refine(
+            Schema::Instance(ClassIx::new(0)),
+            vec![Constraint::MinLen(0)],
+        );
+        assert_ne!(a_value_can_hash_and_holds(hidden), Relation::Fails);
     }
 
     fn a_value_can_hash_and_holds(element: Schema) -> Relation {
@@ -18387,6 +18475,41 @@ mod readings_another_route_shadows {
 
     fn refine(base: Schema, constraint: Constraint) -> Schema {
         Schema::refine(base, vec![constraint])
+    }
+
+    /// A union refuted is refuted by a value one of its members holds, whatever its own
+    /// emptiness reads as: of two members a predicate hides neither is read to hold a
+    /// value, and the refutation stands. Of one such member it does not.
+    #[test]
+    fn a_unions_refutation_is_read_already() {
+        let hidden = |index| refine(Schema::Int, Constraint::Predicate(PredIx::new(index)));
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+        let mut witnessed = |schema: &Schema| schema.witnessed(Relation::Fails, &mut cx);
+        let either = Schema::Union(vec![hidden(0), hidden(1)].into());
+        assert_eq!(witnessed(&either), Relation::Fails);
+        assert_eq!(witnessed(&hidden(0)), Relation::Unknown);
+    }
+
+    /// A union is the universe where the rules read its complements' meet empty and the sets
+    /// cannot lower it: two records apart at a field, beside a class.
+    #[test]
+    fn a_unions_complement_is_read_empty_by_the_rules_alone() {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+        let mut read = |met: &[Schema]| {
+            let meet = Schema::meet_within(met.iter().cloned(), &[]);
+            let by_the_rules = meet.is_empty_rec(&mut cx);
+            let by_the_sets = cx.denotes_no_value(&meet);
+            let union = Schema::Union(met.iter().cloned().map(Schema::complement).collect());
+            let empty = union.union_complement_is_empty(&mut cx);
+            (by_the_rules, by_the_sets, empty)
+        };
+        let tagged = |schema| open(vec![field("tag", schema, true)]);
+        let class = Schema::Instance(ClassIx::new(0));
+        let records = [tagged(Schema::Int), tagged(Schema::Str), class.clone()];
+        assert_eq!(read(&records), (true, false, true));
+        assert_eq!(read(&[tagged(Schema::Int), class]), (false, false, false));
     }
 
     /// A subject below a table is one whose meet with the table's complement is
