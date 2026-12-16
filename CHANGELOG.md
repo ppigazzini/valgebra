@@ -24,8 +24,8 @@ All notable changes to valgebra are recorded here. The format follows
   Schema writes `properties` with no `type` as `(record | ~dict) & J`, at every level. Two that
   part at the root were refuted, and one whose `age` two levels down goes from an integer or a
   string to a string alone answered `"undecided"`, as did one whose part stands beside a second
-  `required` or a `minItems`. They answer `"not_subset"` now: a question every other reading
-  leaves is asked last with the goals beneath its fields and items read as the root is.
+  `required` or a `minItems`. They answer `"not_subset"` now: a question of schemas made of
+  others is asked with the goals beneath its fields and items read as the root is.
 - **A meet of sets or of dicts under a length is read as one.** `intersection(dict[str, int],
   Annotated[dict, MinLen(1)])` is the set `Annotated[dict[str, int], MinLen(1)]` is, and the first
   was `"undecided"` below the second, where a meet of `list` schemas under a length was already

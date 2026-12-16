@@ -230,7 +230,7 @@ fn fields_read_by_clauses(
                     return Relation::Unknown;
                 }
                 // An optional field holding no value is never present, so no
-                // clause of `b` has its entry to read; read in the last asking,
+                // clause of `b` has its entry to read; read in the asking by leaves,
                 // as a clause holding none is.
                 if cx.reads_leaves
                     && !a_field.required
@@ -407,8 +407,8 @@ pub(super) fn keyed_map_subtype(
         }
         let defaults = Relation::all(da.iter().map(|mine| {
             // A clause holding no value carries no entry [Cas23, fn. 11], and nor
-            // does one whose key holds none: it names no key. Read in the last
-            // asking, since a clause rarely holds none.
+            // does one whose key holds none: it names no key. Read in the asking
+            // by leaves, since a clause rarely holds none.
             if cx.reads_leaves
                 && (mine.value.verdict_rec(cx) == Verdict::Empty
                     || mine.key.verdict_rec(cx) == Verdict::Empty)
@@ -821,7 +821,7 @@ pub(super) fn leaves_the_name_out_of_a_table(
         .is_some_and(|(labels, parts)| parts.is_empty() && !labels.contains(&Label::str(name)))
 }
 
-/// Whether the sets read `name` as a word of this key, in the last asking. A field reads
+/// Whether the sets read `name` as a word of this key, in the asking by leaves. A field reads
 /// a key by its hash and `==`, a language by its text, and a `str` key's are one
 /// (`docs/explanation/soundness.md`), so the field is read against the clause's value, as
 /// a label the other map does not name is read against the default of the part holding
@@ -936,7 +936,7 @@ pub(super) fn a_word_no_clause_reads(
 /// `Fails` where a key a clause of `b` names, of a kind `mine` holds whole, carries a
 /// value of `mine`'s that clause forbids: `{}` opened holds `{"a": "s"}`, and `{Literal["a"]:
 /// bool}` opened refuses it. A key is read as [`by_constants`] reads one, and this is the
-/// refutation alone: the other keys of the kind are not read. In the last asking, since
+/// refutation alone: the other keys of the kind are not read. In the asking by leaves, since
 /// a key of kinds is the common one and a table beside it is not.
 #[inline(never)]
 pub(super) fn a_constant_of_theirs_refuted<'b>(

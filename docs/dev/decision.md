@@ -427,25 +427,23 @@ askings decline a meet the emptiness's clauses prove empty is below `nothing` to
 of such meets is read a member at a time and asked none, so the cost falls on a meet's
 question. The asking's flag is restored, not cleared, when one opened inside another closes.
 
-**A subject made of parts is asked last with its goals read by their leaves**
-(`asked_further`, `is_the_last_asking`). A schema a translation from JSON Schema writes with no
-`type` is a guard at every level, `({"a?": X, str: J} | ~dict) & J`, so two that part below the
+**A subject made of parts is asked with its goals read by their leaves**
+(`asked_by_its_leaves`, `is_asked_by_leaves`). A schema a translation from JSON Schema writes with
+no `type` is a guard at every level, `({"a?": X, str: J} | ~dict) & J`, so two that part below the
 first are related by goals that are themselves such meets, and the readings that refute one at
-the root are asked of a root alone, or under an allowance. The last asking has nothing after it
-to starve: it distributes a meet as above, reads each goal's leaves by the sets with its whole
-budget, and adds four readings no other asking spends steps on. A meet whose emptiness is
-asked drops each member another is below (`a_meet_without_what_a_member_implies`), records meet
+the root are asked of a root alone, or under an allowance. The asking by leaves has a budget of its
+own (`FURTHER_ASKING`), so it starves no other reading: it distributes a meet as above, reads each
+goal's leaves by the sets, and adds four readings no other asking spends steps on. A meet whose
+emptiness is asked drops each member another is below (`a_meet_without_what_a_member_implies`), records meet
 in one record (`one_record`), and a branch that guards another kind is dropped whatever the
 subject's parts are (`a_guard_leaves_out`). Asked earlier, they take answers away: 22 of 60,000
 drawn associativity questions are declined with them in every asking. The first is asked of no
 subject's own question, where its goals a pair of members spent the steps five answers of 158
 translated schemas are given with. `a_nested_goal_is_asked_once_a_query` holds the steps to a
 factor under three a level, and
-`a_pair_that_parts_under_nested_guards_is_refuted` the answers at up to three levels of five shapes. A
-pair is asked the rules' further asking first where that applies, since it reads no leaf and
-answers in fewer steps where it answers, each with its
-own budget, so neither takes an answer from the other. A universe is asked none, as a scalar is,
-so `anything` below the complement of a set answers as the set's emptiness does.
+`a_pair_that_parts_under_nested_guards_is_refuted` the answers at up to three levels of five shapes.
+A universe is asked none, as a scalar is, so `anything` below the complement of a set answers as
+the set's emptiness does.
 
 The fourth moves a complement across (`a_meet_below_what_it_leaves_out`). `oneOf` is written as
 a union of meets, each alternative beside the complements of the others, and an alternative with
@@ -460,6 +458,16 @@ triples the associativity of the symmetric difference, whose terms are such meet
 1,283 more; moved for a complement of every shape it was proved on fewer, the rules reading a
 record's as written. `an_object_of_one_alternative_is_told_from_one_of_another_property` holds
 two alternatives and three, and `a_meet_is_asked_below_what_it_leaves_out` the reading alone.
+
+**A root question the rules decline is asked what answers most for its time first**
+(`read_past_the_rules`): the split on a set its supertype negates, its goals by their leaves, then
+the set representation of the pair and what follows that. Every reading is sound, so the order
+moves the time of an answer and not the answer. Of 1,133 relations between real JSON Schemas and
+edits of them that the rules leave open, the split answers 227, the leaves 678 more and everything
+after them 22, so the 16,542 the corpus holds are related in 2.0 seconds where the set
+representation asked first took 3.5, with no answer moved. A part of a pair is asked the set
+representation first (`decided_by_sets`), since it spends its pair's steps and no asking of its
+own. `the_readings_past_the_rules_are_asked_in_order` holds the order.
 
 **A pattern's lengths answer a length bound without counting it** (`Dfa::lengths` in
 `descr/regular.rs`). Whether a regular language lies within the words of at most `n`
@@ -873,8 +881,8 @@ so the same three members read as the universe in one order and as unknown in
 another. The **complete** reading walks every member and carries what they name
 between them, which no pairwise step can, and it is asked once, for a pair every
 rule has already declined. A query that decides never pays for it. A union's
-verdict is split the same way: every asking but the last stops at the first member
-not proven empty, and the last reads on to a member holding a value, which a
+verdict is split the same way: every asking but the one by leaves stops at the first member
+not proven empty, and that one reads on to a member holding a value, which a
 refutation of the union stands on. The members' order is their pooled constants',
 so without it a refutation turned on which constant was pooled first; read on in
 every asking, it cost a JSON value's law six times its instructions. A union
@@ -1472,7 +1480,7 @@ class, for one unit, so `tuple[Annotated[str, Regex(r"\w*")], ...]` four lists d
 for seconds before the depth bound declined it. `Products::of` charges a product its
 table by the figure below, and alike where the memo holds it, which saves the time and
 changes no allowance, so an answer is no function of what the thread asked before it. The
-reading of the whole then refuses early and the last asking reads the leaves: the pair
+reading of the whole then refuses early and the asking by leaves reads the leaves: the pair
 answers in half a second. `a_product_is_charged_alike_built_or_found` holds the charge.
 
 **A step's table is paid for by what it holds.** A `MultipleOf(4096)` holds 4,096
@@ -1512,7 +1520,7 @@ are read by the sets, with nothing cut.
 in the same asking.** A refutation stands on a value of its subject, and
 `refinement_verdict` is `Unknown` for a refinement it has no reading of, so
 `recursive(lambda t: union(Annotated[str, Regex("a")], tuple[t]))` below `str` declined
-over `("a",)`. In the last asking (`a_value_the_leaves_read`) such a refinement, and a
+over `("a",)`. In the asking by leaves (`a_value_the_leaves_read`) such a refinement, and a
 meet or a complement every reading of the rules leaves open, with no reference, is
 lowered alone, and a set read inhabited with no cut holds a value. Only that half is
 read. It is the reading a product's emptiness takes a component at a time: a product
@@ -1532,7 +1540,7 @@ more on `--decision-matrix`.
 **A key read beside a table.** `open` writes a literal key's complement beside it, which
 reads no constant of that table, so a clause of `b` holding a constant has one reader
 (`read_once`), and `{Literal["a"]: str}` opened is refuted below the same over `bool`, on
-`{"a": "s"}`. In the last asking two more keys refute: a constant a clause of `b` names, of
+`{"a": "s"}`. In the asking by leaves two more keys refute: a constant a clause of `b` names, of
 a kind `mine` holds whole (`a_constant_of_theirs_refuted`), and a word of a language the
 keys of `b` leave out, read by the sets alone, with no field beside it to read the word
 (`a_word_no_clause_reads`), which is what a recursion over narrowed keys stops the pair's
@@ -1601,7 +1609,7 @@ answer from the value): one the oracle declines may be of any kind, and read as 
 it would refute `None` below a table whose constant is `None`, a world the
 `decision_oracle` fuzz target draws against the blind oracle.
 
-**A position or a clause holding no value is read in the last asking.** `list[t]` for a `t`
+**A position or a clause holding no value is read in the asking by leaves.** `list[t]` for a `t`
 with no finite value holds `[]` alone (`holds_its_prefix_alone_within`), and a clause with
 no value carries no entry [Cas23, fn. 11], where a set reading cuts `t` to a top and finds a
 value. Nor does a clause whose key holds no value, which names no key, and an optional field
@@ -1638,7 +1646,7 @@ holds more words than a table of constants where one of its lengths does
 (`holds_more_words_than`): a code point is 1,114,112 words and a byte 256, so
 `Annotated[str, MinLen(1), MaxLen(1000)]` is outside `Literal["a"]` where the automaton
 counting to the state bound stops between 512 and 600.
-Asked in the last asking alone, since a position rarely holds none and the verdict
+Read in the asking by leaves alone, since a position rarely holds none and the verdict
 costs a goal's steps. `sequences_meeting_in_nothing` reads the other half in an emptiness
 question of any asking: the sequences of a meet meet in nothing where a position each of their
 values has does, 1,568 answers over the drawn families, for a meet the widened reading stops
@@ -1851,7 +1859,7 @@ started over at another's first answer: what is read back spares the steps of as
 memo holding the goals of the queries before, emptied at a count of them all, decided a question
 near a bound or not by its place among them (`the_goals_held_are_bounded_and_one_querys`).
 
-**A goal the last asking hands the sets is read once a query.** `a_goal_declined`
+**A goal the asking by leaves hands the sets is read once a query.** `a_goal_declined`
 reads each goal the rules decline by the sets,
 and a query repeats those goals: an equivalence of two recursions over lists of
 patterns asked the sets of 8 pairs 346 times, 160 million instructions where one
@@ -1863,9 +1871,9 @@ changes no answer and no allowance. Where no pair repeats, the key's two copies 
 its hash read the relation matrix +0.49%.
 `a_declined_goal_is_read_by_the_sets_once_a_query` holds it.
 
-**A value the last asking reads of a schema is read once a query.**
+**A value the asking by leaves reads of a schema is read once a query.**
 `a_value_the_sets_read` is asked of every refinement, meet and complement the rules
-leave open in the last asking, and a query asks the same ones again: one question over
+leave open in the asking by leaves, and a query asks the same ones again: one question over
 drawn JSON shapes asked the sets of a meet of nine nodes 3,609 times, and read for 94
 ms against 6.2 ms without the reading, where both decline. The answer is a function of
 the schema and the pool, the schema holding no reference, so `Cx::reads_a_value` holds
@@ -2494,7 +2502,7 @@ Annotated[dict[str, Any], MinLen(1)]`, what a translation from JSON Schema write
 `minProperties`, is `Annotated[dict[str, int], MinLen(1)]`. One of the mappings may be a
 record or have several clauses, where each other reads its names alike, under a key of
 `str` or of every value: a field's type is met with each value, and a clause with each
-(`one_mapping`). Two records are met so in a question's last asking alone
+(`one_mapping`). Two records are met so in a question's asking by leaves alone
 (`one_record`), a name one of them declares taking the meet of what each reads it under:
 the rules read their meet by R◦ in every asking, and asked of the one record there too
 the first askings spend steps other answers are given with. A union of sets or of
@@ -2621,7 +2629,7 @@ fuzzer's spelling, a refinement carrying no constraint, and
 `laws.rs` draws the family.
 
 **A field's name is read as a word of a clause narrowed by a language**
-(`holds_the_name_as_a_word`), in the last asking, under the assumption
+(`holds_the_name_as_a_word`), in the asking by leaves, under the assumption
 [the soundness page](../explanation/soundness.md) states of a `str` key. The sets answer this of one
 mapping whole, and a reference in the way stopped them, so the rule asks them of the one
 name and the one key. It moved 0 answers over the drawn families, since none draws a record

@@ -1349,7 +1349,7 @@ as a list against a length-bounded list of the same element.
   is most relations, drops with no thread-local read (`walked` in `oracle.rs`), and
   a relation reads its answer off the oracle by reference, its size being past
   what a move does inline.
-- **A value the last asking reads of a schema is read once a query.** The
+- **A value the asking by leaves reads of a schema is read once a query.** The
   asking that reads a pair's leaves lowers each refinement, meet and complement
   the rules leave open, alone, for a value, and a query asks the same ones
   again: one question over drawn JSON shapes asked the sets of a meet of nine
@@ -1413,7 +1413,7 @@ as a list against a length-bounded list of the same element.
   `--decision-sets` 29.82% fewer and `--decision-lengths` 66.37%, and what a
   relation keeps of its allowance decides a few a dearer reading declines.
 - **A pair the sets read whole is not read again.** Their reading of a pair spends no step,
-  so it reads alike however often it is read. Neither the last asking's root nor a second
+  so it reads alike however often it is read. Neither the root of a part's leaves nor a second
   asking lowers it again, and `dict[str, int]` below a dict of 4,096 literal keys reads 761
   million instructions where it read 1.87 billion, a release's being 719 million.
 - **A wide union asks the rules before it lowers a branch.** A branch the rules refute
@@ -1425,7 +1425,7 @@ as a list against a length-bounded list of the same element.
 - **A product of two automata is charged by its table.** One unit of a build's allowance
   bought a product of any size, thousands of entries for a Unicode class, so a pattern
   over `\w` beneath four lists read 3.7 s before a bound declined the whole. Charged by
-  its entries, the reading of the whole refuses early, the last asking reads the leaves,
+  its entries, the reading of the whole refuses early, the leaves are read apart,
   and the pair answers in 0.5 s, with no answer lost over the word families.
 - **A table of constants beside its kind is the table.** A translation from JSON Schema
   writes an `enum` of strings as `str` met with the literals, and the relation between
@@ -1437,13 +1437,18 @@ as a list against a length-bounded list of the same element.
   record with no value read for up to a second, on the second reading's unfoldings, for
   a question `is_empty` answers at once. The relation reads the supertype's emptiness
   first, where its shape can hold none and it holds a reference.
-- **A leaf is read by the sets last, and alone.** A goal the rules decline, with no
+- **The reading that answers most is asked first.** Past the rules a question is split on
+  what its supertype negates, read by its leaves, then put to the sets whole. Every
+  reading is sound, so the order moves no answer, and 16,542 relations between real JSON
+  Schemas and edits of them take 2.0 seconds where the sets asked first took 3.5.
+- **A leaf is read by the sets in an asking of its own.** A goal the rules decline, with no
   reference on either side, is the sets' to answer where the pair's own reading
   stopped at a reference beside it. Asked of every such goal, it cost the relation
   matrix ninety-six times its instructions, since a goal declined on the way to another
-  rule's answer is the common case, so it is asked in a last asking of a pair
-  everything else declined, and only of one holding a constructor or a reference.
-  Lowerings are charged steps, so an asking reads at most sixty-four.
+  rule's answer is the common case, so it is asked in an
+  asking of a root pair's own, and of a part of one everything else declined, and only
+  where it holds a constructor or a reference. Lowerings are charged steps, so a part is
+  read in at most sixty-four.
 - **A step's table is charged by what it holds, and shared rather than copied.** An
   operation over a `MultipleOf`'s table reads a list per residue, so one unit of a
   build's allowance bought up to 4,096 lists and each automaton edge kept them. A

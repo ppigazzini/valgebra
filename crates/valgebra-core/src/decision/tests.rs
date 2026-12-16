@@ -1419,11 +1419,11 @@ fn a_meet_of_closed_maps_is_inhabited_where_its_keys_meet() {
     assert_eq!(rules_verdict(&meet, &defs).0, Verdict::Inhabited);
 }
 
-/// The last asking reads a union past a member it cannot settle to one holding a
+/// The asking by leaves reads a union past a member it cannot settle to one holding a
 /// value, which a refutation of the union stands on, whichever its members' order:
 /// the order is their pooled constants', not their reading's.
 #[test]
-fn the_last_asking_reads_a_union_past_a_member_it_cannot_settle() {
+fn the_asking_by_leaves_reads_a_union_past_a_member_it_cannot_settle() {
     let opaque = Schema::Refine {
         base: Arc::new(Schema::ANYTHING),
         constraints: vec![Constraint::Ge(OperandIx::new(0))].into(),
@@ -7558,7 +7558,7 @@ fn a_query_s_declined_goals_are_lowered_from_one_pool() {
     assert!(left < super::GOALS_WORK, "the reading drew the pool down");
 }
 
-/// A goal the last asking hands the sets is read once a query, and charged as read
+/// A goal the asking by leaves hands the sets is read once a query, and charged as read
 /// each time it is asked, so the memo changes no answer and no allowance; another
 /// query reads it again.
 #[test]
@@ -12130,6 +12130,10 @@ fn a_string_subject_is_read_by_its_texts() {
     assert_eq!(relation(&pattern("a"), &wide), Relation::Fails);
     assert_eq!(relation(&pattern("abc"), &wide), Relation::Holds);
     assert_eq!(relation(&pattern("a|abc"), &wide), Relation::Fails);
+    for (text, answer) in [("a", Relation::Fails), ("abc", Relation::Holds)] {
+        let root = pattern(text).subtype_relation_under(&wide, &walk, &[]);
+        assert_eq!(root, answer, "a root question reads them too");
+    }
     assert_eq!(
         relation(&pattern("abc"), &wide.clone().complement()),
         Relation::Fails
@@ -15102,7 +15106,7 @@ mod leaves {
     }
 
     /// A meet and a complement the rules leave open hold a value by the sets in the
-    /// last asking, as a refinement does, and in no other asking.
+    /// asking by leaves, as a refinement does, and in no other asking.
     #[test]
     fn a_meet_and_a_complement_are_read_by_the_sets_for_a_value() {
         for leaf in read_by_the_sets_alone() {
@@ -15324,7 +15328,7 @@ mod leaves {
         assert_eq!(pairs_read_by_the_sets() - before, read + 1);
     }
 
-    /// A refinement only the sets read holds a value there, in the last asking
+    /// A refinement only the sets read holds a value there, in the asking by leaves
     /// alone, and the half read is the value: one the sets read empty stays open.
     #[test]
     fn a_refinement_is_read_by_the_sets_for_a_value() {
@@ -16951,10 +16955,10 @@ mod a_name_as_a_word {
         );
     }
 
-    /// Only the last asking reads the sets, only a key of words holds a name, and the
+    /// Only the asking by leaves reads the sets, only a key of words holds a name, and the
     /// query pays for it.
     #[test]
-    fn the_reading_is_the_last_askings_and_is_paid_for() {
+    fn the_reading_is_the_asking_by_leaves_and_is_paid_for() {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
         assert!(!holds_the_name_as_a_word(&short(), "a", &cx));
@@ -16984,7 +16988,7 @@ mod a_split_key {
     /// `dict[Literal["a"] | P, int]` is not below `{Literal["a"]: int, Q: int}`
     /// for two patterns `P` and `Q`, where a word of `P` reaches neither clause.
     /// The sets leave a pattern beside a literal to the rules, so the pair reaches
-    /// the last asking, where the cover is read.
+    /// the asking by leaves, where the cover is read.
     #[test]
     fn clauses_holding_the_value_cover_only_their_keys() {
         let mapping = |clauses: Vec<(Schema, Schema)>| {
@@ -19845,10 +19849,10 @@ fn a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone
     );
 }
 
-/// The reading a question left undecided is asked last, its goals read by their leaves
-/// with the asking's whole budget ([`Schema::asked_further`]): schemas as a translation
-/// from JSON Schema writes them with no `type`, a guard at every level.
-mod the_last_asking {
+/// A question whose subject is made of parts is asked by its leaves, with steps of the
+/// asking's own ([`Schema::asked_by_its_leaves`]): schemas as a translation from JSON
+/// Schema writes them with no `type`, a guard at every level.
+mod the_asking_by_leaves {
     use super::super::readings::{a_meet_as_one_container, a_meet_of_containers_as_one};
     use super::super::{
         Cx, DISTRIBUTING, a_meet_below_what_it_leaves_out, a_meet_without_what_a_member_implies,
@@ -19931,7 +19935,7 @@ mod the_last_asking {
         subject.subtype_relation_under(supertype, &NoLeafRelations, &defs)
     }
 
-    /// The last asking of `subject` below `supertype` alone, and the steps it spent.
+    /// The asking by leaves of `subject` below `supertype` alone, and the steps it spent.
     fn asked_last(subject: &Schema, supertype: &Schema) -> (Relation, u32) {
         let (_, defs) = json();
         asked_distributed(|budget| {
@@ -20136,7 +20140,7 @@ mod the_last_asking {
 
     // THEORY: semantic-subtyping
     /// A meet holding a guard's complement is its other members below that guard and the
-    /// supertype, and empty where they are below the guard alone, in the last asking. A
+    /// supertype, and empty where they are below the guard alone, in the asking by leaves. A
     /// meet of complements alone is every value below them. A complement the rules read as
     /// written and a predicate's are asked no such thing.
     #[test]
@@ -20215,11 +20219,46 @@ mod the_last_asking {
         assert!(!shapes[0].a_guard_leaves_out(&shapes[0].clone().complement()));
     }
 
-    /// The asking is a question's last alone: a scalar's question and a universe's ask
-    /// none, the flag is down after every answer, and the first askings read no records
-    /// as one.
+    /// Past the rules a root question is split first, then asked by its leaves, then put to
+    /// the sets whole: the excluded middle a translation writes is proved with no asking
+    /// by leaves begun, and two lists of words, which the sets relate whole, by one.
     #[test]
-    fn the_last_asking_is_asked_of_a_subject_made_of_parts() {
+    fn the_readings_past_the_rules_are_asked_in_order() {
+        let (value, defs) = json();
+        let one = Schema::Literal(ConstIx::new(3));
+        let outside = Schema::meet([value.clone(), one.clone().complement()]);
+        let either = Schema::union([one, outside]);
+        let words = |pattern: &str| {
+            list_of(Schema::refine(
+                Schema::Str,
+                vec![Constraint::Regex(pattern.into())],
+            ))
+        };
+        let (few, many) = (words("(a|b)+"), words("[ab]*"));
+        assert_eq!(
+            few.descriptor_contained_in(&many, &Words, &defs),
+            Relation::Holds
+        );
+        for (subject, supertype, askings) in [(&value, &either, 0), (&few, &many, 1)] {
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&Words, &defs, &budget);
+            assert_eq!(
+                subject.is_subtype_rec(supertype, &mut cx),
+                Relation::Unknown
+            );
+            let before = cx.query().max(super::super::QUERIES.with(Cell::get));
+            let answer = subject.read_past_the_rules(supertype, &mut cx);
+            assert_eq!(answer, Relation::Holds, "{subject:?}");
+            let begun = super::super::QUERIES.with(Cell::get) - before;
+            assert_eq!(begun, askings, "{subject:?}");
+        }
+    }
+
+    /// The asking is asked where the subject is made of parts: a scalar's question and a
+    /// universe's ask none, nor does any below `nothing`, and the flag is down after
+    /// every answer.
+    #[test]
+    fn the_asking_by_leaves_is_asked_of_a_subject_made_of_parts() {
         let (value, defs) = json();
         let hidden = Schema::refine(
             Schema::ANYTHING,
@@ -20240,10 +20279,12 @@ mod the_last_asking {
             ),
         ] {
             let before = super::super::QUERIES.with(Cell::get);
-            let answer = subject.asked_further(&hidden, &NoLeafRelations, &defs);
+            let answer = subject.asked_by_its_leaves(&hidden, &NoLeafRelations, &defs);
             assert_eq!(answer, Relation::Unknown, "{subject:?}");
             let read = super::super::QUERIES.with(Cell::get) != before;
             assert_eq!(read, asked, "{subject:?}");
+            assert_eq!(subject.is_asked_by_its_leaves(&hidden), asked);
+            assert!(!subject.is_asked_by_its_leaves(&Schema::Nothing));
             assert!(!DISTRIBUTING.with(Cell::get));
         }
     }
@@ -20386,7 +20427,7 @@ mod the_last_asking {
     /// Two records are read as one where the asking is a question's last, and stay the
     /// record the rules read in every other; a record beside a mapping is one in each.
     #[test]
-    fn two_records_are_one_in_the_last_asking_alone() {
+    fn two_records_are_one_in_the_asking_by_leaves_alone() {
         let (value, defs) = json();
         let records = ["a", "b"].map(|name| open(vec![field(name, value.clone(), true)]));
         let beside = [records[0].clone(), open(Vec::new())];

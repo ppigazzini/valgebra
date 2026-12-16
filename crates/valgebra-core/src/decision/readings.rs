@@ -1191,12 +1191,12 @@ pub(crate) fn a_meet_of_sequences_as_one(members: &[Schema], defs: &[Schema]) ->
 
 /// A meet holding two containers of one kind, read as the one container of their parts'
 /// meets: the one sequence of a meet of sequences, or the one set or mapping. Records
-/// meet in one in a question's last asking alone: the rules read a meet of maps by its
+/// meet in one in a question's asking by leaves alone: the rules read a meet of maps by its
 /// record R◦ in every asking, and asked of their one record as well the first askings
 /// spent the steps 22 answers of 60,000 drawn associativity questions are given with.
 pub(super) fn a_meet_as_one_container(members: &[Schema], cx: &Cx<'_>) -> Option<Schema> {
     a_meet_of_sequences_as_one(members, cx.defs)
-        .or_else(|| a_meet_of_containers_as_one(members, cx.defs, cx.is_the_last_asking()))
+        .or_else(|| a_meet_of_containers_as_one(members, cx.defs, cx.is_asked_by_leaves()))
 }
 
 /// A meet of sets of one container, or of mappings, read as the one set or mapping of

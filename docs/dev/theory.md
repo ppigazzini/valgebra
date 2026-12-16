@@ -171,7 +171,7 @@ complement's set, the other complements among them, so `a ∧ ¬b ∧ ¬c = ∅`
 below its inner set [FCB08, Def. 4.1], by `is_empty`, by the relation below the
 empty set, and by the relation's two lattice bounds alike: a meet or a
 complement read empty is below every supertype, and a subject below a complement
-is asked through its meet with the inner set. A question's last asking reads the
+is asked through its meet with the inner set. A question's asking by leaves reads the
 identity of every goal under it: a meet holding the complement of a union is
 asked as its other members below that set and the supertype, `a ∧ ¬b ⊆ c` as
 `a ⊆ b ∨ c` [FCB08, §4.1], and its emptiness as the same with nothing for `c`.
@@ -302,7 +302,7 @@ some position is dropped, which the same characterization makes exact, as a
 branch of another container or arity drops out as a negative of another kind
 does [FCB08, (5)]. The
 emptiness of every component is asked at every level, where the paper asks the
-product's once beside `Φ`, and in the last asking a component only the set
+product's once beside `Φ`, and in the asking by leaves a component only the set
 representation reads is lowered alone, so a product whose whole set is past the
 build's bounds holds a value where each component does (`a_value_the_leaves_read`),
 and is empty where one component is, read a component at a time by `is_empty`
@@ -325,7 +325,7 @@ fields. A field is read in `T⊥`, an optional one holding `⊥` [Cas23, §3.2],
 an absent key is outside a required field [Cas23, §3.2.1]; two map atoms meet
 pointwise [Cas23, (12)] and are empty where a required label is empty [Cas23, (11)],
 a required field only the set representation reads being lowered alone in the
-last asking, where the record's whole set is past the build's bounds,
+asking by leaves, where the record's whole set is past the build's bounds,
 two mappings always sharing the empty dict [Cas23, fn. 11]; and one map is below
 another one key type at a time [Cas23, Lem. 4.7]. A dict is a member where every
 label holds its value or its absence and every other key what its part's default
@@ -1004,7 +1004,7 @@ dict outside a mapping holds an entry outside it or lacks a key it requires
 [Cas23, (21)], and a length that leaves room for that one refutes the refinement
 where the base is refuted (`an_escape_fits_the_lengths`). A meet of sets under
 lengths is asked as the one set of the elements' meet under them, and a meet of
-mappings, one of them a record, or of records in a question's last asking, as the
+mappings, one of them a record, or of records in a question's asking by leaves, as the
 one of their pointwise meet [Cas23, (12)], a refinement being its base met with its bounds [JV20, §3.2]
 (`a_meet_of_containers_as_one`).
 The set representation reads the lemma a line at a time: a line
@@ -1560,7 +1560,7 @@ asking, which `is_empty` asks of a meet holding a union and the relation of the
 complement of one, a meet is distributed past four clauses the same way, a
 union's branch that is a meet holding a union spliced into its clause, so the
 set, the set below `nothing` and the universe below its complement answer
-alike. Where the subject is made of parts the further asking reads its goals by
+alike. Where the subject is made of parts an asking reads its goals by
 their leaves too, so a meet under a field or an item is refuted as one at the
 root is: a meet drops a member another is below and a union a branch that guards
 another kind than the subject's [FCB08, Def. 4.1], and a field's meet holds a value

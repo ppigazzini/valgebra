@@ -1099,8 +1099,8 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
     (verdict, region)
 }
 
-/// The verdict of a meet the rules and its leaves leave open, read in a question's last
-/// asking in the two spellings that are the same set, less the members another is below
+/// The verdict of a meet the rules and its leaves leave open, read in a question's asking
+/// by leaves in the two spellings that are the same set, less the members another is below
 /// and as the one container its members are
 /// ([`Schema::verdict_as_one_container`]). A refutation beneath a field stands on a value
 /// of the record around it, which holds one where each field it requires does
@@ -1108,7 +1108,7 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
 /// other asking.
 #[inline(never)]
 fn the_meet_respelled_s_verdict(meet: &Schema, cx: &mut Cx<'_>) -> Verdict {
-    if cx.is_the_last_asking() {
+    if cx.is_asked_by_leaves() {
         meet.verdict_as_one_container(cx)
     } else {
         Verdict::Unknown
@@ -2221,7 +2221,7 @@ fn refinement_verdict(base: &Schema, constraints: &Constraints, cx: &mut Cx<'_>)
 /// later member can make the union empty, and none can make the region known. The
 /// stop is on "not proven empty" rather than "proven inhabited", since reading
 /// further to strengthen an `Unknown` into an `Inhabited` spends steps on members
-/// dearer than the question. The last asking reads on to a member holding a value,
+/// dearer than the question. The asking by leaves reads on to a member holding a value,
 /// which is what a refutation of the union stands on: the members' order is their
 /// pooled constants', not their reading's.
 #[inline]
