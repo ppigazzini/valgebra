@@ -116,9 +116,11 @@ names it:
 git diff --stat "v$LAST" -- crates python/valgebra Cargo.lock
 ```
 
-Where the diff moves no compiled code, steps 1 and 9 are skipped and the bump's
-message says so. Elsewhere, name the functions the diff changes, then the shapes
-of `scripts/perf_shapes.py` and the modes of `scripts/perf_gate.py` that reach
+**Every figure of a release is read before its bump, and none after it**:
+nothing is counted or timed once the index serves the wheels. Where the diff
+moves no compiled code, step 1 is skipped and the bump's message says so.
+Elsewhere, name the functions the diff changes, then the shapes of
+`scripts/perf_shapes.py` and the modes of `scripts/perf_gate.py` that reach
 them, and read those. A rise against the last release is restored even under the
 gate's ceiling: `symbols` names the function that spends it, and the repair is
 folded into the commit of the window that made it. One that stays is named in
@@ -242,47 +244,7 @@ CI or tests alone is a `ci`, `test` or `build`, and has none.
    older release holds a push to answers no user has, and a regression against the
    last one passes. The diff is read: every move is a widening or is a change this
    release's section says. `test_the_reference_is_the_last_release` holds the version.
-
-9. **Read the published wheels' time against the last release's**, in the commit step 8
-   makes, on every CPython release a wheel with the global lock is built for, over the
-   shapes step 1 read; where step 1 read none, neither does this one. A profiled
-   build places its code anew each time it is built, so the wheel PyPI serves is a build
-   no earlier step read, and step 1's count sees no placement at all. Four environments
-   from PyPI, named at one length, two holding each release, read on
-   [a quiet box](#before-the-bump):
-
-   ```bash
-   py="$(uv python find --managed-python 3.15)"
-   for name in old1 old2; do
-     uv run --no-sync python scripts/perf_inspect.py env "$name" --python "$py" --release "$LAST"
-   done
-   for name in new1 new2; do
-     uv run --no-sync python scripts/perf_inspect.py env "$name" --python "$py" --release "$NEW"
-   done
-   uv run --no-sync python scripts/perf_inspect.py count old1 new1 --shapes $SHAPES
-   uv run --no-sync python scripts/perf_inspect.py cycles old1 old2 new1 new2 --shapes $SHAPES
-   ```
-
-   A shape both of this release's environments read moved alike, by 5% or more either
-   way, where the last release's second one reads within the noise, is named in this
-   release's section with the interpreter and the machine. A move one environment
-   reads alone is that environment's: read beside one environment of the last release,
-   3.14 moved eleven shapes 5% to 12% in both of 0.0.24's, and none of them repeated
-   beside a second. A move is named and charged to no change, since the two wheels
-   differ in the build that made them as well as in their source. The
-   shapes hold a list of each scalar kind, each walked by a loop of its own that a build
-   places apart from the others, and a list of ten thousand distinct integers beside the
-   thousand. At one count, PyPI's CPython 3.15 wheel of 0.0.24 walks `list[None]` 62%
-   slower than 0.0.23's, `list[bool]` 24% faster, and ten thousand integers a third
-   slower where it walks a thousand in the same time.
-
-   Three remedies are refused. A hash seed fixed in the release's training: two builds
-   of one source by `scripts/page_figures.py`, which fixes it, placed the 3.15 list loop
-   at offsets 48 and 0 in its line. A loop alignment flag:
-   [measured and not taken](../guides/performance.md#measured-and-not-taken). Publishing a
-   dry run's wheels so a reading comes before the upload: each run already runs the
-   suite on the wheels it uploads, and the section that names a move is part of the
-   commit those wheels are built from.
+   This commit closes the release.
 
 ## Checking an index (steps 4 and 6)
 
@@ -558,14 +520,18 @@ surface, and each holds answers this tree's gates do not. What that asks of a re
 
 ## What this does not cover
 
-- **The wheels a local count cannot run.** Step 1 reads one CPython release's
-  Linux x86_64 build, and step 9 those PyPI serves. Every other wheel is a build
-  of its own, for another platform, architecture or implementation, and no reading
-  holds it to the release before. Step 1 can miss a rise on a CPython release it
-  does not read, which step 9 reads once the wheel is published.
-- **A shape the window's diff does not reach.** Steps 1 and 9 read the changed code
-  alone, and a profiled build places every loop anew, so a shape no change reaches
-  can move between two releases with no reading here to name it.
+- **The wheels PyPI serves.** Step 1 reads one CPython release's Linux x86_64 build,
+  made here. Each published wheel is a build of its own, for its interpreter and
+  platform, and no reading holds it to the release before. A profiled build places
+  its code anew each time, so a loop can run faster or slower than in the last
+  release's wheel on the same instructions: PyPI's CPython 3.15 wheel of 0.0.24 walks
+  `list[None]` 62% slower than 0.0.23's and `list[bool]` 24% faster. It is not read
+  after the upload: on the same instructions the move is the build's, and no change
+  to the source repairs it. A hash seed fixed in the training does not hold a loop's
+  place, and a loop alignment flag is [measured and not taken](../guides/performance.md#measured-and-not-taken).
+- **A shape the window's diff does not reach.** Step 1 reads the changed code alone,
+  so a shape no change reaches can move between two releases with no reading here to
+  name it.
 - **A source install off Linux.** `uv pip install` takes the wheel; the sdist
   path is compiled and tested once by the workflow, on Linux, and
   `--no-binary valgebra` locally is the only way to reach it on another
