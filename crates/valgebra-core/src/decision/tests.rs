@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::held::{GOALS, HELD_AFTER, Keyed};
+use super::held::{HELD_AFTER, goal_held_by};
 use super::records::{keyed_map_meet_verdict, maps_meeting_in_nothing_beside_a_member};
 use super::*;
 use crate::descr::classes::{Class, Reach};
@@ -20031,7 +20031,7 @@ mod the_last_asking {
     /// A goal a further asking answered is read back for the step of asking it, under an
     /// assumption it did not rest on too, and one that declined with no bound met beside
     /// it. A first asking holds none before its [`HELD_AFTER`] steps and every one after
-    /// them, as a part of its query does, and the memo is emptied at its bound.
+    /// them, as a part of its query does.
     #[test]
     fn a_goal_is_held_for_its_asking() {
         let (value, defs) = json();
@@ -20040,8 +20040,7 @@ mod the_last_asking {
         let hidden = Schema::refine(below.clone(), vec![Constraint::Predicate(PredIx::new(0))]);
         let twice = |cx: &mut Cx<'_>, other: &Schema| {
             let first = subject.is_subtype_rec(other, cx);
-            let goal = (cx.query(), Keyed(subject.clone()), Keyed(other.clone()));
-            let kept = GOALS.with_borrow(|held| held.contains_key(&goal));
+            let kept = goal_held_by(cx, &subject, other).is_some();
             let left = cx.budget.left();
             assert_eq!(subject.is_subtype_rec(other, cx), first);
             (first, kept, left - cx.budget.left() == 1)
@@ -20065,12 +20064,10 @@ mod the_last_asking {
             assert_eq!(subject.is_subtype_rec(&below, &mut cx), Relation::Unknown);
         });
 
-        GOALS.with_borrow_mut(std::collections::HashMap::clear);
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
         cx.reads_leaves = true;
         assert_eq!(twice(&mut cx, &below), (Relation::Holds, false, false));
-        assert!(GOALS.with_borrow(std::collections::HashMap::is_empty));
         let allowance = Budget::new(DECISION_BUDGET);
         assert!(!cx.within_this_query(&allowance).holds_goals());
         while DECISION_BUDGET - budget.left() < HELD_AFTER {
@@ -20079,24 +20076,6 @@ mod the_last_asking {
         assert!(!cx.holds_goals() && spend(&budget) && cx.holds_goals());
         assert!(cx.within_this_query(&allowance).holds_goals());
         assert_eq!(twice(&mut cx, &below), (Relation::Holds, true, true));
-
-        asked_distributed(|budget| {
-            let mut cx = Cx::asked_further(&NoLeafRelations, &[], budget);
-            let mut held_after = |size: usize| {
-                GOALS.with_borrow_mut(|held| {
-                    held.clear();
-                    for query in 0..size {
-                        let int = || Keyed(Schema::Int);
-                        let key = (u64::MAX - query as u64, int(), int());
-                        held.insert(key, (Relation::Holds, false));
-                    }
-                });
-                below.is_subtype_rec(&below, &mut cx);
-                GOALS.with_borrow(std::collections::HashMap::len)
-            };
-            assert_eq!(held_after(READINGS_HELD - 1), READINGS_HELD);
-            assert_eq!(held_after(READINGS_HELD), 1);
-        });
     }
 
     /// What a translation writes for `{"type": "object", "oneOf": [{"required": [name]},

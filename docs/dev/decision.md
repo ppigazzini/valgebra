@@ -1822,7 +1822,10 @@ beneath it again at every branch and every level, so the answers of the goals ar
 the query (`GOALS`), the emptiness and the regions of the schemas beside them (`EMPTINESS`), each
 read back for the one step of asking. A small question repeats next to no goal and pays a key for
 each it holds, so a first asking holds them past its first `HELD_AFTER` steps, and a second or
-further one from its first step. What is held is a
+further one from its first step. A goal of atoms is asked again rather than looked up
+(`is_looked_up`): a connective of them is answered in a step or two and a container of such parts
+beside another in a few, less than a hash, and two unions of 512 tagged records ask 262,144 such
+goals (`a_goal_of_atoms_is_not_looked_up`). What is held is a
 goal's definitive state [LN26, §5.1]. Each place that answers by a hypothesis -- a goal on the
 trail, a definition being resolved, a meet being unfolded -- says which one, and an answer is held
 where its reading read none that was open before it began. An answer that decided nothing is held
@@ -1839,10 +1842,14 @@ held their goals and gives 26 more, in 3.6 seconds where they took 4.6.
 `an_emptiness_read_under_its_own_definition_is_held_for_the_definition_alone`,
 `a_goal_a_bound_stopped_is_held_nowhere` and `a_goal_read_back_is_a_goal_asked` hold the claims.
 
-A goal's schemas are hundreds of nodes, so the memos of a query are keyed by them through
-`Keyed`, hashed by the first `NODES_HASHED` nodes and told apart by comparing them, which ends at
-the first node two schemas share: over the whole of each, the hash was over half of what the memo
-spent.
+A goal's schemas are hundreds of nodes, so a goal is hashed by the first `NODES_HASHED` nodes of
+each and told apart from another by comparing them, which ends at the first node two schemas
+share: over the whole of each, the hash was over half of what the memo spent. The hash is taken
+once and is the memo's whole key, the goal held beside its answer, so two goals of one hash take
+one slot and the later is held (`two_goals_of_one_hash_are_told_apart`). A memo is one query's,
+started over at another's first answer: what is read back spares the steps of asking again, so a
+memo holding the goals of the queries before, emptied at a count of them all, decided a question
+near a bound or not by its place among them (`the_goals_held_are_bounded_and_one_querys`).
 
 **A goal the last asking hands the sets is read once a query.** `a_goal_declined`
 reads each goal the rules decline by the sets,

@@ -27,7 +27,7 @@
 use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::ir::Schema;
 use crate::kind::Regions;
@@ -56,8 +56,10 @@ pub(super) struct Keyed(pub(super) Schema);
 /// The nodes a key is hashed by, in the order they are written.
 ///
 /// **This bound is cost.** Two schemas that differ past it share a slot, and are told apart
-/// by comparing them.
-const NODES_HASHED: u32 = 24;
+/// by comparing them. A query that holds its goals hashes each one it asks: over one in 33 of
+/// 16,542 relations between real JSON Schemas and edits of them, 24 nodes read 1.5% more
+/// instructions than seven, and three 5% more, for the goals they no longer tell apart.
+const NODES_HASHED: u32 = 7;
 
 impl Hash for Keyed {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -72,7 +74,7 @@ fn hash_the_head<H: Hasher>(schema: &Schema, left: &mut u32, state: &mut H) {
         return std::mem::discriminant(schema).hash(state);
     };
     *left = fewer;
-    if schema.is_made_of_others() {
+    if !schema.is_an_atom() {
         std::mem::discriminant(schema).hash(state);
     }
     match schema {
@@ -203,29 +205,84 @@ impl Hypotheses {
     }
 }
 
-/// The relations the queries on this thread answered, by query number and pair, and whether
-/// the sets were asked of their leaves; each resting on no open hypothesis, so a failed
-/// disjunct has nothing in them to roll back.
-type Goals = FxHashMap<(u64, Keyed, Keyed), (Relation, bool)>;
+/// The hash of a goal: the head of each of its schemas ([`NODES_HASHED`]).
+///
+/// A memo of goals is keyed by this alone, taken once a goal, and holds the goal beside its
+/// answer: what is read back is compared with the goal asked, and two goals of one hash
+/// take one slot, the later held. Keyed by the two schemas, a goal was hashed to look it
+/// up, to hold it and at each growth of the table, and its schemas copied to look it up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct GoalHash(u64);
 
-/// The emptiness and the regions the queries on this thread read, by query number and
-/// schema, and whether the sets were asked of their leaves.
-type Emptiness = FxHashMap<(u64, Keyed), ((Verdict, Regions), bool)>;
-
-thread_local! {
-    /// The goals held, beside the query for the reason [`Readings`](super::Readings)
-    /// is, and emptied at [`READINGS_HELD`] answers as that memo is.
-    pub(super) static GOALS: RefCell<Goals> = RefCell::new(Goals::default());
-    /// The emptiness held, as [`GOALS`] is.
-    pub(super) static EMPTINESS: RefCell<Emptiness> = RefCell::new(Emptiness::default());
+impl GoalHash {
+    fn of(subject: &Schema, other: &Schema) -> Self {
+        let mut state = FxHasher::default();
+        for schema in [subject, other] {
+            hash_the_head(schema, &mut NODES_HASHED.clone(), &mut state);
+        }
+        Self(state.finish())
+    }
 }
 
-/// Keep `answer` under `key`, the memo started over where it holds [`READINGS_HELD`].
-fn keep<K: Eq + Hash, A>(held: &mut FxHashMap<K, A>, key: K, answer: A) {
-    if held.len() >= READINGS_HELD {
-        held.clear();
+/// What a query answered a goal: the goal, the answer, and whether the sets were asked of
+/// the goal's leaves.
+pub(super) struct Answered<A> {
+    subject: Schema,
+    other: Schema,
+    answer: A,
+    by_its_leaves: bool,
+}
+
+/// The goals one query answered, by their hashes. Each answer rests on no open hypothesis,
+/// so a failed disjunct has nothing in it to roll back.
+///
+/// **A memo is one query's.** An answer read back takes a step where asking again takes
+/// many, so what a memo holds is part of what a query can decide, and one that held another
+/// query's goals was emptied at [`READINGS_HELD`] answers of them all: a question near a
+/// bound was decided or not by the questions asked before it.
+pub(super) struct Held<A> {
+    query: u64,
+    answers: FxHashMap<GoalHash, Answered<A>>,
+}
+
+impl<A: Copy> Held<A> {
+    fn new() -> Self {
+        Self {
+            query: 0,
+            answers: FxHashMap::default(),
+        }
     }
-    held.insert(key, answer);
+
+    /// The answer held of this goal of `query`'s, and whether the sets were asked of its
+    /// leaves.
+    fn of(&self, query: u64, at: GoalHash, subject: &Schema, other: &Schema) -> Option<(A, bool)> {
+        if self.query != query {
+            return None;
+        }
+        self.answers
+            .get(&at)
+            .filter(|of| of.subject == *subject && of.other == *other)
+            .map(|of| (of.answer, of.by_its_leaves))
+    }
+
+    /// Keep what `query` answered at `at`, the memo started over where it is another's or
+    /// holds [`READINGS_HELD`].
+    fn keep(&mut self, query: u64, at: GoalHash, answered: Answered<A>) {
+        if self.query != query || self.answers.len() >= READINGS_HELD {
+            self.answers.clear();
+            self.query = query;
+        }
+        self.answers.insert(at, answered);
+    }
+}
+
+thread_local! {
+    /// The goals the query under way answered, beside it for the reason
+    /// [`Readings`](super::Readings) is.
+    static GOALS: RefCell<Held<Relation>> = RefCell::new(Held::new());
+    /// The emptiness and the regions it read, as [`GOALS`] is, a schema's as the goal it is
+    /// below `Nothing`.
+    static EMPTINESS: RefCell<Held<(Verdict, Regions)>> = RefCell::new(Held::new());
 }
 
 /// What `ask` answers a goal just looked up, and whether that rests on no hypothesis open
@@ -240,20 +297,29 @@ fn resting_on<T>(cx: &mut Cx<'_>, ask: impl FnOnce(&mut Cx<'_>) -> T) -> (T, boo
 }
 
 impl Schema {
-    /// Whether a query that holds its goals looks this schema's up before it answers it: one
-    /// made of other schemas, whose reading asks theirs, that was not just looked up. An
-    /// atom's answer is a comparison or two.
+    /// Whether a query that holds its goals looks up the one of this schema and `other`
+    /// before it answers it: one not just looked up whose answer asks more than comparisons
+    /// of atoms.
+    ///
+    /// A connective of atoms is answered in a step or two, and a container of such parts
+    /// beside another in a few, which is less than the goal's hash: two unions of 512
+    /// records, each a tag and a field, ask 262,144 such goals, and looked up they took the
+    /// question 25% more instructions. A row of more than [`NODES_HASHED`] parts is looked
+    /// up, since it is hashed by fewer than it holds.
     ///
     /// The two entries a goal has ask this and go on into one body, which
     /// [`goal_held`](Self::goal_held) and [`emptiness_held`](Self::emptiness_held) enter
     /// again for a goal held nowhere: a second call of that body would keep the rules out
     /// of line in every asking, 2.2% of the instructions of the smallest questions.
-    pub(super) fn is_looked_up(&self, cx: &mut Cx<'_>) -> bool {
-        !std::mem::take(&mut cx.was_looked_up) && self.is_made_of_others()
+    pub(super) fn is_looked_up(&self, other: &Schema, cx: &mut Cx<'_>) -> bool {
+        !std::mem::take(&mut cx.was_looked_up)
+            && !self.joins_atoms()
+            && !(self.is_a_row_of_atoms() && (other.joins_atoms() || other.is_a_row_of_atoms()))
     }
 
-    fn is_made_of_others(&self) -> bool {
-        matches!(
+    /// Whether this schema is made of no other.
+    fn is_an_atom(&self) -> bool {
+        !matches!(
             self,
             Schema::Intersection(_)
                 | Schema::Union(_)
@@ -266,13 +332,47 @@ impl Schema {
         )
     }
 
+    /// Whether this schema is an atom, the complement of one, or one connective of those.
+    fn joins_atoms(&self) -> bool {
+        let signed = |schema: &Schema| match schema {
+            Schema::Complement(inner) => inner.is_an_atom(),
+            schema => schema.is_an_atom(),
+        };
+        match self {
+            Schema::Intersection(members) | Schema::Union(members) => members.iter().all(signed),
+            schema => signed(schema),
+        }
+    }
+
+    /// Whether this schema is a container of at most [`NODES_HASHED`] parts that each
+    /// [join atoms](Self::joins_atoms).
+    fn is_a_row_of_atoms(&self) -> bool {
+        let few = |parts: usize| parts <= NODES_HASHED as usize;
+        match self {
+            Schema::KeyedMap { fields, defaults } => {
+                few(fields.len() + defaults.len())
+                    && fields.iter().all(|field| field.schema.joins_atoms())
+                    && defaults
+                        .iter()
+                        .all(|clause| clause.key.joins_atoms() && clause.value.joins_atoms())
+            }
+            Schema::Seq { shape, .. } => {
+                few(shape.prefix.len()) && shape.elements().all(Schema::joins_atoms)
+            }
+            Schema::Coll { element, .. } => element.joins_atoms(),
+            _ => false,
+        }
+    }
+
     /// This goal's answer read back, for the one step of asking it, or the answer it is
     /// given now, held where that is its definitive state [LN26, §5.1] or decides nothing
     /// ([`self`]).
     #[inline(never)]
     pub(super) fn goal_held(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
-        let key = (cx.query(), Keyed(self.clone()), Keyed(other.clone()));
-        if let Some((answer, by_its_leaves)) = GOALS.with_borrow(|held| held.get(&key).copied())
+        let query = cx.query();
+        let at = GoalHash::of(self, other);
+        if let Some((answer, by_its_leaves)) =
+            GOALS.with_borrow(|held| held.of(query, at, self, other))
             && (answer != Relation::Unknown || by_its_leaves >= cx.reads_leaves)
         {
             return if spend(cx.budget) {
@@ -287,7 +387,13 @@ impl Schema {
             Relation::Holds | Relation::Fails => on_nothing,
         };
         if may_be_held {
-            GOALS.with_borrow_mut(|held| keep(held, key, (answer, cx.reads_leaves)));
+            let answered = Answered {
+                subject: self.clone(),
+                other: other.clone(),
+                answer,
+                by_its_leaves: cx.reads_leaves,
+            };
+            GOALS.with_borrow_mut(|held| held.keep(query, at, answered));
         }
         answer
     }
@@ -299,8 +405,10 @@ impl Schema {
     #[inline(never)]
     pub(super) fn emptiness_held(&self, cx: &mut Cx<'_>) -> (Verdict, Regions) {
         const UNREAD: (Verdict, Regions) = (Verdict::Unknown, Regions::Unknown);
-        let key = (cx.query(), Keyed(self.clone()));
-        if let Some((answer, by_its_leaves)) = EMPTINESS.with_borrow(|held| held.get(&key).copied())
+        let query = cx.query();
+        let at = GoalHash::of(self, &Schema::Nothing);
+        if let Some((answer, by_its_leaves)) =
+            EMPTINESS.with_borrow(|held| held.of(query, at, self, &Schema::Nothing))
             && (answer.0 != Verdict::Unknown || by_its_leaves >= cx.reads_leaves)
         {
             return if spend(cx.budget) { answer } else { UNREAD };
@@ -315,10 +423,26 @@ impl Schema {
             Verdict::Empty | Verdict::Inhabited => on_nothing,
         };
         if may_be_held {
-            EMPTINESS.with_borrow_mut(|held| keep(held, key, (answer, cx.reads_leaves)));
+            let answered = Answered {
+                subject: self.clone(),
+                other: Schema::Nothing,
+                answer,
+                by_its_leaves: cx.reads_leaves,
+            };
+            EMPTINESS.with_borrow_mut(|held| held.keep(query, at, answered));
         }
         answer
     }
+}
+
+/// What a query holds of this goal.
+#[cfg(test)]
+pub(super) fn goal_held_by(cx: &Cx<'_>, subject: &Schema, other: &Schema) -> Option<Relation> {
+    let query = cx.query();
+    let at = GoalHash::of(subject, other);
+    GOALS
+        .with_borrow(|held| held.of(query, at, subject, other))
+        .map(|(answer, _)| answer)
 }
 
 #[cfg(test)]

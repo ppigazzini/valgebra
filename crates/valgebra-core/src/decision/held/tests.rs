@@ -4,12 +4,16 @@ use std::sync::Arc;
 use proptest::prelude::*;
 use rustc_hash::FxBuildHasher;
 
-use super::{EMPTINESS, GOALS, Hypotheses, Keyed, NODES_HASHED, resting_on};
+use super::{
+    Answered, EMPTINESS, GOALS, GoalHash, Held, Hypotheses, Keyed, NODES_HASHED, goal_held_by,
+    resting_on,
+};
 use crate::decision::emptiness::OpenMeet;
 use crate::decision::{
-    Budget, Cx, DECISION_BUDGET, DISTRIBUTING, FURTHER_ASKING, NoLeafRelations, asked_distributed,
+    Budget, Cx, DECISION_BUDGET, DISTRIBUTING, FURTHER_ASKING, NoLeafRelations, READINGS_HELD,
+    asked_distributed,
 };
-use crate::ir::{Constraint, DefIx, Field, MapClause, PredIx, Schema, SeqShape};
+use crate::ir::{Attribute, Constraint, DefIx, Field, MapClause, PredIx, Schema, SeqShape};
 use crate::kind::Regions;
 use crate::verdict::{Relation, Verdict};
 
@@ -31,14 +35,81 @@ fn refined_by(pattern: &str) -> Schema {
     Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.into())])
 }
 
-fn goal(cx: &Cx<'_>, subject: &Schema, supertype: &Schema) -> Option<Relation> {
-    let key = (cx.query(), Keyed(subject.clone()), Keyed(supertype.clone()));
-    GOALS.with_borrow(|held| held.get(&key).map(|(answer, _)| *answer))
+fn emptiness(cx: &Cx<'_>, schema: &Schema) -> Option<(Verdict, Regions)> {
+    let query = cx.query();
+    let at = GoalHash::of(schema, &Schema::Nothing);
+    EMPTINESS
+        .with_borrow(|held| held.of(query, at, schema, &Schema::Nothing))
+        .map(|(answer, _)| answer)
 }
 
-fn emptiness(cx: &Cx<'_>, schema: &Schema) -> Option<(Verdict, Regions)> {
-    let key = (cx.query(), Keyed(schema.clone()));
-    EMPTINESS.with_borrow(|held| held.get(&key).map(|(answer, _)| *answer))
+/// Two goals of one hash take one slot and each is answered as itself, whichever of their
+/// schemas parts them: lists nested past the nodes a key is hashed by, over an integer and
+/// over a string. A goal another query answered is no answer of this one's.
+#[test]
+fn two_goals_of_one_hash_are_told_apart() {
+    let nested =
+        |leaf| (0..=NODES_HASHED).fold(leaf, |of, _| Schema::list(SeqShape::homogeneous(of)));
+    let [ints, texts] = [Schema::Int, Schema::Str].map(nested);
+    let or_none = |of| nested(Schema::union([of, Schema::NoneType]));
+    let [some, other] = [Schema::Int, Schema::Str].map(or_none);
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::asked_further(&NoLeafRelations, &[], &budget);
+    let query = cx.query();
+    let goals = [
+        (&ints, &some, Relation::Holds),
+        (&texts, &some, Relation::Fails),
+        (&texts, &other, Relation::Holds),
+        (&ints, &other, Relation::Fails),
+    ];
+    let mut before = (&texts, &other);
+    for (subject, supertype, answer) in goals.repeat(2) {
+        let at = GoalHash::of(subject, supertype);
+        assert_eq!(at, GoalHash::of(before.0, before.1));
+        assert_eq!(subject.is_subtype_rec(supertype, &mut cx), answer);
+        assert_eq!(goal_held_by(&cx, subject, supertype), Some(answer));
+        assert_eq!(
+            goal_held_by(&cx, before.0, before.1),
+            None,
+            "the later is held"
+        );
+        let read =
+            |query| GOALS.with_borrow(|held| held.of(query, at, subject, supertype).is_some());
+        assert!(read(query) && !read(query + 1));
+        before = (subject, supertype);
+    }
+}
+
+/// The memo is one query's and bounded: started over at [`READINGS_HELD`] answers of a
+/// query's, and at another's first, so a question holds what it would asked alone.
+#[test]
+fn the_goals_held_are_bounded_and_one_querys() {
+    let goal = |at| Schema::Ref(DefIx::new(at));
+    let mut held = Held::<Relation>::new();
+    let keep = |held: &mut Held<Relation>, query, at| {
+        let (subject, other) = (goal(at), Schema::Nothing);
+        let hash = GoalHash::of(&subject, &other);
+        let answered = Answered {
+            subject,
+            other,
+            answer: Relation::Fails,
+            by_its_leaves: false,
+        };
+        held.keep(query, hash, answered);
+        held.answers.len()
+    };
+    for at in 0..READINGS_HELD {
+        assert_eq!(keep(&mut held, 1, at), at + 1);
+    }
+    assert_eq!(keep(&mut held, 1, READINGS_HELD), 1);
+    assert_eq!(keep(&mut held, 1, 0), 2);
+    assert_eq!(keep(&mut held, 2, 0), 1);
+    let read = |query| {
+        let (subject, other) = (goal(0), Schema::Nothing);
+        held.of(query, GoalHash::of(&subject, &other), &subject, &other)
+    };
+    assert_eq!(read(2), Some((Relation::Fails, false)));
+    assert_eq!(read(1), None);
 }
 
 // THEORY: a-memo-is-revertible-or-absent
@@ -77,14 +148,14 @@ fn a_goal_answered_by_hypothesis_is_held_for_the_goal_that_opened_it() {
     asked_distributed(|budget| {
         let mut cx = Cx::asked_further(&NoLeafRelations, &bodies, budget);
         assert_eq!(one.is_subtype_rec(&other, &mut cx), Relation::Holds);
-        assert_eq!(goal(&cx, &one, &other), Some(Relation::Holds));
+        assert_eq!(goal_held_by(&cx, &one, &other), Some(Relation::Holds));
         assert_eq!(
-            goal(&cx, &bodies[0], &other),
+            goal_held_by(&cx, &bodies[0], &other),
             None,
             "it rests on the goal above it"
         );
         assert_eq!(bodies[0].is_subtype_rec(&other, &mut cx), Relation::Holds);
-        assert_eq!(goal(&cx, &bodies[0], &other), Some(Relation::Holds));
+        assert_eq!(goal_held_by(&cx, &bodies[0], &other), Some(Relation::Holds));
     });
 }
 
@@ -148,7 +219,7 @@ fn a_goal_a_bound_stopped_is_held_nowhere() {
         let budget = Budget::new(steps);
         let mut cx = Cx::asked_further(&NoLeafRelations, &[], &budget);
         let answer = subject.is_subtype_rec(&other, &mut cx);
-        let held = goal(&cx, &subject, &other);
+        let held = goal_held_by(&cx, &subject, &other);
         assert_eq!(
             held,
             (answer != Relation::Unknown).then_some(answer),
@@ -178,7 +249,7 @@ fn a_decline_is_read_back_by_an_asking_that_reads_no_more() {
         value: any(),
     });
     let answered = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
-    let named = record(vec![("a", Schema::Int, true)]);
+    let named = record(vec![("a", Schema::set(Schema::Int), true)]);
     // A pair and a schema, and what the two read without the leaves and with them.
     let (unread, read) = (
         (Relation::Unknown, Verdict::Unknown),
@@ -236,33 +307,84 @@ fn a_further_asking_has_steps_of_its_own() {
     assert!(!asked() && steps < DECISION_BUDGET);
 }
 
-/// What a further asking looks up is a schema made of others, and an atom's goal is not.
+/// A goal is looked up where answering it asks more than its hash: not where its subject
+/// joins atoms, nor where both sides are rows of them.
 #[test]
-fn an_atoms_goal_is_not_looked_up() {
-    let int = Schema::Int;
-    let record = record(vec![("a", int.clone(), true)]);
-    let made = [
-        record.clone(),
-        Schema::union([int.clone(), record.clone()]),
-        Schema::Intersection(vec![int.clone(), record.clone()].into()),
-        record.clone().complement(),
-        Schema::list(SeqShape::homogeneous(int.clone())),
-        Schema::set(int.clone()),
-        Schema::refine(int.clone(), vec![Constraint::MinLen(1)]),
-        Schema::Ref(DefIx::new(0)),
+fn a_goal_of_atoms_is_not_looked_up() {
+    let int = || Schema::Int;
+    let list = |of| Schema::list(SeqShape::homogeneous(of));
+    let clause = |key, value| Schema::mapping(MapClause { key, value });
+    let fields = |count: usize, of: Schema| {
+        let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+        record(
+            names
+                .into_iter()
+                .take(count)
+                .map(|name| (name, of.clone(), true))
+                .collect(),
+        )
+    };
+    let tuple = |count: usize, of: Schema| Schema::tuple(SeqShape::fixed(vec![of; count]));
+    let refined = Schema::refine(int(), vec![Constraint::MinLen(1)]);
+    let joined = [
+        int(),
+        Schema::Nothing,
+        Schema::ANYTHING,
+        int().complement(),
+        Schema::union([int(), Schema::Str]),
+        Schema::Intersection(vec![int(), Schema::Str.complement()].into()),
     ];
-    for schema in &made {
-        assert!(schema.is_made_of_others(), "{schema:?}");
-    }
-    for atom in [int, Schema::Str, Schema::Nothing, Schema::ANYTHING] {
-        assert!(!atom.is_made_of_others(), "{atom:?}");
-    }
+    let full = NODES_HASHED as usize;
+    let rows = [
+        fields(full, joined[4].clone()),
+        clause(Schema::Str, joined[4].clone()),
+        tuple(full, int()),
+        list(joined[3].clone()),
+        Schema::set(int()),
+    ];
+    let made_of_others = [
+        refined.clone(),
+        Schema::Ref(DefIx::new(0)),
+        refined.clone().complement(),
+        Schema::union([int(), refined.clone()]),
+        Schema::Intersection(vec![int(), rows[0].clone()].into()),
+        fields(full + 1, int()),
+        fields(1, refined.clone()),
+        clause(refined.clone(), int()),
+        clause(Schema::Str, refined.clone()),
+        tuple(full + 1, int()),
+        tuple(1, refined.clone()),
+        list(refined.clone()),
+        Schema::set(refined),
+    ];
     let budget = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::asked_further(&NoLeafRelations, &[], &budget);
-    assert!(record.is_looked_up(&mut cx) && record.is_looked_up(&mut cx));
+    let mut looked_up = |subject: &Schema, other: &Schema| subject.is_looked_up(other, &mut cx);
+    for small in joined.iter().chain(&rows) {
+        for atoms in &joined {
+            assert!(!looked_up(atoms, small), "{atoms:?} {small:?}");
+        }
+        for row in &rows {
+            assert!(!looked_up(row, small), "{row:?} {small:?}");
+        }
+        for large in &made_of_others {
+            assert!(looked_up(large, small), "{large:?} {small:?}");
+        }
+    }
+    for large in &made_of_others {
+        assert!(!looked_up(&joined[4], large), "{large:?}");
+        assert!(looked_up(&rows[0], large), "{large:?}");
+    }
     cx.was_looked_up = true;
-    assert!(!record.is_looked_up(&mut cx), "it was, and is answered");
-    assert!(record.is_looked_up(&mut cx), "and the goal beneath it is");
+    let (large, other) = (&made_of_others[0], &joined[0]);
+    assert!(
+        !large.is_looked_up(other, &mut cx),
+        "it was, and is answered"
+    );
+    assert!(
+        large.is_looked_up(other, &mut cx),
+        "and the goal beneath it is"
+    );
 }
 
 /// A key is hashed by what its nodes hold: two schemas that differ in one thing within the
@@ -273,6 +395,20 @@ fn a_key_is_hashed_by_the_head_of_its_schema() {
     let int = || Schema::Int;
     let list = |of| Schema::list(SeqShape::homogeneous(of));
     let clause = |key, value| Schema::mapping(MapClause { key, value });
+    let clauses = |second: Schema| {
+        let one = |key, value| MapClause { key, value };
+        Schema::keyed_map(
+            Vec::new(),
+            vec![one(int(), int()), one(Schema::Str, second)],
+        )
+    };
+    let attributes = |second: Schema| {
+        let one = |name: &str, schema| Attribute {
+            name: name.into(),
+            schema,
+        };
+        Schema::attr_record(vec![one("a", int()), one("b", second)])
+    };
     let apart = [
         int(),
         Schema::Str,
@@ -283,10 +419,12 @@ fn a_key_is_hashed_by_the_head_of_its_schema() {
         Schema::tuple(SeqShape::homogeneous(int())),
         Schema::tuple(SeqShape::fixed(vec![int()])),
         Schema::tuple(SeqShape::fixed(vec![int(), int()])),
+        Schema::tuple(SeqShape::fixed(vec![int(), Schema::Str])),
         Schema::set(int()),
         Schema::set(Schema::Str),
         Schema::frozen_set(int()),
         Schema::Union(vec![int(), Schema::Str].into()),
+        Schema::Union(vec![int(), Schema::Bytes].into()),
         Schema::Union(vec![int(), Schema::Str, Schema::Bytes].into()),
         Schema::Intersection(vec![int(), Schema::Str].into()),
         int().complement(),
@@ -295,10 +433,16 @@ fn a_key_is_hashed_by_the_head_of_its_schema() {
         record(vec![("a", int(), false)]),
         record(vec![("b", int(), true)]),
         record(vec![("a", Schema::Str, true)]),
+        record(vec![("a", int(), true), ("b", int(), true)]),
+        record(vec![("a", int(), true), ("b", Schema::Str, true)]),
         clause(Schema::Str, int()),
         clause(Schema::Str, Schema::Str),
         clause(int(), int()),
+        clauses(int()),
+        clauses(Schema::Str),
         Schema::attr_record(vec![]),
+        attributes(int()),
+        attributes(Schema::Str),
         Schema::refine(Schema::Str, vec![Constraint::MinLen(1)]),
         Schema::refine(Schema::Str, vec![Constraint::MinLen(2)]),
         Schema::refine(Schema::Bytes, vec![Constraint::MinLen(1)]),

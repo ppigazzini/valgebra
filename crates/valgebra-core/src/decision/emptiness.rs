@@ -634,7 +634,7 @@ impl Schema {
     /// on exhaustion it returns the conservative "not proven empty" with an unknown
     /// region.
     pub(super) fn empty_and_region(&self, cx: &mut Cx<'_>) -> (Verdict, Regions) {
-        if cx.holds_goals() && self.is_looked_up(cx) {
+        if cx.holds_goals() && self.is_looked_up(&Schema::Nothing, cx) {
             return self.emptiness_held(cx);
         }
         // One level of the recursion, and a level past the depth bound is a

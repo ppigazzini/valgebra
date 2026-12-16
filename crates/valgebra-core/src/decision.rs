@@ -2380,7 +2380,7 @@ impl Schema {
     /// The rules' answer about this pair, with every refutation read against
     /// the subject it is about. See [`witnessed`](Self::witnessed).
     fn is_subtype_rec(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
-        if cx.holds_goals() && self.is_looked_up(cx) {
+        if cx.holds_goals() && self.is_looked_up(other, cx) {
             return self.goal_held(other, cx);
         }
         // Every goal the recursion is asked reaches this, and reaches it after
