@@ -263,12 +263,11 @@ impl Schema {
     /// What a container's length settles of the pair, where a sized value or a
     /// refinement of one is the subject: `Holds` for a refinement whose length
     /// is at most zero -- the empty container of its kind and nothing else --
-    /// below a supertype admitting that container, `Fails` for a record whose
-    /// required fields alone are a length the supertype refuses
-    /// ([`required_fields_refused`](Self::required_fields_refused)), a
-    /// subject holding a length the supertype's bounds leave out
+    /// below a supertype admitting that container, `Fails` for a subject
+    /// holding a length the supertype's bounds leave out
     /// ([`length_refused`](Self::length_refused)) -- a sequence or a set one
-    /// longer than the supertype's maximum among them -- or one holding the
+    /// longer than the supertype's maximum among them, or a record of its
+    /// required fields alone -- or one holding the
     /// empty container of its kind, which the supertype refuses
     /// ([`the_empty_refused`](Self::the_empty_refused)), `Unknown` otherwise.
     ///
@@ -286,8 +285,7 @@ impl Schema {
         {
             return Relation::Holds;
         }
-        if self.required_fields_refused(other, cx)
-            || self.length_refused(other, cx)
+        if self.length_refused(other, cx)
             || self.the_empty_refused(other)
             || self.a_refined_branch_refused(other, cx)
         {
@@ -338,28 +336,6 @@ impl Schema {
             self.holds_the_exact_empty(kind) == Some(true)
                 && other.holds_the_exact_empty(kind) == Some(false)
         })
-    }
-
-    /// Whether a record's value of its required fields alone has a length the
-    /// supertype's bounds refuse.
-    ///
-    /// A record's length is the count of its keys, and the value holding its
-    /// required fields and nothing else is one of its values wherever the
-    /// record holds any: its required fields then each hold a value, and no
-    /// key is left for a clause to cover. So a record requiring more fields
-    /// than the supertype's maximum length, or fewer than its minimum, holds a
-    /// value the bound refuses -- `{"a": int, "b": int}` below
-    /// `Annotated[dict[str, int], MaxLen(1)]`, or `{"a?": int}` below one with
-    /// `MinLen(1)`, whose value `{}` is shorter.
-    fn required_fields_refused(&self, other: &Schema, cx: &mut Cx<'_>) -> bool {
-        let (Schema::KeyedMap { fields, .. }, Schema::Refine { constraints, .. }) = (self, other)
-        else {
-            return false;
-        };
-        let required = fields.iter().filter(|field| field.required).count();
-        let refused = required < shortest(constraints.iter())
-            || longest(constraints.iter()).is_some_and(|most| required > most);
-        refused && self.verdict_rec(cx) == Verdict::Inhabited
     }
 
     /// Whether this sequence's repeated element holds no value, which leaves it the
@@ -798,18 +774,6 @@ impl Schema {
                 .enumerate()
                 .any(|(beside, theirs)| beside != at && held & theirs == 0)
         })
-    }
-
-    /// Whether every value this schema holds is of `kind`, or of a kind a value of
-    /// `kind` also has: the walk above reads no other. `int` spans `bool`, a boolean
-    /// being an integer.
-    pub(super) fn holds_no_kind_beyond(
-        &self,
-        kind: Kind,
-        oracle: &dyn LeafRelations,
-        defs: &[Schema],
-    ) -> bool {
-        self.kinds_possibly_held(oracle, defs) & !sharing(kind) == 0
     }
 
     /// Whether this schema is a table with no constant of some builtin kind `other`

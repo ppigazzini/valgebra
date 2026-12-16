@@ -2675,14 +2675,6 @@ comparison. `refinement_verdict` reads a union's refined branch the same
 way, with what narrows the union. Neither folds a term, and
 [the schema IR page](schema-ir.md) says why the constructor does not.
 
-**A meet of a kind with members of that kind is read as those members**
-(`the_rest_of_a_meet_within_a_kind`), after the refinements' reading in the same
-chain: `int` met with `Annotated[int, MultipleOf(0.5)]` holds `0` as the refinement
-does, where the meet declined. A member is of the kind where the kind walk reads no
-other kind in it, which spends no step, and `int` spans `bool`. The meet without the
-kind holds one member fewer, so a meet of kinds ends. It reads `int`, `float`, `str`
-and `bytes`: `bool` does not span `int`, whose values are no booleans.
-
 **A Boolean term of length bounds over one base is read as its lengths**
 (`decision/lengths.rs`). `MinLen` and `MaxLen` over a `str`, a `bytes`, or a
 list or a tuple of one element type with no prefix hold the values of the base
@@ -2757,7 +2749,7 @@ over sixteen thousand literals put a hundred million questions to the
 interpreter, and the words a pattern or a length leaves of the strings off their
 language, every number of them where it has no longest word and up to
 `WORDS_COUNTED` where it has, a list of them being what the count costs), and
-`required_fields_refused` the value of a record's required fields alone. A
+a dict of a record's required fields alone, counted as a mapping's is (`a_dict_of`). A
 value named by its length is given one at most `REACHED` (`ir.rs`), and so is
 an emptiness `refinement_verdict` reads inhabited: `LONGEST` is where no value
 is longer, but a container stops where the one allocation holding its items
