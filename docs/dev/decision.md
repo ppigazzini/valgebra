@@ -2634,9 +2634,20 @@ fuzzer's spelling, a refinement carrying no constraint, and
 mapping whole, and a reference in the way stopped them, so the rule asks them of the one
 name and the one key. It moved 0 answers over the drawn families, since none draws a record
 below a recursion over narrowed keys, which is what `properties` beside `patternProperties`
-translates to. A clause it reads makes a witness impossible, so the first unproved field ends
+translates to. A key no set reads makes a witness impossible, so the first unproved field ends
 the reading: asked of them all, a record of 1,024 optional fields below a recursion over 16
 languages declined in 95 ms against 3.9 ms, and stopped there it takes 7.6 ms.
+
+**The same reading says a clause leaves a name out, and both refute.** A clause whose words
+the name is not among reads no entry under it, so a field of the subject is refuted where one
+clause at most holds its name, as below a closed record or one `str` clause, and a field of the
+supertype the subject leaves to its clauses is held to the clauses whose key holds the name
+(`spelled_by`): `{P: t}` is below `{"a?": str, str: t}` for a recursion `t` exactly where `P` does
+not match `a`. The second asks for the name only where the values are not below alone, so a pair
+proved before spends nothing on it. Two clauses holding a name may cover it between them, and
+leave the field a proof or nothing. Over 6,000 drawn pairs of records and maps split by languages
+it moved 84 answers from undecided, 14 to subset and 70 to not_subset, and no other; a JSON Schema
+of `properties` beside `patternProperties` is told from its edit by it.
 
 **A key is read by its text where each of its atoms is** (`reads_a_word_by_its_text`), so
 the name's reading takes a meet and a complement of languages as it takes a pattern:

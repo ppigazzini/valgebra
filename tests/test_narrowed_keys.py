@@ -416,13 +416,82 @@ def _split_maps(draw: st.DrawFn) -> Validator[Any]:
 
 
 # THEORY: records-maps-and-structs, the-str-keys-split-by-languages
-@given(_split_records(), _split_maps())
+@given(_split_records(), _split_maps(), st.booleans())
 def test_a_record_is_proved_below_a_split_by_languages_only_where_the_walk_agrees(
-    a: Validator[Any], b: Validator[Any]
+    record: Validator[Any],
+    split: Validator[Any],
+    turned: bool,  # noqa: FBT001 -- drawn, not passed
 ) -> None:
+    a, b = (split, record) if turned else (record, split)
     held = [value for value in _SPLIT_DICTS if a.is_valid(value)]
     if a.relation_to(b) == "subset":
         assert all(b.is_valid(value) for value in held), (a, b)
+
+
+_BS = Annotated[str, Regex("b+")]
+_ZS = Annotated[str, Regex("z+")]
+
+
+@pytest.mark.parametrize(
+    ("narrow", "wide", "expected", "witness"),
+    [
+        # `properties` beside `patternProperties`, the pattern leaving the name out.
+        pytest.param(
+            {_BS: _JSON},
+            {"a?": str, str: _JSON},
+            "subset",
+            None,
+            id="a-pattern-without-it",
+        ),
+        pytest.param(
+            {_BS: _JSON},
+            {"b?": str, str: _JSON},
+            "not_subset",
+            {"b": 0},
+            id="a-pattern-with-it",
+        ),
+        # A field read by no clause, as a closed record reads one.
+        pytest.param(
+            {"a": _JSON},
+            {_BS: _JSON},
+            "not_subset",
+            {"a": 0},
+            id="a-name-no-clause-holds",
+        ),
+        pytest.param(
+            {"b": _JSON},
+            {_BS: _TREE},
+            "not_subset",
+            {"b": None},
+            id="one-clause-holds-it",
+        ),
+        pytest.param(
+            {"b": _JSON},
+            {_BS: _TREE, _ZS: _JSON},
+            "not_subset",
+            {"b": None},
+            id="one-clause-of-two-holds-it",
+        ),
+        pytest.param(
+            {"b": _JSON},
+            {_BS: _TREE, str: _JSON},
+            "subset",
+            None,
+            id="or-the-other-does",
+        ),
+    ],
+)
+def test_a_pattern_key_is_read_for_the_one_name_a_record_declares(
+    narrow: dict[object, object],
+    wide: dict[object, object],
+    expected: str,
+    witness: dict[str, object] | None,
+) -> None:
+    a, b = Validator(narrow), Validator(wide)
+    if witness is not None:
+        assert a.is_valid(witness)
+        assert not b.is_valid(witness)
+    assert a.relation_to(b) == expected
 
 
 @pytest.mark.parametrize(

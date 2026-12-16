@@ -55,6 +55,12 @@ All notable changes to valgebra are recorded here. The format follows
   against the same with `"properties": {"z": {"type": "string"}}`, where `anyOf` answered
   `"not_subset"`. Both do now. Two spellings of one symmetric difference, `(a ^ b) ^ c` and
   `a ^ (b ^ c)`, are proved equal more often too.
+- **A declared key is read against a pattern key over a recursive type.** With `J` a recursive
+  JSON value and `Dotted` for `Annotated[str, Regex("[.].*")]`, `{Dotted: J}` was `"undecided"`
+  against `{"a?": str, str: J}`, where it was decided for an `int` in place of `J`: the relation
+  did not ask whether the pattern matches the key. It answers `"subset"`, and `"not_subset"` for
+  `".a?"` in place of `"a?"`. `{"a": J}` against `{Dotted: J}` is `"not_subset"` too. A JSON Schema
+  of `properties` beside `patternProperties` is written this way.
 
 ### Fixed
 
@@ -88,6 +94,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: a pattern beside a length is read for a word between the two
 - feat: the last asking moves a meet's complements to the supertype
 - fix: the verdicts a question holds are its own -- internal
+- feat: a declared key is read against a pattern key over a recursion
 -->
 
 ## [0.0.40] - 2026-12-13

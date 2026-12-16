@@ -16894,17 +16894,13 @@ mod a_name_as_a_word {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Table, &[], &budget);
         cx.reads_leaves = true;
-        assert!(!holds_the_name_as_a_word(&Schema::Literal(WORD), "a", &cx));
-        assert!(!holds_the_name_as_a_word(
-            &meet(vec![Schema::Str, Schema::Literal(WORD)]),
-            "a",
-            &cx
-        ));
-        assert!(holds_the_name_as_a_word(
-            &meet(vec![Schema::Str, short()]),
-            "a",
-            &cx
-        ));
+        let read = |key: &Schema| holds_the_name_as_a_word(key, "a", &cx);
+        assert_eq!(read(&Schema::Literal(WORD)), Relation::Unknown);
+        assert_eq!(
+            read(&meet(vec![Schema::Str, Schema::Literal(WORD)])),
+            Relation::Unknown
+        );
+        assert_eq!(read(&meet(vec![Schema::Str, short()])), Relation::Holds);
     }
 
     /// A narrowed clause leaves the fields only proofs, so the first unproved settles
@@ -16930,6 +16926,145 @@ mod a_name_as_a_word {
             more - one < crate::decision::LEAF_READING,
             "{one} steps for one field, {more} for four"
         );
+    }
+
+    /// `{key: value, ..}` for each of `clauses`, beside `fields`.
+    fn map(fields: Vec<Field>, clauses: Vec<(Schema, Schema)>) -> Schema {
+        let clauses = clauses
+            .into_iter()
+            .map(|(key, value)| MapClause { key, value })
+            .collect();
+        Schema::keyed_map(fields, clauses)
+    }
+
+    /// The pair by the rules of the asking by leaves.
+    fn by_the_rules(subject: &Schema, other: &Schema) -> Relation {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&Pure, &[], &budget);
+        cx.reads_leaves = true;
+        subject.is_subtype_rec(other, &mut cx)
+    }
+
+    /// A clause known not to hold a name leaves its entry to the others, so one clause
+    /// holding it alone refutes the field, and none does as a closed record does. Two
+    /// may cover it between them, a key no set reads may hold it, and each leaves the
+    /// field a proof or nothing.
+    #[test]
+    fn a_field_is_refuted_by_the_one_clause_holding_its_name() {
+        let a = record(&["a"]);
+        let of = |clauses| by_the_rules(&a, &map(Vec::new(), clauses));
+        assert_eq!(of(vec![(pattern("b"), Schema::Int)]), Relation::Fails);
+        assert_eq!(of(vec![(short(), Schema::Str)]), Relation::Fails);
+        let (defs, at) = recursion_over(vec![short()]);
+        let over_a_recursion = |key: Schema, value: &Schema| {
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&super::a_plain_value::Table, &defs, &budget);
+            cx.reads_leaves = true;
+            let subject = map(vec![field("zz", at.clone(), true)], Vec::new());
+            subject.is_subtype_rec(&map(Vec::new(), vec![(key, value.clone())]), &mut cx)
+        };
+        for key in [
+            Schema::Int,
+            Schema::Literal(super::a_plain_value::WORD),
+            short(),
+        ] {
+            assert_eq!(
+                over_a_recursion(key.clone(), &at),
+                Relation::Fails,
+                "{key:?}"
+            );
+        }
+        // The complement of a table holds every name the table leaves out.
+        let past_a_table = Schema::Literal(super::a_plain_value::WORD).complement();
+        assert_eq!(over_a_recursion(past_a_table.clone(), &at), Relation::Holds);
+        assert_eq!(
+            over_a_recursion(past_a_table, &Schema::Str),
+            Relation::Fails
+        );
+        assert_eq!(
+            of(vec![
+                (pattern("b"), Schema::Int),
+                (Schema::Str, Schema::Str)
+            ]),
+            Relation::Fails
+        );
+        assert_eq!(
+            of(vec![(short(), Schema::Str), (pattern("a"), Schema::Int)]),
+            Relation::Holds
+        );
+        let either = map(
+            vec![field("a", Schema::union([Schema::Int, Schema::Str]), true)],
+            Vec::new(),
+        );
+        let between_them = vec![(short(), Schema::Str), (pattern("a"), Schema::Int)];
+        assert_ne!(
+            by_the_rules(&either, &map(Vec::new(), between_them)),
+            Relation::Fails
+        );
+        let unread = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+        assert_eq!(of(vec![(unread, Schema::Str)]), Relation::Unknown);
+        let no_value = map(vec![field("a", Schema::Nothing, false)], Vec::new());
+        assert_ne!(
+            by_the_rules(
+                &no_value,
+                &map(Vec::new(), vec![(pattern("b"), Schema::Int)])
+            ),
+            Relation::Fails
+        );
+    }
+
+    /// A field the subject leaves to its clauses is held to the ones whose key holds its
+    /// name: a clause of other words carries no such entry, and one holding the name
+    /// refutes on it. Over a recursion, which the sets do not read whole.
+    #[test]
+    fn a_clause_is_held_to_a_field_where_its_key_holds_the_name() {
+        use super::a_plain_value::{Table, WORD};
+        let below = |key: Schema, value: Schema| {
+            let (defs, at) = recursion_over(vec![short()]);
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&Table, &defs, &budget);
+            cx.reads_leaves = true;
+            let clauses = || vec![(key.clone(), at.clone())];
+            map(Vec::new(), clauses())
+                .is_subtype_rec(&map(vec![field("a", value, false)], clauses()), &mut cx)
+        };
+        let at = || Schema::Ref(DefIx::new(0));
+        assert_eq!(below(pattern("b"), Schema::Str), Relation::Holds);
+        assert_eq!(below(short(), Schema::Str), Relation::Fails);
+        assert_eq!(below(short(), at()), Relation::Holds);
+        assert_eq!(below(Schema::Literal(WORD), Schema::Str), Relation::Fails);
+        let named = |name: &str| {
+            let (defs, at) = recursion_over(vec![short()]);
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&Table, &defs, &budget);
+            cx.reads_leaves = true;
+            let clauses = || vec![(Schema::Literal(WORD), at.clone())];
+            map(Vec::new(), clauses()).is_subtype_rec(
+                &map(vec![field(name, Schema::Str, false)], clauses()),
+                &mut cx,
+            )
+        };
+        assert_eq!(named("zz"), Relation::Holds);
+        let unread = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+        assert_eq!(below(unread.clone(), Schema::Str), Relation::Unknown);
+        assert_eq!(below(unread, at()), Relation::Holds);
+    }
+
+    /// The name is read only where the values are not below alone, so a proof spends no
+    /// reading of the sets on it.
+    #[test]
+    fn a_name_is_read_where_the_values_do_not_settle_the_field() {
+        let spent = |value: Schema| {
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&Pure, &[], &budget);
+            cx.reads_leaves = true;
+            let clauses = || vec![(short(), Schema::Int)];
+            let subject = map(Vec::new(), clauses());
+            subject.is_subtype_rec(&map(vec![field("a", value, false)], clauses()), &mut cx);
+            DECISION_BUDGET - budget.left()
+        };
+        assert!(spent(Schema::Int) < crate::decision::LEAF_READING);
+        assert!(spent(Schema::Str) >= crate::decision::LEAF_READING);
     }
 
     /// Where a witness stands, one field's decline leaves the next to refute.
@@ -16961,21 +17096,39 @@ mod a_name_as_a_word {
     fn the_reading_is_the_asking_by_leaves_and_is_paid_for() {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        assert!(!holds_the_name_as_a_word(&short(), "a", &cx));
+        assert_eq!(
+            holds_the_name_as_a_word(&short(), "a", &cx),
+            Relation::Unknown
+        );
         cx.reads_leaves = true;
-        assert!(holds_the_name_as_a_word(&short(), "a", &cx));
-        assert!(!holds_the_name_as_a_word(&short(), "aa", &cx));
+        assert_eq!(
+            holds_the_name_as_a_word(&short(), "a", &cx),
+            Relation::Holds
+        );
+        assert_eq!(
+            holds_the_name_as_a_word(&short(), "aa", &cx),
+            Relation::Fails
+        );
         let unread = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
-        assert!(!holds_the_name_as_a_word(&unread, "a", &cx));
+        assert_eq!(
+            holds_the_name_as_a_word(&unread, "a", &cx),
+            Relation::Unknown
+        );
         let bytes = Schema::refine(Schema::Bytes, vec![Constraint::MaxLen(1)]);
         let left = budget.left();
-        assert!(!holds_the_name_as_a_word(&bytes, "a", &cx));
+        assert_eq!(
+            holds_the_name_as_a_word(&bytes, "a", &cx),
+            Relation::Unknown
+        );
         assert_eq!(budget.left(), left, "a key of no words pays for nothing");
         let spent = Budget::new(0);
         let mut poor = Cx::new(&Pure, &[], &spent);
         poor.reads_leaves = true;
         let met = bounds_met();
-        assert!(!holds_the_name_as_a_word(&short(), "a", &poor));
+        assert_eq!(
+            holds_the_name_as_a_word(&short(), "a", &poor),
+            Relation::Unknown
+        );
         assert_ne!(bounds_met(), met, "a reading refused meets a bound");
     }
 }
