@@ -16,6 +16,7 @@
 mod build;
 mod check;
 mod codes;
+mod difference;
 mod equality;
 mod errors;
 mod exception;
@@ -25,7 +26,6 @@ mod oracle;
 mod panics;
 mod render;
 mod validator;
-mod witness;
 pub mod workload;
 
 use pyo3::exceptions::{PyTypeError, PyValueError};

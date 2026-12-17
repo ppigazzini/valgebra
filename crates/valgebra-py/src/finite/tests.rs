@@ -239,7 +239,10 @@ fn a_supertype_with_code_of_its_own_is_not_walked() {
             py,
             "[1, __import__('decimal').Decimal(1), 0.5, True, type('Own', (), {'__ge__': lambda s, o: True})()]",
         );
-        let alike = |schema: &Schema, defs: &[Schema]| walked_alike(py, schema, &literals, defs);
+        let alike = |schema: &Schema, defs: &[Schema]| {
+            let oracle = PoolRelations::new(py, &literals, defs);
+            walked_alike(py, &oracle, schema, &literals, defs)
+        };
         let plain = Schema::Union(vec![Schema::Int, Schema::Str, literal(0)].into());
         assert!(alike(&plain, &[]));
         let predicate = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
@@ -341,7 +344,8 @@ fn a_subject_with_an_unbounded_part_is_not_enumerated() {
 fn a_class_inside_a_set_or_a_refinement_is_found() {
     Python::attach(|py| {
         let literals = pool(py, "[1]");
-        let alike = |schema: &Schema| walked_alike(py, schema, &literals, &[]);
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let alike = |schema: &Schema| walked_alike(py, &oracle, schema, &literals, &[]);
         let class = Schema::Instance(valgebra_core::ClassIx::new(0));
         assert!(alike(&Schema::set(Schema::Int)));
         assert!(
@@ -354,5 +358,20 @@ fn a_class_inside_a_set_or_a_refinement_is_found() {
             constraints: vec![Constraint::MinLen(1)].into(),
         };
         assert!(!alike(&refined), "under a refinement's base");
+    });
+    // A class whose instances are a set is read as the set it denotes, and one whose
+    // metaclass answers `isinstance` itself is not.
+    Python::attach(|py| {
+        let literals = pool(
+            py,
+            "[type('Plain', (), {}), type('Asks', (type,), {'__instancecheck__': lambda c, v: True})('Hooked', (), {})]",
+        );
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let alike = |at: usize| {
+            let class = Schema::Instance(valgebra_core::ClassIx::new(at));
+            walked_alike(py, &oracle, &Schema::set(class), &literals, &[])
+        };
+        assert!(alike(0), "a class that denotes a set");
+        assert!(!alike(1), "a class that answers for itself");
     });
 }

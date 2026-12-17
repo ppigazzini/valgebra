@@ -138,7 +138,7 @@ EXPECTED: tuple[Expected, ...] = (
         "ty",
         "docs/explanation/decidability.md",
         "invalid-type-form",
-        15,
+        17,
         "float and `Decimal` `Literal`s and validators inside `list[...]` and "
         "`dict[...]`, the two extensions of the spelling the page decides over, "
         "and a `Literal` of a computed tag, which a union of tagged records is "

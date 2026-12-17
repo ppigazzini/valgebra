@@ -1,0 +1,887 @@
+use std::ffi::CString;
+
+use pyo3::types::PyDict;
+use valgebra_core::DefIx;
+
+use super::*;
+use crate::build::Pool;
+
+/// Read `expressions` into schemas over one pool. Branches joined by ` or ` are a union,
+/// which two dict literals have no operator for.
+fn built(py: Python<'_>, expressions: &[&str]) -> (Vec<Schema>, Vec<Py<PyAny>>) {
+    let namespace = PyDict::new(py);
+    for module in ["typing", "types", "re", "decimal"] {
+        namespace
+            .set_item(module, py.import(module).unwrap())
+            .unwrap();
+    }
+    // A double for the constraint vocabulary, whose module is what a constraint is read
+    // off; the embedded interpreter may not have it. Two classes, one `type` made and one
+    // whose metaclass answers `isinstance` itself.
+    py.run(
+        c"class marker(types.SimpleNamespace): pass
+marker.__module__ = 'annotated_types'
+class Plain: pass
+class Asks(type):
+    def __instancecheck__(cls, value): return True
+class Hooked(metaclass=Asks): pass
+def of(base, **kept): return typing.Annotated[base, *(marker(**{k: v}) for k, v in kept.items())]
+Any = typing.Any
+Literal = typing.Literal
+",
+        Some(&namespace),
+        None,
+    )
+    .unwrap();
+    let mut pool = Pool::default();
+    let mut definitions = Vec::new();
+    let schemas = expressions
+        .iter()
+        .map(|expression| {
+            let branches: Vec<Schema> = expression
+                .split(" or ")
+                .map(|branch| {
+                    let annotation = py
+                        .eval(&CString::new(branch).unwrap(), Some(&namespace), None)
+                        .unwrap_or_else(|error| panic!("{branch} does not evaluate: {error}"));
+                    crate::build::build_schema(&annotation, &mut pool, &mut definitions)
+                        .unwrap_or_else(|error| panic!("{branch} does not build: {error}"))
+                })
+                .collect();
+            Schema::union(branches)
+        })
+        .collect();
+    (schemas, pool.into_items())
+}
+
+/// The value found of `subject` outside `supertype`, each walk agreeing, as it reads.
+fn read(
+    py: Python<'_>,
+    subject: &Schema,
+    supertype: &Schema,
+    literals: &[Py<PyAny>],
+    definitions: &[Schema],
+) -> Option<String> {
+    let oracle = PoolRelations::new(py, literals, definitions);
+    let value = a_value_outside(py, &oracle, subject, supertype, literals, definitions).unwrap()?;
+    let shown = value.repr().unwrap().to_string();
+    assert!(
+        oracle.finds_outside(subject, supertype, &value),
+        "{shown} is no value of the difference"
+    );
+    Some(shown)
+}
+
+/// [`read`] over two annotations.
+fn outside(py: Python<'_>, subject: &str, supertype: &str) -> Option<String> {
+    let (schemas, literals) = built(py, &[subject, supertype]);
+    read(py, &schemas[0], &schemas[1], &literals, &[])
+}
+
+/// Every row is a pair and the value found, which both walks put in the difference.
+fn holds(rows: &[(&str, &str, Option<&str>)]) {
+    Python::attach(|py| {
+        for (subject, supertype, value) in rows {
+            assert_eq!(
+                outside(py, subject, supertype).as_deref(),
+                *value,
+                "{subject} outside {supertype}"
+            );
+        }
+    });
+}
+
+// THEORY: semantic-subtyping
+/// A scalar is found of each kind the supertype lacks, and at or beside what the
+/// supertype's constants, bounds, steps, lengths and patterns name.
+#[test]
+fn a_scalar_is_found_beside_what_the_goals_name() {
+    holds(&[
+        ("int", "str", Some("0")),
+        ("int | None", "int", Some("None")),
+        ("int", "bool", Some("0")),
+        ("bool", "int", None),
+        ("bool", "Literal[False]", Some("True")),
+        ("bytes", "Literal[b'']", Some("b'a'")),
+        ("str", "Literal['', 'a', '0', '\\n', 'bb']", Some("'bba'")),
+        ("Literal[3, 'x']", "int", Some("'x'")),
+        ("Literal[3]", "int", None),
+        ("int", "Literal[0, 1, -1, 2]", Some("-2")),
+        ("int", "of(int, ge=0)", Some("-1")),
+        ("of(int, ge=7)", "of(int, gt=7)", Some("7")),
+        ("of(int, gt=7, lt=10)", "Literal[8]", Some("9")),
+        (
+            "of(int, ge=10**20)",
+            "of(int, ge=10**20 + 1)",
+            Some("100000000000000000000"),
+        ),
+        ("of(int, ge=0.5)", "of(int, ge=2)", Some("1")),
+        ("of(float, ge=1.0)", "of(float, gt=1.0)", Some("1.0")),
+        ("float", "of(float, le=float('inf'))", Some("nan")),
+        (
+            "of(float, gt=1.0)",
+            "of(float, ge=1.5)",
+            Some("1.0000000000000002"),
+        ),
+        (
+            "of(str, max_length=5)",
+            "of(str, max_length=4)",
+            Some("'aaaaa'"),
+        ),
+        (
+            "of(str, min_length=2)",
+            "of(str, min_length=3)",
+            Some("'aa'"),
+        ),
+        (
+            "typing.Annotated[str, re.compile('[b-d]+[0-9]')]",
+            "of(str, max_length=1)",
+            Some("'b0'"),
+        ),
+    ]);
+}
+
+/// A number held to several steps is a multiple of them all, and half a step stands
+/// outside a wider one.
+#[test]
+fn a_number_is_found_of_every_step_at_once() {
+    holds(&[
+        (
+            "of(of(int, multiple_of=64), multiple_of=81)",
+            "of(int, multiple_of=10368)",
+            Some("5184"),
+        ),
+        (
+            "of(int, multiple_of=6, ge=20)",
+            "of(int, multiple_of=4)",
+            Some("30"),
+        ),
+        (
+            "of(float, multiple_of=0.5)",
+            "of(float, multiple_of=1.0)",
+            Some("0.5"),
+        ),
+        ("of(int, multiple_of=4)", "of(int, multiple_of=2)", None),
+    ]);
+    assert_eq!(common_multiple(4, 6), Some(12));
+    assert_eq!(common_multiple(1, 9), Some(9));
+    assert_eq!(common_multiple(4, -6), Some(12));
+    assert_eq!(common_multiple(i128::MAX, 2), None);
+}
+
+/// A text is grown to a length at either end, so a pattern ending otherwise than it
+/// repeats is met, and none is written past the bound.
+#[test]
+fn a_text_is_grown_to_a_length_within_the_bound() {
+    holds(&[
+        (
+            "typing.Annotated[str, re.compile('a+0'), marker(min_length=4)]",
+            "Literal['b']",
+            Some("'aaa0'"),
+        ),
+        (
+            "typing.Annotated[str, re.compile('0a+'), marker(min_length=4)]",
+            "Literal['b']",
+            Some("'0aaa'"),
+        ),
+    ]);
+    Python::attach(|py| {
+        let past = |length: usize| {
+            let subject = format!("of(str, min_length={length})");
+            outside(py, &subject, "Literal['b']").map(|text| text.len() - 2)
+        };
+        assert_eq!(past(DIFFERENCE_TEXT), Some(DIFFERENCE_TEXT));
+        assert_eq!(past(DIFFERENCE_TEXT + 1), None);
+    });
+}
+
+// THEORY: semantic-subtyping
+/// A sequence or a set is found with one part outside, or of a size the supertype
+/// refuses, and one part may fall outside several sequences.
+#[test]
+fn a_collection_is_found_by_one_part_or_by_its_size() {
+    holds(&[
+        ("list[int]", "tuple[int, ...]", Some("[]")),
+        ("list[int | str]", "list[int]", Some("['']")),
+        ("list[int]", "list[int]", None),
+        ("tuple[int, str]", "tuple[int, int]", Some("(0, '')")),
+        ("tuple[int, str]", "tuple[str, str]", Some("(0, '')")),
+        ("tuple[int, str]", "tuple[int, str]", None),
+        ("tuple[int, ...]", "tuple[int]", Some("()")),
+        (
+            "of(tuple[int, ...], min_length=1)",
+            "tuple[int]",
+            Some("(0, 0)"),
+        ),
+        (
+            "of(list[int], max_length=3)",
+            "of(list[int], max_length=2)",
+            Some("[0, 0, 0]"),
+        ),
+        (
+            "of(list[int], min_length=1)",
+            "of(list[int], min_length=2)",
+            Some("[0]"),
+        ),
+        (
+            "of(list[int], min_length=2)",
+            "of(list[int], min_length=2, max_length=3)",
+            Some("[0, 0, 0, 0]"),
+        ),
+        (
+            "tuple[int, ...]",
+            "tuple[()] | tuple[int] | tuple[int, int, int] | tuple[int, int, int, int]",
+            Some("(0, 0)"),
+        ),
+        (
+            "list[int | str | None]",
+            "list[int] | list[str]",
+            Some("[None]"),
+        ),
+        ("list[int | str]", "list[int] | list[str]", Some("[0, '']")),
+        ("set[int | str]", "set[int]", Some("{''}")),
+        ("frozenset[int]", "set[int]", Some("frozenset()")),
+        ("of(set[int], min_length=1)", "set[str]", Some("{0}")),
+        ("of(set[int], min_length=2)", "set[str]", None),
+        (
+            "of(set[int | str], max_length=1)",
+            "set[int] | set[str]",
+            None,
+        ),
+        ("set[int]", "set[int]", None),
+    ]);
+}
+
+// THEORY: semantic-subtyping
+/// A dict is found by a key left out, an entry the record refuses, or its size; a key one
+/// record needs left out is not given back as an entry another refuses.
+#[test]
+fn a_dict_is_found_by_a_key_or_an_entry() {
+    holds(&[
+        ("dict[str, int]", "{'a': int, str: int}", Some("{}")),
+        (
+            "{'a': int, str: int}",
+            "{'a': str, str: int}",
+            Some("{'a': 0}"),
+        ),
+        (
+            "{'a': int, str: int}",
+            "{'a': int}",
+            Some("{'_0': 0, 'a': 0}"),
+        ),
+        (
+            "{'_0': int, str: int}",
+            "{'_0': int}",
+            Some("{'_1': 0, '_0': 0}"),
+        ),
+        (
+            "{'a': int, 'b?': str}",
+            "{'a': int}",
+            Some("{'b': '', 'a': 0}"),
+        ),
+        ("{'a': int}", "{'a': int, 'b?': str}", None),
+        ("dict[int, int]", "dict[str, int]", Some("{0: 0}")),
+        (
+            "dict[int | str, int]",
+            "{int: str, str: int}",
+            Some("{0: 0}"),
+        ),
+        (
+            "of(dict[str, int], min_length=2)",
+            "dict[str, str]",
+            Some("{'_0': 0, '_1': 0}"),
+        ),
+        (
+            "{'a?': int, 'b?': int}",
+            "{'a': int, 'b?': int} or {'a?': int, 'b': int}",
+            Some("{}"),
+        ),
+        (
+            "{'t': Literal['x', 'y'], 'v': int | str}",
+            "{'t': Literal['x'], 'v': int} or {'t': Literal['y'], 'v': str}",
+            Some("{'t': 'x', 'v': ''}"),
+        ),
+    ]);
+    // Python 3.11's `Annotated` reads its base's `__module__`, which a record literal
+    // does not carry, so a refined record is written from 3.12 on.
+    if Python::attach(|py| py.version_info() >= (3, 12)) {
+        holds(&[
+            (
+                "of({'a?': int, 'b?': int}, min_length=2)",
+                "dict[str, str]",
+                Some("{'a': 0, 'b': 0}"),
+            ),
+            ("of({'a': int}, min_length=2)", "dict[str, str]", None),
+            (
+                "of({'a': int, 'b': int}, max_length=1)",
+                "dict[str, str]",
+                None,
+            ),
+            (
+                "of({'a?': int, 'b?': int}, min_length=1)",
+                "{'a': int, 'b?': int} or {'a?': str, 'b?': int}",
+                None,
+            ),
+        ]);
+    }
+}
+
+// THEORY: semantic-subtyping
+/// A key is found that a clause of every map held takes and one clause of the record missed
+/// does not, under a value any of the clauses that take it allows; `1` and `1.0` are one
+/// key of a dict and two of a clause.
+#[test]
+fn a_key_is_found_where_the_clauses_part() {
+    holds(&[
+        ("{str: int}", "{Literal['b']: str, str: int}", None),
+        // Of the keys a clause takes: one no clause of the record missed takes, one that
+        // only the wider of two clauses takes, and one that only the last takes.
+        (
+            "{int | bytes | None: int}",
+            "{int: int, None: int}",
+            Some("{b'': 0}"),
+        ),
+        (
+            "{int | None: Any}",
+            "{int | None: int, None: Any}",
+            Some("{0: None}"),
+        ),
+        (
+            "{int | None | bytes: Any}",
+            "{int: Any, None: Any, bytes: int}",
+            Some("{b'': None}"),
+        ),
+        // Either of two clauses that take the key allows the value.
+        (
+            "{Literal[1.0]: int, Literal[1.0, 2.0]: Any}",
+            "{float: int}",
+            Some("{1.0: None}"),
+        ),
+        // `2` and `2.0` are found apart, and no dict holds both.
+        (
+            "{Literal[2]: int, Literal[2.0]: str}",
+            "{int | float: int}",
+            Some("{2.0: ''}"),
+        ),
+        (
+            "{Literal[2]: str, Literal[2.0]: int}",
+            "{int | float: int}",
+            Some("{2: ''}"),
+        ),
+        (
+            "{Literal[2]: int, Literal[2.0]: int}",
+            "{int: int} or {float: int}",
+            None,
+        ),
+        (
+            "{int: int, float: int}",
+            "{int: int} or {float: int}",
+            Some("{0: 0, 0.5: 0}"),
+        ),
+        (
+            "{int | str: int}",
+            "{int: int} or {str: int}",
+            Some("{0: 0, '_0': 0}"),
+        ),
+    ]);
+    Python::attach(|py| {
+        let (schemas, literals) = built(
+            py,
+            &[
+                "{Literal[1, 2]: int | str}",
+                "{Literal[2, 3]: int | str}",
+                "{Literal[2]: int}",
+            ],
+        );
+        let both = Schema::Intersection(schemas[..2].to_vec().into());
+        assert_eq!(
+            read(py, &both, &schemas[2], &literals, &[]).as_deref(),
+            Some("{2: ''}")
+        );
+        // The second clause of one map is read beside the one clause of another.
+        let (schemas, literals) = built(
+            py,
+            &[
+                "{Literal[1.0]: Any}",
+                "{Literal[1.0]: int, Literal[1.0, 2.0]: Any}",
+                "{Literal[1.0]: int}",
+            ],
+        );
+        let both = Schema::Intersection(schemas[..2].to_vec().into());
+        assert_eq!(
+            read(py, &both, &schemas[2], &literals, &[]).as_deref(),
+            Some("{1.0: None}")
+        );
+        // One key refused by two records falls outside both.
+        let (schemas, literals) = built(
+            py,
+            &["{'a': int | str | bytes}", "{'a': int}", "{'a': str}"],
+        );
+        let either = Schema::Union(schemas[1..].to_vec().into());
+        assert_eq!(
+            read(py, &schemas[0], &either, &literals, &[]).as_deref(),
+            Some("{'a': b''}")
+        );
+        // A dict no map is held of takes any key.
+        let others =
+            "None | int | float | str | bytes | list | tuple | set | frozenset or {str: int}";
+        let (schemas, literals) = built(py, &[others]);
+        assert_eq!(
+            read(py, &Schema::ANYTHING, &schemas[0], &literals, &[]).as_deref(),
+            Some("{'_0': None}")
+        );
+    });
+}
+
+/// No instance of a class is built, so a subject's other branch is taken; a class the
+/// supertype names refuses what is no instance of it, and one whose metaclass answers
+/// `isinstance` is read by that answer.
+#[test]
+fn a_class_is_never_built_and_is_read_by_its_own_answer() {
+    holds(&[
+        ("Plain", "int", None),
+        ("Plain | int", "Plain", Some("0")),
+        ("int", "Hooked", None),
+        ("list[int]", "Hooked", None),
+        ("list[int]", "Plain", Some("[]")),
+        (
+            "{'a?': Plain, 'b': int}",
+            "{'a?': Plain, 'b': str}",
+            Some("{'b': 0}"),
+        ),
+    ]);
+}
+
+fn tuple(items: Vec<Schema>) -> Schema {
+    Schema::Seq {
+        container: SeqKind::Tuple,
+        shape: SeqShape {
+            prefix: items.into(),
+            tail: None,
+        },
+    }
+}
+
+/// `inner` inside `levels` tuples of one item.
+fn nested(levels: usize, inner: Schema) -> Schema {
+    (0..levels).fold(inner, |inner, _| tuple(vec![inner]))
+}
+
+/// The steps spent on finding a value of `subject` outside `supertype`, one way or the other.
+fn steps(
+    py: Python<'_>,
+    subject: &Schema,
+    supertype: &Schema,
+    literals: &[Py<PyAny>],
+    definitions: &[Schema],
+) -> usize {
+    let oracle = PoolRelations::new(py, literals, definitions);
+    let search = Search::new(py, &oracle, literals, definitions, DIFFERENCE_STEPS);
+    let goals = vec![search.outside(supertype), search.inside(subject)];
+    search.met(goals, DIFFERENCE_DEPTH).unwrap();
+    DIFFERENCE_STEPS - search.left.get()
+}
+
+/// `None`, or a record holding a chain under `'next'`.
+fn chain() -> Schema {
+    let next = Field {
+        name: "next".into(),
+        schema: Schema::Ref(DefIx::new(0)),
+        required: true,
+    };
+    let link = Schema::record(vec![next], valgebra_core::Openness::Closed);
+    Schema::Union(vec![Schema::NoneType, link].into())
+}
+
+/// A definition is read through its body, as deep as the value asks: a chain's value is
+/// found outside a chain one link shorter, and the goals met again inside a value being
+/// built of them are not built of again.
+#[test]
+fn a_definition_is_read_as_deep_as_the_value_asks() {
+    Python::attach(|py| {
+        let definitions = [chain()];
+        let root = Schema::Ref(DefIx::new(0));
+        let linked = |inner: Schema| {
+            let next = Field {
+                name: "next".into(),
+                schema: inner,
+                required: true,
+            };
+            Schema::record(vec![next], valgebra_core::Openness::Closed)
+        };
+        let found =
+            |subject: &Schema, supertype: &Schema| read(py, subject, supertype, &[], &definitions);
+        assert_eq!(found(&root, &root), None);
+        let mut short = Schema::NoneType;
+        let mut value = "{'next': None}".to_owned();
+        for _ in 0..6 {
+            short = Schema::Union(vec![Schema::NoneType, linked(short)].into());
+            value = format!("{{'next': {value}}}");
+            assert_eq!(found(&root, &short).as_deref(), Some(&*value));
+        }
+    });
+}
+
+/// A set of goals that failed only because it met one still being built above it is asked
+/// again once that one is, and one that failed at a depth is asked again at a greater.
+#[test]
+fn a_failure_is_kept_only_for_what_it_was_asked_of() {
+    Python::attach(|py| {
+        let of = |name: &str, schema: Schema| {
+            let field = Field {
+                name: name.into(),
+                schema,
+                required: true,
+            };
+            Schema::record(vec![field], valgebra_core::Openness::Closed)
+        };
+        let named = |at: usize| Schema::Ref(DefIx::new(at));
+        // The first definition tries the second, which asks the third, which asks the first.
+        let definitions = [
+            Schema::Union(vec![of("second", named(1)), of("none", Schema::NoneType)].into()),
+            of("third", named(2)),
+            of("first", named(0)),
+        ];
+        let both = tuple(vec![named(0), tuple(vec![tuple(vec![named(1)])])]);
+        assert_eq!(
+            read(py, &both, &Schema::Int, &[], &definitions).as_deref(),
+            Some("({'none': None}, (({'third': {'first': {'none': None}}},),))")
+        );
+        let inner = nested(3, Schema::Int);
+        let either = Schema::Union(
+            vec![
+                nested(DIFFERENCE_DEPTH - 2, inner.clone()),
+                nested(1, inner),
+            ]
+            .into(),
+        );
+        assert_eq!(
+            read(py, &either, &Schema::Int, &[], &[]).as_deref(),
+            Some("((((0,),),),)")
+        );
+    });
+}
+
+/// The steps each search spends, none above the figure beside it: a goal read twice, a
+/// choice met already and a way no kind is left for cost no more than the look that finds
+/// them so.
+#[test]
+fn a_search_spends_no_more_than_its_choices_ask() {
+    let tagged = |names: &[&str]| {
+        let each = names.iter().map(|name| {
+            format!("{{'a': {{'x': int, 'y': int}}, 't': Literal['{name}'], str: Any}}")
+        });
+        each.collect::<Vec<_>>().join(" or ")
+    };
+    let rows = [
+        (tagged(&["p", "q", "r", "s"]), tagged(&["p", "q", "r"]), 53),
+        (
+            "int | str | None | bytes".into(),
+            "int | str | None".into(),
+            15,
+        ),
+        (
+            "of(int, ge=3) | list[int]".into(),
+            "of(int, ge=3) | list[str]".into(),
+            16,
+        ),
+        (
+            "of(list[int] | dict[str, int], min_length=2)".into(),
+            "list[int | str] | dict[str, str]".into(),
+            47,
+        ),
+    ];
+    Python::attach(|py| {
+        let mut figures = Vec::new();
+        for (subject, supertype, most) in &rows {
+            let (schemas, literals) = built(py, &[subject, supertype]);
+            let spent = steps(py, &schemas[0], &schemas[1], &literals, &[]);
+            figures.push((spent, *most));
+        }
+        let definitions = [chain()];
+        let longer = tuple(vec![Schema::Ref(DefIx::new(0)), Schema::Int]);
+        let shorter = tuple(vec![Schema::Ref(DefIx::new(0)), Schema::Str]);
+        figures.push((steps(py, &longer, &shorter, &[], &definitions), 26));
+        // A choice one of whose ways is met already, one whose other ways are of no kind
+        // left, and a goal met twice ask nothing more.
+        let list = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+        let either = Schema::Union(vec![list(Schema::Int), list(Schema::Str)].into());
+        let longer = |base: &Schema| Schema::refine(base.clone(), vec![Constraint::MinLen(1)]);
+        let met = |members: Vec<Schema>| Schema::Intersection(members.into());
+        let of_a_kind = |kind: Schema| {
+            Schema::Union(vec![longer(&Schema::Str), list(Schema::Int), kind].into())
+        };
+        for (subject, most) in [
+            (met(vec![list(Schema::Str), either.clone()]), 9),
+            (met(vec![Schema::Int, of_a_kind(Schema::Bool)]), 12),
+            (met(vec![longer(&either), either.clone()]), 19),
+        ] {
+            figures.push((steps(py, &subject, &Schema::NoneType, &[], &[]), most));
+        }
+        // Three maps of two clauses each share two keys' worth of clauses, not eight.
+        let of_two = "{int: Any, bytes: Any}";
+        for (maps, most) in [
+            (
+                [of_two, "{int: int, bytes: Any}", "{int: Any, bytes: int}"],
+                38,
+            ),
+            (
+                [
+                    of_two,
+                    "{int | None: Any, bytes: Any}",
+                    "{int: int, bytes | None: int}",
+                ],
+                126,
+            ),
+        ] {
+            let (schemas, literals) =
+                built(py, &[maps[0], maps[1], maps[2], "{int: int, bytes: int}"]);
+            let held = met(schemas[..3].to_vec());
+            figures.push((steps(py, &held, &schemas[3], &literals, &[]), most));
+        }
+        for (spent, most) in &figures {
+            assert!(spent <= most, "{figures:?}");
+        }
+    });
+}
+
+/// A value is built through [`DIFFERENCE_DEPTH`] containers and no more.
+#[test]
+fn a_value_nests_no_deeper_than_the_bound() {
+    Python::attach(|py| {
+        let found = |levels: usize| {
+            let (subject, supertype) = (nested(levels, Schema::Int), nested(levels, Schema::Str));
+            read(py, &subject, &supertype, &[], &[])
+        };
+        assert!(found(DIFFERENCE_DEPTH).is_some());
+        assert_eq!(found(DIFFERENCE_DEPTH + 1), None);
+    });
+}
+
+/// A search spends its steps and no more: a list longer than the steps left is not built,
+/// and one that fits is.
+#[test]
+fn a_search_ends_when_its_steps_are_spent() {
+    Python::attach(|py| {
+        let of_length = |length: usize| {
+            let subject = format!("of(list[int], min_length={length})");
+            outside(py, &subject, "list[str]").is_some()
+        };
+        assert!(of_length(DIFFERENCE_STEPS / 4));
+        assert!(!of_length(DIFFERENCE_STEPS));
+        let (schemas, literals) = built(py, &["{'a': int, 'b': int}", "{'a': int, 'b': str}"]);
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let asked = |steps: usize| {
+            let search = Search::new(py, &oracle, &literals, &[], steps);
+            let goals = vec![search.outside(&schemas[1]), search.inside(&schemas[0])];
+            let found = search.met(goals, DIFFERENCE_DEPTH).unwrap().is_some();
+            (found, search.left.get())
+        };
+        let (found, left) = asked(DIFFERENCE_STEPS);
+        let spent = DIFFERENCE_STEPS - left;
+        assert!(found && spent < 64, "{spent} steps for two fields");
+        assert!(asked(spent + 1).0);
+        assert_eq!(asked(spent), (false, 0), "the last step is not taken");
+        for steps in 0..spent / 2 {
+            assert_eq!(asked(steps), (false, 0), "{steps} steps");
+        }
+    });
+}
+
+/// Equal schemas are one goal however far apart they are written, so a part on both sides
+/// leaves no value at the step that meets it, whatever its size.
+#[test]
+fn a_part_on_both_sides_leaves_no_value_at_once() {
+    Python::attach(|py| {
+        let wide: Vec<String> = (0..200).map(|at| format!("'f{at}': int | str")).collect();
+        let record = format!("{{{}}}", wide.join(", "));
+        let (schemas, literals) = built(
+            py,
+            &[&format!("{record} or int"), &format!("{record} or None")],
+        );
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let search = Search::new(py, &oracle, &literals, &[], DIFFERENCE_STEPS);
+        let goals = vec![search.outside(&schemas[1]), search.inside(&schemas[0])];
+        let value = search.met(goals, DIFFERENCE_DEPTH).unwrap().unwrap();
+        assert_eq!(value.repr().unwrap().to_string(), "0");
+        assert!(DIFFERENCE_STEPS - search.left.get() < 32);
+    });
+}
+
+/// Whether a way of a turn fits the turns and ways taken before it.
+type Fits<'t> = &'t dyn Fn(&[(usize, usize)], usize, usize) -> bool;
+
+/// A turn's ways are tried in order and given back, and a turn with no way that fits is
+/// put first, so one that can never be taken is refused without every way of the turns
+/// before it.
+#[test]
+fn a_turn_that_cannot_be_taken_is_refused_first() {
+    Python::attach(|py| {
+        let mut tried = 0;
+        let mut turns = |turns: usize, ways: usize, fits: Fits<'_>| {
+            tried = 0;
+            let value = in_turn(
+                Vec::new(),
+                turns,
+                |draft: &Vec<(usize, usize)>, turn, way| {
+                    tried += 1;
+                    if way == ways {
+                        return Ok(Turn::Over);
+                    }
+                    if !fits(draft, turn, way) {
+                        return Ok(Turn::Failed);
+                    }
+                    let mut draft = draft.clone();
+                    draft.push((turn, way));
+                    Ok(Turn::Taken(draft))
+                },
+                |draft| Ok(Some(PyList::new(py, draft)?.into_any())),
+            );
+            (value.unwrap().map(|value| value.to_string()), tried)
+        };
+        let (value, _) = turns(2, 3, &|_, _, way| way == 2);
+        assert_eq!(value.as_deref(), Some("[(0, 2), (1, 2)]"));
+        assert_eq!(turns(1, 4, &|_, _, _| false), (None, 5));
+        // The last of eight turns has no way at all: four ways to the seventh power are
+        // not tried before it.
+        let (value, tried) = turns(8, 4, &|_, turn, _| turn != 7);
+        assert_eq!(value, None);
+        assert!(tried < 32, "{tried} ways tried");
+        // The last turn fits only beside the first on its last way.
+        let (value, _) = turns(3, 4, &|draft, turn, way| match turn {
+            2 => way == 1 && draft.iter().all(|(turn, way)| *turn != 0 || *way == 3),
+            0 => way == 3 || draft.iter().all(|(turn, _)| *turn != 2),
+            _ => true,
+        });
+        assert_eq!(value.as_deref(), Some("[(2, 1), (0, 3), (1, 0)]"));
+    });
+}
+
+/// A value outside a refinement is found at or beside what the refinement names, a
+/// bound, a step or a length, and a set is built of one part where it has to hold one
+/// and of none it cannot hash.
+#[test]
+fn a_value_is_found_beside_what_a_refinement_it_misses_names() {
+    let longest = format!("'{}'", "a".repeat(101));
+    holds(&[
+        ("int", "of(int, ge=-5, le=5)", Some("-6")),
+        (
+            "of(float, multiple_of=0.25)",
+            "of(float, ge=0)",
+            Some("-0.25"),
+        ),
+        (
+            "of(float, multiple_of=0.25)",
+            "of(float, lt=1.3)",
+            Some("1.5"),
+        ),
+        (
+            "of(str, min_length=1)",
+            "of(str, max_length=100)",
+            Some(&longest),
+        ),
+        ("of(set[int], min_length=1)", "None", Some("{0}")),
+        ("of(set[list[int]], min_length=1)", "None", None),
+    ]);
+}
+
+/// A complement is read as what it leaves out, in the kinds it leaves and in the
+/// value it has to miss.
+#[test]
+fn a_complement_is_read_as_the_set_it_leaves_out() {
+    Python::attach(|py| {
+        let (schemas, literals) = built(py, &["Literal['']", "int | None"]);
+        let not = |schema: &Schema| Schema::Complement(std::sync::Arc::new(schema.clone()));
+        let found =
+            |subject: &Schema, supertype: &Schema| read(py, subject, supertype, &literals, &[]);
+        assert_eq!(
+            found(&not(&schemas[0]), &schemas[1]).as_deref(),
+            Some("'a'")
+        );
+        assert_eq!(
+            found(&not(&Schema::Int), &Schema::NoneType).as_deref(),
+            Some("''")
+        );
+    });
+}
+
+/// The steps each search pays, exactly: a way taken pays for the goals and choices it
+/// holds, a text grown for its length, a breach of a record and a set's parts for
+/// themselves, and a reading meeting a class ends there.
+#[test]
+fn a_search_pays_a_step_for_each_part_it_reads() {
+    Python::attach(|py| {
+        let tagged = |names: &[&str]| {
+            let each = names.iter().map(|name| {
+                format!("{{'a': {{'x': int, 'y': int}}, 't': Literal['{name}'], str: Any}}")
+            });
+            each.collect::<Vec<_>>().join(" or ")
+        };
+        let rows = [
+            (
+                "of(str, min_length=1)".into(),
+                "of(str, max_length=100)".into(),
+                18,
+            ),
+            (
+                "of(str, max_length=10)".into(),
+                "of(str, min_length=5)".into(),
+                12,
+            ),
+            ("of(set[int], min_length=1)".into(), "None".into(), 7),
+            (
+                "int | str | None | bytes".into(),
+                "int | str | None".into(),
+                15,
+            ),
+            (tagged(&["p", "q"]), tagged(&["p"]), 25),
+        ];
+        let mut figures = Vec::new();
+        for (subject, supertype, spent) in &rows {
+            let (schemas, literals) = built(py, &[subject, supertype]);
+            let paid = steps(py, &schemas[0], &schemas[1], &literals, &[]);
+            figures.push((subject.clone(), paid, *spent));
+        }
+        let (schemas, literals) = built(py, &["Plain"]);
+        let list = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+        let either = Schema::Union(vec![list(Schema::Int), list(Schema::Str)].into());
+        let meet = Schema::Intersection(vec![schemas[0].clone(), either].into());
+        let paid = steps(py, &meet, &Schema::NoneType, &literals, &[]);
+        figures.push(("a class met with a union".into(), paid, 5));
+        // Two choices no kind settles, so a way of one is taken beside the other.
+        let (words, literals) = built(py, &["Literal['a']", "Literal['b']", "Literal['c']"]);
+        let either = |first: usize, second: usize| {
+            Schema::Union(vec![words[first].clone(), words[second].clone()].into())
+        };
+        let meet = Schema::Intersection(vec![either(0, 1), either(2, 0)].into());
+        let paid = steps(py, &meet, &Schema::NoneType, &literals, &[]);
+        figures.push(("two choices of constants".into(), paid, 22));
+        for (subject, paid, spent) in &figures {
+            assert_eq!(paid, spent, "{subject}: {figures:?}");
+        }
+    });
+}
+
+/// A dict held to a size is filled past its required keys by the optional ones, and an
+/// optional key no value is found for is left out rather than refusing the dict.
+#[test]
+fn an_optional_key_with_no_value_is_left_out() {
+    Python::attach(|py| {
+        let (schemas, literals) = built(py, &["Plain"]);
+        let field = |name: &str, schema: Schema, required| Field {
+            name: name.into(),
+            schema,
+            required,
+        };
+        let fields = vec![
+            field("a", Schema::Int, true),
+            field("b", schemas[0].clone(), false),
+        ];
+        let open = Schema::record(fields, valgebra_core::Openness::Open);
+        let longer = Schema::refine(open, vec![Constraint::MinLen(2)]);
+        assert_eq!(
+            read(py, &longer, &Schema::NoneType, &literals, &[]).as_deref(),
+            Some("{'a': 0, '_0': None}")
+        );
+    });
+}

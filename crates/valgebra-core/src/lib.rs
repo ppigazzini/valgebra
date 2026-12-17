@@ -54,6 +54,16 @@ pub use kind::Kind;
 pub use verdict::{Relation, Verdict};
 pub use violation::{SUMMARY_CHARS, Violation, quoted};
 
+/// A text to try against `pattern`, read off its spelling with no table built: each class at
+/// its first character and each repetition at its least.
+///
+/// A guess, which the caller puts to the walk: an assertion inside the pattern can refuse
+/// it. `None` where the pattern does not parse alone, or the text is too long to write.
+#[must_use]
+pub fn a_text_of(pattern: &str) -> Option<String> {
+    descr::regular::RegularSet::a_text_of(pattern)
+}
+
 /// Fresh tokens for the transient [`Schema::SelfRef`] marker, so no two
 /// `recursive` definitions ever resolve each other's self-references.
 ///

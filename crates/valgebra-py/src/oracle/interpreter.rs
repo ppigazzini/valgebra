@@ -191,7 +191,7 @@ fn a_float_and_a_decimal_bound_are_ordered_whatever_the_context() {
 
 // THEORY: semantic-subtyping
 /// A value refutes an inclusion only where the subject admits it and the
-/// supertype refuses it, each walk finishing: a guess outside the subject is no
+/// supertype refuses it, each walk finishing: one outside the subject is no
 /// value of the difference, and one a walk stopped on is no value outside.
 #[test]
 fn a_value_refutes_only_from_inside_the_subject() {
@@ -206,15 +206,11 @@ fn a_value_refutes_only_from_inside_the_subject() {
             let six = 6i64.into_pyobject(py).unwrap().into_any();
             // `0` is refused by both sides, so it refutes nothing; `6` is a
             // member refused by the bottom.
-            assert!(!oracle.finds_outside(
-                &from_five,
-                &Schema::Nothing,
-                std::slice::from_ref(&zero)
-            ));
-            assert!(oracle.finds_outside(&from_five, &Schema::Nothing, &[zero, six.clone()]));
+            assert!(!oracle.finds_outside(&from_five, &Schema::Nothing, &zero));
+            assert!(oracle.finds_outside(&from_five, &Schema::Nothing, &six));
             // A supertype admitting it is no refutation, and neither is one that
             // stops on it.
-            assert!(!oracle.finds_outside(&from_five, &Schema::Int, std::slice::from_ref(&six)));
+            assert!(!oracle.finds_outside(&from_five, &Schema::Int, &six));
             let stopping = Schema::Union(
                 vec![
                     Schema::Str,
@@ -224,7 +220,7 @@ fn a_value_refutes_only_from_inside_the_subject() {
             );
             let listed = PyList::new(py, [1i64]).unwrap().into_any();
             let any_list = Schema::list(valgebra_core::SeqShape::homogeneous(Schema::ANYTHING));
-            assert!(!oracle.finds_outside(&any_list, &stopping, &[listed]));
+            assert!(!oracle.finds_outside(&any_list, &stopping, &listed));
         });
     });
 }

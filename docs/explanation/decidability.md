@@ -66,56 +66,38 @@ answers `"undecided"`.
   value outside, `"subset"` where every value is inside, and `"undecided"` where
   the walk of a value stopped -- at the depth bound, say -- and none is outside,
   since a stop is no verdict ([soundness](soundness.md)). A schema holding a
-  predicate, a class or an attribute is not read this way, since its code may
-  answer two calls differently, and neither is a constant whose class `==`
-  widens past itself. It is the shape a translation from JSON Schema writes for
+  predicate, an attribute or a class whose metaclass answers `isinstance` is not
+  read this way, since its code may answer two calls differently, and neither is
+  a constant whose class `==` widens past itself. It is the shape a translation from JSON Schema writes for
   `const` and `enum`.
-- **A value guessed from the subject.** Where neither the rules nor the sets
-  decide a pair, the relation guesses a few small values from the subject's
-  spelling -- a value of each scalar kind it names, each of its constants, the
-  sequences, sets and dicts its items and fields guess, three containers deep,
-  a reference read through its definition, and one value of each kind for a
-  complement -- and walks each through both schemas. A value the subject admits
-  and the other schema refuses, both walks finishing without a stop, refutes the
-  pair: `"not_subset"`. The guesses prove nothing, so a pair none refutes stays
-  `"undecided"`, and a guess reads a refinement as its base, so a value inside a
-  bound is one it can miss. A schema holding what the subject of constants above
-  may not, or a bound or a step that is neither an exact `int`, `bool` or
-  `float` nor the standard library's `Fraction` or `Decimal`, is not read this
-  way: a class of the program's own compares by its code, which a second call
-  may answer anew.
+- **A value found outside the other schema.** Where neither the rules nor the sets
+  decide a pair, the relation searches for a value the subject admits and the other
+  schema refuses, reading the two spellings together: a part that stands alike in both
+  leaves none, so the search goes to the part where they differ. It builds a scalar at
+  or beside the constants, bounds, steps, lengths and patterns the schemas name, a
+  sequence or a set with one part outside or of a size the other refuses, and a dict
+  that leaves out a key the other requires or holds an entry it refuses, through
+  twenty-four containers, one inside another, and within a bound on its steps. The
+  value is walked through both schemas, and where the subject admits it and the other
+  refuses it, both walks finishing without a stop, the pair is `"not_subset"`. The
+  search proves nothing, so a pair it finds no value for stays `"undecided"`. No
+  instance of a class is built, so a value that has to hold one is not found. A schema
+  holding a predicate, an attribute or a class whose metaclass answers `isinstance`
+  is not read this way, nor one holding a constant, a bound or a step the subject of
+  constants above may not: a bound or a step is an exact `int`, `bool` or `float`, or
+  the standard library's `Fraction` or `Decimal`, since a class of the program's own
+  compares by its code, which a second call may answer anew.
 
     ```python
-    from typing import Annotated, Any
+    from typing import Annotated, Any, Literal
 
     from annotated_types import MaxLen
 
-    from valgebra import Validator, recursive
+    from valgebra import Validator, complement, recursive
 
     nested = recursive(lambda t: [t])
     short = Validator(Annotated[list[Any], MaxLen(1)])
-    assert short.relation_to(nested) == "not_subset"  # [None] is guessed
-    ```
-- **A value aimed outside the other schema.** Beside the subject's guesses,
-  the relation builds values aimed outside the other schema, its negation
-  pushed one constructor in as a witness generator for JSON Schema pushes it
-  through each operator: outside a list of `X`, a list holding one value
-  outside `X`; outside a sequence no item may follow, one item more; outside a
-  record, a dict lacking a required key, holding a
-  field outside its type, or holding a key the record closes out or a clause
-  holds under another value; outside a bound, a number beside it; outside a
-  constant, the integer or the string beside it; outside a complement, its
-  operand's members; and one value of each other kind. A complement in the
-  subject is guessed the same way, as what its operand misses. The subject's walk keeps the ones it admits, and one the
-  other schema refuses refutes the pair as a guess from the subject does, so a
-  pair decided this way is `"not_subset"` and nothing else. Here the key is
-  guessed outside `Literal["a"]` as `"aa"`, and `{"aa": 0}` is refused by the
-  `str` clause.
-
-    ```python
-    from typing import Literal
-
-    from valgebra import Validator, complement
+    assert short.relation_to(nested) == "not_subset"  # [None]
 
     keyed = Validator({complement(Literal["a"]): int})
     assert keyed.relation_to({str: str, complement(str): int}) == "not_subset"
@@ -1208,13 +1190,13 @@ the shape. What is left below is what the descriptor cannot hold.
   "x"}`. They prove a clause below the supertype where one of its clauses holds
   the key and the value, or where the clauses holding the value hold the key
   between them, so `dict` is below `{Literal["a"]: anything,
-  complement(Literal["a"]): anything}`. What comes back "not proven" is a
-  refutation whose supertype reads a key kind in part, or with two clauses at
-  once, where no guess holds the key that refutes it:
-  `{complement(Literal["a"]): int}` against `{Literal["b"]: str,
-  complement(Literal["b"]): int}`, which `{"b": 1}` refutes. A refutation a
-  guess does reach is decided, by the value aimed outside the other schema
-  that the decided list names.
+  complement(Literal["a"]): anything}`. A refutation past the rules is the
+  search's, which the decided list names: a key one clause takes and another does
+  not, as `{"b": 0}` for `{complement(Literal["a"]): int}` against
+  `{Literal["b"]: str, complement(Literal["b"]): int}`. What comes back "not
+  proven" is an inclusion whose supertype takes one key by two such clauses and
+  splits its values between them: every value of `{Literal["b"]: int | str}` is in
+  `{complement(Literal["a"]): int, str: str}`.
 
     The partition is the source's: it treats a record as a quasi-`K`-step
     function, where `K` is a *predefined finite partition* of the key domain
@@ -1229,8 +1211,7 @@ the shape. What is left below is what the descriptor cannot hold.
     step function. valgebra admits every other such key where the
     source has no part for it: the walk reads it exactly, and the comparison it
     needs is not built. That is a gap rather than a refusal, and what it costs
-    is the refutation a pair needs where a key kind is read in part -- which
-    comes back "not proven" though one dict settles it:
+    is the inclusion a pair needs where a key kind is read in part by two clauses:
 
     ```python
     from typing import Literal
@@ -1254,16 +1235,13 @@ the shape. What is left below is what the descriptor cannot hold.
     long_way = Validator({Literal["a"]: anything, not_a: anything})
     assert long_way.is_equivalent(dict)
 
-    # A refutation needs the part a key falls in: `{"b": 1}` is in one, not the
-    # other, and no guess holds the key "b".
+    # A refutation needs the part a key falls in, and the search finds it: `{"b": 0}`.
     part_of_str = Validator({not_a: int})
     not_b = complement(Validator(Literal["b"]))
-    by_b = Validator({Literal["b"]: str, not_b: int})
-    assert part_of_str.is_valid({"b": 1}) and not by_b.is_valid({"b": 1})
-    assert part_of_str.relation_to(by_b) == "undecided"
-    # Where a guess holds the key, the pair is refuted: `{"aa": 0}`.
-    by_kind = Validator({str: str, not_str: int})
-    assert part_of_str.relation_to(by_kind) == "not_subset"
+    assert part_of_str.relation_to({Literal["b"]: str, not_b: int}) == "not_subset"
+    # Two clauses take "b" and hold the two kinds between them, which no reading joins.
+    either = Validator({Literal["b"]: int | str})
+    assert either.relation_to({not_a: int, str: str}) == "undecided"
     ```
 
     This is the shape `open` writes on a **mapping**: freeing the key-types a
@@ -1277,12 +1255,10 @@ the shape. What is left below is what the descriptor cannot hold.
   its value, and it holds no float value: the typing spec admits none in a
   `Literal`. A map keyed by `Literal[1.0]` is left to the rules, which read a
   key by whole kinds: they refute where the literal holds none of a kind the
-  other map's key holds. A pair they do not decide is refuted where a value
-  guessed from the subject is the counterexample -- `{0.5: 0}` for
-  `dict[float, int]` -- and comes back "not proven" where none is, since a
-  guess reads a refinement as its base: `{0.5: 5}` refutes the bounded map
-  below, and the guess `{0.5: 0}` is no value of it. A key literal of any other
-  kind lands in its part.
+  other map's key holds. A pair they do not decide is refuted where the search
+  finds a value -- `{0.5: 0}` for `dict[float, int]` -- and comes back "not
+  proven" where it is an inclusion two clauses hold between them, as a key read
+  in part is above. A key literal of any other kind lands in its part.
 
     ```python
     from typing import Annotated, Literal
@@ -1295,18 +1271,19 @@ the shape. What is left below is what the descriptor cannot hold.
     assert Validator(dict[int, int]).relation_to(keyed_by_a_float) == "not_subset"
     assert Validator(dict[float, int]).relation_to(keyed_by_a_float) == "not_subset"
     bounded = Validator(dict[float, Annotated[int, Ge(5)]])
-    assert bounded.relation_to(keyed_by_a_float) == "undecided"
+    assert bounded.relation_to(keyed_by_a_float) == "not_subset"
+    either = Validator({Literal[2.0]: int | str})
+    assert either.relation_to({Literal[2.0]: str, float: int}) == "undecided"
     assert Validator(dict[Literal[1], int]).relation_to(dict[int, int]) == "subset"
     ```
 
-- **Recursion, past one unfolding.** A fixpoint as the **supertype** costs a
-  *refutation* rather than an inclusion, and that is the sharper half. `a ≤ b`
-  is `a ∧ ¬b = ∅`, so the supertype is where a schema stands under a
-  complement, and a reference there is lowered to the bottom. The difference
-  then contains the value that refutes the inclusion without being proved to
-  contain it. A value guessed from the subject refutes it where the guesses
-  reach, three containers deep; past them the answer is "not proven" where a
-  value says plainly that it is false:
+- **Recursion, past one unfolding.** A fixpoint as the **supertype** is where the
+  sets stop short. `a ≤ b` is `a ∧ ¬b = ∅`, so the supertype is where a schema
+  stands under a complement, and a reference there is lowered to the bottom. The
+  difference then contains the value that refutes an inclusion without being proved
+  to contain it, and the search for one finds it, through twenty-four containers.
+  What no reading gives is the inclusion that holds in a union of fixpoints and in
+  no branch of it: a chain is even or odd, and is neither by its definition:
 
     ```python
     from valgebra import Validator, complement, intersection, recursive, union
@@ -1315,11 +1292,14 @@ the shape. What is left below is what the descriptor cannot hold.
     off_chain = Validator({"next": intersection(dict, complement(chain))})
     assert not Validator(chain).is_valid({"next": {}})  # the walk is exact
     assert off_chain.is_valid({"next": {}})
-    assert off_chain.relation_to(chain) == "not_subset"  # {"next": {}} is guessed
+    assert off_chain.relation_to(chain) == "not_subset"  # {"next": {}}
     deeper = Validator({"next": {"next": {"next": {"next": off_chain}}}})
-    assert deeper.is_valid({"next": {"next": {"next": {"next": {"next": {}}}}}})
-    # and past the guesses' depth the relation declines rather than refuting
-    assert deeper.relation_to(chain) == "undecided"
+    assert deeper.relation_to(chain) == "not_subset"  # and five links down
+
+    even = recursive(lambda t: union(None, {"next": {"next": t}}))
+    odd = recursive(lambda t: union({"next": None}, {"next": {"next": t}}))
+    assert chain.relation_to(even) == "not_subset"  # {"next": None}
+    assert chain.relation_to(union(even, odd)) == "undecided"
     ```
 
     One unfolding does reach the kinds a fixpoint admits, and a subject that

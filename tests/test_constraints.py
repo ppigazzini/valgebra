@@ -141,36 +141,41 @@ def _fresh(build: Callable[[], object]) -> Validator:
 
 
 @pytest.mark.parametrize(
-    ("narrow", "wide", "witness"),
+    ("narrow", "wide", "witness", "relation"),
     [
         pytest.param(
             lambda: Annotated[int, at.MultipleOf(6.0)],
             lambda: Annotated[int, at.MultipleOf(3)],
             2**53 + 5,
+            "undecided",
             id="an-int-read-as-the-float-nearest-it",
         ),
         pytest.param(
             lambda: Annotated[int, at.MultipleOf(4)],
             lambda: Annotated[int, at.MultipleOf(0.5)],
             2**1030,
+            "undecided",
             id="an-int-no-float-holds",
         ),
         pytest.param(
             lambda: Annotated[float, at.MultipleOf(2**53 + 1)],
             lambda: Annotated[float, at.MultipleOf(3)],
             2.0**53,
+            "not_subset",
             id="a-step-read-as-the-float-nearest-it",
         ),
         pytest.param(
             lambda: Annotated[Decimal, at.MultipleOf(4)],
             lambda: Annotated[Decimal, at.MultipleOf(2)],
             Decimal("2E+28"),
+            "undecided",
             id="a-quotient-past-the-decimal-precision",
         ),
         pytest.param(
             lambda: Annotated[object, at.MultipleOf(4)],
             lambda: Annotated[object, at.MultipleOf(2)],
             Decimal("2E+28"),
+            "undecided",
             id="a-base-holding-any-number",
         ),
     ],
@@ -179,12 +184,17 @@ def test_a_step_dividing_another_is_not_read_across_kinds_of_number(
     narrow: Callable[[], object],
     wide: Callable[[], object],
     witness: object,
+    relation: str,
 ) -> None:
-    """Dividing is about the steps, and `%` reads each value in its own kind."""
+    """Dividing is about the steps, and `%` reads each value in its own kind.
+
+    Each pair has a witness, so none is proved; one is refuted where the search
+    writes a value as good as it.
+    """
     narrower, wider = _fresh(narrow), _fresh(wide)
     assert narrower.is_valid(witness)
     assert not wider.is_valid(witness)
-    assert narrower.relation_to(wider) == "undecided"
+    assert narrower.relation_to(wider) == relation
 
 
 @pytest.mark.parametrize(

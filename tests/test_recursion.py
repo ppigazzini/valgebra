@@ -522,17 +522,17 @@ def test_a_question_inside_a_builder_is_answered_where_it_holds_of_every_set(
 
 
 @given(a=_terms, b=_terms)
-def test_a_guess_refutes_only_where_a_value_says_so(
+def test_a_value_found_refutes_only_where_the_walks_say_so(
     a: tuple[Any, ...], b: tuple[Any, ...]
 ) -> None:
     """No inclusion that holds whatever the sets are is refuted.
 
-    A pair the deciders decline is refuted on a value guessed from the subject
-    that the subject admits and the other schema refuses; a guess outside the
-    subject is refused by the subject's own walk and decides nothing. A set is
+    A pair the deciders decline is refuted on a value the subject admits and the
+    other schema refuses, searched for in the two spellings; one wide of the
+    difference is refused by a walk and decides nothing. A set is
     below the union of its meets with another set and with that set's
     complement, and so is each of those meets: the decomposition the deciders
-    often leave undecided, which is where the guesses are asked. None is ever
+    often leave undecided, which is where a value is searched for. None is ever
     `not_subset`, whatever the terms around the finished sets, the recursive
     ones among them.
     """
@@ -554,13 +554,13 @@ def test_a_guess_refutes_only_where_a_value_says_so(
         )
 
 
-def test_a_pair_the_deciders_decline_is_refuted_on_a_guess() -> None:
-    """A value guessed from the subject is the counterexample neither decider finds.
+def test_a_pair_the_deciders_decline_is_refuted_on_a_value_found() -> None:
+    """A value of the subject outside the other side, which neither decider finds.
 
     `[[None, False]]` is a JSON value whose item is a list of two, and the
-    guesses build it; `(None, 1)` is in a fixpoint over a pair of its complement
-    and itself, and not in the pair's swap; `[None]` is a short list and no
-    list of lists; `{0.5: 0}` is a map keyed by a float and no map keyed by
+    search builds one like it; `(None, 1)` is in a fixpoint over a pair of its
+    complement and itself, and not in the pair's swap; `[None]` is a short list
+    and no list of lists; `{0.5: 0}` is a map keyed by a float and no map keyed by
     `Literal[1.0]`.
     """
     json = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
@@ -590,14 +590,13 @@ def test_a_pair_the_deciders_decline_is_refuted_on_a_guess() -> None:
     assert Validator(dict[float, int]).relation_to(keyed_by_a_float) == "not_subset"
 
 
-def test_a_pair_is_refuted_on_a_value_aimed_outside_the_supertype() -> None:
-    """A value built outside the supertype is the counterexample no guess finds.
+def test_a_json_value_is_found_outside_a_dependency() -> None:
+    """A value is built for what the supertype refuses, not for the subject alone.
 
     The supertype is JSON Schema's `dependencies` as a translation spells it:
     a dict holding `"bar"` holds an integer under `"bar"` and `"foo"` when it
-    holds them. Every guess the JSON fixpoint makes of itself meets it, and
-    neither decider refutes the pair. With the negation pushed one constructor
-    in, outside the dependency is a dict holding `"bar"` under a value that is
+    holds them. Nearly every JSON value meets it, and neither decider refutes the
+    pair. Outside the dependency is a dict holding `"bar"` under a value that is
     no integer, and `{"bar": None}` is such a dict and a JSON value.
     """
     integer = intersection(
@@ -626,6 +625,43 @@ def test_a_pair_is_refuted_on_a_value_aimed_outside_the_supertype() -> None:
     assert json_value.is_valid({"bar": None})
     assert not supertype.is_valid({"bar": None})
     assert json_value.relation_to(supertype) == "not_subset"
+
+
+@pytest.mark.parametrize("links", [1, 2, 5, 20])
+def test_a_value_is_found_as_deep_as_the_schemas_part(links: int) -> None:
+    """A chain of records is refuted at the link that breaks it, however far down.
+
+    The subject is records holding one another to a dict outside the chain, so
+    each value is a chain up to its last link and the two spellings differ there
+    alone.
+    """
+    chain = recursive(lambda t: union(None, {"next": t}))
+    subject = Validator({"next": intersection(dict, complement(chain))})
+    for _ in range(links):
+        subject = Validator({"next": subject})
+    assert subject.relation_to(chain) == "not_subset"
+
+
+def test_a_field_more_is_found_beside_a_complement() -> None:
+    """A field the supertype closes out is found where a record may not hold two others.
+
+    The record is JSON Schema's `not` over two `required` keys as a translation
+    spells it, and the two sides carry it alike. Only `"new"` tells them apart, so
+    a value holds it and at most one of the other two.
+    """
+
+    def exclusive(**more: object) -> Validator:
+        both = intersection(
+            {"site": json_value, str: json_value}, {"app": json_value, str: json_value}
+        )
+        fields = {"site?": json_value, "app?": json_value, **more}
+        return intersection(fields, complement(both))
+
+    narrow, wider = exclusive(), exclusive(**{"new?": str})
+    assert wider.is_valid({"new": ""})
+    assert not narrow.is_valid({"new": ""})
+    assert wider.relation_to(narrow) == "not_subset"
+    assert narrow.relation_to(wider) != "not_subset"
 
 
 # Leaves whose set is the one constant they name, so a relation of one to the

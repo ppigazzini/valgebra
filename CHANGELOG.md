@@ -18,6 +18,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: read a pattern beside a length at every length
 - fix: read a method as one predicate however often it is read
 - feat: read complements against each other where the rules decline
+- feat: search both spellings for a value that refutes an inclusion
 -->
 
 ### Added
@@ -40,6 +41,23 @@ answer of its own, or a repair to a change not yet released.
   a conditional, `complement(union(intersection(R, J), intersection(complement(R), Plain)))`,
   against the conditional of the complements, likewise. Each is `"subset"` of the other,
   `is_equivalent` answers `True`, and `is_empty` reads their difference empty.
+
+- **A refutation is found where two schemas differ in one place.** Where neither the rules nor the
+  sets decide a pair, `relation_to` searches for a value the first schema admits and the second
+  refuses, reading the two spellings together, where it tried up to 64 values guessed from each
+  alone and nested three deep. A part the two share leaves no such value, so the search goes to the
+  part where they differ. With `J` the JSON values and `both` the dicts holding `"site"` and
+  `"app"`, `intersection({"site?": J, "app?": J, "new?": str}, complement(both))` was `"undecided"`
+  against the same without `"new?"`, and a chain of records broken three links down against the
+  chain: each is `"not_subset"`. Over 1,442 JSON Schemas from real use, read through
+  `valgebra-jsonschema`, each edited up to five ways and asked in both directions, 6 of 6,312
+  relations stay `"undecided"` in place of 23, in the same time.
+- **A key that only some clauses of a map take is found.** `{complement(Literal["a"]): int}` is
+  `"not_subset"` of `{Literal["b"]: str, complement(Literal["b"]): int}`, on `{"b": 0}`, and
+  `dict[float, Annotated[int, Ge(5)]]` of `dict[Literal[1.0], int]`, where each was `"undecided"`.
+- **A class in a pair no longer keeps a value from being searched for**, where its metaclass leaves
+  `isinstance` alone, as nearly every class's does. No instance is built: the value leaves out an
+  optional field that asks for one, and a required one leaves the pair to the deciders.
 
 ### Fixed
 

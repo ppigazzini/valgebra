@@ -181,17 +181,9 @@ ROWS: dict[str, Row] = {
         list[list[int]],
         "not_subset",
     ),
-    "A value guessed from the subject.": Decides(
-        # `[None]` is a guess at the short list, and no list of lists.
-        Annotated[list[Any], at.MaxLen(1)],
-        recursive(lambda t: [t]),
-        "not_subset",
-    ),
-    "A value aimed outside the other schema.": Decides(
-        # The subject's key is guessed outside `Literal["a"]`, and the first
-        # value there is the string beside it: `{"aa": 0}`, which the `str`
-        # clause refuses. Read as one value of each kind, the key would be `None`,
-        # which the other clause admits under an `int`.
+    "A value found outside the other schema.": Decides(
+        # `{"_0": 0}`: the subject takes every key but "a", and the `str` clause
+        # refuses an integer.
         {complement(Literal["a"]): int},
         {str: str, complement(str): int},
         "not_subset",
@@ -349,33 +341,31 @@ ROWS: dict[str, Row] = {
     ),
     # -- sound but conservative ----------------------------------------------
     "A clause keyed by part of a kind.": Declines(
-        Validator({complement(Literal["a"]): int}),
-        {Literal["b"]: str, complement(Literal["b"]): int},
+        # Two clauses take the key "b" and hold its two kinds of value between them.
+        Validator({Literal["b"]: int | str}),
+        {complement(Literal["a"]): int, str: str},
         "a part of the key partition for a key-type holding part of a kind",
         # The entry's own contrast: a complement of a whole kind is the other
         # parts, and the same two clauses over `str` decide.
         beside=(dict, {str: anything, complement(str): anything}, "subset"),
     ),
     "A clause keyed by a float literal.": Declines(
-        # `{0.5: 5}` refutes it, and the guess at the bounded value is `0`.
-        dict[float, Annotated[int, at.Ge(5)]],
-        dict[Literal[1.0], int],  # ty: ignore[invalid-type-form]
+        # Two clauses take the key `2.0`, as two take "b" above.
+        dict[Literal[2.0], int | str],  # ty: ignore[invalid-type-form]
+        {Literal[2.0]: str, float: int},  # ty: ignore[invalid-type-form]
         "a label of the key partition for a float value",
         # The entry's own contrast: a literal key of another kind lands in its
         # part, and the relation is decided.
         beside=(dict[Literal[1], int], dict[int, int], "subset"),
     ),
     "Recursion, past one unfolding.": Declines(
-        # Its refutation lies past the depth a guess is built to.
-        {
-            "next": {
-                "next": {
-                    "next": {"next": {"next": intersection(dict, complement(_CHAIN))}}
-                }
-            }
-        },
+        # A chain is of an even length or an odd one, and of neither by its body.
         _CHAIN,
-        "an unfolding of the supertype past one level before the reference is cut",
+        union(
+            recursive(lambda t: union(None, {"next": {"next": t}})),
+            recursive(lambda t: union({"next": None}, {"next": {"next": t}})),
+        ),
+        "a hypothesis that a branch of the supertype holds each value, not all",
         # What one unfolding does reach: the kinds a fixpoint admits. A value of
         # another kind shares nothing with it, so it is below its complement.
         beside=(bytes, complement(_CHAIN), "subset"),

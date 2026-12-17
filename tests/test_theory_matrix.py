@@ -311,8 +311,8 @@ ROWS: list[tuple[str, Any, Any, str, list[Any]]] = [
     # A bound is held at up to 1024 bits and Python's integers are unbounded, so a
     # bound past that is held as the widest set the carrier spells: the direction
     # the widening proves comes back `subset`, and the one a value refutes
-    # declines rather than reporting a value the procedure never found, unless a
-    # value the subject's spelling guesses is that value.
+    # declines rather than reporting a value the procedure never found, unless the
+    # search writes that value.
     (
         "a bound past the carrier proves in the direction the widening gives",
         Annotated[int, at.Ge(2**1025 + 1)],
@@ -341,8 +341,8 @@ ROWS: list[tuple[str, Any, Any, str, list[Any]]] = [
         "not_subset",
         [0, 2**1025 - 1, 2**1025],
     ),
-    # The kind is refuted on `0`, a value its spelling guesses; a subject past
-    # the carrier's end holds no value a guess builds, and declines below it.
+    # The kind is refuted on `0`; a subject past the carrier's end holds only
+    # integers the search does not write, and declines below it.
     (
         "and a subject past the carrier's end declines below it",
         Annotated[int, at.Ge(2**1025 - 5)],
@@ -376,12 +376,12 @@ ROWS: list[tuple[str, Any, Any, str, list[Any]]] = [
         [0, 2500, 5000, 7500, 10000],
     ),
     (
-        "while a meet of two steps past the period wants a value and declines",
+        "while a meet of two steps past the period is refuted by their least multiple",
         intersection(
             Annotated[int, at.MultipleOf(64)], Annotated[int, at.MultipleOf(81)]
         ),
         Annotated[int, at.MultipleOf(10368)],
-        "undecided",
+        "not_subset",
         [0, 64, 81, 5184, 10368],
     ),
     # -- the open world, inside a container ----------------------------------
@@ -526,7 +526,7 @@ def test_every_edge_of_the_integer_carrier_has_a_row() -> None:
         "a modulus the period holds is decided",
         "and one above it is decided by the steps themselves",
         "and one above it is refuted by the subject's own multiple",
-        "while a meet of two steps past the period wants a value and declines",
+        "while a meet of two steps past the period is refuted by their least multiple",
     }
     missing = sorted(edges - set(IDS))
     assert not missing, f"the carrier's edges have no row: {missing}"

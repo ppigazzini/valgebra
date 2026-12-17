@@ -137,7 +137,7 @@ flowchart TD
     rules -->|"decided"| answer["subset or not_subset"]
     rules -->|"declined"| sets["the set representation:<br/>each kind's part of both sides,<br/>read as a set"]
     sets -->|"decided"| answer
-    sets -->|"declined"| past["the readings past both:<br/>the pair respelled or split,<br/>a finite subject's values walked,<br/>values guessed and walked"]
+    sets -->|"declined"| past["the readings past both:<br/>the pair respelled or split,<br/>a finite subject's values walked,<br/>a value outside searched for"]
     past -->|"decided"| answer
     past -->|"declined"| undecided["undecided"]
 ```
@@ -146,8 +146,9 @@ The structural rules relate the two schemas by their shapes, and read a recursiv
 the pairs already met on the way. Where they decline, the set representation reads each kind's
 part of both sides as a set, under bounds on what it builds. Where both decline, the pair is
 asked again respelled, split on a set the other side negates, or, for a subject of finitely
-many constants or values guessed from its spelling, walked value by value: a guessed value the
-subject admits and the other refuses refutes the pair, and no guess ever proves it.
+many constants, walked value by value. Last, a value of the first schema outside the second is
+searched for in both spellings at once: one the walks agree on refutes the pair, and a search
+that finds none proves nothing.
 
 | `relation_to` answers | meaning |
 |---|---|

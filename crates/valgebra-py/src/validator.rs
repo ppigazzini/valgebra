@@ -1252,17 +1252,16 @@ mod tests;
 /// The inclusion of `subject` in `supertype` over the pool and the definitions
 /// the oracle reads, in three answers: the deciders', and where both decline, the
 /// membership of each value of a subject of finitely many
-/// ([`finite`](crate::finite)), and failing that, a value guessed from the
-/// subject's spelling or aimed outside the supertype's that the subject admits
-/// and the supertype refuses ([`witness`](crate::witness)), which refutes and
-/// proves nothing.
+/// ([`finite`](crate::finite)), and failing that, a value the subject admits and
+/// the supertype refuses, searched for in the two spellings
+/// ([`difference`](crate::difference)), which refutes and proves nothing.
 ///
 /// The value readings ask the walks, which run in Python and spend no decision
 /// step, so the finite one is asked only of a subject of at most
 /// [`FINITE_VALUES`](crate::finite::FINITE_VALUES) constants each its whole
-/// set, the guessing one of at most
-/// [`WITNESS_VALUES`](crate::witness::WITNESS_VALUES) guesses, and both only
-/// where every walk they ask reads every atom as the relation would.
+/// set, the search spends at most
+/// [`DIFFERENCE_STEPS`](crate::difference::DIFFERENCE_STEPS) steps, and both run
+/// only where every walk they ask reads every atom as the relation would.
 /// Each value is asked in three answers, as a literal's membership is: a walk
 /// that stopped on one -- past the depth bound, say -- has not put it outside
 /// the supertype, and read as a refusal it would refute an inclusion that
@@ -1278,7 +1277,7 @@ fn relation_between(
     let relation = subject.subtype_relation_under(supertype, oracle, definitions);
     oracle.answer(())?;
     if relation != Relation::Unknown
-        || !crate::finite::walked_alike(py, supertype, literals, definitions)
+        || !crate::finite::walked_alike(py, oracle, supertype, literals, definitions)
     {
         return Ok(relation);
     }
@@ -1291,15 +1290,15 @@ fn relation_between(
             None => Relation::Unknown,
         });
     }
-    // A subject of more values than the finite reading builds is guessed at
-    // instead, from its own spelling and from the supertype's negation: a value
-    // it admits and the supertype refuses refutes the pair, and a pair no guess
-    // refutes stays undecided.
-    if !crate::finite::walked_alike(py, subject, literals, definitions) {
+    // Past that, a value is searched for in both spellings at once: one the subject admits
+    // and the supertype refuses refutes the pair, and where none is found it stays
+    // undecided.
+    if !crate::finite::walked_alike(py, oracle, subject, literals, definitions) {
         return Ok(relation);
     }
-    let guesses = crate::witness::guesses_against(py, subject, supertype, literals, definitions)?;
-    let found = oracle.finds_outside(subject, supertype, &guesses);
+    let value =
+        crate::difference::a_value_outside(py, oracle, subject, supertype, literals, definitions)?;
+    let found = value.is_some_and(|value| oracle.finds_outside(subject, supertype, &value));
     oracle.answer(())?;
     Ok(if found { Relation::Fails } else { relation })
 }

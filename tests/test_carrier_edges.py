@@ -230,8 +230,8 @@ def test_a_bound_past_the_carrier_is_proved_by_the_order() -> None:
         == "subset"
     )
     # And the refutation is what declines, in either direction it is asked,
-    # where no value the subject's spelling guesses is one of it: `0` refutes
-    # `Ge(0)` below the wide bound, and no guess is a member past the carrier.
+    # where the value that gives it is an integer the search does not write: `0`
+    # refutes `Ge(0)` below the wide bound, and every value past the carrier is one.
     assert Validator(Annotated[int, at.Ge(0)]).relation_to(wide) == "not_subset"
     assert (
         Validator(Annotated[int, at.Ge(2**1025 - 5)]).relation_to(wide) == "undecided"
@@ -267,10 +267,11 @@ def test_a_step_past_the_period_bound_declines() -> None:
     A **refutation** needs a value, and where the subject is narrowed by its
     step alone the steps name one too: `2500` is a multiple of 2,500 and of no
     5,000, so the larger pair is refuted at any size, as `MultipleOf(2)` is
-    below `MultipleOf(4)`. What the period bounds is a refutation the subject's
-    other constraints take part in, since the value has to satisfy them as well
-    and naming it takes the residues: a *meet* of two steps is the period they
-    share, which is where the bound bites first.
+    below `MultipleOf(4)`. Where the subject's other constraints take part, the
+    value has to satisfy them as well: the period bounds the residues that name
+    it, and past it the search builds the least number every step divides. What
+    stays undecided is the inclusion of a *meet* of two steps in the period they
+    share.
     """
     assert (
         Validator(Annotated[int, at.MultipleOf(5000)]).relation_to(
@@ -290,15 +291,15 @@ def test_a_step_past_the_period_bound_declines() -> None:
         )
         == "not_subset"
     )
-    # Two steps whose least common multiple is past the bound meet undecided
-    # rather than being rounded to a period that is not theirs, in both
-    # directions: 5,184 is the meet's least member, so the meet is below
-    # `MultipleOf(5184)` and outside `MultipleOf(10368)`, and neither is named.
+    # Two steps whose least common multiple is past the bound are not rounded to
+    # a period that is not theirs: 5,184 is the meet's least member, so the meet
+    # is below `MultipleOf(5184)`, which no residue proves, and outside
+    # `MultipleOf(10368)`, which 5,184 refutes once the search builds it.
     meet = intersection(
         Annotated[int, at.MultipleOf(64)], Annotated[int, at.MultipleOf(81)]
     )
     assert meet.relation_to(Annotated[int, at.MultipleOf(5184)]) == "undecided"
-    assert meet.relation_to(Annotated[int, at.MultipleOf(10368)]) == "undecided"
+    assert meet.relation_to(Annotated[int, at.MultipleOf(10368)]) == "not_subset"
     # And a step inside the bound is decided, in the direction that holds.
     assert (
         Validator(Annotated[int, at.MultipleOf(4)]).relation_to(

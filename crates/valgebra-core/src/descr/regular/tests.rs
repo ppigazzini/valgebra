@@ -1766,3 +1766,12 @@ fn a_word_lies_between_bounds_as_wide_as_the_table() {
         Verdict::Unknown
     );
 }
+
+/// The crate's guess at a text of a pattern is the regular set's: a class at
+/// its first character and each repetition at its least.
+#[test]
+fn the_crates_guess_at_a_text_is_the_regular_sets() {
+    assert_eq!(crate::a_text_of(r"(?:\w{3,4})+").as_deref(), Some("000"));
+    assert_eq!(crate::a_text_of("(a)(?:b)?c*").as_deref(), Some("a"));
+    assert_eq!(crate::a_text_of("(unclosed"), None);
+}

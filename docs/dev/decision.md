@@ -784,64 +784,71 @@ subject of at most `FINITE_VALUES` values of at most `FINITE_PARTS` items or
 fields, built from constants each the whole set its literal denotes, is
 related by walking the supertype on each. The walk reads the
 supertype as a proof would only where no atom of it runs code a second call
-may answer differently, so a predicate, a class or an attribute anywhere in it,
-or a constant `==` widens, leaves the pair to the deciders. The relation of such
+may answer differently, so a predicate, an attribute, a class whose metaclass
+answers `isinstance`, or a constant `==` widens, anywhere in it, leaves the pair
+to the deciders. The relation of such
 a subject is then the walk's: the two are one procedure there, not two held to
 each other. Each value is asked in three answers, as a literal's membership is
 (`PoolRelations::admits_every`): a refusal of one refutes, and a walk that
 stopped on one -- past the depth bound -- decides nothing, so a stop read as a
 refusal would refute an inclusion that holds.
 
-**Past that, a value guessed from the subject refutes** (`crates/valgebra-py/src/witness.rs`):
-a subject of more values than the finite reading builds is guessed at, and
-`t ⊆ s` fails on one value of `t` outside `s` [FCB08, §4.1]. The guesses come
-from the subject's spelling -- a value of each scalar kind, each constant, the
-sequences, sets and dicts its items and fields guess through `WITNESS_DEPTH`
-containers, a reference read through its definition at no cost to that depth
-since a contractive definition names itself only from inside a container, and a
-value of each kind for the top -- at most `WITNESS_FANOUT` a node. Beside them
-come values aimed outside the supertype, its negation pushed one constructor in
-as not-rewriting pushes it [ABC+22, §5.2] (`misses`): outside a sequence, a set
-or a record a container of its kind with one part outside its schema, a
-sequence closed after its positions one item too long, a record lacking a
-required key or holding a key it closes out; outside a refinement a
-number beside each order bound and its base's own guesses; outside a constant
-the value beside it; outside a scalar the other kinds; and outside a
-complement, its operand's members, the negation's negation. A complement is
-guessed the same way, as what its operand misses. The two sides take turns, at most
-`WITNESS_VALUES` a relation. Each is walked through both sides in three
-answers (`PoolRelations::finds_outside`): one the subject admits and the
-supertype refuses refutes, and a stop on either side decides nothing. A guess is
-not a claim, since the subject's own walk keeps only its members, so the builder
-guesses loosely, and a refinement is guessed as its base. It proves nothing: a
-pair no guess refutes stays undecided. Both sides must walk alike, as the
-finite reading's supertype must, and that guard reads a bound or a step as
-alike only where its operand is an exact `int`, `bool` or `float`, or the
-standard library's `Fraction` or `Decimal`: a class of the program's own
-compares by its code, which a second call may answer anew. A float meets a
-`Decimal` bound as the `Decimal` it equals (`Decimal.from_float`, exact), in the
-walk and in the oracle's ordering and reading of bounds alike, so a
-`FloatOperation` trap in the thread's context, which makes the comparison of a
-float with a `Decimal` raise, moves no answer
+**Past that, a value outside the supertype is searched for**
+(`crates/valgebra-py/src/difference.rs`): `t ⊆ s` fails on one value of `t`
+outside `s` [FCB08, §4.1], so one refutes whatever the deciders can read. The
+search keeps a set of **goals**, each a schema and the side of it a value has to
+be on, and starts from `t` inside and `s` outside. A complement turns a goal over;
+a meet inside and a union outside are goals held together; a union inside and a
+meet outside are a choice, as not-rewriting pushes a negation through each
+operator [ABC+22, §5.2]. Equal schemas are one goal wherever they are written, so
+a part inside and outside at once leaves no value at the step that meets it, and
+the search is led to the part where the two spellings differ. What is left is a
+set of goals over one kind, and a value is built of it:
+
+- a scalar from what the goals name: the constants, the numbers at and beside
+  each bound that are multiples of every step, a text written for each pattern and
+  grown to each length;
+- a sequence or a set whose parts meet the goals of every container held, one of
+  them outside for each container missed, or of a size it refuses;
+- a dict that, for each record missed, leaves out a key the record requires or
+  holds an entry it refuses, under a name either writes or a key a clause takes.
+
+A set of goals is searched once and its value kept, and one met again inside a
+value being built of it has none to give, since the value it would hold is itself
+one. The steps are bounded (`DIFFERENCE_STEPS`), each a goal read, a way of a
+choice weighed or a part built, and each is paid before it is taken, a set's
+parts as a sequence's, so a search out of steps builds nothing more
+(`a_search_pays_a_step_for_each_part_it_reads`). So are the containers one inside
+another (`DIFFERENCE_DEPTH`). The choices and the parts are walked on a list, so the
+native stack holds a few frames a container.
+
+**It proves nothing.** The value is a guess until it is walked through both sides
+in three answers (`PoolRelations::finds_outside`): one the subject admits and the
+supertype refuses refutes, and a stop on either side decides nothing. So the
+builder reads a constraint loosely or not at all, and a search that ends with no
+value is no proof of inclusion: no instance of a class is built, a set holds at
+most one element for each set it misses, and a text of two patterns at once is
+found only where one of them writes it. Both sides must walk alike, as the finite
+reading's supertype must, and that guard reads a bound or a step as alike only
+where its operand is an exact `int`, `bool` or `float`, or the standard library's
+`Fraction` or `Decimal`: a class of the program's own compares by its code, which a
+second call may answer anew. A float meets a `Decimal` bound as the `Decimal` it
+equals (`Decimal.from_float`, exact), in the walk and in the oracle's ordering and
+reading of bounds alike, so a `FloatOperation` trap in the thread's context, which
+makes the comparison of a float with a `Decimal` raise, moves no answer
 (`test_a_decimal_bound_reads_the_same_under_any_context` in
 `tests/test_constraints.py`).
-`test_a_guess_refutes_only_where_a_value_says_so` in `tests/test_recursion.py`
-holds that no guess refutes an inclusion that holds by construction.
+`test_a_value_found_refutes_only_where_the_walks_say_so` in
+`tests/test_recursion.py` holds that no value refutes an inclusion that holds by
+construction.
 
-**A guess deeper than `WITNESS_DEPTH` containers is refused.** A witness built
-a pass at a time over the definitions, one pass for each variable, is as deep as
-the spelling's containers [ABC+22, §6.2], where a guess stops at three: the
-decidability page's chain of five records around a dict outside the chain stays
-`undecided`. It is not in. A guess is built of its parts' guesses by reference,
-so a record of `k` fields reaching itself is a tree of `k^d` values at depth
-`d`, each walked twice, and a deeper bound wants a budget on each guess's size,
-which the builder does not keep. And it decides nothing measured: on the
-containment suite of the same authors, read through `valgebra-jsonschema`'s
-containment study, each undecided question the suite labels a refutation is against a
-supertype spelled with a predicate, which the reading does not walk at any
-depth. A proposal starts from the decidability page's example, a size budget a
-guess keeps with the measurement of what it costs, and a question of the suite
-the deeper guess decides.
+**Reading an exhausted search as a proof is refused.** The method it bounds decides
+emptiness, since its passes end with every variable read empty or given a value
+[ABC+22, §6.2], and this search ends on most questions well inside its steps. It is
+not a proof here, for the three shapes above that it does not build: read as one,
+`{"at": C}` for a class `C` is `subset` of `nothing`. A proposal starts from a
+record, kept with the search, of every goal given up without being read whole, and
+from a question of the suite the proof decides.
 
 ## Why every rule stays
 

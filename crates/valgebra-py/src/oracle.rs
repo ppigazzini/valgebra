@@ -755,7 +755,7 @@ impl PoolRelations<'_, '_> {
         (!members.is_empty() && members.len() <= MAX_ENUM_MEMBERS).then_some(members)
     }
 
-    fn is_member(&self, schema: &Schema, value: &Bound<'_, PyAny>) -> Option<bool> {
+    pub(crate) fn is_member(&self, schema: &Schema, value: &Bound<'_, PyAny>) -> Option<bool> {
         // These leaf-subtype probes run on transient schemas during compilation,
         // not on a finished validator, so they carry no precomputed index; the
         // walk falls back to its general path for any record or union here. A
@@ -787,9 +787,9 @@ impl PoolRelations<'_, '_> {
         every
     }
 
-    /// Whether one of `values` is a member of `subject` and not of `supertype`,
-    /// each walk finishing without a stop: a value of the difference, which
-    /// refutes `subject <= supertype` [FCB08, §4.1].
+    /// Whether `value` is a member of `subject` and not of `supertype`, each walk
+    /// finishing without a stop: a value of the difference, which refutes
+    /// `subject <= supertype` [FCB08, §4.1].
     ///
     /// Asked in three answers as [`Self::admits_every`] asks: a value the
     /// subject's walk stopped on is no member of it, and one the supertype's
@@ -798,14 +798,13 @@ impl PoolRelations<'_, '_> {
         &self,
         subject: &Schema,
         supertype: &Schema,
-        values: &[Bound<'_, PyAny>],
+        value: &Bound<'_, PyAny>,
     ) -> bool {
-        let inside = build_index(self.py, subject, self.definitions, self.literals);
-        let outside = build_index(self.py, supertype, self.definitions, self.literals);
-        values.iter().any(|value| {
-            self.is_member_under(supertype, value, &outside) == Some(false)
-                && self.is_member_under(subject, value, &inside) == Some(true)
-        })
+        let is_member = |schema| {
+            let index = build_index(self.py, schema, self.definitions, self.literals);
+            self.is_member_under(schema, value, &index)
+        };
+        is_member(supertype) == Some(false) && is_member(subject) == Some(true)
     }
 
     /// [`Self::is_member`] under an `index` built for `schema`, for a probe

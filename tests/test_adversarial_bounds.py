@@ -559,6 +559,42 @@ def _on_a_thread(program: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+# BOUND: DIFFERENCE_DEPTH
+def test_the_deepest_search_fits_the_documented_stack() -> None:
+    """A value outside the supertype is searched for to its bound on a 1 MiB thread.
+
+    Each pair holds one value of the difference, at the last of the containers it is
+    built through: found where the bound allows them, and undecided one past it. A
+    record beside a catch-all clause is the widest frame the search has.
+    """
+    result = _on_a_thread(
+        """
+        from valgebra import Validator, complement, intersection, recursive, union
+
+        shapes = {
+            "records": lambda t: {"next": t},
+            "maps": lambda t: {"next": t, str: int},
+            "lists": lambda t: [t],
+        }
+
+        def run():
+            for name, wrap in shapes.items():
+                chain = recursive(lambda t: union(None, wrap(t)))
+                outside = intersection(wrap(object), complement(chain))
+                answers = []
+                for links in (20, 60):
+                    subject = outside
+                    for _ in range(links):
+                        subject = Validator(wrap(subject))
+                    answers.append(subject.relation_to(chain))
+                print(name, *answers, flush=True)
+        """
+    )
+    assert result.returncode == 0, result.stderr[-400:]
+    for name in ("records", "maps", "lists"):
+        assert f"{name} not_subset undecided" in result.stdout, result.stdout
+
+
 # BOUND: MAX_WALK_DEPTH
 def test_the_deepest_walk_fits_the_documented_stack() -> None:
     """Every walk up to the depth bound runs on a 1 MiB thread.
@@ -1909,7 +1945,8 @@ def test_a_step_table_beneath_a_length_bound_keeps_to_the_memory_it_may_have(
     ("length", "answer"),
     [
         (4096, "not_subset"),
-        (4097, "undecided"),
+        (4097, "not_subset"),
+        (10**4, "undecided"),
         (10**5, "undecided"),
         (2**62, "undecided"),
         (3 * 10**17, "undecided"),
@@ -1923,10 +1960,11 @@ def test_a_relation_from_one_long_exact_length_builds_at_most_its_bound(
     `tuple[Literal[1], ...]` met with an exact length is one value, and the relation
     reads it by building it where both deciders decline -- here on a supertype whose
     first item is named apart from the others, over a bound past 120 bits that `1`
-    is below. At the bound the value is built and refuted; past it nothing is built,
-    since the length is the caller's and its positions would otherwise be allocated
-    first: a panic past `isize::MAX` bytes, and an abort below it. The Rust row holds
-    the bound's edge on each of a value's parts.
+    is below. At the bound the value is built and refuted. Past it the search for a
+    value outside spends a step an item, so it builds one while its steps last, and
+    past those nothing is built, since the length is the caller's and its positions
+    would otherwise be allocated first: a panic past `isize::MAX` bytes, and an abort
+    below it. The Rust rows hold each bound's edge.
     """
     exactly = Annotated[
         tuple[Any, ...], annotated_types.MinLen(length), annotated_types.MaxLen(length)
