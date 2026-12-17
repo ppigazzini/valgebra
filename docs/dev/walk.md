@@ -400,6 +400,21 @@ its table:
   [below](#a-leaf-is-decided-by-a-values-type-and-number)), beside a mark on
   each list of a tagged union (`ListPlan`).
 
+**A pattern's program answers one question**, whether a whole text is in its
+language (`check/pattern.rs`). It is built from the parsed pattern for that
+question alone: any text at an end, the `(?s:.*)` a search is spelled with, is
+an end left open rather than a loop the engine runs, together with what may be
+empty beside it; no group is recorded; and the engine scans for no literal ahead
+of itself, which pays on long texts only. A pattern whose language is every text
+reads none, and one class repeated between two counts, the commonest pattern of
+real schemas, is a table of its ASCII bytes read no further than the most it
+holds, with the engine asked only of a character past ASCII and only where the
+class holds one. `a_program_matches_the_language_its_pattern_is_written_as`
+holds every program to the anchored pattern `regex` compiles, over 6,859
+patterns. On the profiled CPython 3.15 wheel the instruction gate's `pattern`
+shape, a list of strings under `[0-9a-f]{8}`, reads 45.65% fewer instructions
+than through the engine, and a pattern the engine answers pays one test more.
+
 A thread that finds another building them waits **detached** from the
 interpreter. The build interns strings, and on a free-threaded interpreter that
 can wait on a lock and let a stop-the-world pause begin, which a waiter still

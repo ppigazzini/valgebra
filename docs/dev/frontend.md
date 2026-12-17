@@ -756,9 +756,10 @@ and not a reading a narrowed key could share.
 
 The same principle governs the regex: the pattern is compiled and anchored at
 build time, so an invalid expression fails at construction rather than at first
-validation. The pattern is parsed on its own before the anchors wrap it: `a)|(b`
-does not parse, and wrapped it closes the anchors' group and opens one they
-close, so its alternation would escape both of them. A pattern this engine
+validation. The anchors are put around the parsed pattern (`check/pattern.rs`)
+and not around its text: `a)|(b` does not parse, and its text wrapped in a group
+closes that group and opens one the wrapper closes, so its alternation would
+escape both anchors. A pattern this engine
 compiles and `re` reads as a different set is refused before the compile:
 `reject_reserved_class_syntax` in `build/dialect.rs` refuses a character class
 carrying `--`, `&&`, `~~` or a nested `[` other than a POSIX class, a space or

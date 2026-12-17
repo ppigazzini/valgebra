@@ -36,7 +36,8 @@ use super::{
     scalar_admits, scalar_of, stop, tagged_branch,
 };
 use crate::check::ctx::{Ctx, MAX_WALK_DEPTH, WalkMode};
-use crate::check::index::{Exact, LeafPlan, ListPlan, Regex, Tagged};
+use crate::check::index::{Exact, LeafPlan, ListPlan, Tagged};
+use crate::check::pattern::Regex;
 use crate::check::violation::{summarize_value, type_fail};
 use crate::codes::{
     Code, FROZEN_SET_TYPE, LIST_LENGTH, LIST_TYPE, SET_TYPE, TUPLE_LENGTH, TUPLE_TYPE,

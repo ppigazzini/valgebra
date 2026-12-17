@@ -5,8 +5,6 @@ use jiter::JsonValue;
 use pyo3::basic::CompareOp;
 use pyo3::prelude::*;
 use pyo3::types::{PyFloat, PyInt, PyString};
-use regex_automata::util::syntax;
-use regex_automata::{MatchKind, meta};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -15,6 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 use valgebra_core::{Constraint, DefIx, MapClause, OperandIx, Schema, SeqKind};
 
 use super::memo::{self, MemoPlan, for_each_child};
+use super::pattern::{Regex, compile_pattern};
 use crate::input::Value;
 use crate::oracle::is_stdlib_class;
 
@@ -923,11 +922,6 @@ impl TreePlan {
     }
 }
 
-/// A compiled pattern: the engine `regex` builds a `Regex` on, built as it
-/// builds one ([`compile_pattern`]), so it matches the same language and can
-/// say what memory it keeps.
-pub(crate) type Regex = meta::Regex;
-
 /// Each `Regex(...)` constraint's pattern-buffer address mapped to its compiled,
 /// anchored regex, built once per validator so a string-pattern refinement
 /// matches natively without recompiling on every call.
@@ -940,52 +934,6 @@ pub(crate) type Regex = meta::Regex;
 /// one integer. Two occurrences of the same text share one compiled program,
 /// and so do two validators holding it ([`program`]).
 pub(crate) type RegexIndex = FxHashMap<usize, Arc<Regex>>;
-
-/// Anchor a user pattern so the whole string must match (`re.fullmatch`
-/// semantics): `\A` and `\z` are absolute string boundaries, and the
-/// non-capturing group keeps the user's alternation from escaping them.
-///
-/// In extended mode a `#` runs to the end of the line, so a pattern that ends
-/// inside a comment swallows the wrapper's own `)\z` and the anchored form
-/// fails to parse while the pattern alone is fine. A newline ends the comment,
-/// and in extended mode a newline is whitespace that denotes nothing -- so the
-/// second wrapper is the same language as the first wherever the first parses,
-/// and is reached only where it does not. Outside extended mode nothing is
-/// line-terminated, so a pattern the first wrapper rejects the second rejects
-/// too, and the caller gets the first wrapper's message either way.
-///
-/// The pattern is parsed on its own first. One that does not parse alone can
-/// parse once wrapped -- `a)|(b` closes the wrapper's group and opens one the
-/// wrapper closes -- and its alternation then escapes both anchors, so the
-/// wrappers would compile a language the caller never wrote.
-///
-/// Built with the configuration `regex::RegexBuilder` hands the engine -- the
-/// leftmost-first match, the UTF-8 syntax, and the lazy DFA's cache at the 2 MiB
-/// the engine defaults to -- and its errors read as `regex`'s, so the language
-/// and the refusal are the ones `regex` gives.
-pub(crate) fn compile_pattern(pattern: &str) -> Result<Regex, regex::Error> {
-    regex_syntax::Parser::new()
-        .parse(pattern)
-        .map_err(|err| regex::Error::Syntax(err.to_string()))?;
-    let build = |anchored: &str| {
-        meta::Builder::new()
-            .configure(
-                meta::Config::new()
-                    .nfa_size_limit(Some(PATTERN_SIZE_LIMIT))
-                    .match_kind(MatchKind::LeftmostFirst)
-                    .utf8_empty(true),
-            )
-            .syntax(syntax::Config::new().utf8(true))
-            .build(anchored)
-            .map_err(|err| match (err.size_limit(), err.syntax_error()) {
-                (Some(limit), _) => regex::Error::CompiledTooBig(limit),
-                (None, Some(syntax)) => regex::Error::Syntax(syntax.to_string()),
-                (None, None) => regex::Error::Syntax(err.to_string()),
-            })
-    };
-    build(&format!(r"\A(?:{pattern})\z"))
-        .or_else(|anchored| build(&format!("\\A(?:{pattern}\n)\\z")).map_err(|_| anchored))
-}
 
 /// The programs a live validator holds, by their text, held weakly
 /// ([`program`]).
@@ -1146,18 +1094,8 @@ pub(crate) fn unindexed_held() -> usize {
     UNINDEXED.with_borrow(FxHashMap::len)
 }
 
-/// The program one pattern may compile to: 32 MiB, three times the `regex`
-/// crate's default program size.
-///
-/// The default refuses a counted Unicode class written as an ordinary bound.
-/// The class holds some 700 ranges and a count copies it once a repetition, so
-/// `\w{1,255}` keeps 14 MiB and `\w{1,255}@\w{1,255}` 28, each built in 150 to
-/// 400 ms; `re` takes both. Past this, `\w{1,1000}` is refused as before. The
-/// ASCII class of the same counts, `(?-u)\w{1,255}`, keeps 40 KiB.
-pub(crate) const PATTERN_SIZE_LIMIT: usize = 32 << 20;
-
 /// The memory a validator's patterns may keep together: 256 MiB, eight programs
-/// at [`PATTERN_SIZE_LIMIT`] ([`compile_patterns`]).
+/// at [`PATTERN_SIZE_LIMIT`](super::pattern::PATTERN_SIZE_LIMIT) ([`compile_patterns`]).
 ///
 /// A validator keeps every pattern's program while it lives, and the `regex`
 /// crate bounds one program, leaving a collection to its caller; pydantic-core

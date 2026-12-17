@@ -1,19 +1,5 @@
 use super::*;
-
-#[test]
-fn compile_pattern_anchors_the_whole_string() {
-    // Anchoring gives `re.fullmatch` semantics: the whole string must match,
-    // and the non-capturing wrap keeps an alternation from escaping it.
-    let alternation = compile_pattern("a|b").expect("valid pattern");
-    assert!(alternation.is_match("a"));
-    assert!(alternation.is_match("b"));
-    assert!(!alternation.is_match("xa"));
-    assert!(!alternation.is_match("ab"));
-    let digits = compile_pattern("[0-9]+").expect("valid pattern");
-    assert!(digits.is_match("123"));
-    assert!(!digits.is_match("12a"));
-    assert!(!digits.is_match(""));
-}
+use crate::check::pattern::PATTERN_SIZE_LIMIT;
 
 /// A pattern no index holds compiles once on a thread, a refusal among them,
 /// and answers every text after from what it kept, until the query forgets it.
@@ -37,19 +23,6 @@ fn a_pattern_no_index_holds_compiles_once_until_forgotten() {
     forget_unindexed();
     assert_eq!(unindexed_held(), 0);
     assert!(matches_unindexed("a.*", "a"));
-}
-
-/// A counted Unicode class written as an ordinary bound compiles: the program
-/// is past the crate's default and inside [`PATTERN_SIZE_LIMIT`], and one four
-/// times larger is refused.
-#[test]
-fn a_counted_unicode_class_compiles_within_the_pattern_size_limit() {
-    let word = compile_pattern(r"\w{1,255}").expect("a counted class compiles");
-    assert!(word.is_match(&"é".repeat(255)));
-    assert!(!word.is_match(&"a".repeat(256)));
-    assert!(!word.is_match(""));
-    assert!(compile_pattern(r"\w{1,255}@\w{1,255}").is_ok());
-    assert!(compile_pattern(r"\w{1,1000}").is_err());
 }
 
 /// A validator's patterns are bounded together by what each keeps: within an
@@ -115,26 +88,6 @@ fn a_schemas_patterns_compile_within_one_allowance_together() {
         invalid.starts_with("invalid regular expression"),
         "{invalid}"
     );
-}
-
-#[test]
-fn compile_pattern_rejects_an_invalid_pattern() {
-    assert!(compile_pattern("(unclosed").is_err());
-}
-
-#[test]
-fn compile_pattern_refuses_a_pattern_that_parses_only_wrapped() {
-    // `a)|(b` closes the wrapper's group and opens one the wrapper closes, so
-    // the anchored form parses, and its alternation escapes both anchors: it
-    // matched `xxb`. The pattern alone does not parse, and neither does this.
-    for pattern in ["a)|(b", ")|(", "a)(b"] {
-        assert!(compile_pattern(pattern).is_err(), "{pattern} compiled");
-    }
-    // A verbose pattern ending in a comment parses alone and not wrapped, which
-    // is the other way round, and it compiles.
-    let commented = compile_pattern("(?x) a # a note").expect("a verbose pattern");
-    assert!(commented.is_match("a"));
-    assert!(!commented.is_match("xa"));
 }
 
 /// A union of literals finds a value among its constants' addresses by the

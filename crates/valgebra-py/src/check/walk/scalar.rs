@@ -32,7 +32,8 @@ use super::{
     reads_its_length, record_fatal, record_if_fatal, record_stop, stop, stopped,
 };
 use crate::check::ctx::{Ctx, MAX_RECURSION_DEPTH, WalkState};
-use crate::check::index::{Exact, LeafPlan, Number, Regex, matches_unindexed, ordered};
+use crate::check::index::{Exact, LeafPlan, Number, matches_unindexed, ordered};
+use crate::check::pattern::Regex;
 use crate::check::violation::{mismatch, summarize_in, summarize_value};
 use crate::codes::{
     Code, GREATER_THAN, GREATER_THAN_EQUAL, LESS_THAN, LESS_THAN_EQUAL, LITERAL_ERROR, MULTIPLE_OF,

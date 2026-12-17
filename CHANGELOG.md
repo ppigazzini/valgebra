@@ -19,6 +19,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a method as one predicate however often it is read
 - feat: read complements against each other where the rules decline
 - feat: search both spellings for a value that refutes an inclusion
+- feat: read a pattern of one repeated class by a table of its bytes
 -->
 
 ### Added
@@ -58,6 +59,13 @@ answer of its own, or a repair to a change not yet released.
 - **A class in a pair no longer keeps a value from being searched for**, where its metaclass leaves
   `isinstance` alone, as nearly every class's does. No instance is built: the value leaves out an
   optional field that asks for one, and a required one leaves the pair to the deciders.
+- **A pattern of one class repeated is read by a table of its bytes, at any count.**
+  `Annotated[str, Regex("[a-z0-9-]+")]` over a list of a thousand 15-letter words takes 8.6 µs on
+  a release build, against 23.8 µs on 0.0.41, and `(?-u)\w{1,1000000}`, refused as past the 32 MiB a
+  pattern's program may keep, builds into 256 bytes. A pattern is built for whether a whole text
+  matches, so a search, which `valgebra-jsonschema` spells `(?s:.*)(?:p)(?s:.*)`, sheds the loops at
+  its ends. The documents sampled from 1,931 real JSON Schemas that hold a pattern are checked in
+  13.8% less time than on 0.0.41, and none in more.
 
 ### Fixed
 

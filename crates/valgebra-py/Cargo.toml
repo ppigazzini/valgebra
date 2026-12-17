@@ -62,10 +62,10 @@ stacker = "0.1.25"
 # stance that constructed sequence regexes are linear, and pydantic-core uses it
 # for the same `pattern` constraint.
 regex = "1.13"
-# The parser `regex` itself uses, to read a pattern on its own before the
-# anchors wrap it: a pattern that parses only once wrapped would match another
-# language than the one written. `regex` depends on it, so the version is the
-# one it already resolves.
+# The parser `regex` itself uses, to read a pattern on its own and build its
+# program from what was parsed: a pattern that parses only once wrapped would
+# match another language than the one written. `regex` depends on it, so the
+# version is the one it already resolves.
 regex-syntax = "0.8"
 # The engine `regex` is built on, asked for a compiled pattern directly: built
 # as `regex` builds one, it matches the same language, and it says how much

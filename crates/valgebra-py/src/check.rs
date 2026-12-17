@@ -22,6 +22,7 @@
 pub(crate) mod ctx;
 mod index;
 mod memo;
+mod pattern;
 mod violation;
 mod walk;
 
