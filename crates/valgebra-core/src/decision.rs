@@ -67,6 +67,11 @@ pub use crate::oracle::{LeafRelations, NoLeafRelations};
 /// with the complements of member fields, the union rule narrows a union to
 /// the branches the subject can meet, and a meet or a complement folds to a
 /// bound.
+/// A root pair whose complements cancel is asked as the pair they leave
+/// ([`Schema::complements_canceled`]), once and in fewer nodes, and a pair still
+/// undecided with its complements pushed to its atoms
+/// ([`Schema::complements_pushed_to_atoms`]), once; the closure is of those pairs'
+/// subterms.
 /// Every other step asks a smaller pair or unfolds a reference onto the trail,
 /// where a pair that comes back is answered by hypothesis, so every path is
 /// finite. `docs/dev/decision.md` writes the argument out, and
@@ -275,6 +280,59 @@ impl Distributing {
 impl Drop for Distributing {
     fn drop(&mut self) {
         DISTRIBUTING.with(|on| on.set(self.0));
+    }
+}
+
+/// Whether a supertype every asking of a pair left undecided is the universe as
+/// `is_empty` reads it: its complement read empty. `a ⊆ b` is `a ∧ ¬b = ∅`
+/// [FCB08, §4.1], and a meet holding a set with no value has none, so the pair
+/// holds there whatever its subject. `is_empty` reads a set in ways the relation
+/// does not read a pair -- a complement's members read against each other and
+/// pushed to their atoms, a meet a branch of its union at a time -- and asked
+/// here, the two procedures do not answer one question two ways: `x ⊆ u` is not
+/// left open where `¬u = ∅` is proved. Asked last, so a pair another reading
+/// decides pays nothing for it, and only of a supertype that may hold an object
+/// of no kind ([`may_hold_an_object_of_no_kind`]), so a pair left open below one
+/// that cannot be the universe pays nothing either.
+fn below_a_universe(other: &Schema, oracle: &dyn LeafRelations, defs: &[Schema]) -> Relation {
+    if may_hold_an_object_of_no_kind(other)
+        && Schema::Complement(Arc::new(other.clone())).is_empty_with(oracle, defs)
+    {
+        Relation::Holds
+    } else {
+        Relation::Unknown
+    }
+}
+
+/// Whether `schema` may hold an object of none of the eleven kinds, one no schema
+/// names, as a fresh `object()` is: the universe holds every such object, so a set
+/// that holds none is not the universe. Only a set written to reach past the
+/// kinds holds one -- the top, a complement, a class, an attribute record, or a
+/// definition, read as able to -- while a constant names its one value and every
+/// other atom and constructor keeps to its kind. A union holds one where a member
+/// does, and a meet or a refinement only where each part does.
+fn may_hold_an_object_of_no_kind(schema: &Schema) -> bool {
+    match schema {
+        Schema::Anything(_)
+        | Schema::Complement(_)
+        | Schema::Instance(_)
+        | Schema::AttrRecord { .. }
+        | Schema::Ref(_)
+        | Schema::SelfRef(_) => true,
+        Schema::Union(members) => members.iter().any(may_hold_an_object_of_no_kind),
+        Schema::Intersection(members) => members.iter().all(may_hold_an_object_of_no_kind),
+        Schema::Refine { base, .. } => may_hold_an_object_of_no_kind(base),
+        Schema::Nothing
+        | Schema::NoneType
+        | Schema::Bool
+        | Schema::Int
+        | Schema::Float
+        | Schema::Str
+        | Schema::Bytes
+        | Schema::Literal(_)
+        | Schema::Seq { .. }
+        | Schema::Coll { .. }
+        | Schema::KeyedMap { .. } => false,
     }
 }
 
@@ -1377,7 +1435,63 @@ impl Schema {
         answer
     }
 
-    /// A root question the rules decline: the split on a set its supertype negates, its
+    /// A root question the rules decline, asked first with its complements read against
+    /// each other ([`Schema::complements_canceled`]) where they can be: the rules again,
+    /// and then the readings past them.
+    ///
+    /// The pair read so is the pair, in fewer nodes, so it is asked in place of the one
+    /// spelled and not beside it.
+    ///
+    /// Out of line, as [`decided_by_sets`](Self::decided_by_sets) is, so the relation's
+    /// entry holds one call for it.
+    #[cold]
+    #[inline(never)]
+    fn read_past_the_rules(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
+        let settled = |schema: &Schema| cx.denotes_a_set(schema);
+        let ours = self.complements_canceled(&settled);
+        let theirs = other.complements_canceled(&settled);
+        if ours.is_none() && theirs.is_none() {
+            return self.read_past_the_rules_as_spelled(other, cx);
+        }
+        let ours = ours.as_ref().unwrap_or(self);
+        let theirs = theirs.as_ref().unwrap_or(other);
+        ours.is_subtype_rec(theirs, cx)
+            .or_else(|| ours.read_past_the_rules_as_spelled(theirs, cx))
+    }
+
+    /// A root question every asking left undecided, asked once more with every complement
+    /// of a union or a meet pushed to the atoms it stands on
+    /// ([`Schema::complements_pushed_to_atoms`]), where its sides hold one.
+    ///
+    /// The pushed pair may hold more nodes, a complement to each member of a meet, and it
+    /// is asked every reading of a pair again: of 6,312 relations between real JSON Schemas
+    /// and edits of them 23 are open here, and decline in a fifth more time. So it is asked
+    /// last, with steps of its own, and a pair another asking decides pays nothing for it.
+    fn asked_with_its_complements_pushed(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Relation {
+        let budget = Budget::new(DECISION_BUDGET);
+        let cx = &mut Cx::new(oracle, defs, &budget);
+        let settled = |schema: &Schema| cx.denotes_a_set(schema);
+        let our_fewer = self.complements_canceled(&settled);
+        let their_fewer = other.complements_canceled(&settled);
+        let ours = our_fewer.as_ref().unwrap_or(self);
+        let theirs = their_fewer.as_ref().unwrap_or(other);
+        let our_atoms = ours.complements_pushed_to_ask();
+        let their_atoms = theirs.complements_pushed_to_atoms();
+        if our_atoms.is_none() && their_atoms.is_none() {
+            return Relation::Unknown;
+        }
+        let ours = our_atoms.as_ref().unwrap_or(ours);
+        let theirs = their_atoms.as_ref().unwrap_or(theirs);
+        ours.is_subtype_rec(theirs, cx)
+            .or_else(|| ours.read_past_the_rules_as_spelled(theirs, cx))
+    }
+
+    /// The readings past the rules: the split on a set its supertype negates, its
     /// goals read by their leaves ([`asked_by_its_leaves`](Self::asked_by_its_leaves)),
     /// the set representation of the pair, then what follows it.
     ///
@@ -1388,12 +1502,7 @@ impl Schema {
     /// 22. A part of a pair is asked the set representation first
     /// ([`decided_by_sets`](Self::decided_by_sets)): it spends its pair's steps, where the
     /// asking by leaves has its own.
-    ///
-    /// Out of line, as [`decided_by_sets`](Self::decided_by_sets) is, so the relation's
-    /// entry holds one call for it.
-    #[cold]
-    #[inline(never)]
-    fn read_past_the_rules(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
+    fn read_past_the_rules_as_spelled(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
         self.split_on_a_set_it_negates(other, cx)
             .or_else(|| self.asked_by_its_leaves(other, cx.oracle, cx.defs))
             .or_else(|| self.a_side_with_no_value(other, cx))
@@ -1459,8 +1568,9 @@ impl Schema {
 
     /// A root question every asking left undecided, asked further
     /// ([`asked_distributed`]), as the rules alone read it: where its subject is a meet
-    /// holding a union or its supertype the complement of one. It has steps of its own, as
-    /// the asking by leaves has, so neither takes an answer the other gives.
+    /// holding a union or its supertype the complement of one, and then with its complements
+    /// pushed to their atoms. It has steps of its own, as the asking by leaves has, so
+    /// neither takes an answer the other gives.
     ///
     /// Below `nothing` the question is the subject's emptiness, so it is asked
     /// further as [`Schema::is_empty_with`] asks it, and the two procedures
@@ -1472,6 +1582,21 @@ impl Schema {
     #[cold]
     #[inline(never)]
     fn asked_further(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Relation {
+        self.asked_by_its_clauses(other, oracle, defs)
+            .or_else(|| self.asked_with_its_complements_pushed(other, oracle, defs))
+            .or_else(|| below_a_universe(other, oracle, defs))
+    }
+
+    /// The pair asked a clause at a time: below `nothing`, the subject's emptiness
+    /// asked further, and a subject that is a meet holding a union, or a supertype
+    /// that is the complement of one, distributed over the union [FCB08, Lem. 6.2].
+    /// `Unknown` for any other pair.
+    fn asked_by_its_clauses(
         &self,
         other: &Schema,
         oracle: &dyn LeafRelations,
@@ -1838,25 +1963,6 @@ impl Schema {
     pub(super) fn decided_as_respelled(&self, other: &Schema, cx: &Cx<'_>) -> Relation {
         if readings::spills_a_kind_into(self, other, cx) {
             return Relation::Fails;
-        }
-        // A complement of a union is the meet of its branches' complements
-        // [FCB08, Def. 4.1], whatever the supertype, so the pair is asked again
-        // that way under an allowance of its own: `¬(¬X ∪ Y)` below `dict` is
-        // `X ∩ ¬Y` below it, which a member of `X` places. The meet is of the
-        // subject's own branches and their signs, so the goals a query asks
-        // stay drawn from its terms.
-        if let Schema::Complement(inner) = self
-            && let Schema::Union(branches) = &**inner
-        {
-            let pushed = Schema::meet_within(
-                branches.iter().map(|branch| branch.clone().complement()),
-                cx.defs,
-            );
-            let allowance = Budget::new(cx.budget.left().min(respelling()));
-            let answer = pushed.is_subtype_rec(other, &mut cx.within_this_query(&allowance));
-            if answer != Relation::Unknown {
-                return answer;
-            }
         }
         let meets = matches!(
             (self, other),

@@ -3126,6 +3126,40 @@ proptest! {
         }
     }
 
+    // THEORY: lattice-theory
+    /// A schema with its complements read against each other is the set it was, has fewer
+    /// nodes, and is left with nothing to read: the first is what a relation asked in its
+    /// place stands on, and the other two end the rewriting. A set is never read beside
+    /// another where none is settled.
+    #[test]
+    fn complements_canceled_keep_the_set_in_fewer_nodes(drawn in scalar_or_set_schema()) {
+        let schema = built(&drawn);
+        let Some(read) = schema.complements_canceled(&|_| true) else {
+            return Ok(());
+        };
+        for value in &samples_v() {
+            prop_assert_eq!(member_v(&read, value), member_v(&schema, value), "{:?} as {:?}", schema, read);
+        }
+        prop_assert!(read.node_count() < schema.node_count(), "{schema:?} as {read:?}");
+        prop_assert_eq!(read.complements_canceled(&|_| true), None);
+    }
+
+    // THEORY: lattice-theory
+    /// A schema with its complements pushed to its atoms is the set it was, which a
+    /// relation asked in its place stands on, and is left with none to push, which ends
+    /// the rewriting.
+    #[test]
+    fn complements_pushed_to_atoms_keep_the_set(drawn in scalar_or_set_schema()) {
+        let schema = built(&drawn);
+        let Some(read) = schema.complements_pushed_to_atoms() else {
+            return Ok(());
+        };
+        for value in &samples_v() {
+            prop_assert_eq!(member_v(&read, value), member_v(&schema, value), "{:?} as {:?}", schema, read);
+        }
+        prop_assert_eq!(read.complements_pushed_to_atoms(), None);
+    }
+
     /// Construction preserves membership, not just structural shape. Over the
     /// scalar-and-set fragment the `member_v` oracle decides exactly, so a
     /// built schema must admit each sample value exactly when the term as

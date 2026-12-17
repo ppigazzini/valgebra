@@ -167,6 +167,58 @@ of a literal reading 512 lowerings of 513 nodes for no answer.
 `a_branch_the_rules_refute_is_not_lowered` the union supertype's record, and
 `a_spent_query_asks_no_part` the step the parts need.
 
+**A pair the rules decline is asked with its complements read against each
+other**, where any can be (`complements_canceled`): `¬(¬a ∧ ¬b)` as `a ∨ b`, and a
+member of a meet or a union where the others hold or fail, as `a ∧ ¬(a ∧ b)` is
+`a ∧ ¬b`. It is the same pair in fewer nodes, so the rules and every reading after
+them are asked it in place of the one written, and `is_empty` reads a set it leaves
+open so too. A member a caller's code answers is read beside no other, and a schema
+past `BESIDE_STEPS` comparisons is left as it was read by then. The constructors apply
+none of it: `¬(¬a ∧ ¬b)` folded there is no longer the complement of what it was built
+from, and `¬¬x` is `x` to `==`. The 1,008 relations between `x ∧ ¬(¬y ∧ ¬z)` and
+`(x ∧ y) ∨ (x ∧ z)` over three of nine schemas, a class and a fixpoint among them, are
+proved with it, and without it 36 are open and they take sixteen times as long.
+It is asked before the readings of the pair as written, and a pair it reads in no
+fewer nodes pays for it: asked after them, the meets of `--decision-below` read
+22.6% fewer instructions, 38.9 million against 50.2, and those 1,008 relations take
+fourteen times as long, 0.71 seconds against 0.05.
+
+**A pair every asking leaves undecided is asked once more with its complements
+pushed to their atoms** (`asked_with_its_complements_pushed`,
+`complements_pushed_to_atoms`): a complement of a union as the meet of the
+complements and one of a meet as their union, at every level of the unions, meets and
+complements the two sides are built of, and not inside a container, whose parts a rule
+asks as questions of their own. The pushed pair may hold more nodes and is asked every
+reading of a pair again, so it is asked last, with steps of its own: of 6,312 relations
+between real JSON Schemas and edits of them 23 are open there, which decline in a fifth
+more time, and the others pay nothing. A root meet keeps each complement of a meet it
+holds (`complements_pushed_to_ask`), which is asked as the relation it is and not as a
+union to distribute. The rest of a meet beside one of its complements is pushed so too
+before it is asked below what that one complements (`below_one_complement`), and a set
+`is_empty` leaves open. Over the same nine schemas 50 of the 504 relations
+`¬((x ∧ y) ∨ (¬x ∧ z)) ⊆ (x ∧ ¬y) ∨ (¬x ∧ ¬z)` are open without the first of these and
+the emptiness of 51 of the 504 differences without the second, and none with them.
+`complements_pushed_to_atoms_keep_the_set` in `laws.rs` holds the pushed schema to the
+values of the one written.
+
+**A pair still undecided holds where `is_empty` reads its supertype's complement
+empty** (`below_a_universe`): `a ⊆ b` is `a ∧ ¬b = ∅` [FCB08, §4.1], and a meet
+holding a set with no value has none. `is_empty` reads a set in ways the relation
+does not read a pair, so without it the two answer one question two ways: `int ⊆ 0 ∨
+¬(0 ∧ len ≤ 6 ∧ p)` is left open where the complement of the supertype is proved
+empty, which the decision fuzzer's law that every set is below the universe refuses.
+`¬(p ∨ ¬p)` is not read empty, so a predicate answering two calls apart is read as
+the relation reads it. The complement is of a root term, which the closure holds
+with the pushed pair's, and the reading is asked last, so a pair another reading
+decides pays nothing for it
+(`a_supertype_read_as_the_universe_holds_every_subject`). It is asked only of a
+supertype that may hold an object of none of the eleven kinds, as a fresh
+`object()` is, since the universe holds every such object: the top, a complement,
+a class, an attribute record or a definition, a union with one among its members,
+and a meet or a refinement made of them. A pair left open below `str ∧ p` then
+asks no emptiness query of its own, which would ask the members of the meet again
+(`only_a_set_reaching_past_the_kinds_may_be_the_universe`).
+
 **The respellings** are reached last, for the query's own pair, where every
 decider declined it (`decided_as_respelled`). `a ⊆ b` is `a ∧ ¬b = ∅`, and the
 rules are written for the shape a pair arrives in, so the same question spelled
@@ -423,7 +475,11 @@ its complement -- answer alike, as `below_nothing_exactly_where_read_empty` hold
 `nothing` the relation's further asking is the emptiness's own, so where the two first
 askings decline a meet the emptiness's clauses prove empty is below `nothing` too, as
 `a_meet_is_read_empty_exactly_where_it_is_below_nothing` and
-`a_meet_read_empty_by_its_clauses_is_below_nothing` hold. A union
+`a_meet_read_empty_by_its_clauses_is_below_nothing` hold. Last, the meet is asked with each
+branch of its narrowest union in turn (`empty_a_branch_at_a_time`), a clause a set of its own
+under every reading `is_empty` asks, where the distribution asks it the rules alone:
+`((x ∧ ¬y) ∨ (¬x ∧ ¬z)) ∧ ((x ∧ y) ∨ (¬x ∧ z))` is empty for any three sets, and is left open
+for 55 of the 504 ways to choose them from nine schemas without it. A union
 of such meets is read a member at a time and asked none, so the cost falls on a meet's
 question. The asking's flag is restored, not cleared, when one opened inside another closes.
 
@@ -2065,7 +2121,18 @@ under constraints the members carry in the constructor's order
 (`a_meet_of_refinements_is_asked_as_one_inside_the_closure`). A meet's
 complements, moved to its supertype, make a union of it and the sets they leave
 out, each of them a subterm
-(`a_meets_complements_are_moved_across_inside_the_closure`). And a meet or a
+(`a_meets_complements_are_moved_across_inside_the_closure`). A root pair whose
+complements cancel is asked as the pair they leave, once and in fewer nodes, and
+the closure is of that pair's subterms with the first's
+(`a_pair_whose_complements_cancel_is_asked_inside_the_closure`). One still
+undecided is asked with its complements pushed to their atoms, once too, and the
+complements of the first pair's subterms join the closure
+(`a_pair_asked_with_its_complements_pushed_in_is_asked_inside_the_closure`). One every
+reading leaves open is asked as its supertype's complement read empty
+(`below_a_universe`), which pushes that complement to its atoms as well: below
+`(A ∧ B) ∪ R` it asks `¬A ∪ ¬B ⊆ R`, and the supertype's complement, as written
+and pushed in, joins the closure with its subterms
+(`the_goals_a_drawn_query_asks_are_pairs_of_the_subterms`). And a meet or a
 complement folds to the top or the bottom. So every
 goal is a pair drawn from a finite closure `C` -- which stands where the `N(A)`
 of [FCB08, §6.9] stands, the normal forms over the atoms a type mentions, read
@@ -2467,10 +2534,11 @@ not handed to the arms as a new subject. Asked of every rule it decides a few
 more pairs in ten thousand and reads every declining pair twice -- a complement
 of a union holding a recursive universe, asked below `str`, takes ten times as
 long to decline -- so the reading stops at its placements. Where every decider
-declines the pair, the respelling asks a complement of a union once more as the
-meet of the complements, against any supertype and under an allowance of its
-own (`decided_as_respelled`): `¬(¬X ∪ Y) ⊆ dict` is `X ∩ ¬Y ⊆ dict`, which a
-member of `X` places, and the meet is of the subject's own signed branches.
+declines the pair, it is asked once more with every complement pushed to its atoms
+(`asked_with_its_complements_pushed`),
+against any supertype (`complements_pushed_to_atoms`):
+`¬(¬X ∪ Y) ⊆ dict` is `X ∩ ¬Y ⊆ dict`, which a member of `X` places, and the pushed
+terms are of the subject's own signed members.
 `a_complement_is_below_its_complements_pushed_in` holds them with one step to
 spend, over drawn schemas.
 

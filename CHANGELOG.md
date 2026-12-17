@@ -17,6 +17,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: report a tagged value against the record its tag names
 - feat: read a pattern beside a length at every length
 - fix: read a method as one predicate however often it is read
+- feat: read complements against each other where the rules decline
 -->
 
 ### Added
@@ -31,6 +32,14 @@ answer of its own, or a repair to a change not yet released.
   lengths repeat only after tens of thousands declines.
 - **A length alone is read against a pattern.** `Annotated[str, MaxLen(4000)]` is `"not_subset"` of
   `Annotated[str, Regex("[a-z]*")]`, where it was `"undecided"` and `MaxLen(200)` was decided.
+
+- **Two spellings of one Boolean combination are related more often.** With `J` a recursive schema
+  and `Plain` a class, `intersection(R, complement(intersection(complement(J), complement(Plain))))`
+  was `"undecided"` against `union(intersection(R, J), intersection(R, Plain))`, which is the same
+  set, and the complement of a meet of unions against the union of their complements, and that of
+  a conditional, `complement(union(intersection(R, J), intersection(complement(R), Plain)))`,
+  against the conditional of the complements, likewise. Each is `"subset"` of the other,
+  `is_equivalent` answers `True`, and `is_empty` reads their difference empty.
 
 ### Fixed
 

@@ -236,6 +236,7 @@ use goals::Counts;
 use super::held::HELD_AFTER;
 use super::{Budget, DECISION_BUDGET};
 use crate::ir::{MapClause, Polarity};
+use crate::oracle::denotes_a_set_within;
 
 /// Two classes that lay down no builtin layout, answered as the bindings answer
 /// a plain Python class. The matrix workload's oracle, for the matrix's pairs:
@@ -791,6 +792,32 @@ fn in_the_constructors_spelling(mut subterms: Vec<Schema>) -> Vec<Schema> {
     subterms
 }
 
+/// The subterms a query over `sub` and `sup` draws its goals from: theirs, those of
+/// each side with its complements read against each other, as a root pair the rules
+/// decline is asked ([`Schema::complements_canceled`]), and those of each side with its
+/// complements pushed to its atoms after ([`Schema::complements_pushed_to_atoms`]).
+fn drawn_from(sub: &Schema, sup: &Schema, defs: &[Schema]) -> Vec<Schema> {
+    let settled = |schema: &Schema| denotes_a_set_within(schema, &PlainClasses, defs);
+    let read = [sub, sup].map(|side| side.complements_canceled(&settled));
+    let pushed = [sub, sup].map(|side| {
+        let fewer = side.complements_canceled(&settled);
+        fewer.as_ref().unwrap_or(side).complements_pushed_to_atoms()
+    });
+    // A root pair every reading leaves open is asked as its supertype's complement
+    // read empty (`below_a_universe`), which reads that complement pushed to its atoms.
+    let outside = Schema::Complement(Arc::new(sup.clone()));
+    let outside_pushed = outside.complements_pushed_to_atoms();
+    let found = [Some(sub.clone()), Some(sup.clone()), Some(outside)]
+        .into_iter()
+        .chain(read)
+        .chain(pushed)
+        .chain([outside_pushed])
+        .flatten()
+        .flat_map(|side| subterms(&side, defs))
+        .collect();
+    in_the_constructors_spelling(found)
+}
+
 /// The goals a query asks that fall outside the closure of its subterms, and
 /// how many of the goals inside it are built rather than found.
 fn outside_the_closure(
@@ -799,7 +826,7 @@ fn outside_the_closure(
     defs: &[Schema],
 ) -> (Vec<(Schema, Schema)>, usize) {
     let (_, asked) = goals::recorded(|| sub.subtype_relation_under(sup, &PlainClasses, defs));
-    let found = in_the_constructors_spelling([subterms(sub, defs), subterms(sup, defs)].concat());
+    let found = drawn_from(sub, sup, defs);
     let built = asked
         .iter()
         .filter(|(a, b)| !found.contains(a) || !found.contains(b))
@@ -1013,6 +1040,68 @@ fn a_half_asked_below_a_complement_asks_inside_the_closure() {
         distinct <= pairs,
         "{distinct} distinct goals over {pairs} pairs"
     );
+}
+
+// THEORY: regularity-bounds-the-goals
+/// A root pair whose complements cancel is asked as the pair they leave, inside the closure
+/// of that pair's subterms, at the root and under an item.
+#[test]
+fn a_pair_whose_complements_cancel_is_asked_inside_the_closure() {
+    use crate::ir::{ClassIx, Field, Openness};
+    let record = |name: &str, schema: Schema| {
+        let field = Field {
+            name: name.into(),
+            schema,
+            required: true,
+        };
+        Schema::record(vec![field], Openness::Closed)
+    };
+    let link = Schema::Ref(DefIx::new(0));
+    let defs = [Schema::union([
+        Schema::NoneType,
+        record("next", link.clone()),
+    ])];
+    let (one, class) = (record("k", Schema::Int), Schema::Instance(ClassIx::new(0)));
+    let neither = Schema::meet([link.clone().complement(), class.clone().complement()]);
+    let sub = Schema::meet([one.clone(), neither.complement()]);
+    let sup = Schema::union([
+        Schema::meet([one.clone(), link]),
+        Schema::meet([one, class]),
+    ]);
+    for (sub, sup) in [(sub.clone(), sup.clone()), (list_of(sub), list_of(sup))] {
+        assert_eq!(ask(&sub, &sup, &defs).0, Relation::Holds);
+        let (outside, built) = outside_the_closure(&sub, &sup, &defs);
+        assert_eq!(outside, [], "{sub:?} <= {sup:?} asked outside the closure");
+        assert!(built >= 1, "{sub:?} <= {sup:?} built no goal of its own");
+    }
+}
+
+// THEORY: regularity-bounds-the-goals
+/// The complement of a conditional, `¬((x ∧ y) ∨ (¬x ∧ z))` for a list, a class and a
+/// recursive set, is proved below the conditional of the complements once each is pushed
+/// to its atoms, and every goal of the pair pushed so is of the closure.
+#[test]
+fn a_pair_asked_with_its_complements_pushed_in_is_asked_inside_the_closure() {
+    use crate::ir::{ClassIx, Field, Openness};
+    let next = Field {
+        name: "next".into(),
+        schema: Schema::Ref(DefIx::new(0)),
+        required: true,
+    };
+    let link = Schema::record(vec![next], Openness::Closed);
+    let defs = [Schema::union([Schema::NoneType, link])];
+    let not = |schema: &Schema| schema.clone().complement();
+    let when = |x: &Schema, y: &Schema, z: &Schema| {
+        let (held, missed) = ([x.clone(), y.clone()], [not(x), z.clone()]);
+        Schema::union([Schema::meet(held), Schema::meet(missed)])
+    };
+    let (x, y) = (list_of(Schema::Int), Schema::Instance(ClassIx::new(0)));
+    let z = Schema::Ref(DefIx::new(0));
+    let (sub, sup) = (when(&x, &y, &z).complement(), when(&x, &not(&y), &not(&z)));
+    assert_eq!(ask(&sub, &sup, &defs).0, Relation::Holds);
+    let (outside, built) = outside_the_closure(&sub, &sup, &defs);
+    assert_eq!(outside, [], "{sub:?} <= {sup:?} asked outside the closure");
+    assert!(built >= 1, "{sub:?} <= {sup:?} built no goal of its own");
 }
 
 // THEORY: regularity-bounds-the-goals

@@ -2877,3 +2877,152 @@ fn each_variant_orders_by_its_payload() {
         );
     }
 }
+
+// THEORY: lattice-theory
+/// A complement of a union is pushed to the meet of its branches' complements and one of a
+/// meet to the union of its members', at every level of the unions and meets above them and
+/// not inside a list. Asked of a root meet, the complement of a meet it holds stays.
+#[test]
+fn complements_are_pushed_to_the_atoms_they_stand_on() {
+    let list = |of: Schema| Schema::list(SeqShape::homogeneous(of));
+    let (a, b, c) = (list(Schema::Int), list(Schema::Str), list(Schema::Bytes));
+    let not = |schema: &Schema| schema.clone().complement();
+    let any = |members: &[&Schema]| Schema::union(members.iter().copied().cloned());
+    let all = |members: &[&Schema]| Schema::meet(members.iter().copied().cloned());
+    let (neither, apart) = (all(&[&not(&a), &not(&b)]), any(&[&not(&a), &not(&b)]));
+    let (of_union, of_meet) = (not(&any(&[&a, &b])), not(&all(&[&a, &b])));
+    let rows = [
+        (of_union.clone(), neither.clone()),
+        (of_meet.clone(), apart.clone()),
+        (any(&[&c, &of_meet]), any(&[&c, &apart])),
+        (not(&any(&[&c, &all(&[&a, &b])])), all(&[&not(&c), &apart])),
+        (
+            not(&all(&[&c, &not(&all(&[&a, &b]))])),
+            any(&[&not(&c), &all(&[&a, &b])]),
+        ),
+    ];
+    for (written, pushed) in &rows {
+        assert_eq!(
+            written.complements_pushed_to_atoms().as_ref(),
+            Some(pushed),
+            "{written:?}"
+        );
+        assert_eq!(
+            written.complements_pushed_to_ask().as_ref(),
+            Some(pushed),
+            "{written:?}"
+        );
+        assert_eq!(list(written.clone()).complements_pushed_to_atoms(), None);
+        assert_eq!(pushed.complements_pushed_to_atoms(), None, "{pushed:?}");
+    }
+    let (beside_union, beside_meet) = (all(&[&c, &of_union]), all(&[&c, &of_meet]));
+    assert_eq!(
+        beside_union.complements_pushed_to_ask(),
+        Some(all(&[&c, &neither]))
+    );
+    assert_eq!(
+        beside_meet.complements_pushed_to_atoms(),
+        Some(all(&[&c, &apart]))
+    );
+    assert_eq!(beside_meet.complements_pushed_to_ask(), None);
+}
+
+// THEORY: lattice-theory
+/// A complement of complements, and a member standing inside another of its meet or its
+/// union, are read as what they denote, at any depth; a schema holding neither is left as
+/// it is, and so is a member no one set answers for.
+#[test]
+fn complements_are_read_against_each_other() {
+    let list = |of: Schema| Schema::list(SeqShape::homogeneous(of));
+    let (a, b, c) = (list(Schema::Int), list(Schema::Str), list(Schema::Bytes));
+    let not = |schema: &Schema| schema.clone().complement();
+    let any = |members: &[&Schema]| Schema::union(members.iter().copied().cloned());
+    let all = |members: &[&Schema]| Schema::meet(members.iter().copied().cloned());
+    let read = |schema: &Schema| schema.complements_canceled(&|_| true);
+    let rows = [
+        (not(&all(&[&not(&a), &not(&b)])), any(&[&a, &b])),
+        (not(&any(&[&not(&a), &not(&b)])), all(&[&a, &b])),
+        (all(&[&a, &not(&all(&[&a, &b]))]), all(&[&a, &not(&b)])),
+        (all(&[&a, &any(&[&not(&a), &b])]), all(&[&a, &b])),
+        (all(&[&not(&a), &any(&[&a, &b])]), all(&[&not(&a), &b])),
+        (any(&[&a, &not(&any(&[&a, &b]))]), any(&[&a, &not(&b)])),
+        (any(&[&a, &all(&[&not(&a), &b])]), any(&[&a, &b])),
+        (any(&[&not(&a), &all(&[&a, &b])]), any(&[&not(&a), &b])),
+        (
+            any(&[&c, &all(&[&not(&a), &any(&[&a, &b])])]),
+            any(&[&c, &all(&[&not(&a), &b])]),
+        ),
+    ];
+    for (spelled, denoted) in &rows {
+        assert_eq!(read(spelled).as_ref(), Some(denoted), "{spelled:?}");
+        assert_eq!(read(&list(spelled.clone())), Some(list(denoted.clone())));
+        assert_eq!(read(denoted), None, "{denoted:?}");
+    }
+    // Two members are read beside one, one beside two, and one beside what another is read
+    // as, whichever of the two is written first.
+    let (first, second) = (any(&[&not(&a), &b]), any(&[&not(&a), &c]));
+    assert_eq!(read(&all(&[&a, &first, &second])), Some(all(&[&a, &b, &c])));
+    let both = not(&all(&[&a, &b, &c]));
+    assert_eq!(read(&all(&[&a, &b, &both])), Some(all(&[&a, &b, &not(&c)])));
+    for (b, c) in [(&b, &c), (&c, &b)] {
+        let (without, either) = (not(&all(&[&a, b])), any(&[b, c]));
+        let left = all(&[&a, &not(b), c]);
+        assert_eq!(read(&all(&[&a, &without, &either])), Some(left));
+    }
+    // A member written twice stands beside itself nowhere.
+    let written_twice = Schema::Intersection(vec![any(&[&a, &b]), any(&[&a, &b])].into());
+    assert_eq!(read(&written_twice), None);
+    for kept in [
+        not(&all(&[&not(&a), &b])),
+        all(&[&a, &any(&[&b, &c])]),
+        any(&[&all(&[&a, &b]), &all(&[&a, &c])]),
+        Schema::ANYTHING,
+    ] {
+        assert_eq!(read(&kept), None, "{kept:?}");
+    }
+    // `a` is a member nothing settles, so it is read beside no other and cancels with none.
+    let unsettled = |schema: &Schema| schema.complements_canceled(&|known| *known != a);
+    assert_eq!(unsettled(&all(&[&a, &not(&all(&[&a, &b]))])), None);
+    assert_eq!(
+        unsettled(&all(&[&b, &not(&all(&[&a, &b]))])),
+        Some(all(&[&b, &not(&a)]))
+    );
+}
+
+/// Members are read beside one another until `BESIDE_STEPS` comparisons are made, and
+/// the rest of a wide schema is left as it stands.
+#[test]
+fn a_wide_schema_is_read_beside_itself_to_the_bound() {
+    let list = |of: usize| Schema::Literal(ConstIx::new(of));
+    // Each member but the first holds it and a constant of its own, and the last is the
+    // one read last.
+    let holding = |width: usize| {
+        Schema::union(
+            std::iter::once(list(0))
+                .chain((1..width).map(|at| Schema::meet([list(0).complement(), kind(at)]))),
+        )
+    };
+    let left = |width: usize| {
+        let schema = holding(width);
+        let read = schema.complements_canceled(&|_| true).unwrap_or(schema);
+        match &read {
+            Schema::Union(members) => members
+                .iter()
+                .filter(|member| matches!(member, Schema::Intersection(_)))
+                .count(),
+            other => panic!("{other:?} is no union"),
+        }
+    };
+    assert_eq!(left(64), 0);
+    let wide = left(512);
+    assert!(0 < wide && wide < 511, "{wide} of 511 left");
+    // A member that holds no other is compared with none.
+    let beside = Schema::union((2..600).map(list).chain([holding(2)]));
+    let denoted = Schema::union((2..600).map(list).chain([list(0), kind(1)]));
+    assert_eq!(beside.complements_canceled(&|_| true), Some(denoted));
+}
+
+/// A set apart from every other, by `at`.
+fn kind(at: usize) -> Schema {
+    Schema::Instance(ClassIx::new(at))
+}

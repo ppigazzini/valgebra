@@ -63,6 +63,262 @@ fn every_set_is_below_the_universe_however_it_is_spelled() {
     }
 }
 
+/// A pair every other reading declines holds where `is_empty` reads its
+/// supertype's complement empty: `0 | ¬(0 ∧ len ≤ 6 ∧ p)` is the universe, as
+/// the refinement is below the literal it refines, and the relation reads the
+/// predicate beside it as no set and declines. The two procedures answer the
+/// one question one way. Where the predicate itself is what the union is the
+/// universe by, `p | ¬p`, neither reads it so: a predicate answering two calls
+/// apart does not obey excluded middle.
+#[test]
+fn a_supertype_read_as_the_universe_holds_every_subject() {
+    let zero = Schema::Literal(ConstIx::new(0));
+    let refined = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(base),
+        constraints: constraints.into(),
+    };
+    let tested = refined(
+        zero.clone(),
+        vec![Constraint::MaxLen(6), Constraint::Predicate(PredIx::new(2))],
+    );
+    let universe = Schema::Union(vec![zero, Schema::Complement(Arc::new(tested))].into());
+    assert!(Schema::Complement(Arc::new(universe.clone())).is_empty_under(&[]));
+    for subject in [
+        Schema::Int,
+        Schema::Str,
+        Schema::Coll {
+            container: CollKind::FrozenSet,
+            element: Arc::new(Schema::Literal(ConstIx::new(1))),
+        },
+    ] {
+        assert_eq!(
+            subject.subtype_relation_under(&universe, &NoLeafRelations, &[]),
+            Relation::Holds,
+            "{subject:?} below {universe:?}"
+        );
+    }
+    let p = refined(
+        Schema::ANYTHING,
+        vec![Constraint::Predicate(PredIx::new(0))],
+    );
+    let either = Schema::Union(vec![p.clone(), Schema::Complement(Arc::new(p))].into());
+    assert!(!Schema::Complement(Arc::new(either.clone())).is_empty_under(&[]));
+    assert_eq!(
+        Schema::Int.subtype_relation_under(&either, &NoLeafRelations, &[]),
+        Relation::Unknown
+    );
+}
+
+/// The universe holds objects of no kind, so a set that keeps to the kinds is
+/// not it, and the universe reading is not asked below one: the eleven kinds'
+/// union is not read universal, and each part of a union, a meet or a
+/// refinement counts as the reading states.
+#[test]
+fn only_a_set_reaching_past_the_kinds_may_be_the_universe() {
+    let every = Arc::new(Schema::ANYTHING);
+    let any_of = |kind| Schema::Coll {
+        container: kind,
+        element: Arc::clone(&every),
+    };
+    let kinds = Schema::Union(
+        vec![
+            Schema::NoneType,
+            Schema::Bool,
+            Schema::Int,
+            Schema::Float,
+            Schema::Str,
+            Schema::Bytes,
+            Schema::list(SeqShape::homogeneous(Schema::ANYTHING)),
+            Schema::tuple(SeqShape::homogeneous(Schema::ANYTHING)),
+            any_of(CollKind::Set),
+            any_of(CollKind::FrozenSet),
+            Schema::keyed_map(
+                Vec::new(),
+                vec![MapClause {
+                    key: Schema::ANYTHING,
+                    value: Schema::ANYTHING,
+                }],
+            ),
+            Schema::Literal(ConstIx::new(0)),
+        ]
+        .into(),
+    );
+    assert!(!may_hold_an_object_of_no_kind(&kinds));
+    assert!(!Schema::Complement(Arc::new(kinds.clone())).is_empty_under(&[]));
+    let class = Schema::Instance(ClassIx::new(0));
+    let opaque = Schema::Refine {
+        base: Arc::new(Schema::ANYTHING),
+        constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
+    };
+    let text = Schema::Refine {
+        base: Arc::new(Schema::Str),
+        constraints: vec![Constraint::MaxLen(1)].into(),
+    };
+    for (schema, may) in [
+        (
+            Schema::Union(vec![kinds.clone(), class.clone()].into()),
+            true,
+        ),
+        (
+            Schema::Intersection(vec![Schema::Int, class.clone()].into()),
+            false,
+        ),
+        (
+            Schema::Intersection(vec![opaque.clone(), class].into()),
+            true,
+        ),
+        (opaque, true),
+        (text, false),
+        (Schema::Complement(Arc::new(Schema::Int)), true),
+        (Schema::Ref(DefIx::new(0)), true),
+    ] {
+        assert_eq!(may_hold_an_object_of_no_kind(&schema), may, "{schema:?}");
+    }
+}
+
+/// The readings `is_empty` asks of a set after its own, each asked of itself: a
+/// meet below the set it complements, a complement of the universe, and a union
+/// whose every member is one of these or read empty. The readings past them in
+/// `emptiness_on` answer the same sets, so a reading that went wrong would be
+/// covered there and not seen.
+#[test]
+fn a_set_is_read_empty_as_the_relation_below_nothing_reads_it() {
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+    let none = Schema::Intersection(
+        vec![
+            Schema::tuple(SeqShape::fixed([Schema::Int])),
+            Schema::tuple(SeqShape::fixed([Schema::Str])),
+        ]
+        .into(),
+    );
+    let universe = |at: usize| {
+        Schema::Union(vec![Schema::Literal(ConstIx::new(at)), none.clone().complement()].into())
+    };
+    let outside = universe(1).complement();
+    let below = Schema::Intersection(
+        vec![
+            Schema::Int,
+            Schema::Complement(Arc::new(Schema::union([Schema::Int, Schema::Str]))),
+        ]
+        .into(),
+    );
+    assert!(outside.read_as_a_relation_empty(&mut cx));
+    assert!(below.read_as_a_relation_empty(&mut cx));
+    let each = Schema::Union(vec![Schema::Nothing, outside, below].into());
+    assert!(each.read_as_a_relation_empty(&mut cx));
+    assert!(
+        !Schema::Union(vec![Schema::Nothing, Schema::Int].into()).read_as_a_relation_empty(&mut cx)
+    );
+    assert!(!Schema::Int.read_as_a_relation_empty(&mut cx));
+    let both = Schema::Union(vec![universe(1).complement(), universe(2).complement()].into());
+    assert_eq!(both.emptiness_as_spelled(&mut cx), Verdict::Empty);
+}
+
+/// A subject is read below the branches of a union it shares a value with, and
+/// below no other: `int` below `int ∪ str` is `int` below `int`, which holds,
+/// and a union each branch of which it meets is left to the readings of the
+/// whole.
+#[test]
+fn a_subject_is_read_below_the_branches_it_meets() {
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+    let union = Schema::Union(vec![Schema::Int, Schema::Str].into());
+    assert_eq!(
+        Schema::Int.below_the_branches_it_meets(&union, &mut cx),
+        Relation::Holds
+    );
+    let met = Schema::Union(vec![Schema::Int, Schema::ANYTHING].into());
+    assert_eq!(
+        Schema::Int.below_the_branches_it_meets(&met, &mut cx),
+        Relation::Unknown
+    );
+}
+
+/// At the root of a query the members of a meet supertype the rules place the
+/// subject below are kept, a bit at each one's place, and the parts reading
+/// reads them back there: `int` below `int` at the second place and, as the
+/// rules read it, not below a predicate at the first. A member read so is not
+/// asked again, which a class, that the set representation holds no part of,
+/// shows: kept at both places, the meet of two is proved by the record alone.
+#[test]
+fn the_members_placed_at_the_root_are_kept_at_their_places() {
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+    let tested = Schema::Refine {
+        base: Arc::new(Schema::Int),
+        constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
+    };
+    let members: Members = vec![tested, Schema::Int].into();
+    assert_eq!(
+        Schema::Int.below_each_member_at_the_root(&members, &mut cx),
+        Relation::Unknown
+    );
+    assert_eq!(cx.held_below(&Schema::Int, &members), Some(0b10));
+    let class = Schema::Instance(ClassIx::new(0));
+    let classes: Members = vec![class.clone(), class.clone()].into();
+    HELD.set(Some((
+        cx.query(),
+        class.clone(),
+        Arc::clone(&classes),
+        0b11,
+        0,
+    )));
+    assert_eq!(
+        class.decided_by_parts(&Schema::Intersection(classes), &mut cx, false),
+        Relation::Holds
+    );
+}
+
+/// The pair asked a clause at a time where the subject is a meet holding a
+/// union: `(int ∪ str) ∧ ¬str` below `int` is each clause below it.
+#[test]
+fn a_meet_holding_a_union_is_asked_a_clause_at_a_time() {
+    let subject = Schema::Intersection(
+        vec![
+            Schema::Union(vec![Schema::Int, Schema::Str].into()),
+            Schema::Complement(Arc::new(Schema::Str)),
+        ]
+        .into(),
+    );
+    assert_eq!(
+        subject.asked_by_its_clauses(&Schema::Int, &NoLeafRelations, &[]),
+        Relation::Holds
+    );
+}
+
+/// The respelled reading proves a meet below the set it complements, and a
+/// complement of the universe, below any supertype: neither holds a value.
+#[test]
+fn a_set_with_no_value_is_respelled_below_every_supertype() {
+    let budget = Budget::new(DECISION_BUDGET);
+    let cx = Cx::new(&NoLeafRelations, &[], &budget);
+    let below = Schema::Intersection(
+        vec![
+            Schema::Int,
+            Schema::Complement(Arc::new(Schema::union([Schema::Int, Schema::Str]))),
+        ]
+        .into(),
+    );
+    assert_eq!(
+        below.decided_as_respelled(&Schema::Bytes, &cx),
+        Relation::Holds
+    );
+    let none = Schema::Intersection(
+        vec![
+            Schema::tuple(SeqShape::fixed([Schema::Int])),
+            Schema::tuple(SeqShape::fixed([Schema::Str])),
+        ]
+        .into(),
+    );
+    let outside = Schema::Union(vec![Schema::Literal(ConstIx::new(1)), none.complement()].into())
+        .complement();
+    assert_eq!(
+        outside.decided_as_respelled(&Schema::Bytes, &cx),
+        Relation::Holds
+    );
+}
+
 /// A reference no definition resolves is below a reference to the universe.
 ///
 /// The unresolved reference names a set this query cannot read, so the rule
@@ -19976,10 +20232,10 @@ fn a_meet_whose_union_s_branches_hold_a_union_is_read_empty_by_its_clauses() {
     assert!(!DISTRIBUTING.with(Cell::get));
 }
 
-/// The further asking is a meet's alone, as the relation's is of a meet subject: a
-/// union of two such meets, read a member at a time, is asked none by `is_empty`,
-/// below `nothing` or as the complement the universe is asked below, so its cost
-/// falls on a meet's question, and the three still answer alike.
+/// The further asking is a meet's alone, as the relation's is of a meet subject, so its
+/// cost falls on a meet's question. A union of two such meets is asked none, and is read
+/// empty a member at a time once its complements are read against each other, by
+/// `is_empty`, below `nothing` and as the complement the universe is asked below.
 #[test]
 fn a_union_of_such_meets_is_asked_no_further_asking() {
     let union = Schema::union([
@@ -19990,15 +20246,77 @@ fn a_union_of_such_meets_is_asked_no_further_asking() {
         ]),
     ]);
     assert!(matches!(&union, Schema::Union(_)));
-    assert!(!union.is_empty_with(&NoLeafRelations, &[]));
-    assert_eq!(
-        union.subtype_relation_under(&Schema::Nothing, &NoLeafRelations, &[]),
-        Relation::Unknown
+    assert!(!union.empty_asked_further(&NoLeafRelations, &[]));
+    assert!(union.is_empty_with(&NoLeafRelations, &[]));
+    let outside = union.clone().complement();
+    for (sub, sup) in [(&union, &Schema::Nothing), (&Schema::ANYTHING, &outside)] {
+        let relation = sub.subtype_relation_under(sup, &NoLeafRelations, &[]);
+        assert_eq!(relation, Relation::Holds, "{sub:?} below {sup:?}");
+    }
+}
+
+// THEORY: lattice-theory
+/// A set met with a complement of complements is the union of its meets with what they
+/// complement, the complement of a meet of unions the union of their complements', and
+/// that of a conditional the conditional of the complements, for a recursive set and a
+/// class, which the set representation holds no part of: the relation proves each both
+/// ways, and `is_empty` reads each difference empty.
+#[test]
+fn complements_of_meets_and_of_complements_are_their_unions() {
+    let record = |name: &str, schema: Schema| {
+        Schema::record(vec![field(name, schema, true)], Openness::Closed)
+    };
+    let defs = [Schema::union([
+        Schema::NoneType,
+        record("next", Schema::Ref(DefIx::new(0))),
+    ])];
+    let (one, two, three) = (
+        record("k", Schema::Int),
+        Schema::Ref(DefIx::new(0)),
+        Schema::Instance(ClassIx::new(0)),
     );
-    assert_eq!(
-        Schema::ANYTHING.subtype_relation_under(&union.clone().complement(), &NoLeafRelations, &[]),
-        Relation::Unknown
-    );
+    let not = |schema: &Schema| schema.clone().complement();
+    let neither = Schema::meet([not(&two), not(&three)]);
+    let apart = Schema::meet([
+        Schema::union([Schema::NoneType, not(&one)]),
+        Schema::union([not(&two), one.clone()]),
+    ]);
+    let (some, outside) = (not(&Schema::NoneType), not(&one));
+    let when = |x: &Schema, y: &Schema, z: &Schema| {
+        let (held, missed) = ([x.clone(), y.clone()], [not(x), z.clone()]);
+        Schema::union([Schema::meet(held), Schema::meet(missed)])
+    };
+    let numbers = Schema::list(SeqShape::homogeneous(Schema::Int));
+    let pairs = [
+        (
+            when(&numbers, &three, &two).complement(),
+            when(&numbers, &not(&three), &not(&two)),
+        ),
+        (
+            when(&Schema::NoneType, &numbers, &two).complement(),
+            when(&Schema::NoneType, &not(&numbers), &not(&two)),
+        ),
+        (
+            Schema::meet([one.clone(), neither.complement()]),
+            Schema::union([
+                Schema::meet([one.clone(), two.clone()]),
+                Schema::meet([one.clone(), three]),
+            ]),
+        ),
+        (
+            apart.complement(),
+            Schema::union([Schema::meet([some, one]), Schema::meet([two, outside])]),
+        ),
+    ];
+    for (sub, sup) in pairs.iter().flat_map(|(a, b)| [(a, b), (b, a)]) {
+        let relation = sub.subtype_relation_under(sup, &ReadApartPlainClasses, &defs);
+        assert_eq!(relation, Relation::Holds, "{sub:?} below {sup:?}");
+        let difference = Schema::meet([sub.clone(), sup.clone().complement()]);
+        assert!(
+            difference.is_empty_with(&ReadApartPlainClasses, &defs),
+            "{difference:?}"
+        );
+    }
 }
 
 /// A meet the emptiness reads empty by its clauses is below `nothing` too: the

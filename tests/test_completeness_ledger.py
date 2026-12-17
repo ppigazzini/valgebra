@@ -444,6 +444,29 @@ _DECIDED = [
         "subtype", [bool, int, ...], [int, int, ...], id="[bool,int,...]<=[int,int,...]"
     ),
     pytest.param("empty", intersection(int, str), None, id="empty:int&str"),
+    # A class and a fixpoint, which the set representation holds no part of.
+    pytest.param(
+        "equivalent",
+        intersection(
+            {"k": int},
+            complement(intersection(complement(_CHAIN), complement(_Plain))),
+        ),
+        union(intersection({"k": int}, _CHAIN), intersection({"k": int}, _Plain)),
+        id="lattice:a&~(~b&~c)==(a&b)|(a&c)",
+    ),
+    pytest.param(
+        "equivalent",
+        complement(
+            intersection(
+                union(None, complement(_Plain)), union(complement(_CHAIN), _Plain)
+            )
+        ),
+        union(
+            intersection(complement(None), _Plain),
+            intersection(_CHAIN, complement(_Plain)),
+        ),
+        id="lattice:~((a|~b)&(~c|b))==(~a&b)|(c&~b)",
+    ),
     # A fixpoint's unfolding is below the fixpoint -- the equirecursive
     # reading -- on a body whose union holds a member that is a meet against
     # a union. The meet rule finds no member of the meet below the reference,

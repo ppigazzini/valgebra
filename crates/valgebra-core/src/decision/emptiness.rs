@@ -126,14 +126,73 @@ impl Schema {
         }
         asked_distributed(|budget| self.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)))
             == Verdict::Empty
+            || self.empty_a_branch_at_a_time(oracle, defs)
+    }
+
+    /// Whether this meet is empty with each branch of one of its unions, the one of the
+    /// fewest: a meet distributes over a union [FCB08, Lem. 6.2], and a union is empty
+    /// where each of its members is.
+    ///
+    /// Each clause is a set of its own here, asked every reading `is_empty` asks, where the
+    /// distribution before this one reads a clause by the rules alone. A meet of two unions
+    /// each branch of which shares nothing with the other's, over a recursive set, is read
+    /// empty so: `(x & ~y | ~x & ~z) & (x & y | ~x & z)` for the 504 ways to choose three
+    /// of nine schemas, where 55 are open without it. The clauses share one budget, and
+    /// the first not read empty ends the reading.
+    fn empty_a_branch_at_a_time(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
+        let Schema::Intersection(members) = self else {
+            return false;
+        };
+        let Some((at, branches)) = members
+            .iter()
+            .enumerate()
+            .filter_map(|(at, member)| match member {
+                Schema::Union(branches) => Some((at, branches)),
+                _ => None,
+            })
+            .min_by_key(|(_, branches)| branches.len())
+        else {
+            return false;
+        };
+        asked_distributed(|budget| {
+            branches.iter().all(|branch| {
+                let clause = members
+                    .iter()
+                    .enumerate()
+                    .map(|(other, member)| if other == at { branch } else { member }.clone());
+                Schema::meet_within(clause, defs)
+                    .emptiness_on(&mut Cx::asked_further(oracle, defs, budget))
+                    == Verdict::Empty
+            })
+        })
     }
 
     /// The verdict [`is_empty_with`](Self::is_empty_with) reads, in one
     /// asking under `cx`: the readings of the set; then a meet the sets find
     /// a value in ([`the_sets_find_a_value`](Self::the_sets_find_a_value)),
     /// which is inhabited; then a meet holding complements and a complement read
-    /// as the relations they are.
+    /// as the relations they are. What these leave open is read again with its
+    /// complements read against each other ([`Schema::complements_canceled`]), and then
+    /// pushed to its atoms ([`Schema::complements_pushed_to_atoms`]), as the relation
+    /// below `nothing` reads its subject.
     fn emptiness_on(&self, cx: &mut Cx<'_>) -> Verdict {
+        match self.emptiness_as_spelled(cx) {
+            Verdict::Unknown => {}
+            verdict => return verdict,
+        }
+        let fewer = self.complements_canceled(&|schema: &Schema| cx.denotes_a_set(schema));
+        let pushed = fewer.as_ref().unwrap_or(self).complements_pushed_to_ask();
+        [fewer, pushed]
+            .into_iter()
+            .flatten()
+            .map(|read| read.emptiness_as_spelled(cx))
+            .find(|verdict| *verdict != Verdict::Unknown)
+            .unwrap_or(Verdict::Unknown)
+    }
+
+    /// The readings [`emptiness_on`](Self::emptiness_on) asks, of the set as it is
+    /// spelled.
+    pub(super) fn emptiness_as_spelled(&self, cx: &mut Cx<'_>) -> Verdict {
         match self.emptiness_under(cx) {
             Verdict::Unknown if self.the_sets_find_a_value(cx) => Verdict::Inhabited,
             Verdict::Unknown
@@ -288,7 +347,9 @@ impl Schema {
     /// JSON values once the other complement is beside it, a fixpoint's
     /// relation the rules' coinductive hypothesis proves and the emptiness of
     /// the difference alone does not. A value of `R` outside `I` is a value of
-    /// the meet, so a refutation answers it too.
+    /// the meet, so a refutation answers it too. The rest is asked with its complements
+    /// pushed to its atoms: a complement of a union of meets among them is the meet of
+    /// unions the rules distribute.
     ///
     /// Asked of the rules, of the leaves, of the branches of `I` the rest meets,
     /// and last split on a set `I` negates
@@ -315,6 +376,7 @@ impl Schema {
                 .map(|(_, member)| member.clone()),
             cx.defs,
         );
+        let rest = rest.complements_pushed_to_atoms().unwrap_or(rest);
         rest.is_subtype_rec(inner, &mut cx.within_this_query(allowance))
             .or_else(|| rest.decided_by_its_leaves(inner, cx, false))
             .or_else(|| {
