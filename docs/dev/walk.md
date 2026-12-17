@@ -281,7 +281,7 @@ progress rule would fold it into the union error and drop the one sentence that
 says what to do about it. Where no branch makes progress, the first such branch is reported in place
 of the summary. The search reads at most `CLOSEST_BRANCH_PROBE_LIMIT` branches;
 past it a branch is only decided, so a union that wide reports the closest of
-the branches it read, or the summary.
+the branches it read, or the summary, or the record the value's tag names.
 
 **A branch whose failure no report reads is not explained.** A scalar kind, a
 literal, and any branch whose kind refuses the value before its constraints or
@@ -304,7 +304,19 @@ metaclass's `__instancecheck__` is code that would then run twice.
 that decides and one that explains, resuming where the first stopped, and its
 failure lies inside the value, where a report does read it. `explain_union`
 asks each record branch's deciding pass beside the other branches, and explains
-one of them: the one whose deciding pass admitted the most before refusing --
+one of them. Where the value's tag names a record it is that one
+(`named_record`): a key every record branch pins to constants, whose entry in
+the value one record alone holds. Every other record refuses that entry whatever
+the rest of the value is, so no change that keeps the tag makes the value a
+member of it. It is read off the members once the union has refused, since a
+`TaggedPlan` stands only for three records or more with no other branch beside
+them, and a member pays nothing for it. A key one record leaves free names none:
+the value may be meant for the record that reads it as anything. A meet holding
+a record is no record branch and is explained as any other branch is.
+`a_union_reports_the_record_the_tag_names` and
+`a_key_that_tells_no_record_apart_names_none` hold the two sides.
+
+With no tag it is the one whose deciding pass admitted the most before refusing --
 fields, in the order the plan reads them, or entries where the record is read
 by scanning its entries -- then one that refused inside a structured field's
 value before one that refused at a field, the earliest on a tie

@@ -63,7 +63,8 @@ mod sequence;
 mod tree;
 
 use record::{
-    Decided, check_attr_record, check_keyed_map_apart, keyed_map_explain, keyed_map_matches,
+    Decided, check_attr_record, check_keyed_map_apart, field_holds, keyed_map_explain,
+    keyed_map_matches,
 };
 use scalar::{
     admit, check_literal, check_refine, homogeneous_scalar, is_of_its_kind, scalar_admits,
@@ -1259,7 +1260,7 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
     // same branch, so the one failure fail-fast keeps is the one the full report
     // leads with. This runs only where a value is being explained.
     let base_depth = frame.path.len();
-    let Some(refused) = refused_branches(members, value, ctx) else {
+    let Some(mut refused) = refused_branches(members, value, ctx) else {
         return true;
     };
     // A fatal signal a branch raised while it was decided unwinds the walk
@@ -1267,7 +1268,19 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
     if ctx.state.signals.fatal_seen.get() {
         return false;
     }
-    let chosen = chosen_record(&refused);
+    let chosen = match named_record(members, value, ctx) {
+        // A record past the probe was decided and not kept, so it is explained
+        // from its first field.
+        Some(at) => {
+            if at >= CLOSEST_BRANCH_PROBE_LIMIT
+                && let Some(Schema::KeyedMap { fields, defaults }) = members.get(at)
+            {
+                refused.push((at, Refused::Record(fields, defaults, Decided::default())));
+            }
+            Some(at)
+        }
+        None => chosen_record(&refused),
+    };
     // The branch whose first failure lies furthest past the union's location,
     // in levels of the value. A path longer than the location's goes at least
     // one level past it, since a key's mark, which is no level, follows its
@@ -1291,7 +1304,7 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
     // scan arms it ([`again`]).
     let node = members.as_ptr() as usize;
     let entered = ctx.state.memo.entered();
-    for (at, walked) in refused.into_iter().enumerate() {
+    for (at, walked) in refused {
         let branch = match walked {
             Refused::Pending(branch_schema) => {
                 let mut branch = Vec::new();
@@ -1375,8 +1388,8 @@ fn refused_as_a_union<'s>(
     });
 }
 
-/// The branches of a union that refuse `value`, in branch order, for a report
-/// to choose among, or `None` where one admits it.
+/// The branches of a union that refuse `value`, each with its position and in
+/// branch order, for a report to choose among, or `None` where one admits it.
 ///
 /// Every branch is decided before any is explained, so a value the union
 /// admits builds no report: explaining a branch renders the value, which runs
@@ -1395,7 +1408,7 @@ fn refused_branches<'s>(
     members: &'s [Schema],
     value: &Value<'_, '_>,
     ctx: Ctx<'_>,
-) -> Option<Vec<Refused<'s>>> {
+) -> Option<Vec<(usize, Refused<'s>)>> {
     const _: () = assert!(CLOSEST_BRANCH_PROBE_LIMIT <= u64::BITS as usize);
     // Each walk below is one more of the union's, armed as the deciding scan
     // arms it ([`again`]).
@@ -1425,11 +1438,12 @@ fn refused_branches<'s>(
         }
     }
     // One bit: one branch a walk decides, and none past the probe.
+    let first = walked.trailing_zeros() as usize;
     if walked.is_power_of_two()
         && probed.len() == members.len()
-        && let Some(alone) = probed.get(walked.trailing_zeros() as usize)
+        && let Some(alone) = probed.get(first)
     {
-        return Some(vec![Refused::Pending(alone)]);
+        return Some(vec![(first, Refused::Pending(alone))]);
     }
     let mut refused = Vec::new();
     for (position, branch_schema) in members.iter().enumerate() {
@@ -1475,7 +1489,7 @@ fn refused_branches<'s>(
                 }
                 decided
             };
-            refused.push(Refused::Record(fields, defaults, decided));
+            refused.push((position, Refused::Record(fields, defaults, decided)));
             continue;
         }
         if again(node, entered, ctx, || {
@@ -1483,7 +1497,7 @@ fn refused_branches<'s>(
         }) {
             return None;
         }
-        refused.push(Refused::Pending(branch_schema));
+        refused.push((position, Refused::Pending(branch_schema)));
     }
     Some(refused)
 }
@@ -1543,21 +1557,111 @@ fn named_record_decided(
     ControlFlow::Continue(Some((position, decided)))
 }
 
-/// Which of a union's refused record branches is explained, as its position
-/// among `refused`: the one whose deciding walk got furthest -- the most
-/// fields admitted, then a refusal inside a structured field's value before
-/// one at a field itself -- the earliest on a tie ([`Decided::progress`]).
+/// The record branch a refused value's tag names, as its position in the union:
+/// where every record branch pins one key to constants, the one whose constants
+/// hold the value's entry there, or `None` where no such key tells one branch
+/// from the rest.
+///
+/// Every other record refuses that entry whatever the rest of the value holds,
+/// so this one is the only record the value can be made a member of, and its
+/// failures are the ones to report, however many fields another admitted. The
+/// design reference is `pydantic-core`'s tagged union, which reports the branch
+/// its tag selects and no other. A key one record leaves free names nothing: a
+/// value carrying another constant may be meant for the record that reads it as
+/// any value.
+///
+/// Read off the members rather than off a [`TaggedPlan`], which a union holds
+/// only where it is three records or more and nothing else, and asked only once
+/// the union has refused, so a member pays nothing for it. The walk asks the
+/// constants, so a constant of any type names its record. A document is built
+/// before it is explained, so the value is a Python one.
+#[inline(never)]
+fn named_record(members: &[Schema], value: &Value<'_, '_>, ctx: Ctx<'_>) -> Option<usize> {
+    let Value::Py(value) = value else {
+        return None;
+    };
+    let dict = value.cast::<PyDict>().ok()?;
+    let records = || {
+        members
+            .iter()
+            .enumerate()
+            .filter_map(|(at, member)| match member {
+                Schema::KeyedMap { fields, .. } => Some((at, fields)),
+                _ => None,
+            })
+    };
+    let (_, first) = records().next()?;
+    // A lone record is the one explained whatever its tag says.
+    records().nth(1)?;
+    // The level the record's own walk opens, as its deciding pass held it.
+    let _level = ctx.descend()?;
+    let room = ctx.room_to_descend();
+    first
+        .iter()
+        .filter(|field| pinned(&field.schema))
+        .find_map(|key| {
+            let tag = entry_at(dict, &key.name, ctx)?;
+            let mut named = None;
+            for (at, fields) in records() {
+                let field = fields
+                    .iter()
+                    .find(|field| field.name == key.name && pinned(&field.schema))?;
+                let mut unwritten = Unwritten::default();
+                if field_holds(
+                    &field.schema,
+                    &Value::Py(&tag),
+                    room,
+                    &mut unwritten.frame(ctx),
+                ) && named.replace(at).is_some()
+                {
+                    return None;
+                }
+            }
+            named
+        })
+}
+
+/// Whether a field's schema is constants and nothing else: one literal, or a
+/// union of them.
+fn pinned(schema: &Schema) -> bool {
+    match schema {
+        Schema::Literal(_) => true,
+        Schema::Union(members) => members
+            .iter()
+            .all(|member| matches!(member, Schema::Literal(_))),
+        _ => false,
+    }
+}
+
+/// The entry `dict` holds at `key`, or `None` where it holds none or the lookup
+/// raises. A fatal signal it raised is recorded, which unwinds the walk.
+fn entry_at<'py>(dict: &Bound<'py, PyDict>, key: &str, ctx: Ctx<'_>) -> Option<Bound<'py, PyAny>> {
+    match dict.get_item(key) {
+        Ok(entry) => entry,
+        Err(err) => {
+            if is_fatal(&err, dict.py()) {
+                record_fatal(err, ctx);
+            }
+            None
+        }
+    }
+}
+
+/// Which of a union's refused record branches is explained where the value's tag
+/// names none ([`named_record`]), as its position in the union: the one whose
+/// deciding walk got furthest -- the most fields admitted, then a refusal inside
+/// a structured field's value before one at a field itself -- the earliest on a
+/// tie ([`Decided::progress`]).
 ///
 /// One is explained. Explaining each walked every field of every branch -- a
 /// branch refused at its tag walked its recursive child all the same -- so a
 /// union of records explained the levels below it once per branch, and a
 /// refused chain of them doubled per level.
-fn chosen_record(refused: &[Refused<'_>]) -> Option<usize> {
+fn chosen_record(refused: &[(usize, Refused<'_>)]) -> Option<usize> {
     refused
         .iter()
-        .enumerate()
         .filter_map(|(at, walked)| match walked {
-            Refused::Record(_, _, decided) => Some((decided.progress(), Reverse(at))),
+            Refused::Record(_, _, decided) => Some((decided.progress(), Reverse(*at))),
             Refused::Pending(_) => None,
         })
         .max()

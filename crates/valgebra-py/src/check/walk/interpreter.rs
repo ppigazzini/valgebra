@@ -9701,6 +9701,208 @@ fn a_union_explains_the_record_branch_that_got_furthest() {
     });
 }
 
+/// A value whose tag one record of a union holds is reported against that record:
+/// where the failing field is read before the tag, where another record admits
+/// more of the value, beside a branch that is no record, and past the width of
+/// the closest-branch probe. The tag is a key every record pins to constants, of
+/// any type, required or not.
+#[test]
+fn a_union_reports_the_record_the_tag_names() {
+    Python::attach(|py| {
+        const WIDE: usize = 70;
+        let mut pool: Vec<Py<PyAny>> = (0..WIDE)
+            .map(|tag| PyInt::new(py, tag).into_any().unbind())
+            .collect();
+        pool.push(PyBool::new(py, true).to_owned().into_any().unbind());
+        pool.push(PyBool::new(py, false).to_owned().into_any().unbind());
+        let literal = |at: usize| Schema::Literal(ConstIx::new(at));
+        let record = |fields| Schema::record(fields, Openness::Closed);
+        // `a` sorts before the tag `t`, so it is read first.
+        let tagged =
+            |at: usize, a: Schema| record(vec![field("a", a, true), field("t", literal(at), true)]);
+        let at = |code: &'static str, location: &str| (code, location.to_owned());
+
+        let two = || vec![tagged(0, Schema::Int), tagged(1, Schema::Int)];
+        let document = "{'a': 'x', 't': 1}";
+        assert_eq!(
+            union_report(py, two(), document, &pool),
+            [at("int_type", "a")]
+        );
+        let mut beside = vec![Schema::NoneType];
+        beside.extend(two());
+        assert_eq!(
+            union_report(py, beside, document, &pool),
+            [at("int_type", "a")]
+        );
+        // The first record admits `a`, and the tag still names the second.
+        let further = vec![tagged(0, Schema::Str), tagged(1, Schema::Int)];
+        assert_eq!(
+            union_report(py, further, document, &pool),
+            [at("int_type", "a")]
+        );
+        // A tag of several constants, and one no table of tags holds.
+        let several = |of: [usize; 2]| {
+            let tag = Schema::Union(of.map(literal).to_vec().into());
+            record(vec![field("a", Schema::Int, true), field("t", tag, true)])
+        };
+        assert_eq!(
+            union_report(py, vec![several([0, 2]), several([1, 3])], document, &pool),
+            [at("int_type", "a")]
+        );
+        assert_eq!(
+            union_report(
+                py,
+                vec![tagged(WIDE, Schema::Int), tagged(WIDE + 1, Schema::Int)],
+                "{'a': 'x', 't': False}",
+                &pool
+            ),
+            [at("int_type", "a")]
+        );
+        // A key a record may leave out names it where the value carries it.
+        let optional = |at: usize| {
+            record(vec![
+                field("a", Schema::Int, true),
+                field("t", literal(at), false),
+            ])
+        };
+        assert_eq!(
+            union_report(
+                py,
+                vec![optional(0), optional(1)],
+                "{'a': 'x', 't': 1}",
+                &pool
+            ),
+            [at("int_type", "a")]
+        );
+        // The last branch the probe reads, and the first two past it.
+        for named in [63, 64, 65] {
+            let wide = (0..WIDE).map(|tag| tagged(tag, Schema::Int)).collect();
+            assert_eq!(
+                union_report(py, wide, &format!("{{'a': 'x', 't': {named}}}"), &pool),
+                [at("int_type", "a")],
+                "{named}"
+            );
+        }
+    });
+}
+
+/// A key names a record only where every record pins it and one alone holds the
+/// value's entry: otherwise the record that admitted the most is reported, the
+/// earliest on a tie. A later key that does name one is read.
+#[test]
+fn a_key_that_tells_no_record_apart_names_none() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = (0..4)
+            .map(|tag| PyInt::new(py, tag).into_any().unbind())
+            .collect();
+        let literal = |at: usize| Schema::Literal(ConstIx::new(at));
+        let record = |fields| Schema::record(fields, Openness::Closed);
+        let at = |code: &'static str, location: &str| (code, location.to_owned());
+        let first = [at("int_type", "a"), at("literal_error", "t")];
+        let tagged = |a: Schema, t: Schema| record(vec![field("a", a, true), field("t", t, true)]);
+
+        // No record holds the tag, or the value carries none.
+        let two = || {
+            vec![
+                tagged(Schema::Int, literal(0)),
+                tagged(Schema::Int, literal(1)),
+            ]
+        };
+        assert_eq!(union_report(py, two(), "{'a': 'x', 't': 3}", &pool), first);
+        assert_eq!(
+            union_report(py, two(), "{'a': 'x'}", &pool),
+            [at("int_type", "a"), at("missing_key", "t")]
+        );
+        // One record reads the key as any integer, so it may be the one meant.
+        let free = vec![
+            tagged(Schema::Int, literal(0)),
+            tagged(Schema::Int, Schema::Int),
+        ];
+        assert_eq!(union_report(py, free, "{'a': 'x', 't': 1}", &pool), first);
+        // One reads it as a constant or any text, so it pins none.
+        let partly = Schema::Union(vec![Schema::Str, literal(1)].into());
+        let open_ended = vec![tagged(Schema::Int, literal(0)), tagged(Schema::Int, partly)];
+        assert_eq!(
+            union_report(py, open_ended, "{'a': 'x', 't': 'k'}", &pool),
+            first
+        );
+        // Two records hold `t`, and `u` tells them apart.
+        let twice = |u: usize| {
+            record(vec![
+                field("a", Schema::Int, true),
+                field("t", literal(0), true),
+                field("u", literal(u), true),
+            ])
+        };
+        assert_eq!(
+            union_report(
+                py,
+                vec![twice(0), twice(1)],
+                "{'a': 'x', 't': 0, 'u': 1}",
+                &pool
+            ),
+            [at("int_type", "a")]
+        );
+    });
+}
+
+/// The tag is looked up to choose the report, after both records refused at `a`
+/// with it unread. A fatal signal raised there is recorded, since the report's own
+/// lookup would not see it raised again, and an ordinary error names no record.
+/// Each key below raises once and then compares equal to the tag's name.
+#[test]
+fn a_signal_the_reports_tag_lookup_raises_is_recorded() {
+    use pyo3::exceptions::{PyKeyboardInterrupt, PyValueError};
+    Python::attach(|py| {
+        let module = helpers(
+            py,
+            "class Once:\n\
+             \x20   def __init__(self, error):\n\
+             \x20       self.error = error\n\
+             \x20   def __hash__(self):\n\
+             \x20       return hash('t')\n\
+             \x20   def __eq__(self, other):\n\
+             \x20       error, self.error = self.error, None\n\
+             \x20       if error is not None:\n\
+             \x20           raise error\n\
+             \x20       return other == 't'\n",
+            "tag_raises_once",
+        );
+        let pool: Vec<Py<PyAny>> = (0..2)
+            .map(|tag| PyInt::new(py, tag).into_any().unbind())
+            .collect();
+        let union = Schema::Union(
+            (0..2)
+                .map(|tag| {
+                    Schema::record(
+                        vec![
+                            field("a", Schema::Int, true),
+                            field("t", Schema::Literal(ConstIx::new(tag)), true),
+                        ],
+                        Openness::Closed,
+                    )
+                })
+                .collect::<Vec<_>>()
+                .into(),
+        );
+        let walked = |error: Bound<'_, PyAny>| {
+            let key = module
+                .getattr("Once")
+                .and_then(|class| class.call1((error,)))
+                .expect("a key");
+            let value = PyDict::new(py);
+            value.set_item("a", "x").expect("a str key");
+            value.set_item(key, 1i64).expect("a key hashing as 't'");
+            recorded(py, &union, &value.into_any(), &pool)
+        };
+        let (fatal, _) = walked(py.get_type::<PyKeyboardInterrupt>().into_any());
+        assert!(fatal.is_some_and(|err| err.is_instance_of::<PyKeyboardInterrupt>(py)));
+        let (fatal, violations) = walked(py.get_type::<PyValueError>().into_any());
+        assert!(fatal.is_none(), "{fatal:?}");
+        assert_eq!(violations[0].code, "int_type", "{violations:?}");
+    });
+}
+
 /// A record whose clause reads values ranks by the fields it admitted, as a
 /// closed record does, and a record branch that is not chosen is not explained
 /// at all: its later field would run the predicate.

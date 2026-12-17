@@ -267,12 +267,11 @@ When no branch makes any progress past the union's own location — for example
 is no closer branch, so a single `union_error` is the honest report. A
 `complement` likewise reports one failure at its location.
 
-Of several **record** branches, one is explained: the one that admitted the most
-of the value before refusing it — the most fields, read with the fields decided
-by their own value first, or the most entries where a record is read by its
-entries — then one refused inside a field's nested value before one refused at
-a field, the earliest on a tie. So a value tagged for one record of a union is
-reported against that record:
+Of several **record** branches, one is explained. Where every record branch pins
+one key to constants — a tag — it is the record whose constants hold the value's
+entry there, however much of the value another admits: every other record refuses
+the tag itself. So a value tagged for one record of a union is reported against
+that record:
 
 ```python
 from typing import Literal
@@ -292,6 +291,15 @@ except ValidationError as err:
     assert err.errors[0]["code"] == "float_type"
 assert raised
 ```
+
+Where no key tells the records apart that way — the tag is missing, no record
+holds it, or a record leaves the key free — it is the record that admitted the
+most of the value before refusing it: the most fields, read with the fields
+decided by their own value first, or the most entries where a record is read by
+its entries. Then one refused inside a field's nested value comes before one
+refused at a field, and the earliest wins a tie. A branch that is an
+`intersection` is no record, so its tag names nothing: write a rule over one
+record beside the union, and each branch as a plain record.
 
 A value the union admits builds no report at all: the union is decided before
 any branch is explained, so explaining a branch never runs the `__repr__` of a
@@ -353,7 +361,8 @@ branches (`CLOSEST_BRANCH_PROBE_LIMIT` in
 `crates/valgebra-py/src/check/walk.rs`). A union wider than that still reports
 correctly — the membership decision always considers every branch — but its
 error may fall back to the `union_error` summary rather than pinpointing a
-branch past the cap. This keeps
+branch past the cap, unless that branch is the record the value's tag names.
+This keeps
 building an error for a pathologically wide union (a large `Literal[...]`, say)
 bounded; the successful path is unaffected.
 

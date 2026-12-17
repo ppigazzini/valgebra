@@ -1174,7 +1174,8 @@ program that builds validators per request, and to no validation call.
 - **The closest branch is searched within a bound.** A failing union reports
   the branch whose first failure lies deepest, and the search re-walks at most
   `CLOSEST_BRANCH_PROBE_LIMIT` branches, so a very wide union bounds the cost of
-  its own report.
+  its own report. The record a value's tag names is read off the members once
+  the union has refused (`named_record`), so a member pays nothing for it.
 
 ### JSON
 

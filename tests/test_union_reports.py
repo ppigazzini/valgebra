@@ -19,6 +19,8 @@ from typing import Annotated, Literal
 
 import annotated_types as at
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from valgebra import (
     ValidationError,
@@ -175,6 +177,64 @@ def test_the_record_branch_that_admitted_the_most_is_reported() -> None:
     )
     errors = _errors(branches, {"t": "y", "z": 1.5, "u": 1})
     assert [(e["code"], e["path"]) for e in errors] == [("string_type", ("z",))]
+
+
+_FIELD_TYPES = (int, str, bytes, list[int], Annotated[str, at.MaxLen(2)], None)
+
+
+@given(
+    shapes=st.lists(
+        st.dictionaries(
+            st.sampled_from(("a", "b", "y", "z")), st.sampled_from(_FIELD_TYPES)
+        ),
+        min_size=2,
+        max_size=5,
+    ),
+    named=st.integers(min_value=0, max_value=4),
+    fields=st.dictionaries(
+        st.sampled_from(("a", "b", "y", "z")),
+        st.sampled_from((1, "x", "xxx", 1.5, [1], ["x"], None)),
+    ),
+    tag=st.sampled_from(("a_kind", "kind", "zz_kind")),
+    beside=st.booleans(),
+)
+def test_a_tagged_value_is_reported_by_the_record_its_tag_names(
+    shapes: list[dict],
+    named: int,
+    fields: dict,
+    tag: str,
+    beside: bool,  # noqa: FBT001
+) -> None:
+    """The union reports what the named record reports alone.
+
+    Every other record refuses the tag itself, so nothing but the named record's
+    own failures says what to change. The tag may sort before or after the field
+    that fails, another record may admit more of the value, and a branch that is
+    no record may stand beside them; `load` reports as `validate` does.
+    """
+    records = [{tag: f"k{at}", **shape} for at, shape in enumerate(shapes)]
+    named %= len(records)
+    value = {tag: f"k{named}", **fields}
+    alone = Validator(records[named])
+    schema = union(*records, None) if beside else union(*records)
+    assert schema.is_valid(value) == alone.is_valid(value)
+    if alone.is_valid(value):
+        return
+    assert _errors(schema, value) == _errors(alone, value)
+    text = json.dumps(value)
+    with pytest.raises(ValidationError) as parsed:
+        schema.load(text)
+    with pytest.raises(ValidationError) as expected:
+        alone.load(text)
+    assert parsed.value.errors == expected.value.errors
+
+
+def test_a_tag_past_the_probe_names_its_record() -> None:
+    """The probe bounds the search for a closest branch, and a tag is no search."""
+    records = [{"kind": f"k{number}", "a": int} for number in range(100)]
+    for number in (0, 63, 64, 65, 99):
+        errors = _errors(union(*records), {"kind": f"k{number}", "a": "x"})
+        assert [(e["code"], e["path"]) for e in errors] == [("int_type", ("a",))]
 
 
 def test_a_tag_read_first_counts_toward_how_far_its_branch_got() -> None:

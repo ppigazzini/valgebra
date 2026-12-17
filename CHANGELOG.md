@@ -14,6 +14,7 @@ a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
 - fix: ask a predicate after every set beside it
+- fix: report a tagged value against the record its tag names
 -->
 
 ### Fixed
@@ -30,6 +31,12 @@ answer of its own, or a repair to a change not yet released.
   what it raised, beside `greater_than_equal`, where `is_valid` and the `intersection` of the two
   never ran it. The bound's failure is reported alone; every failing bound, length and pattern is
   reported as before.
+- **A value tagged for one record of a union is reported against that record.**
+  `{"kind": "b", "a": "x"}` against `{"kind": Literal["a"], "a": int} | {"kind": Literal["b"],
+  "a": int}` was reported against the first record, its tag named as a failure, wherever the field
+  that failed sorts before the tag or another record admitted more of the value. Where every record
+  branch pins one key to constants, the record whose constants hold the value's entry is the one
+  reported, past the 64 branches the closest-branch search reads too.
 
 ### Changed
 

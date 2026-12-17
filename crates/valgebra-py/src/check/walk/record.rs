@@ -470,7 +470,7 @@ fn keyed_map_read(
 /// around the one test. `room` is whether a level is free under the record,
 /// read once by the caller: the walk does not move between fields.
 #[inline]
-fn field_holds(
+pub(super) fn field_holds(
     schema: &Schema,
     value: &Value<'_, '_>,
     room: bool,
