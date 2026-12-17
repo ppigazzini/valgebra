@@ -64,6 +64,7 @@ preprint and the published version can number a result apart.
 | `JV20` | Jhala & Vazou, "Refinement Types: A Tutorial" | refined base types and their subtyping | the preprint, v1 | [arXiv:2010.07763v1](https://arxiv.org/abs/2010.07763v1) |
 | `LN26` | Laurent & Nguyễn, "Implementing Set-Theoretic Types", *PACMPL* 10(OOPSLA2), Article 334, 2026 | a node met during its own traversal read as empty | the HAL copy, hal-05369012 | [doi:10.1145/3839466](https://doi.org/10.1145/3839466) |
 | `Nak00` | Nakano, "A Modality for Recursion", LICS 2000 | guardedness: the variable of a recursive type under a guard | the published paper | [doi:10.1109/LICS.2000.855774](https://doi.org/10.1109/LICS.2000.855774) |
+| `New26` | Newton, "Type-Theoretic Habitation Checks in Symbolic Finite Automata under Three-Valued Subtyping" | a symbolic automaton whose guards may be open: the three answers of its emptiness, the two walks that read them | the preprint, v1 of 9 December 2026 | [arXiv:2612.15072v1](https://arxiv.org/abs/2612.15072v1) |
 | `To09` | To, "Unary Finite Automata vs. Arithmetic Progressions", *Information Processing Letters* 109(17), 2009 | a word of a length: the cycle a long path through an automaton passes, and less which it is a path still | the preprint, v1 | [doi:10.1016/j.ipl.2009.06.005](https://doi.org/10.1016/j.ipl.2009.06.005) |
 
 ## The frame: a schema denotes a set
@@ -1080,6 +1081,26 @@ SOURCE: §13.3 "**Sequences as regular expression types.**"
 IMPLEMENTED-BY: descr/symbolic.rs, descr/symbolic.rs::SymbolicDfa::product, decision/readings.rs::an_escape_fits_the_lengths
 
 HELD-BY: a_sequence_under_lengths_is_outside_another_where_a_sequence_of_them_is, the_lattice_laws_hold_of_the_sequences, the_complement_laws_hold_of_the_sequences, the_edges_leaving_a_state_cover_the_letters, an_accepting_state_behind_an_undecided_letter_is_unproved
+
+**A guard whose emptiness is open leaves a sequence unproved.** An edge of the
+sequence automaton is guarded by a descriptor, and a descriptor may answer neither
+empty nor inhabited, as one carrying a class the core cannot enumerate the subclasses
+of does. The language is then empty where no accepting state is reached through the
+edges not proved dead, inhabited where one is reached through edges each proved to
+hold a value, and neither where every way to one passes an open edge
+[New26, Thm. 3.4]. The theorem reads the three off one shortest path over weighted
+edges, which also gives a shortest run of proved edges. The tree asks for the answer
+alone, so it walks the proved edges, and the open ones beside them only where that
+reaches nothing [New26, Rem. 3.7]. Reading an edge as open where it is not costs a
+proof and never turns one into the other [New26, §3.3], so an else edge whose set the
+guards beside it refuse to build is read so. Each edge is read by itself: an open
+guard and the else edge beside it hold every value between them, and where both lead
+to an accepting state the language is inhabited and the answer is neither.
+**[LOAD-BEARING: an-open-guard-leaves-a-sequence-unproved]**
+
+IMPLEMENTED-BY: descr/symbolic.rs::Reach, descr/symbolic.rs::SymbolicDfa::emptiness, descr/symbolic.rs::SymbolicDfa::accepts_under
+
+HELD-BY: an_accepting_state_behind_an_undecided_letter_is_unproved, an_open_letter_costs_a_proof_and_reverses_none, an_open_letter_beside_the_rest_is_unproved_though_one_holds_a_value, an_else_edge_whose_set_cannot_be_built_is_unproved
 
 **`Any` is the top, spelled.** `typing.Any` builds the top with a spelling that
 `repr` reads to print and the sharing table reads to keep the two apart, and no

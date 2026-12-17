@@ -835,7 +835,7 @@ impl Guard for Opaque {
     }
 }
 
-// THEORY: a-sequence-is-a-language
+// THEORY: a-sequence-is-a-language, an-open-guard-leaves-a-sequence-unproved
 /// An accepting state reachable only through a letter that cannot say whether
 /// it holds a value leaves the language unproved, not inhabited.
 ///
@@ -890,6 +890,152 @@ fn an_accepting_state_behind_an_undecided_letter_is_unproved() {
         !behind(Opaque::Undecided).is_empty(),
         "unproved is not a proof of emptiness"
     );
+}
+
+/// How a letter of a drawn table is read: as it stands, as the empty set, or as
+/// one that cannot say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Kept,
+    Emptied,
+    Open,
+}
+
+/// `table` with each guarded edge's letter read as `readings` says, taken in the
+/// order the edges stand.
+fn read_as(table: &SymbolicDfa<IntSet>, readings: &[Reading]) -> SymbolicDfa<Opaque> {
+    let mut readings = readings.iter();
+    let mut edges = Vec::new();
+    for row in &table.edges {
+        let mut read = Vec::new();
+        for edge in row {
+            let guard = edge.guard.as_ref().map(|set| {
+                match readings.next().expect("a reading for each letter") {
+                    Reading::Kept => Opaque::Exact(set.clone()),
+                    Reading::Emptied => Opaque::none(),
+                    Reading::Open => Opaque::Undecided,
+                }
+            });
+            read.push(Edge {
+                guard,
+                target: edge.target,
+            });
+        }
+        edges.push(read);
+    }
+    SymbolicDfa {
+        edges,
+        accepting: table.accepting.clone(),
+    }
+}
+
+proptest! {
+    // A bounded shrink, so a broken invariant cannot turn a caught mutation
+    // into a run that outlasts a sweep.
+    #![proptest_config(ProptestConfig {
+        max_shrink_time: 2_000,
+        ..ProptestConfig::default()
+    })]
+
+    // THEORY: an-open-guard-leaves-a-sequence-unproved
+    /// A letter that cannot say costs a proof and never turns one into the other:
+    /// the answer over a table with open letters is the one over the table they
+    /// stand for, or neither.
+    ///
+    /// An open letter stands for a set that holds a value or for the empty one, and
+    /// the table it stands for, all of whose letters are exact, is always proved one
+    /// way. A drawn table has eight states of three letters at most.
+    #[test]
+    fn an_open_letter_costs_a_proof_and_reverses_none(
+        table in table(),
+        readings in prop::collection::vec(
+            prop::sample::select(vec![Reading::Kept, Reading::Emptied, Reading::Open]),
+            24,
+        ),
+    ) {
+        let answer = read_as(&table, &readings).emptiness();
+        for stands_for in [Reading::Kept, Reading::Emptied] {
+            let exact: Vec<Reading> = readings
+                .iter()
+                .map(|&reading| if reading == Reading::Open { stands_for } else { reading })
+                .collect();
+            let proof = read_as(&table, &exact).emptiness();
+            prop_assert_ne!(proof, Verdict::Unknown);
+            prop_assert!(answer == proof || answer == Verdict::Unknown);
+        }
+    }
+}
+
+// THEORY: an-open-guard-leaves-a-sequence-unproved
+/// Two edges open apiece leave the language unproved though one of them holds a
+/// value whatever the letter is: each edge is read by itself, and no reading
+/// joins the two.
+#[test]
+fn an_open_letter_beside_the_rest_is_unproved_though_one_holds_a_value() {
+    let loops = |target| {
+        vec![Edge {
+            guard: None,
+            target,
+        }]
+    };
+    let either = SymbolicDfa {
+        edges: vec![
+            vec![
+                Edge {
+                    guard: Some(Opaque::Undecided),
+                    target: 1,
+                },
+                Edge {
+                    guard: None,
+                    target: 2,
+                },
+            ],
+            loops(1),
+            loops(2),
+        ],
+        accepting: vec![false, true, true],
+    };
+    assert_eq!(either.emptiness(), Verdict::Unknown);
+}
+
+// THEORY: an-open-guard-leaves-a-sequence-unproved
+/// An else edge whose set the guards beside it refuse to build is open: the
+/// language behind it is unproved, where a set that builds proves it inhabited.
+///
+/// The even multiples of 71 and the odd ones of 73 are disjoint, and their join
+/// repeats past the longest period an integer set holds.
+#[test]
+fn an_else_edge_whose_set_cannot_be_built_is_unproved() {
+    let of = |step| IntSet::multiple_of(step).expect("a period inside the bound");
+    let even = of(142);
+    let odd = of(73)
+        .intersect(&of(2).complement())
+        .expect("a period of 146");
+    assert!(even.union(&odd).is_none(), "the join is past the period");
+    let past = |guards: Vec<IntSet>| SymbolicDfa {
+        edges: vec![
+            guards
+                .into_iter()
+                .map(Some)
+                .chain([None])
+                .map(|guard| Edge {
+                    target: if guard.is_some() { 1 } else { 2 },
+                    guard,
+                })
+                .collect(),
+            vec![Edge {
+                guard: None,
+                target: 1,
+            }],
+            vec![Edge {
+                guard: None,
+                target: 2,
+            }],
+        ],
+        accepting: vec![false, false, true],
+    };
+    assert_eq!(past(vec![even.clone(), odd]).emptiness(), Verdict::Unknown);
+    assert_eq!(past(vec![even]).emptiness(), Verdict::Inhabited);
 }
 
 /// A table with an edge to a state it does not have stops a debug build where

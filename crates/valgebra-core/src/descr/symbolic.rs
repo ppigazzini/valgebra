@@ -176,8 +176,8 @@ impl<G: Guard> Edge<G> {
 
 /// Which edges a reachability walk follows.
 ///
-/// The two walks [`SymbolicDfa::emptiness`] runs, named so the condition each
-/// applies is read off the call rather than out of a boolean.
+/// The two walks [`SymbolicDfa::emptiness`] runs [New26, Rem. 3.7], named so the
+/// condition each applies is read off the call rather than out of a boolean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach {
     /// Every edge whose guard is not proved dead, so failing to reach an
@@ -384,14 +384,15 @@ impl<G: Guard> SymbolicDfa<G> {
     /// What is known about this language holding a sequence, by the classical
     /// emptiness test, a walk to an accepting state [HVP05, §4.1].
     ///
-    /// Two walks rather than one. The generous walk follows every edge whose
-    /// guard is not *proved* dead: reaching no accepting state there proves the
-    /// language empty, since even the letters that might hold a value lead
-    /// nowhere. The certain walk follows only edges whose guard is proved to
-    /// hold a value: reaching an accepting state there names a sequence. An
-    /// accepting state the first walk reaches and the second does not is one
-    /// behind a guard whose own emptiness is open -- a class the core cannot
-    /// enumerate the subclasses of -- and the answer is neither.
+    /// Two walks rather than one, since a guard's own emptiness may be open.
+    /// The generous walk follows every edge whose guard is not *proved* dead:
+    /// reaching no accepting state there proves the language empty, since even
+    /// the letters that might hold a value lead nowhere. The certain walk
+    /// follows only edges whose guard is proved to hold a value: reaching an
+    /// accepting state there names a sequence. An accepting state the first walk
+    /// reaches and the second does not is one behind an open guard -- a class
+    /// the core cannot enumerate the subclasses of -- and the answer is neither
+    /// [New26, Thm. 3.4].
     ///
     /// Reading the generous walk alone reports a sequence of such a guard
     /// inhabited, which is a refutation standing on a value nobody has.
@@ -409,6 +410,10 @@ impl<G: Guard> SymbolicDfa<G> {
 
     /// Whether an accepting state is reachable, following the edges `reach`
     /// admits, an edge taken where its guard is satisfiable [DV14, §2].
+    ///
+    /// An else edge whose set cannot be built is read as open, which can cost
+    /// [`emptiness`](Self::emptiness) a proof and never turn one into the other
+    /// [New26, §3.3].
     fn accepts_under(&self, reach: Reach) -> bool {
         reaches(
             |state| self.accepts(state),
