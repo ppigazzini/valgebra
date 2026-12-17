@@ -6,10 +6,12 @@ containers, seeded with a curated spread that pins the atom boundaries (the
 int/bool/float distinctions and the typed-singleton literals). Generating the
 witness values, rather than iterating a fixed list, means two schemas that merely
 agree on a handful of constants do not pass a law: a value that distinguishes
-them is searched for. The semantic decision (`is_equivalent`) is cross-checked
-against membership separately in the subtyping suite.
+them is searched for. The relations are asked the same laws at the end, where the
+law itself is the answer to hold them to; they are cross-checked against
+membership separately in the subtyping suite.
 """
 
+import itertools
 import typing
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
@@ -685,3 +687,190 @@ def test_the_complement_laws_survive_a_respelling(
     assert a.is_equivalent(b), "the respelling must denote the same set"
     assert Validator(anything).is_subtype_of(union(a, complement(b)))
     assert intersection(a, complement(b)).is_empty()
+
+
+def _but(x: Validator, y: Validator) -> Validator:
+    return intersection(x, complement(y))
+
+
+def _either(x: Validator, y: Validator) -> Validator:
+    return union(_but(x, y), _but(y, x))
+
+
+def _when(x: Validator, y: Validator, z: Validator) -> Validator:
+    return union(intersection(x, y), _but(z, x))
+
+
+#: The laws of a Boolean algebra a relation is asked about: how many sets each is of,
+#: and the two spellings it calls equal. They are theorems, so each side is below the
+#: other whatever schemas are put in, and "subset" is the one right answer.
+_LAWS: dict[str, tuple[int, Callable[..., tuple[Validator, Validator]]]] = {
+    "~(x & y)": (
+        2,
+        lambda x, y: (
+            complement(intersection(x, y)),
+            union(complement(x), complement(y)),
+        ),
+    ),
+    "~(x | y)": (
+        2,
+        lambda x, y: (
+            complement(union(x, y)),
+            intersection(complement(x), complement(y)),
+        ),
+    ),
+    "x & (x | y)": (2, lambda x, y: (intersection(x, union(x, y)), x)),
+    "x | (x & y)": (2, lambda x, y: (union(x, intersection(x, y)), x)),
+    "x & (~x | y)": (
+        2,
+        lambda x, y: (intersection(x, union(complement(x), y)), intersection(x, y)),
+    ),
+    "x | (~x & y)": (2, lambda x, y: (union(x, _but(y, x)), union(x, y))),
+    "~(~x | ~y)": (
+        2,
+        lambda x, y: (
+            complement(union(complement(x), complement(y))),
+            intersection(x, y),
+        ),
+    ),
+    "~(~x & ~y)": (
+        2,
+        lambda x, y: (
+            complement(intersection(complement(x), complement(y))),
+            union(x, y),
+        ),
+    ),
+    "(x & y) | (x & ~y)": (2, lambda x, y: (union(intersection(x, y), _but(x, y)), x)),
+    "(x | y) & (x | ~y)": (
+        2,
+        lambda x, y: (intersection(union(x, y), union(x, complement(y))), x),
+    ),
+    "x ^ y": (
+        2,
+        lambda x, y: (_either(x, y), _but(union(x, y), intersection(x, y))),
+    ),
+    "~(x ^ y)": (
+        2,
+        lambda x, y: (
+            complement(_either(x, y)),
+            union(intersection(x, y), complement(union(x, y))),
+        ),
+    ),
+    "x & (y | z)": (
+        3,
+        lambda x, y, z: (
+            intersection(x, union(y, z)),
+            union(intersection(x, y), intersection(x, z)),
+        ),
+    ),
+    "x | (y & z)": (
+        3,
+        lambda x, y, z: (
+            union(x, intersection(y, z)),
+            intersection(union(x, y), union(x, z)),
+        ),
+    ),
+    "x & ~(~y & ~z)": (
+        3,
+        lambda x, y, z: (
+            _but(x, intersection(complement(y), complement(z))),
+            union(intersection(x, y), intersection(x, z)),
+        ),
+    ),
+    "x | ~(~y | ~z)": (
+        3,
+        lambda x, y, z: (
+            union(x, complement(union(complement(y), complement(z)))),
+            intersection(union(x, y), union(x, z)),
+        ),
+    ),
+    "x & (y ^ z)": (
+        3,
+        lambda x, y, z: (
+            intersection(x, _either(y, z)),
+            _either(intersection(x, y), intersection(x, z)),
+        ),
+    ),
+    "(x & y) | (~x & z) | (y & z)": (
+        3,
+        lambda x, y, z: (union(_when(x, y, z), intersection(y, z)), _when(x, y, z)),
+    ),
+    "~((x & y) | (~x & z))": (
+        3,
+        lambda x, y, z: (
+            complement(_when(x, y, z)),
+            _when(x, complement(y), complement(z)),
+        ),
+    ),
+    "(~x | y) & (x | z)": (
+        3,
+        lambda x, y, z: (
+            intersection(union(complement(x), y), union(x, z)),
+            _when(x, y, z),
+        ),
+    ),
+    "(x & y) | (y & z) | (x & z)": (
+        3,
+        lambda x, y, z: (
+            union(intersection(x, y), intersection(y, z), intersection(x, z)),
+            intersection(union(x, y), union(y, z), union(x, z)),
+        ),
+    ),
+}
+
+#: One schema of each kind a decider reads another way. A law of three sets is asked
+#: over the first five. A class and a fixpoint are what the set representation
+#: holds no part of, so a law over them is the rules' alone to prove.
+_KINDS = {
+    "list": list[int],
+    "record": {"k": int},
+    "refinement": Annotated[int, at.Ge(0)],
+    "class": Point,
+    "fixpoint": recursive(lambda t: union(None, {"next": t})),
+    "None": None,
+    "tuple": tuple[int, str],
+    "dict": dict[str, int],
+    "text": Annotated[str, at.MinLen(1)],
+}
+
+
+# THEORY: lattice-theory
+@pytest.mark.parametrize("law", _LAWS)
+def test_the_relations_prove_the_laws_of_a_boolean_algebra(law: str) -> None:
+    """Each law is proved both ways and its difference read empty, over every kind.
+
+    The right answer is known without a second procedure to ask, so `undecided` fails
+    here as `not_subset` does: a law left open is a pair a caller writes two ways and is
+    told nothing about. Every ordered choice of distinct kinds is asked, since a decider
+    reads a meet by the order of its members.
+    """
+    arity, sides = _LAWS[law]
+    kinds = {name: Validator(kind) for name, kind in _KINDS.items()}
+    names = [*kinds][: 5 if arity == 3 else None]
+    unproved = []
+    for chosen in itertools.permutations(names, arity):
+        left, right = sides(*(kinds[name] for name in chosen))
+        if (
+            left.relation_to(right) != "subset"
+            or right.relation_to(left) != "subset"
+            or not _but(left, right).is_empty()
+            or not _but(right, left).is_empty()
+        ):
+            unproved.append(chosen)
+    assert unproved == []
+
+
+# THEORY: lattice-theory
+@given(law=st.sampled_from([*_LAWS]), a=schemas, b=schemas, c=schemas)
+def test_no_law_of_a_boolean_algebra_is_refuted(
+    law: str, a: object, b: object, c: object
+) -> None:
+    """Over drawn schemas a law may be left open and is never answered no.
+
+    A refutation names a value one spelling holds and the other does not, and the two
+    are one set, so `not_subset` here is a wrong answer whatever the schemas are.
+    """
+    arity, sides = _LAWS[law]
+    left, right = sides(*(Validator(drawn) for drawn in (a, b, c)[:arity]))
+    assert left.relation_to(right) != "not_subset"
+    assert right.relation_to(left) != "not_subset"
