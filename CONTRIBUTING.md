@@ -110,7 +110,9 @@ builds it.
 
 `pre-commit run --all-files` runs every hook `.pre-commit-config.yaml` names in
 one step. Each clippy hook runs a lint step's own command,
-`--locked` included, so a commit the hooks pass reads the lock the lane reads;
+`--locked` included, so a commit the hooks pass reads the lock the lane reads,
+and each hook that runs Python runs a lane's command through `uv run --no-sync`,
+on the interpreter the gate's `LD_LIBRARY_PATH` names;
 `tests/test_commit_hooks.py` holds them to it.
 
 ## Contract inventory

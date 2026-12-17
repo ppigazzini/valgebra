@@ -83,10 +83,14 @@ repos:
         pass_filenames: false
       # On every commit, whatever it touches: the lint reads the comments of
       # the sources, the paths the zone table names and every tracked file the
-      # internal-surface rule covers, in under a second.
+      # internal-surface rule covers, in under a second. Run as the lane runs
+      # it, on the project's interpreter: a bare `python3` is whatever CPython
+      # the shell finds first, and with the gate's `LD_LIBRARY_PATH` exported,
+      # one of another patch release loads this one's `libpython` and fails at
+      # its first extension module.
       - id: docs-lint
         name: docs lint
-        entry: python3 scripts/docs_lint.py
+        entry: uv run --no-sync python scripts/docs_lint.py
         language: system
         pass_filenames: false
       # The fuzz crate is a detached workspace, so the clippy hooks above do not
