@@ -245,7 +245,9 @@ symmetry:
    enum, a protocol. Taken before the typing introspection below because a type
    never has a typing origin, so this skips a `get_origin` call per scalar node.
 6. **An exact `bool`, `int`, `float`, `str` or `bytes`** — a literal of itself.
-7. **An already-compiled validator**, whose pool is interned into this one and
+7. **An already-compiled validator**, whose pool is interned into this one -- a
+   constant by value for an exact builtin scalar, a bound method by its object and
+   its function, and any other by identity (`constant_of` in `build.rs`) -- and
    whose definitions are placed in this one's table: a definition the table
    already holds, up to a renaming of the definitions, is that definition
    (`place_definitions` in `build.rs`), and the rest are appended. An operand

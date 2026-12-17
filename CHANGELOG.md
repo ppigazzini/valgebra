@@ -16,6 +16,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: ask a predicate after every set beside it
 - fix: report a tagged value against the record its tag names
 - feat: read a pattern beside a length at every length
+- fix: read a method as one predicate however often it is read
 -->
 
 ### Added
@@ -33,6 +34,12 @@ answer of its own, or a repair to a change not yet released.
 
 ### Fixed
 
+- **A method is one predicate however often it is read.** Python builds a method anew at each
+  reading, so `Annotated[list[int], allowed.issuperset]` written twice carries two objects, and the
+  relation between the two was `"undecided"` unless `typing`, which keeps its last 128 annotations,
+  handed the second one back as the first. One method of one object is one predicate now:
+  a function's method, a builtin type's as `re.compile("a+").fullmatch`, and one behind an operator
+  as `(5).__lt__`. Twice in one schema, it runs once a value.
 - **A predicate is asked last, after every set beside it.** `union(Annotated[str, Regex("a+")],
   Annotated[str, Predicate(rule)])` ran `rule` on `"aaa"`, which the pattern admits, however the
   union was written, and so did a `recursive` schema or a length over another base beside a rule.

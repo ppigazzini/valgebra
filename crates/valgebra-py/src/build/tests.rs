@@ -84,6 +84,56 @@ fn intern_deduplicates_by_identity() {
     });
 }
 
+/// The attribute `name` of `of`, read anew.
+fn method<'py>(of: &Bound<'py, PyAny>, name: &str) -> Bound<'py, PyAny> {
+    of.getattr(name).expect("a method")
+}
+
+/// Two readings of one method are one constant, and two methods of one object, or one
+/// method of two objects, are two: the key narrows and the methods' own `==` answers, in
+/// the pool and in the keys a relation seeds it with.
+#[test]
+fn a_method_read_twice_is_one_constant() {
+    Python::attach(|py| {
+        let read = |code: &std::ffi::CStr| py.eval(code, None, None).expect("a method");
+        let (one, two) = (read(c"{1}"), read(c"{1}"));
+        let logger = read(c"__import__('logging').getLogger('valgebra')");
+        for (owner, name, other) in [
+            (&one, "__contains__", "isdisjoint"),
+            (&one, "__le__", "__lt__"),
+            (&logger, "isEnabledFor", "getChild"),
+        ] {
+            let mut pool = Pool::default();
+            let slot = pool.intern(&method(owner, name));
+            assert_eq!(pool.intern(&method(owner, name)), slot, "{name}");
+            assert_ne!(pool.intern(&method(owner, other)), slot, "{other}");
+            assert_eq!(pool.intern(&method(owner, name)), slot, "{name}");
+            let items = vec![method(owner, name).unbind()];
+            let keys = Arc::new(PoolKeys::of(py, &items));
+            let mut seeded = Pool::seeded_by(items, keys);
+            assert_eq!(seeded.intern(&method(owner, name)), 0, "{name}");
+            assert_eq!(seeded.intern(&method(owner, other)), 1, "{other}");
+        }
+        let mut pool = Pool::default();
+        let slot = pool.intern(&method(&one, "__contains__"));
+        assert_ne!(pool.intern(&method(&two, "__contains__")), slot);
+
+        // Two methods under one key are told apart by their `==`, each time they are read.
+        let key = || Constant::Method(0, 0);
+        let (first, second) = (method(&one, "__contains__"), method(&two, "__contains__"));
+        let items = vec![first.clone().unbind()];
+        let seed = PoolKeys {
+            keys: vec![key()],
+            index: std::iter::once((key(), 0)).collect(),
+        };
+        let mut pool = Pool::seeded_by(items, Arc::new(seed));
+        for _ in 0..2 {
+            assert_eq!(pool.intern_keyed(&first, key()), 0);
+            assert_eq!(pool.intern_keyed(&second, key()), 1);
+        }
+    });
+}
+
 /// Where [`place_definitions`] put each definition, read as a table.
 fn place(inner: &[Schema], lit_map: &[usize], defs: &mut Vec<Schema>) -> Vec<Option<DefIx>> {
     let kept = lit_map.iter().enumerate().all(|(at, &to)| at == to);

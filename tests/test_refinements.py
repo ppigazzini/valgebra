@@ -1,3 +1,4 @@
+import copy
 import enum
 import functools
 import json
@@ -9,7 +10,8 @@ import subprocess
 import sys
 import types
 import typing
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Annotated, Literal
 
@@ -1135,6 +1137,80 @@ def test_a_refinement_is_its_base_narrowed_and_a_predicate_is_opaque() -> None:
     assert refined.is_valid(1)
     assert not refined.is_valid(0)
     assert not refined.is_valid("a")
+
+
+class _Rules:
+    """An object whose method is a predicate."""
+
+    def short(self, value: list[int]) -> bool:
+        """Accept a list of under two items."""
+        return len(value) < 2
+
+
+class _Spelled(list):
+    """A list spelling Python 3.11's `Annotated` takes as its base.
+
+    Python 3.11 reads a base's `__module__`, which a list does not carry and a class of
+    its own does.
+    """
+
+
+def _read_anew(item: object, predicate: object) -> Validator:
+    """Compile a list under a predicate from an annotation `typing` builds anew.
+
+    Over a hashable base it hands back the first of two equal annotations, and a list is
+    no key of its cache.
+    """
+    return Validator(Annotated[_Spelled([item, ...]), predicate])  # ty: ignore[invalid-type-form]
+
+
+@pytest.mark.parametrize(
+    ("owner", "name"),
+    [
+        pytest.param(_Rules(), "short", id="of-a-function"),
+        pytest.param({1, 2}, "issuperset", id="of-a-builtin-type"),
+        pytest.param([1], "__ne__", id="of-a-slot"),
+    ],
+)
+def test_a_method_is_one_predicate_however_often_it_is_read(
+    owner: object, name: str
+) -> None:
+    """Python builds a method at each reading; one of one object is one predicate."""
+    assert getattr(owner, name) is not getattr(owner, name)
+    ints, again, wider = (
+        _read_anew(item, getattr(owner, name)) for item in (int, int, int | str)
+    )
+    assert ints == again
+    assert ints.is_equivalent(again)
+    assert ints.relation_to(wider) == "subset"
+    assert wider.relation_to(ints) == "undecided"
+    assert Validator({"a": ints}).relation_to({"a": again, "b?": int}) == "subset"
+    first, second = (
+        recursive(lambda x: _read_anew(x, getattr(owner, name))) for _ in range(2)
+    )
+    assert first.is_equivalent(second)
+    # The same method of another object is another predicate.
+    other = getattr(copy.copy(owner), name)
+    assert ints.relation_to(_read_anew(int, other)) == "undecided"
+
+
+def test_two_equal_instances_are_two_predicates() -> None:
+    """A class's own `==` proves nothing: it may leave out a part its answer reads."""
+
+    @dataclass(frozen=True)
+    class Check:
+        name: str
+        run: Callable[[list[int]], bool] = field(compare=False)
+
+        def __call__(self, value: list[int]) -> bool:
+            return self.run(value)
+
+    some = _read_anew(int, Check("length", bool))
+    none = _read_anew(int, Check("length", lambda value: not value))
+    assert some == none
+    assert some.is_valid([1])
+    assert not none.is_valid([1])
+    assert some.relation_to(none) == "undecided"
 
 
 def test_a_predicate_runs_once_per_value_the_fast_walk_reaches() -> None:

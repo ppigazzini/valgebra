@@ -1727,9 +1727,12 @@ fn place_definitions(
 /// A builtin scalar is keyed by its exact type and its value, which is the rule
 /// a literal is read by everywhere else: `Literal[1]` and `Literal[True]` name
 /// different singletons although `1 == True`, and two equal strings name one
-/// however they were built. Anything else is keyed by address, because `==` on
-/// it is the object's own and an object that answers it inconsistently would
-/// merge two constants that are not one.
+/// however they were built. A bound method is keyed by what the interpreter
+/// compares one by, since each reading of `rules.allowed` builds another. Anything
+/// else is keyed by address, because `==` on it is the object's own and an object
+/// that answers it inconsistently would merge two constants that are not one: a
+/// dataclass that leaves a callback out of its comparison is equal to one that
+/// calls another.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Constant {
     /// An object this cannot read by value: a class, a callable, a container, a
@@ -1754,6 +1757,11 @@ enum Constant {
     /// second pool for a reference count rather than a copy.
     Str(Arc<str>),
     Bytes(Arc<[u8]>),
+    /// A bound method: the address of the object it is bound to, and its
+    /// function's, or for a method of the interpreter's own the hash, which
+    /// digests the two. A digest is no proof, so [`Pool::intern_method`] asks the
+    /// methods' `==` as well, the interpreter's for each of these types.
+    Method(usize, isize),
 }
 
 /// The key an object interns under.
@@ -1802,12 +1810,40 @@ fn constant_of(obj: &Bound<'_, PyAny>) -> Constant {
     }
     // A class or a callable, which a build pools by the thousand, is no number: read
     // off its type's slot before the modules are asked for the two classes.
-    if !obj.is_callable()
-        && let Some(key) = rational_key(obj, &ty)
-    {
-        return key;
-    }
-    address
+    let keyed = if obj.is_callable() {
+        method_key(obj, &ty)
+    } else {
+        rational_key(obj, &ty)
+    };
+    keyed.unwrap_or(address)
+}
+
+/// The key of a bound method, `None` for any other callable: a function's method, one
+/// of a builtin type (`ALLOWED.__contains__`, `PATTERN.fullmatch`) and one behind a
+/// slot (`(5).__lt__`).
+fn method_key(obj: &Bound<'_, PyAny>, ty: &Bound<'_, PyType>) -> Option<Constant> {
+    static METHODS: PyOnceLock<[Py<PyAny>; 3]> = PyOnceLock::new();
+    let py = obj.py();
+    let [method, builtin, slot] = METHODS
+        .get_or_try_init(py, || {
+            let types = py.import("types")?;
+            Ok::<_, PyErr>([
+                types.getattr("MethodType")?.unbind(),
+                types.getattr("BuiltinMethodType")?.unbind(),
+                types.getattr("MethodWrapperType")?.unbind(),
+            ])
+        })
+        .ok()?;
+    let function = if ty.is(method) {
+        let function = obj.getattr(intern!(py, "__func__")).ok()?;
+        (function.as_ptr() as usize).cast_signed()
+    } else if ty.is(builtin) || ty.is(slot) {
+        obj.hash().ok()?
+    } else {
+        return None;
+    };
+    let bound_to = obj.getattr(intern!(py, "__self__")).ok()?;
+    Some(Constant::Method(bound_to.as_ptr() as usize, function))
 }
 
 /// The key of an exact `Fraction` or `Decimal` equal to itself, its `repr`: its
@@ -1963,10 +1999,37 @@ impl Pool {
     /// answers nothing, and a relation pools mostly constants its subject
     /// already holds: asked second, each of those would be hashed twice.
     fn intern_keyed(&mut self, obj: &Bound<'_, PyAny>, key: Constant) -> usize {
+        if matches!(key, Constant::Method(..)) {
+            return self.intern_method(obj, key);
+        }
         let seeded = self.seed.as_ref().and_then(|seed| seed.index.get(&key));
         if let Some(&index) = seeded.or_else(|| self.index.get(&key)) {
             return index;
         }
+        self.push_keyed(obj, key)
+    }
+
+    /// [`intern_keyed`](Self::intern_keyed) for a bound method, whose key is a
+    /// digest: a slot it finds holds the method only if the two methods are
+    /// `==` as well.
+    fn intern_method(&mut self, obj: &Bound<'_, PyAny>, key: Constant) -> usize {
+        let held = |at: &&usize| {
+            self.items
+                .get(**at)
+                .is_some_and(|item| item.bind(obj.py()).eq(obj).unwrap_or(false))
+        };
+        let seeded = self.seed.as_ref().and_then(|seed| seed.index.get(&key));
+        if let Some(&index) = seeded
+            .filter(held)
+            .or_else(|| self.index.get(&key).filter(held))
+        {
+            return index;
+        }
+        self.push_keyed(obj, key)
+    }
+
+    /// Pool `obj` in a new slot under `key`.
+    fn push_keyed(&mut self, obj: &Bound<'_, PyAny>, key: Constant) -> usize {
         let index = self.items.len();
         self.items.push(obj.clone().unbind());
         self.index.insert(key, index);

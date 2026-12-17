@@ -1812,7 +1812,34 @@ message or treats them opaquely — it never guesses.
 - **Predicates.** An `Annotated[T, predicate]` runs the predicate at validation
   time; its satisfiability cannot be reasoned about (Rice's theorem), so nothing
   is inferred from it and two refinements relate through a predicate only when
-  they carry the same one.
+  they carry the same one: one object, or one method of one object, which Python
+  builds anew each time it is read. Two instances a class of your own calls equal
+  are two predicates, since a class may leave out of its `==` a part its answer
+  reads. Name such an annotation once and use the name.
+
+    ```python
+    import dataclasses
+    from typing import Annotated
+
+    from valgebra import Validator
+
+
+    @dataclasses.dataclass
+    class Below:
+        most: int
+
+        def __call__(self, value: int) -> bool:
+            return value < self.most
+
+
+    allowed = {1, 2}
+    listed = Validator(Annotated[list[int], allowed.issuperset])
+    assert listed.relation_to(Annotated[list[int | str], allowed.issuperset]) == "subset"
+
+    first = Validator(Annotated[int, Below(5)])
+    assert first == Validator(Annotated[int, Below(5)])
+    assert first.relation_to(Annotated[int, Below(5)]) == "undecided"
+    ```
 
     A decision query may nonetheless **call** it. Deciding whether a literal is a
     subtype of a refinement is deciding whether that literal's value belongs to
