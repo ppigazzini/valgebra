@@ -1478,6 +1478,7 @@ def test_a_conditional_is_below_its_excluded_middle_split_twice_over() -> None:
     assert json_values.relation_to(middle) == "subset"
 
 
+# THEORY: semantic-subtyping
 def test_a_subject_of_finitely_many_values_is_related_by_each() -> None:
     """A subject of constants is related by the membership of each of its values.
 

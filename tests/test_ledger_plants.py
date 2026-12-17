@@ -1555,6 +1555,32 @@ PLANTS = (
         trips=("test_every_locator_has_a_form_the_rule_lists",),
     ),
     Plant(
+        # The same on a page one folder below `docs/`: a page is held to the
+        # form wherever it sits.
+        "tests/test_citation_ledger.py",
+        ("docs/explanation/foundations.md",),
+        lambda tree: _edit(
+            tree,
+            "docs/explanation/foundations.md",
+            "type language [HVP05, Thm. 1]",
+            "type language [HVP05, Theorem 1]",
+        ),
+        trips=("test_every_locator_has_a_form_the_rule_lists",),
+    ),
+    Plant(
+        # The same in the fuzz crate, which is outside the workspace: its
+        # comments cite what its checks rest on, so they are read.
+        "tests/test_citation_ledger.py",
+        ("fuzz/src/lib.rs",),
+        lambda tree: _edit(
+            tree,
+            "fuzz/src/lib.rs",
+            "read [LN26, §4.7]",
+            "read [LN26, Section 4.7]",
+        ),
+        trips=("test_every_locator_has_a_form_the_rule_lists",),
+    ),
+    Plant(
         # A citation a reflow broke across two lines: the parse reads no
         # citation there, so its locator would escape every other check.
         "tests/test_citation_ledger.py",
@@ -5728,8 +5754,8 @@ UNPLANTED: dict[str, str] = {
     **_excuse(
         "test_citation_ledger.py",
         NOT_IN_A_CLONE,
+        "test_every_label_is_a_load_bearing_paper_the_shelf_holds",
         "test_every_locator_is_one_its_paper_states",
-        "test_the_table_and_the_shelf_name_the_same_papers",
     ),
     **_excuse(
         "test_citation_ledger.py",

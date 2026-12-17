@@ -251,10 +251,11 @@ item it names cites. So the page says which code rests on which result, and a
 reader auditing either starts from the other.
 
 `tests/test_citation_ledger.py` holds the form, the place and the table over
-the files its `SCOPE` names, each number to a statement the paper prints where
-the papers are at hand, and the two lists alike: every item a line names cites
-what its claim cites, every citing item is named, and every claim citing a
-result has its line.
+every tracked file of the kinds its `SCOPE` names, less the ones its `_UNREAD`
+gives a reason for. Where the papers are at hand, it holds each number to a
+statement the paper prints. It holds the two lists alike: every item a line
+names cites what its claim cites, every citing item is named, and every claim
+citing a result has its line.
 
 ## The gate, and what it cannot see
 

@@ -8,7 +8,7 @@ nobody can say which paper. So a citation is a label and a locator,
 `[FCB08, Lem. 6.5]`, the label a row of the page's table of works, and
 `docs/dev/writing.md` says when one is owed and where it goes.
 
-What this holds, over the files `SCOPE` names:
+What this holds, over every tracked file of the kinds `SCOPE` names:
 
 * every citation's label is a row of the table, and every row is cited, so the
   table neither names a work nobody cites nor misses one somebody does;
@@ -20,11 +20,13 @@ What this holds, over the files `SCOPE` names:
   where Markdown reads it as a link definition and deletes the line;
 * where the shelf is at hand, every locator names a statement its paper prints:
   the shelf's own rule is to verify a theorem number and trust a citation
-  chain, and a wrong number resolved to a real paper passed before.
+  chain, and a wrong number resolved to a real paper passed before;
+* where the notes are at hand, every label's paper is one their index calls
+  load-bearing, and every paper the index names is on the shelf.
 
 And the code half, which is what keeps the page, the code and the papers one
 account. A claim on the theory page names the items that implement it on an
-`IMPLEMENTED-BY:` line, and over the source files in `SCOPE`:
+`IMPLEMENTED-BY:` line, and over the Rust sources the wheel is built from:
 
 * every entry resolves to one item -- a function, a method, a type, or a module
   -- whose doc comment cites a result its claim cites, so a rename or a
@@ -55,6 +57,7 @@ from __future__ import annotations
 import functools
 import io
 import re
+import subprocess
 import tokenize
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -69,64 +72,21 @@ pytestmark = pytest.mark.repository
 
 THEORY = ROOT / "docs" / "dev" / "theory.md"
 
-#: The files the citation rule holds, as globs from the root. A file joins when
-#: its citations are written in the form, which is the commit that writes them.
-SCOPE = (
-    "docs/*.md",
-    "docs/dev/*.md",
-    "crates/valgebra-core/src/decision.rs",
-    "crates/valgebra-core/src/decision/*.rs",
-    "crates/valgebra-core/src/descr/mod.rs",
-    "crates/valgebra-core/src/descr/lines.rs",
-    "crates/valgebra-core/src/descr/polar.rs",
-    "crates/valgebra-core/src/descr/sets.rs",
-    "crates/valgebra-core/src/descr/values.rs",
-    "crates/valgebra-core/src/descr/classes.rs",
-    "crates/valgebra-core/src/descr/budget.rs",
-    "crates/valgebra-core/src/descr/maps.rs",
-    "crates/valgebra-core/src/descr/records.rs",
-    "crates/valgebra-core/src/descr/lower.rs",
-    "crates/valgebra-core/src/descr/tests.rs",
-    "crates/valgebra-core/src/descr/lattice_tests.rs",
-    "crates/valgebra-core/src/descr/sets/*.rs",
-    "crates/valgebra-core/src/descr/maps/*.rs",
-    "crates/valgebra-core/src/descr/records/*.rs",
-    "crates/valgebra-core/src/descr/lower/*.rs",
-    "crates/valgebra-core/src/descr/regular.rs",
-    "crates/valgebra-core/src/descr/symbolic.rs",
-    "crates/valgebra-core/src/descr/automaton.rs",
-    "crates/valgebra-core/src/descr/integers.rs",
-    "crates/valgebra-core/src/descr/interval.rs",
-    "crates/valgebra-core/src/descr/floats.rs",
-    "crates/valgebra-core/src/descr/regular/*.rs",
-    "crates/valgebra-core/src/descr/symbolic/*.rs",
-    "crates/valgebra-core/src/descr/integers/*.rs",
-    "crates/valgebra-core/src/descr/interval/*.rs",
-    "crates/valgebra-core/src/descr/floats/*.rs",
-    "crates/valgebra-core/src/ir.rs",
-    "crates/valgebra-core/src/ir/*.rs",
-    "crates/valgebra-core/src/kind.rs",
-    "crates/valgebra-core/src/oracle.rs",
-    "crates/valgebra-core/src/verdict.rs",
-    "crates/valgebra-core/src/carries.rs",
-    "crates/valgebra-core/src/violation.rs",
-    "crates/valgebra-core/src/lib.rs",
-    "crates/valgebra-core/src/laws.rs",
-    "crates/valgebra-core/src/schema_tests.rs",
-    "crates/valgebra-py/src/build.rs",
-    "crates/valgebra-py/src/build/refine.rs",
-    "crates/valgebra-py/src/oracle.rs",
-    "crates/valgebra-py/src/check/walk.rs",
-    "crates/valgebra-py/src/check/walk/record.rs",
-    "crates/valgebra-py/src/check/walk/scalar.rs",
-    "crates/valgebra-py/src/witness.rs",
-    "tests/test_*.py",
-)
+#: The kinds of tracked file the citation rule holds. Name a kind and never a
+#: path: a list of paths misses the next module, whose citations then go unread
+#: with every check green.
+SCOPE = ("*.md", "*.py", "*.pyi", "*.rs", "*.toml", "*.yml")
 
-#: The ledgers that spell a citation's forms to test this one: each writes the
-#: refused forms on purpose, so none is read for them.
-_SPELLS_THE_FORMS = frozenset(
-    {"test_citation_ledger.py", "test_ledger_plants.py", "test_theory_ledger.py"}
+#: The files of those kinds the rule leaves out. A ledger spelling the refused
+#: forms to test this one would fail it, and the changelog names a work by author,
+#: title and place, since its reader has no table of labels.
+_UNREAD = frozenset(
+    {
+        "CHANGELOG.md",
+        "tests/test_citation_ledger.py",
+        "tests/test_ledger_plants.py",
+        "tests/test_theory_ledger.py",
+    }
 )
 
 #: A test module, whose tests a `HELD-BY:` line names: its citations are held to
@@ -139,22 +99,22 @@ _TEST_MODULE = re.compile(r"(?:^|/)(?:(?:\w+_)?tests|laws)\.rs$")
 #: work. The page cannot name the file -- the shelf is not in a clone -- so the
 #: pairing lives here, beside the check that reads it.
 LABELS: dict[str, str] = {
-    "ABC+22": "attouche-et-al-2022-witness-generation-json-schema",
-    "AC93": "amadio-cardelli-1993-subtyping-recursive-types",
-    "Alu21": "aluffi-2021-algebra-notes-from-the-underground",
-    "BBC+26": "baazizi-et-al-2026-json-schema-inclusion-refutational-normalization",
-    "CD24": "castagna-duboc-2024-guard-analysis-safe-erasure-elixir",
-    "Cas23": "castagna-2023-typing-records-maps-structs-ICFP",
-    "Cas24": "castagna-2021-union-intersection-negation",
-    "DV14": "dantoni-veanes-2014-minimization-symbolic-automata",
-    "FCB08": "frisch-castagna-benzaken-2008-semantic-subtyping-JACM",
-    "HSHP20": "habib-shinnar-hirzel-pradel-2020-type-safety-json-subschema",
-    "HVP05": "hosoya-vouillon-pierce-2005-regular-expression-types-xml",
-    "JV20": "jhala-vazou-2020-refinement-types",
-    "LN26": "laurent-nguyen-2026-implementing-set-theoretic-types",
-    "Nak00": "nakano-2000-modality-for-recursion",
-    "New26": "newton-2026-habitation-checks-symbolic-finite-automata",
-    "To09": "to-2009-unary-finite-automata-arithmetic-progressions",
+    "ABC+22": "JSS_Attouche2022_WitnessGenerationJSONSchema_PVLDB",
+    "AC93": "REC_Amadio1993_SubtypingRecursiveTypes_TOPLAS",
+    "Alu21": "ALG_Aluffi2021_NotesFromTheUnderground",
+    "BBC+26": "JSS_Baazizi2026_InclusionRefutationalNormalization",
+    "CD24": "SST_Castagna2024_GuardAnalysisElixir_v4",
+    "Cas23": "SST_Castagna2023_TypingRecordsMapsStructs_ICFP",
+    "Cas24": "SST_Castagna2022_ProgrammingUnionIntersectionNegation",
+    "DV14": "AUT_DAntoni2014_MinimizationSymbolicAutomata_POPL",
+    "FCB08": "SST_Frisch2008_SemanticSubtyping_JACM",
+    "HSHP20": "JSS_Habib2020_TypeSafetyJSONSubschema_preprint",
+    "HVP05": "SST_Hosoya2005_RegularExpressionTypesXML_TOPLAS",
+    "JV20": "TYP_Jhala2020_RefinementTypesTutorial",
+    "LN26": "SST_Laurent2026_ImplementingSetTheoreticTypes",
+    "Nak00": "REC_Nakano2000_ModalityForRecursion_LICS",
+    "New26": "AUT_Newton2026_HabitationChecksSymbolicAutomata",
+    "To09": "AUT_To2009_UnaryAutomataArithmeticProgressions",
 }
 
 #: A label as `alpha` builds it: up to four letters of the authors, a `+` past
@@ -233,14 +193,21 @@ class Citation(NamedTuple):
 
 @functools.cache
 def _scoped() -> tuple[Path, ...]:
-    """Give the files `SCOPE` names, in a stable order."""
-    return tuple(
-        sorted(
-            path
-            for path in {path for glob in SCOPE for path in ROOT.glob(glob)}
-            if path.name not in _SPELLS_THE_FORMS
-        )
+    """Give the tracked files of the kinds `SCOPE` names, in a stable order.
+
+    Read git's index rather than the filesystem, where a build directory and the
+    untracked notes hold files of the same kinds.
+    """
+    listed = subprocess.run(  # noqa: S603 - fixed argv, no shell, test-only
+        # git from PATH, as every lane resolves it.
+        ["git", "-C", str(ROOT), "ls-files", "-z", "--", *SCOPE],  # noqa: S607
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="locale",
     )
+    names = sorted(set(listed.stdout.split("\0")) - _UNREAD - {""})
+    return tuple(ROOT / name for name in names if (ROOT / name).is_file())
 
 
 def _python_prose(source: str) -> list[str]:
@@ -297,7 +264,7 @@ def _text(path: Path) -> str:
     than dropped, so a line number still points at its line.
     """
     lines = path.read_text(encoding="utf-8").split("\n")
-    if path.suffix == ".py":
+    if path.suffix in {".py", ".pyi"}:
         lines = _python_prose("\n".join(lines))
     if path.suffix == ".rs":
         read = []
@@ -570,29 +537,30 @@ def test_the_reader_of_a_statement_tells_it_from_a_mention() -> None:
     assert _states(icfp, part("l. 14")) is None, "a line narrows, it is no statement"
 
 
-def test_the_table_and_the_shelf_name_the_same_papers() -> None:
-    """Every label's file is on the shelf, and every paper there has a row.
+def test_every_label_is_a_load_bearing_paper_the_shelf_holds() -> None:
+    """Every label's paper has a first-tier row, and every row a file.
 
-    Both directions over the shelf's own table, so neither list drifts alone. A
-    label whose file is gone is a citation that resolves to nothing; a file with
-    no row in the shelf's table is a paper nothing says the use of, which is the
-    whole selection rule the shelf is chosen by.
+    The index gives each paper a tier: the first is what the tree rests on, the
+    second is held beside it. A label whose paper is in the second rests on a
+    work nothing matched to the code, and a row with no file names a work nobody
+    can open. The shelf holds other projects' papers too, so a file with no row
+    here is no fault of this index.
     """
-    folder = working_note("shelf")
-    if folder is None:
+    index, held = working_note("REFERENCES.md"), working_note("shelf", "pdf")
+    if index is None or held is None:
         pytest.skip(_ABSENT)
-    held = {path.stem for path in folder.glob("*.pdf")}
-    missing = sorted(stem for stem in LABELS.values() if stem not in held)
-    assert not missing, f"labels whose paper the shelf does not hold: {missing}"
-    shelf = (folder / "README.md").read_text(encoding="utf-8")
-    rowed = set(re.findall(r"`([a-z0-9-]+(?:-[A-Za-z]+)?)\.pdf`", shelf))
-    assert len(rowed) >= 10, sorted(rowed)
-    absent = sorted(name for name in rowed if name not in held)
-    assert not absent, f"rows naming a file the shelf does not hold: {absent}"
-    unrowed = sorted(held - rowed)
-    assert not unrowed, (
-        f"papers on the shelf with no row saying what they are for: {unrowed}"
+    rows = re.findall(
+        r"^\| `(\w+)` \| ([^|]*) \|", index.read_text(encoding="utf-8"), re.MULTILINE
     )
+    tiers = dict(rows)
+    assert len(tiers) >= 10, rows
+    assert len(tiers) == len(rows), "a paper two rows of the index name"
+    untiered = sorted(name for name, tier in rows if tier not in {"1", "2"})
+    assert not untiered, f"rows of the index in no tier: {untiered}"
+    absent = sorted(name for name in tiers if not (held / f"{name}.pdf").is_file())
+    assert not absent, f"rows naming a file the shelf does not hold: {absent}"
+    unowned = sorted(label for label, name in LABELS.items() if tiers.get(name) != "1")
+    assert not unowned, f"labels whose paper has no first-tier row: {unowned}"
 
 
 #: What a theory claim names its implementing items on.
@@ -766,11 +734,18 @@ def _items(path: Path) -> tuple[Item, ...]:
 
 
 def _sources() -> tuple[Path, ...]:
-    """Give the source files the rule holds whose items implement, not test."""
+    """Give the source files whose items a claim names: each crate's `src`.
+
+    Leave out the test modules, the benches, the examples and the fuzz crate.
+    They drive the library and implement no result, so what they cite is held to
+    the form and the paper, and no claim owes them a line.
+    """
     return tuple(
         path
         for path in _scoped()
-        if path.suffix == ".rs" and not _TEST_MODULE.search(path.as_posix())
+        if path.suffix == ".rs"
+        and path.relative_to(ROOT).parts[0:3:2] == ("crates", "src")
+        and not _TEST_MODULE.search(path.as_posix())
     )
 
 
