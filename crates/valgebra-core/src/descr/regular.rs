@@ -229,6 +229,68 @@ impl Hash for ReadOnce {
     fn hash<H: Hasher>(&self, _: &mut H) {}
 }
 
+/// The transitions a search for a word of a length reads before it declines
+/// ([`Dfa::a_word_in`]): the states one length reaches repeat, but only after the least
+/// common multiple of the cycles they stand in, which no size of the table bounds well.
+pub(crate) const LENGTH_STEPS: usize = 1 << 18;
+
+/// The states the words of one length lead to, read a length at a time
+/// ([`Dfa::a_word_in`]).
+struct Layers {
+    /// The transitions from each state to a live one, with what each counts.
+    steps: Vec<Vec<(u32, usize)>>,
+    /// The last round each state was reached in, and the round being read.
+    reached: Vec<usize>,
+    round: usize,
+    /// How many transitions were read.
+    read: usize,
+}
+
+impl Layers {
+    /// The states the empty word leads to, or `None` past [`LENGTH_STEPS`].
+    fn start(&mut self) -> Option<Vec<u32>> {
+        self.round += 1;
+        *self.reached.first_mut()? = self.round;
+        self.closed(vec![0])
+    }
+
+    /// The states one symbol more leads to from `from`, or `None` past [`LENGTH_STEPS`].
+    fn past(&mut self, from: &[u32]) -> Option<Vec<u32>> {
+        self.round += 1;
+        let mut states = Vec::new();
+        for &state in from {
+            self.take(state, 1, &mut states)?;
+        }
+        self.closed(states)
+    }
+
+    /// `states` and the ones this round's transitions counting nothing lead to from them, in
+    /// order.
+    fn closed(&mut self, mut states: Vec<u32>) -> Option<Vec<u32>> {
+        let mut at = 0;
+        while let Some(&state) = states.get(at) {
+            at += 1;
+            self.take(state, 0, &mut states)?;
+        }
+        states.sort_unstable();
+        Some(states)
+    }
+
+    /// Add to `states` each state one transition of `state` counting `count` leads to and no
+    /// other has in this round.
+    fn take(&mut self, state: u32, count: usize, states: &mut Vec<u32>) -> Option<()> {
+        for &(target, counted) in self.steps.get(state as usize)? {
+            self.read += 1;
+            let reached = self.reached.get_mut(target as usize)?;
+            if counted == count && *reached != self.round {
+                *reached = self.round;
+                states.push(target);
+            }
+        }
+        (self.read <= LENGTH_STEPS).then_some(())
+    }
+}
+
 impl Dfa {
     fn state_count(&self) -> usize {
         self.accepting.len()
@@ -520,6 +582,73 @@ impl Dfa {
             .filter_map(|state| most.get(state).copied().flatten())
             .max()
             .map(Longest::Of)
+    }
+
+    /// Whether an accepted word has from `least` to `most` symbols, read off the states the
+    /// words of each length lead to. Those of one length decide those of the next, so states
+    /// met again repeat every length since [To09, §1], and the walk goes on from the last
+    /// repeat before `least`: a length no walk could count to is answered as a short one is.
+    ///
+    /// `Unknown` past [`LENGTH_STEPS`], and where a class counts its bytes apart.
+    #[inline(never)]
+    fn a_word_in(&self, least: usize, mut most: usize, text: bool) -> Verdict {
+        let Some(live) = self.live_states() else {
+            return Verdict::Empty;
+        };
+        let Some(mut layers) = self.layers(&live, text) else {
+            return Verdict::Unknown;
+        };
+        let Some(mut states) = layers.start() else {
+            return Verdict::Unknown;
+        };
+        let mut length = 0usize;
+        // The states a later length is compared with, and the length they are of: kept for
+        // twice as many lengths each time, so a repeat of any period is met.
+        let (mut kept, mut kept_at, mut span) = (states.clone(), 0usize, 1usize);
+        loop {
+            if length >= least && states.iter().any(|&state| self.accepts(state)) {
+                return Verdict::Inhabited;
+            }
+            if length >= most || states.is_empty() {
+                return Verdict::Empty;
+            }
+            let Some(next) = layers.past(&states) else {
+                return Verdict::Unknown;
+            };
+            states = next;
+            length += 1;
+            if states == kept {
+                let period = length - kept_at;
+                length += least.saturating_sub(length) / period * period;
+                most = most.min(length.max(least).saturating_add(period));
+            } else if length - kept_at == span {
+                (kept, kept_at) = (states.clone(), length);
+                span *= 2;
+            }
+        }
+    }
+
+    /// The transitions between live states ([`Layers`]), or `None` where a class counts its
+    /// bytes apart.
+    fn layers(&self, live: &[bool], text: bool) -> Option<Layers> {
+        let counts = self.class_counts(text);
+        let mut steps = Vec::with_capacity(live.len());
+        for (state, &leads_on) in live.iter().enumerate() {
+            let mut out = if leads_on {
+                self.live_steps(u32::try_from(state).ok()?, &counts, live)?
+            } else {
+                Vec::new()
+            };
+            out.sort_unstable();
+            out.dedup();
+            steps.push(out);
+        }
+        Some(Layers {
+            steps,
+            reached: vec![0; live.len()],
+            round: 0,
+            read: 0,
+        })
     }
 
     /// Whether this automaton accepts `word`.
@@ -2201,7 +2330,8 @@ impl RegularSet {
     /// `Empty` where it holds no word or its lengths ([`lengths`](Self::lengths)) lie
     /// outside them, and `Inhabited` on its shortest word or its longest, or, where its
     /// lengths grow without end, where the two admit as many lengths as its table has
-    /// states.
+    /// states. Anywhere else the states each length leads to say which, and `Unknown` is
+    /// what they leave past their bound ([`Dfa::a_word_in`]).
     ///
     /// For the last, take the word of the fewest bytes among those of `least` symbols or
     /// more. One of `least` and the states together would pass a state twice in its first
@@ -2236,7 +2366,11 @@ impl RegularSet {
         if reached || admits(lengths.least) {
             Verdict::Inhabited
         } else {
-            Verdict::Unknown
+            self.dfa.a_word_in(
+                least,
+                most.or(lengths.most).unwrap_or(least),
+                alphabet == Alphabet::Text,
+            )
         }
     }
 

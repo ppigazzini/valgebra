@@ -15,7 +15,21 @@ answer of its own, or a repair to a change not yet released.
 
 - fix: ask a predicate after every set beside it
 - fix: report a tagged value against the record its tag names
+- feat: read a pattern beside a length at every length
 -->
+
+### Added
+
+- **A pattern beside a length is read however few lengths are left.**
+  `Annotated[str, Regex("[a-z]+"), MaxLen(4000)]` was `"undecided"` against
+  `Annotated[str, MaxLen(3999)]`, where 1,500 in place of 3,999 was `"not_subset"`: a string of one
+  length was found only where the pattern's shortest or longest is of it. It is `"not_subset"`, and
+  the same over `Regex("(?:aaa)+")` is `"subset"`, as no string of it has 4,000 letters. A pattern
+  under such a length is proved inside another too: `Annotated[str, Regex("[ab]+"), MaxLen(4000)]`
+  is `"subset"` of `Annotated[str, Regex("[abc]+")]`, where it was `"undecided"`. A pattern whose
+  lengths repeat only after tens of thousands declines.
+- **A length alone is read against a pattern.** `Annotated[str, MaxLen(4000)]` is `"not_subset"` of
+  `Annotated[str, Regex("[a-z]*")]`, where it was `"undecided"` and `MaxLen(200)` was decided.
 
 ### Fixed
 

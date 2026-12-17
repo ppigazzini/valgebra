@@ -795,12 +795,19 @@ which leaves a path from the start to acceptance [To09, §2], would be a word of
 fewer bytes and still of `n` characters or more. So its length is below `n + s`. One
 cycle is deleted and no second, since the cycles of a path are not free of one
 another, which is the error that paper repairs in an earlier proof. The stretch is
-enough and not needed: `(aaa)+` has a word of twelve letters, and the reading declines
-a stretch of that one length. **[LOAD-BEARING: a-long-word-passes-a-state-twice]**
+enough and not needed: `(aaa)+` has a word of twelve letters and none of eleven. Bounds
+that admit fewer lengths are read a length at a time: the states the words of `n`
+characters lead to decide the ones of `n + 1`, which is the table determinized over
+lengths alone, so states met again repeat every length since, and the set of lengths is a
+union of arithmetic progressions [To09, §1]. The walk skips whole periods up to the least
+length asked for. That determinization is exponential in the states at the worst, its
+period the least common multiple of the cycles', so the walk declines past `LENGTH_STEPS`;
+the union of progressions of [To09, Thm. 1], whose periods are at most the states, has no
+such case and is not built. **[LOAD-BEARING: a-long-word-passes-a-state-twice]**
 
-IMPLEMENTED-BY: descr/regular.rs::RegularSet::a_word_of_length
+IMPLEMENTED-BY: descr/regular.rs::RegularSet::a_word_of_length, descr/regular.rs::Dfa::a_word_in
 
-HELD-BY: a_word_of_a_length_is_found_by_the_states_of_its_table, a_word_between_two_lengths_is_one_the_pattern_matches, a_word_under_lengths_breaks_a_constraint_at_any_length, a_pattern_beside_a_length_past_the_sets_is_related
+HELD-BY: a_word_of_a_length_is_found_by_the_states_of_its_table, a_word_between_two_lengths_is_one_the_pattern_matches, a_word_under_lengths_breaks_a_constraint_at_any_length, words_under_lengths_keep_to_a_constraint_at_any_length, a_pattern_beside_a_length_past_the_sets_is_related
 
 **The sequence table names a language up to its guards.** Moore's algorithm
 over a symbolic alphabet is a fixpoint over pairs of states, which tells two

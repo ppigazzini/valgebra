@@ -2112,6 +2112,31 @@ _LEDGERED: list[object] = [
         Annotated[str, at.MaxLen(1500)],
         id="refine:str-[a-z]+-MaxLen(4000)!<=str-MaxLen(1500)",
     ),
+    # One length is enough: a word of it there is, or none is.
+    pytest.param(
+        "refutes",
+        Annotated[str, Regex("[a-z]+"), at.MaxLen(4000)],
+        Annotated[str, at.MaxLen(3999)],
+        id="refine:str-[a-z]+-MaxLen(4000)!<=str-MaxLen(3999)",
+    ),
+    pytest.param(
+        "subtype",
+        Annotated[str, Regex("(?:aaa)+"), at.MaxLen(4000)],
+        Annotated[str, at.MaxLen(3999)],
+        id="refine:str-(aaa)+-MaxLen(4000)<=str-MaxLen(3999)",
+    ),
+    pytest.param(
+        "subtype",
+        Annotated[str, Regex("[ab]+"), at.MaxLen(4000)],
+        Annotated[str, Regex("[abc]+")],
+        id="refine:str-[ab]+-MaxLen(4000)<=str-[abc]+",
+    ),
+    pytest.param(
+        "refutes",
+        Annotated[str, at.MaxLen(4000)],
+        Annotated[str, Regex("[a-z]*")],
+        id="refine:str-MaxLen(4000)!<=str-[a-z]*",
+    ),
     pytest.param(
         "refutes",
         Annotated[str, Regex("[a-z]+"), at.MaxLen(4000)],

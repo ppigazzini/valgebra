@@ -3,6 +3,7 @@ use super::{
     RegularSet, WITNESS_BYTES, WORDS_COUNTED,
 };
 use crate::descr::lattice_tests::Algebra;
+use crate::verdict::Verdict;
 use proptest::prelude::*;
 use std::sync::Arc;
 
@@ -1693,4 +1694,75 @@ fn a_language_holds_as_many_words_as_it_is_counted_to() {
     assert_eq!(most("[0-9][0-9]"), WORDS_COUNTED);
     assert!(holds("a*", usize::MAX) && holds("b(ab)+", usize::MAX));
     assert!(!holds(".", usize::MAX));
+}
+
+/// The states the empty word leads to are the start and those a run of bytes
+/// counting no character leads on to. The complement of the one-character
+/// texts holds the words that open on a continuation byte, which counts none,
+/// so its start reaches a live state past one.
+#[test]
+fn the_empty_word_leads_past_the_bytes_that_count_nothing() {
+    let outside = language("(?s:.)").complement();
+    let live = outside.dfa.live_states().expect("a live start");
+    let mut layers = outside
+        .dfa
+        .layers(&live, true)
+        .expect("each class counts its bytes alike");
+    let start = layers.start().expect("within the bound");
+    assert_eq!(start.first(), Some(&0));
+    assert!(start.len() > 1, "{start:?}");
+}
+
+/// A word of a length is searched for in characters over text: `é|abc` holds
+/// texts of one character and of three, and none of two, though `é` is two
+/// bytes long.
+#[test]
+fn a_word_of_a_length_counts_characters_over_text() {
+    let words = language("é|abc");
+    assert_eq!(
+        words.a_word_of_length(2, Some(2), Alphabet::Text),
+        Verdict::Empty
+    );
+    assert_eq!(
+        words.a_word_of_length(3, Some(3), Alphabet::Text),
+        Verdict::Inhabited
+    );
+}
+
+/// The lengths a search reads repeat once the states they lead to do, and the
+/// search moves on by the period between them, which the states met first need
+/// not stand in: after `a`, `ab(cd)*` is never again where it was, and its
+/// lengths repeat every two from the third. A word of a million characters is
+/// read so in a few lengths, which a search reading each one would decline past
+/// its bound.
+#[test]
+fn a_search_for_a_length_moves_on_by_a_period_met_after_its_start() {
+    let words = language("ab(?:cd)*");
+    assert_eq!(
+        words.a_word_of_length(1_000_000, Some(1_000_000), Alphabet::Text),
+        Verdict::Inhabited
+    );
+    assert_eq!(
+        words.a_word_of_length(999_999, Some(999_999), Alphabet::Text),
+        Verdict::Empty
+    );
+}
+/// Where a set's lengths grow without end and the bounds admit as many lengths
+/// as its table has states, a word lies between them, and no search is asked:
+/// the states the lengths lead to may repeat only after the least common
+/// multiple of the cycles they stand in, here of the primes to nineteen,
+/// 9,699,690, which is past the bound a search reads.
+#[test]
+fn a_word_lies_between_bounds_as_wide_as_the_table() {
+    let cycles = language(
+        "a(?:x{2})*|b(?:x{3})*|c(?:x{5})*|d(?:x{7})*|e(?:x{11})*|f(?:x{13})*|g(?:x{17})*|h(?:x{19})*",
+    );
+    assert_eq!(
+        cycles.a_word_of_length(10_000_000, Some(10_000_100), Alphabet::Text),
+        Verdict::Inhabited
+    );
+    assert_eq!(
+        cycles.dfa.a_word_in(10_000_000, 10_000_100, true),
+        Verdict::Unknown
+    );
 }

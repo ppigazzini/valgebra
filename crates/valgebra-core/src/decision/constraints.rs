@@ -20,7 +20,7 @@ use crate::descr::lower::{Operand, a_pattern_keeps_to};
 use crate::descr::regular::{Alphabet, RegularSet};
 use crate::ir::{Constraint, OperandIx, Schema};
 use crate::kind::Kind;
-use crate::verdict::Verdict;
+use crate::verdict::{Relation, Verdict};
 
 use super::LeafRelations;
 
@@ -517,12 +517,31 @@ impl Words {
         })
     }
 
+    /// The words `base` holds under length bounds alone, asked where a pattern of `wide`
+    /// may leave one out: every `str`, and the lengths.
+    #[inline(never)]
+    fn of_lengths_alone(
+        base: &Schema,
+        narrow: &[Constraint],
+        wide: &[Constraint],
+    ) -> Option<Words> {
+        (matches!(base, Schema::Str)
+            && wide.iter().any(|c| matches!(c, Constraint::Regex(_)))
+            && narrow
+                .iter()
+                .all(|c| matches!(c, Constraint::MinLen(_) | Constraint::MaxLen(_))))
+        .then(|| Words {
+            matched: RegularSet::all(Alphabet::Text),
+            least: shortest(narrow.iter()),
+            most: longest(narrow.iter()),
+        })
+    }
+
     /// Whether one of these words is of a length from `least` to `most`.
-    fn one_of_length(&self, least: usize, most: usize) -> bool {
+    fn of_length(&self, least: usize, most: usize) -> Verdict {
         let most = self.most.map_or(most, |ours| ours.min(most));
         self.matched
             .a_word_of_length(self.least.max(least), Some(most), Alphabet::Text)
-            == Verdict::Inhabited
     }
 
     /// Whether one of these words is outside the words `pattern` matches: `written`, the one
@@ -530,43 +549,54 @@ impl Words {
     ///
     /// Two patterns that share no word are told apart by the first, where the second builds
     /// and minimizes a table: a record of 200 pattern keys asks it of every two of them.
-    fn one_outside(&self, pattern: &str, written: Option<&str>) -> bool {
+    fn outside(&self, pattern: &str, written: Option<&str>) -> Verdict {
         let Some(theirs) = RegularSet::pattern(pattern, Alphabet::Text) else {
-            return false;
+            return Verdict::Unknown;
         };
-        written.is_some_and(|word| !theirs.holds(word.as_bytes()))
-            || self
-                .matched
-                .intersect(&theirs.complement())
-                .is_some_and(|outside| {
-                    outside.a_word_of_length(self.least, self.most, Alphabet::Text)
-                        == Verdict::Inhabited
-                })
+        if written.is_some_and(|word| !theirs.holds(word.as_bytes())) {
+            return Verdict::Inhabited;
+        }
+        self.matched
+            .intersect(&theirs.complement())
+            .map_or(Verdict::Unknown, |outside| {
+                outside.a_word_of_length(self.least, self.most, Alphabet::Text)
+            })
     }
 }
 
-/// Whether a word of a `str` narrowed by patterns and lengths breaks a constraint of
-/// `wide` ([`Words`]): one longer than a `MaxLen`, one shorter than a `MinLen`, or one a
-/// pattern does not match. That word is the subject's and outside the supertype, so the
-/// inclusion fails on it.
-pub(super) fn a_word_breaks_a_constraint(
+/// Whether the words of a `str` narrowed by patterns and lengths ([`Words`]) keep to every
+/// constraint of `wide`, and `Fails` where one is longer than a `MaxLen`, shorter than a
+/// `MinLen` or matched by no word of a pattern: it is the subject's and outside the
+/// supertype, whose own base is the caller's to ask of where they keep to all.
+pub(super) fn words_keep_to(
     narrow_base: &Schema,
     narrow: &[Constraint],
     wide: &[Constraint],
-) -> bool {
-    let Some(words) = Words::of(narrow_base, narrow) else {
-        return false;
+) -> Relation {
+    let Some(words) = Words::of(narrow_base, narrow)
+        .or_else(|| Words::of_lengths_alone(narrow_base, narrow, wide))
+    else {
+        return Relation::Unknown;
     };
-    wide.iter().any(|constraint| match constraint {
-        Constraint::MaxLen(most) => most
-            .checked_add(1)
-            .is_some_and(|past| words.one_of_length(past, usize::MAX)),
-        Constraint::MinLen(least) => least
-            .checked_sub(1)
-            .is_some_and(|short| words.one_of_length(0, short)),
-        Constraint::Regex(pattern) => words.one_outside(pattern, a_word_written(narrow).as_deref()),
-        _ => false,
-    })
+    let mut kept = Relation::Holds;
+    for constraint in wide {
+        let outside = match constraint {
+            Constraint::MaxLen(most) => most
+                .checked_add(1)
+                .map_or(Verdict::Empty, |past| words.of_length(past, usize::MAX)),
+            Constraint::MinLen(least) => least
+                .checked_sub(1)
+                .map_or(Verdict::Empty, |short| words.of_length(0, short)),
+            Constraint::Regex(pattern) => words.outside(pattern, a_word_written(narrow).as_deref()),
+            _ => Verdict::Unknown,
+        };
+        match outside {
+            Verdict::Inhabited => return Relation::Fails,
+            Verdict::Unknown => kept = Relation::Unknown,
+            Verdict::Empty => {}
+        }
+    }
+    kept
 }
 
 /// Whether `base` is the `str` and a pattern among `constraints` narrows it.
@@ -624,7 +654,7 @@ pub(super) fn a_word_written(constraints: &[Constraint]) -> Option<Rc<str>> {
 
 /// Whether `schema` is a `str` narrowed by patterns and lengths that holds a word
 /// ([`a_word_of`]). A refutation standing on such a refinement
-/// ([`a_word_breaks_a_constraint`]) is witnessed by it, where asking the subject's
+/// ([`words_keep_to`]) is witnessed by it, where asking the subject's
 /// emptiness under the query's budget reads nothing once a reading before it spent the
 /// budget.
 pub(super) fn a_pattern_holds_a_word(schema: &Schema) -> bool {

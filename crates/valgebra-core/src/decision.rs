@@ -37,7 +37,7 @@ use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
 
 use crate::oracle::{denotes_a_set_beside, denotes_a_set_within, has_complementary_pair};
-use constraints::{a_pattern_holds_a_word, a_word_breaks_a_constraint, constraint_entailed};
+use constraints::{a_pattern_holds_a_word, constraint_entailed, words_keep_to};
 use emptiness::{ReadBack, ReadFor, class_with_attributes, narrowed_meet, the_rules_find_a_value};
 use held::{Hypotheses, Keyed};
 use literals::{
@@ -4244,7 +4244,8 @@ fn has_disjoint_pair(members: &[Schema], oracle: &dyn LeafRelations) -> bool {
 /// tighter lower, upper or length bound entails a looser one, decided through
 /// the ordering oracle), or a length bound is entailed by the lengths a set or
 /// a record base keeps to without writing them
-/// ([`lengths_entail`](Schema::lengths_entail)). A bound the oracle cannot
+/// ([`lengths_entail`](Schema::lengths_entail)), or every word a `str` under patterns and
+/// lengths holds keeps to it ([`words_keep_to`]). A bound the oracle cannot
 /// compare and a non-order constraint stay on the verbatim path, so a
 /// constraint neither written nor entailed leaves the pair unproven rather
 /// than refuted.
@@ -4255,23 +4256,22 @@ fn refinement_subtype(
     wide_cons: &[Constraint],
     cx: &mut Cx<'_>,
 ) -> Relation {
-    let proven = narrow_base
-        .is_subtype_rec(wide_base, cx)
-        .proof_only()
-        .and(|| {
-            Relation::proven(wide_cons.iter().all(|constraint| {
-                narrow_cons.contains(constraint)
-                    || constraint_entailed(constraint, narrow_base, narrow_cons, cx.oracle)
-                    || (matches!(narrow_base, Schema::Coll { .. } | Schema::KeyedMap { .. })
-                        && narrow_base.lengths_entail(core::slice::from_ref(constraint), cx.oracle))
-            }))
-        });
-    if proven == Relation::Unknown
-        && a_word_breaks_a_constraint(narrow_base, narrow_cons, wide_cons)
-    {
-        return Relation::Fails;
+    let within = narrow_base.is_subtype_rec(wide_base, cx).proof_only();
+    let proven = within.and(|| {
+        Relation::proven(wide_cons.iter().all(|constraint| {
+            narrow_cons.contains(constraint)
+                || constraint_entailed(constraint, narrow_base, narrow_cons, cx.oracle)
+                || (matches!(narrow_base, Schema::Coll { .. } | Schema::KeyedMap { .. })
+                    && narrow_base.lengths_entail(core::slice::from_ref(constraint), cx.oracle))
+        }))
+    });
+    if proven != Relation::Unknown {
+        return proven;
     }
-    proven
+    match words_keep_to(narrow_base, narrow_cons, wide_cons) {
+        Relation::Holds => within,
+        read => read,
+    }
 }
 
 #[cfg(test)]

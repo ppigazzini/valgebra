@@ -257,8 +257,8 @@ fn a_decline_is_read_back_by_an_asking_that_reads_no_more() {
     );
     let rows = [
         (
-            words("(a|b)+"),
-            words("[ab]*"),
+            words("a|b"),
+            Schema::set(Schema::union([refined_by("a"), refined_by("b")])),
             dicts.complement(),
             unread,
             read,

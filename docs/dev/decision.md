@@ -479,7 +479,7 @@ seven states a code point under `MAX_STATES`, so a `MaxLen` of a few hundred cha
 fits none, and a relation that lowers it declines. Read off the pattern, a `Regex` on a
 `str` entails a bound its words keep to (`a_pattern_keeps_to` in `descr/lower.rs`, which
 `constraint_entailed` asks), and refutes one a word breaks, as long as its most, or
-longer than any bound where it has none (`a_word_breaks_a_constraint` in
+longer than any bound where it has none (`words_keep_to` in
 `decision/constraints.rs`): `Regex("[a-f0-9]{24}")` is `subset` of every `MaxLen` from 24,
 and `Regex(".*-x")` `not_subset` of every one. That refutation is witnessed by the
 pattern's table holding a word (`a_pattern_holds_a_word`), where the subject's
@@ -490,19 +490,25 @@ emptiness, asked under a budget the lowering before it spent, reads nothing.
 pattern and a `MaxLen` of some thousands has no table either, so a record requiring such
 a field declined whatever else changed in it, its emptiness being open. A word between
 the two lengths is the pattern's shortest, its longest, or, where its words grow without
-end, one of any stretch of as many lengths as its table has states
-([the theory page](theory.md#automata-over-an-algebra-of-letters)). The reading gives the
-refinement its value or its emptiness (`a_word_of`), and refutes a constraint of the
-supertype: a `MaxLen` on a word past it, a `MinLen` on one short of it and a `Regex` on a
-word of the difference of the two languages. The rules ask it of every string a pattern
+end, one of any stretch of as many lengths as its table has states; and a shorter stretch
+is read by the states the words of each length lead to, which repeat (`Dfa::a_word_in`,
+[the theory page](theory.md#automata-over-an-algebra-of-letters)). The reading gives the
+refinement its value or its emptiness (`a_word_of`), and reads each constraint of the
+supertype (`words_keep_to`): a word past a `MaxLen`, one short of a `MinLen` or one of the
+difference of the two languages refutes the pair, and no such word for any constraint
+proves it where the base lies within the supertype's. The rules ask it of every string a pattern
 narrows, so the word the pattern's own syntax writes is read first, with no table built
 (`word_written`), for the refinement's value and against the supertype's pattern: two
 patterns that share no word are told apart by it, where the difference is a table built
 and minimized for every two of them. A translation from JSON Schema writes the
 two as a meet of refinements of `str`, which is asked as the one refinement it is
-(`one_refinement_of`), in a relation as in an emptiness. A stretch shorter than the
-table's states declines, so `MaxLen(4000)` beside `[a-z]+` is `undecided` against
-`MaxLen(3999)` and `not_subset` of every one from 3997 down.
+(`one_refinement_of`), in a relation as in an emptiness. So `MaxLen(4000)` beside
+`[a-z]+` is `not_subset` of `MaxLen(3999)`, and beside `(?:aaa)+` it is `subset`, since no
+such word has 4,000 letters. The reading declines past `LENGTH_STEPS`, which lengths of
+cycles with no common factor pass: five of them, of 7 to 19 letters, repeat after 323,323.
+A `str` under lengths alone holds every string of those lengths, a lone surrogate among
+them, and a pattern of the supertype refuses one by the same reading
+(`Words::of_lengths_alone`): `MaxLen(4000)` is `not_subset` of `[a-z]*`.
 
 A bound a
 refinement's patterns keep to changes no word of it, and its lowering leaves it out, in

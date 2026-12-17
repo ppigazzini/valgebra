@@ -644,9 +644,14 @@ answers `"undecided"`.
   two at any length too, so
   `Annotated[str, Regex("[a-z]+"), MaxLen(4000)]` is `not_subset` of
   `Annotated[str, MaxLen(1500)]` and of `Annotated[str, Regex("[a-y]+")]`, and
-  a record requiring it is told from another that differs beside it. Where the
-  lengths left to hold one are fewer than the states of the pattern's table, as
-  `MaxLen(3999)` leaves here, it declines. A tuple or a record holding such a string beside a part only the sets
+  a record requiring it is told from another that differs beside it. One length is
+  enough: it is `not_subset` of `Annotated[str, MaxLen(3999)]`, where the same over
+  `Regex("(?:aaa)+")` is `subset`, no string of it having 4,000 letters, as it is of
+  `Annotated[str, Regex("a+")]`. It declines
+  where the lengths of a pattern's strings repeat only after tens of thousands, as those
+  of a union of repeats of 7, 11, 13, 17 and 19 letters do. A length alone is read
+  against a pattern as well: `Annotated[str, MaxLen(4000)]` is `not_subset` of
+  `Annotated[str, Regex("[a-z]*")]`. A tuple or a record holding such a string beside a part only the sets
   read is read a part at a time, a product holding a value where each part does
   and none where one part holds none: `tuple[Annotated[str, MaxLen(5120)], M]`,
   for `M` the meet a translation writes for `{"type": "integer", "minimum": 0}`,
