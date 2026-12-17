@@ -678,6 +678,9 @@ is rebuilt. Sorting is all a relabeling needs, because interning is one-to-one
 exactly when they were before, and no complement law gains a pair to fold.
 `a_renumbered_set_is_canonical` in `crates/valgebra-core/src/index_laws.rs`
 holds the order. The order is written by hand (`impl Ord for Schema` in `ir.rs`):
+what asks a predicate of the value after what asks none, which puts a caller's
+code last in a union and a meet
+([What runs a predicate is asked last](walk.md#what-runs-a-predicate-is-asked-last)), then
 the variant's place in the declaration and then each payload, as a derived one
 gives, with two handles of one node equal before either is read. A shared child
 read as a tree is the product of its sharings, so without that step a sort

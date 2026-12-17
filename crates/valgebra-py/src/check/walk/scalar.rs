@@ -618,6 +618,14 @@ pub(super) fn check_refine(
 /// Whether `obj`, a member of a refinement's base, satisfies every one of its
 /// constraints, each recorded as it fails where the walk explains.
 ///
+/// A refinement is the meet of its constraints, so a predicate is asked of no
+/// value another constraint refused, as [`check_intersection`] asks a member
+/// running one: the rule would read what that constraint was there to guarantee.
+/// The constraints are held sorted and a predicate sorts last, so a failure
+/// leaves the ones before the first predicate to ask.
+///
+/// [`check_intersection`]: crate::check::walk::check_intersection
+///
 /// The one caller of [`check_constraint`], which keeps it inlined here, and
 /// inlined into each caller: a call per element costs a list of strings under a
 /// pattern 2.3% of its instructions (`--binding-pattern`).
@@ -632,15 +640,27 @@ pub(super) fn constraints_hold(
     frame: &mut Frame<'_, '_>,
 ) -> bool {
     let mut ok = true;
-    for constraint in constraints {
+    let mut left = constraints;
+    while let [constraint, after @ ..] = left {
+        left = after;
         if !check_constraint(constraint, obj, frame) {
             ok = false;
             if stop(frame.ctx.mode, frame) {
                 return false;
             }
+            left = before_the_predicates(left);
         }
     }
     ok
+}
+
+/// The constraints of `sorted` that run no caller's code: every one before the
+/// first predicate.
+#[cold]
+fn before_the_predicates(sorted: &[Constraint]) -> &[Constraint] {
+    let predicates =
+        sorted.partition_point(|constraint| !matches!(constraint, Constraint::Predicate(_)));
+    sorted.get(..predicates).unwrap_or(sorted)
 }
 
 /// The machine integers every one of `constraints` admits, as an inclusive range,

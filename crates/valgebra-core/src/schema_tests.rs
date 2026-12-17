@@ -2651,10 +2651,10 @@ fn two_handles_of_one_node_compare_equal_at_once() {
     );
 }
 
-/// The order is the variant's place in the declaration and then the payload,
-/// as a derived comparison gives it, and it agrees with equality: over one
-/// representative of each variant, and over each against a copy of itself with
-/// another payload.
+/// The order is what asks no predicate before what asks one, then the variant's
+/// place in the declaration and then the payload, as a derived comparison gives
+/// those two, and it agrees with equality: over one representative of each
+/// variant, and over each against a copy of itself with another payload.
 #[test]
 fn the_order_agrees_with_equality_over_every_variant() {
     let variants = every_variant();
@@ -2683,6 +2683,100 @@ fn the_order_agrees_with_equality_over_every_variant() {
         every,
         (0..20).collect::<Vec<u8>>(),
         "a rank for each variant"
+    );
+}
+
+/// A refinement of `base` by one predicate.
+fn checked(base: Schema) -> Schema {
+    Schema::refine(base, vec![Constraint::Predicate(PredIx::new(0))])
+}
+
+/// Schemas whose own walk runs a predicate on the value: one a node for each way
+/// down to it.
+fn asking() -> Vec<Schema> {
+    vec![
+        checked(Schema::ANYTHING),
+        checked(Schema::Str),
+        Schema::refine(
+            Schema::Str,
+            vec![
+                Constraint::Predicate(PredIx::new(0)),
+                Constraint::MaxLen(9),
+                Constraint::Regex("a+".to_owned()),
+            ],
+        ),
+        Schema::refine(
+            Schema::union([Schema::Bytes, checked(Schema::Str)]),
+            vec![Constraint::MinLen(1)],
+        ),
+        checked(Schema::Str).complement(),
+        Schema::union([checked(Schema::Int), Schema::Ref(DefIx::new(0))]),
+        Schema::meet([Schema::Str.complement(), checked(Schema::ANYTHING)]),
+    ]
+}
+
+/// A schema asks a predicate where deciding a value runs one on that value. One
+/// on a part of it does not count, whichever constructor holds the part, and
+/// neither does one past a reference.
+#[test]
+fn a_schema_asks_the_predicates_its_own_value_meets() {
+    for schema in asking() {
+        assert!(schema.asks_a_predicate(), "{schema:?}");
+    }
+    let on_a_part = [
+        Schema::list(SeqShape::homogeneous(checked(Schema::Int))),
+        Schema::set(checked(Schema::Int)),
+        Schema::mapping(MapClause {
+            key: Schema::Str,
+            value: checked(Schema::Int),
+        }),
+        Schema::refine(
+            Schema::list(SeqShape::homogeneous(checked(Schema::Int))),
+            vec![Constraint::MaxLen(1)],
+        ),
+        Schema::Union(Vec::new().into()),
+    ];
+    for schema in every_variant().iter().chain(&on_a_part) {
+        assert!(!schema.asks_a_predicate(), "{schema:?}");
+    }
+}
+
+/// Every schema asking a predicate sorts after every one asking none, so a union
+/// and a meet built from the two hold it last, however they are written, and a
+/// refinement holds its predicate after its other constraints.
+#[test]
+fn what_asks_a_predicate_is_the_last_member() {
+    for silent in every_variant() {
+        for asks in asking() {
+            assert!(silent < asks, "{silent:?} and {asks:?}");
+            assert!(asks > silent, "{silent:?} and {asks:?}");
+        }
+    }
+    let pattern = Schema::refine(Schema::Str, vec![Constraint::Regex("a+".to_owned())]);
+    let rule = checked(Schema::ANYTHING);
+    for members in [
+        [pattern.clone(), rule.clone()],
+        [rule.clone(), pattern.clone()],
+    ] {
+        let Schema::Union(joined) = Schema::union(members.clone()) else {
+            panic!("a union of two");
+        };
+        assert_eq!(*joined, [pattern.clone(), rule.clone()]);
+        let Schema::Intersection(met) = Schema::meet(members) else {
+            panic!("a meet of two");
+        };
+        assert_eq!(*met, [pattern.clone(), rule.clone()]);
+    }
+    let Schema::Refine { constraints, .. } = &asking()[2] else {
+        panic!("a refinement");
+    };
+    assert_eq!(
+        **constraints,
+        [
+            Constraint::MaxLen(9),
+            Constraint::Regex("a+".to_owned()),
+            Constraint::Predicate(PredIx::new(0)),
+        ]
     );
 }
 

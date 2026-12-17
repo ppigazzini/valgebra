@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use jiter::JsonValue;
 use pyo3::types::{PyDict, PyModule};
-use valgebra_core::SeqShape;
+use valgebra_core::{Constraint, SeqShape};
 
 use super::record::{RecordReading, SMALL_OBJECT, keyed_map_matches_json};
 use super::sequence::SNAPSHOT_BAND;

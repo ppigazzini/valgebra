@@ -1100,6 +1100,12 @@ program that builds validators per request, and to no validation call.
 
 ### Unions and literals
 
+- **A caller's code is asked last.** A union and an `intersection` hold their
+  members in an order of their own, and what runs a predicate on the value sorts
+  after what runs none (`Schema::asks_a_predicate` in `ir.rs`), as a predicate
+  does among a refinement's constraints. So a pattern beside a rule settles the
+  values it spells with no call into Python, and what that saves is the rule's
+  own cost (`a_union_asks_its_predicate_only_where_no_other_branch_admits`).
 - **A union of literals is a table.** A union whose members are all literals --
   a `Literal["a", "b", ...]`, a discriminator -- is compiled once into
   value-keyed sets, one for its integer literals and one for its string

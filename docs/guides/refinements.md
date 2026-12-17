@@ -59,6 +59,52 @@ constant is its one value: `Literal[0.0]` also holds `-0.0` and
 `Literal[Decimal("1.00")]` holds `Decimal("1.0")`, which a predicate can tell
 apart, so such a literal below a predicate is not proven.
 
+A predicate is the last thing asked of a value, in whatever order the schema is
+written. A refinement and an `intersection` ask it only of a value every other
+constraint and member admits, so a rule may rely on what stands beside it, and a
+refusal names the bound or the missing key rather than what the rule raised. A
+`union` asks it only of a value no other branch admits, so a pattern or a bound
+beside a slow rule settles the values it spells with no call into Python:
+
+```python
+import contextlib
+import ipaddress
+from typing import Annotated
+
+import annotated_types as at
+
+from valgebra import Regex, Validator, union
+
+asked: list[str] = []
+
+
+def is_address(text: str) -> bool:
+    asked.append(text)
+    with contextlib.suppress(ValueError):
+        ipaddress.ip_address(text)
+        return True
+    return False
+
+
+rule = Annotated[str, at.Predicate(is_address)]
+loopback = Annotated[str, Regex(r"127\.0\.0\.(0|[1-9][0-9]?)")]
+address = Validator(union(rule, loopback))
+assert address.is_valid("127.0.0.1")
+assert asked == []
+assert address.is_valid("::1")
+assert asked == ["::1"]
+
+guarded = Validator(Annotated[str, at.Predicate(is_address), at.MaxLen(45)])
+assert not guarded.is_valid("1" * 100)
+assert asked == ["::1"]
+```
+
+The order is read at the value the predicate is asked of. One inside a part of
+the value -- an element, a field, an attribute -- runs when the walk reaches the
+part, and one behind a `recursive` reference where the reference stands; a
+refinement's base comes before its constraints, so a predicate in the base runs
+before a bound over it.
+
 ## Supported markers
 
 | Marker | Constraint | Failure code |
@@ -704,13 +750,8 @@ falls under runs once to find whether the clause covers the entry and again to
 report it (`docs/dev/walk.md`). A dict schema
 that is a branch of a union is read the second time only where no branch admits
 the value. Without
-`fail_fast`, `validate` also reads past the first failure, running the
-predicate on values `is_valid` never reached, except beside another member of
-a meet: there a predicate is asked only of a value the meet's other members
-admit, so `Annotated[dict, record, Predicate(rule)]` and
-`intersection(record, Annotated[object, Predicate(rule)])` run `rule` only on
-the dicts `record` admits, and a refusal names the record's missing key rather
-than what `rule` raised reading it. A
+`fail_fast`, `validate` also reads past the first failure, so a predicate on a
+later element or field runs on values `is_valid` never reached. A
 predicate is user code, and every occurrence the walk reaches is a call --
 two equal occurrences in one meet or union are one occurrence, deduplicated
 when the schema is built, so `Annotated[int, f, f]` calls `f` once a value. The

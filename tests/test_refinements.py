@@ -651,6 +651,96 @@ def test_a_predicate_is_asked_only_of_a_value_its_validators_admit() -> None:
         assert [error["code"] for error in caught.value.errors] == ["predicate_failed"]
 
 
+_SILENT = [
+    Validator(Annotated[str, Regex("a+")]),
+    Validator(Annotated[str, at.MaxLen(2)]),
+    Validator(Annotated[int, at.Ge(0)]),
+    Validator(Literal["b", 3]),
+    Validator(list[int]),
+    Validator({"k": int}),
+    recursive(lambda nested: union(None, [nested])),
+    complement(str),
+]
+_ASKED_OF = ["a", "aaa", "b", "bbb", "", 3, -1, None, [], [1], [None], {"k": 1}, 1.5]
+
+
+@given(
+    silent=st.lists(st.sampled_from(_SILENT), min_size=1, max_size=3),
+    value=st.sampled_from(_ASKED_OF),
+    answer=st.booleans(),
+    base=st.sampled_from([object, str, int, complement(bytes)]),
+    flip=st.booleans(),
+)
+def test_a_predicate_is_asked_only_where_the_rest_does_not_settle_the_value(
+    silent: list[Validator],
+    value: object,
+    answer: bool,  # noqa: FBT001
+    base: object,
+    flip: bool,  # noqa: FBT001
+) -> None:
+    """A predicate runs once where every set beside it leaves the value open.
+
+    A union is settled by a branch that admits and a meet by a member that
+    refuses, and neither reads the order it is written in. The answer is the one
+    the sets and the rule give together, on the fast walk and the full report.
+    """
+    asked: list[object] = []
+
+    def rule(seen: object) -> bool:
+        asked.append(seen)
+        return answer
+
+    ruled = Validator(Annotated[base, at.Predicate(rule)])  # ty: ignore[invalid-type-form]
+    members = [*silent, ruled] if flip else [ruled, *silent]
+    reaches = Validator(base).is_valid(value)
+    for build, settled in (
+        (union, any(each.is_valid(value) for each in silent)),
+        (intersection, not all(each.is_valid(value) for each in silent)),
+    ):
+        schema = build(*members)
+        asked.clear()
+        member = schema.is_valid(value)
+        joined = build is union
+        assert member is (joined if settled else reaches and answer)
+        assert len(asked) <= int(reaches and not settled)
+        asked.clear()
+        if member:
+            schema.validate(value)
+        else:
+            with pytest.raises(ValidationError):
+                schema.validate(value)
+        assert not (settled and asked), schema
+
+
+def test_a_bound_beside_a_predicate_guards_it() -> None:
+    """`Annotated[T, bound, rule]` reports as the meet of the two does.
+
+    The rule would raise on a negative number, and the bound is there to keep
+    one from it, so the report names the bound alone. Two bounds that fail are
+    both reported.
+    """
+
+    def is_square(number: int) -> bool:
+        return math.isqrt(number) ** 2 == number
+
+    bound, rule = at.Ge(0), at.Predicate(is_square)
+    for schema in (
+        Validator(Annotated[int, bound, rule]),
+        Validator(Annotated[int, rule, bound]),
+        intersection(Annotated[int, rule], Annotated[int, bound]),
+    ):
+        assert schema.is_valid(9)
+        with pytest.raises(ValidationError) as caught:
+            schema.validate(-1)
+        codes = [error["code"] for error in caught.value.errors]
+        assert codes == ["greater_than_equal"]
+    both = Annotated[str, rule, Regex("b+"), at.MaxLen(1)]
+    with pytest.raises(ValidationError) as caught:
+        Validator(both).validate("aaa")
+    codes = [error["code"] for error in caught.value.errors]
+    assert codes == ["too_long", "string_pattern_mismatch"]
+
+
 def test_a_validator_in_a_type_has_a_spelling_a_checker_reads() -> None:
     """The static-checking page's two replacements build the refused sets.
 

@@ -196,19 +196,42 @@ mapping of scalars declines to the scan there (`scalar_map_matches`), so
 would read as a decided refusal, and a complement over it would admit the
 value.
 
+## What runs a predicate is asked last
+
+A predicate is a caller's Python, so the walk asks one only where no set beside
+it has settled the value.
+
+A union and a meet denote one set in any order, so the order is the schema's to
+choose, and `impl Ord for Schema` puts every member that asks a predicate of the
+value (`Schema::asks_a_predicate`) after every member that asks none, a
+reference among them. `Constraint` declares `Predicate` last for the same
+reason. A deciding walk stops at the first member that settles the value, so it
+calls Python only where none did.
+
 **A meet asks a predicate only of a value its other members admit.**
-`check_intersection` skips a member running a caller's predicate once a member
-before it has refused the value, in the explaining modes too, where the meet
-otherwise reads past a failure inside the value to collect every member's. The
-rule would read the parts the refusing member was there to guarantee, and a raise
-there is a stop naming the rule where the record named a missing key. A
-refinement ranks after every shape but a reference (`Schema::variant_rank`), so
-in a meet's order the record, the list or the kind a predicate is written beside
-comes first; a reference does not, and a predicate beside a recursive member is
-asked before it. The deciding walk stops at the first failure and is as it was,
-so membership is too: what moves is the values a rule is run on, and so the
-failure a report names. `a_meet_asks_its_predicate_only_of_a_value_the_rest_admits`
-in the corpus holds it.
+`check_intersection` skips a member asking one once a member before it has
+refused the value, in the explaining modes too, where the meet otherwise reads
+past a failure inside the value to collect every member's. The rule would read
+the parts the refusing member was there to guarantee, and a raise there is a
+stop naming the rule where the record named a missing key. A refinement is the
+meet of its constraints and keeps the same rule: past a failure
+`constraints_hold` reads the constraints before the first predicate and no
+other.
+
+**The order reads the value, not its parts.** `asks_a_predicate` reads the last
+member of each list on its way down, which the order makes exact, and stops at a
+part of the value and at a reference. So a rule on an element, or behind a
+definition, is asked where its container or its reference stands, and a
+refinement's base comes before its constraints whatever the base runs. Reading
+the whole tree below each member would cost every comparison of a sort the size
+of its schemas.
+
+`a_meet_asks_its_predicate_only_of_a_value_the_rest_admits`,
+`a_meet_asks_its_predicate_after_every_other_member`,
+`a_refinement_asks_its_predicate_only_of_a_value_the_rest_admits` and
+`a_union_asks_its_predicate_only_where_no_other_branch_admits` in the corpus hold
+the walk, and `the_order_puts_what_asks_a_predicate_last` in `laws.rs` holds the
+order.
 
 ## The union reports the closest branch
 

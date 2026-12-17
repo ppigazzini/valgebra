@@ -647,6 +647,103 @@ fn a_meet_asks_its_predicate_only_of_a_value_the_rest_admits() {
     });
 }
 
+/// The meet's order puts a member running a predicate after every other, a
+/// pattern, a reference and a union holding none among them, so the rule is asked
+/// of no value they refuse, in either walk, however the member reaches it.
+#[test]
+fn a_meet_asks_its_predicate_after_every_other_member() {
+    Python::attach(|py| {
+        let module = counting(py, "last_member");
+        let pool = vec![module.getattr("count").expect("count").unbind()];
+        let rule = || {
+            Schema::refine(
+                Schema::ANYTHING,
+                vec![Constraint::Predicate(PredIx::new(0))],
+            )
+        };
+        let pattern = Schema::refine(Schema::Str, vec![Constraint::Regex("b+".to_owned())]);
+        let defs = [pattern.clone()];
+        for guard in [
+            pattern.clone(),
+            Schema::Ref(DefIx::new(0)),
+            Schema::union([Schema::Int, pattern]),
+        ] {
+            for asks in [
+                rule(),
+                rule().complement(),
+                Schema::union([Schema::Bytes, rule()]),
+            ] {
+                let met = Schema::meet([asks, guard.clone()]);
+                assert!(!holds(py, &met, &eval(py, "'aaa'"), &pool, &defs));
+                assert!(!explain(py, &met, &eval(py, "'aaa'"), &pool, &defs).0);
+                assert_eq!(calls(&module), 0, "{met:?}");
+            }
+        }
+    });
+}
+
+/// A refinement asks its predicate of no value another of its constraints
+/// refused, and reports every one of those: the constraints before a predicate are
+/// still collected past a failure, and a value they admit reaches the rule.
+#[test]
+fn a_refinement_asks_its_predicate_only_of_a_value_the_rest_admits() {
+    Python::attach(|py| {
+        let module = counting(py, "guarded_constraint");
+        let pool = vec![module.getattr("count").expect("count").unbind()];
+        let guarded = Schema::refine(
+            Schema::Str,
+            vec![
+                Constraint::Predicate(PredIx::new(0)),
+                Constraint::Regex("b+".to_owned()),
+                Constraint::MaxLen(1),
+            ],
+        );
+        let listed = Schema::list(SeqShape::homogeneous(guarded.clone()));
+        for (schema, value) in [(&guarded, "'aaa'"), (&listed, "['aaa']")] {
+            let (ok, violations) = explain(py, schema, &eval(py, value), &pool, &[]);
+            assert!(!ok);
+            let codes: Vec<_> = violations.iter().map(|violation| violation.code).collect();
+            assert_eq!(codes, ["too_long", "string_pattern_mismatch"], "{value}");
+            assert_eq!(calls(&module), 0, "the rule ran on {value}");
+        }
+        assert!(explain(py, &guarded, &eval(py, "'b'"), &pool, &[]).0);
+        assert_eq!(calls(&module), 1);
+    });
+}
+
+/// A union asks a branch running a predicate after every branch that runs none,
+/// in either walk and on both input paths, so a value another branch admits runs
+/// no rule: whichever way the branch reaches its predicate, and beside a pattern,
+/// a length or a reference. A value no other branch admits reaches the rule.
+#[test]
+fn a_union_asks_its_predicate_only_where_no_other_branch_admits() {
+    Python::attach(|py| {
+        let module = counting(py, "branch_rule");
+        let pool = vec![module.getattr("count").expect("count").unbind()];
+        let rule = |base: Schema| Schema::refine(base, vec![Constraint::Predicate(PredIx::new(0))]);
+        let pattern = Schema::refine(Schema::Str, vec![Constraint::Regex("a+".to_owned())]);
+        let short = Schema::refine(Schema::Str, vec![Constraint::MaxLen(3)]);
+        let defs = [pattern.clone()];
+        let guarded = Schema::meet([Schema::Bytes.complement(), rule(Schema::ANYTHING)]);
+        for silent in [pattern, short, Schema::Ref(DefIx::new(0))] {
+            for asks in [
+                rule(Schema::Str),
+                rule(Schema::ANYTHING),
+                guarded.clone(),
+                Schema::refine(rule(Schema::Str), vec![Constraint::MaxLen(9)]),
+            ] {
+                let union = Schema::union([asks, silent.clone()]);
+                let before = calls(&module);
+                assert!(holds(py, &union, &eval(py, "'aaa'"), &pool, &defs));
+                assert!(explain(py, &union, &eval(py, "'aaa'"), &pool, &defs).0);
+                assert_eq!(calls(&module), before, "{union:?}");
+                assert!(holds(py, &union, &eval(py, "'bbbb'"), &pool, &defs));
+                assert_eq!(calls(&module), before + 1, "{union:?}");
+            }
+        }
+    });
+}
+
 /// A meet collects every member's failure until one rejects the value
 /// *itself*, and then stops: what a later member would say describes a value
 /// already known to be the wrong kind of thing. A member that fails *inside*

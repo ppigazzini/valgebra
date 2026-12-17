@@ -13,7 +13,30 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- fix: ask a predicate after every set beside it
 -->
+
+### Fixed
+
+- **A predicate is asked last, after every set beside it.** `union(Annotated[str, Regex("a+")],
+  Annotated[str, Predicate(rule)])` ran `rule` on `"aaa"`, which the pattern admits, however the
+  union was written, and so did a `recursive` schema or a length over another base beside a rule.
+  No branch that runs a predicate on the value is asked now where another branch admits it. An
+  `intersection` ran `rule` on a string its pattern refuses, where the guide says a meet asks a
+  predicate only of a value its other members admit: a rule that raised there reported
+  `predicate_error` and hid the pattern's own failure. It reports `string_pattern_mismatch` alone.
+- **A bound guards the predicate it is written beside.** `validate` on
+  `Annotated[int, Ge(0), Predicate(rule)]` ran `rule` on `-1` and reported what it answered, or
+  what it raised, beside `greater_than_equal`, where `is_valid` and the `intersection` of the two
+  never ran it. The bound's failure is reported alone; every failing bound, length and pattern is
+  reported as before.
+
+### Changed
+
+- **`repr`, and the order a report names branches in, put a predicate last.** A union, an
+  `intersection` and a refinement's constraints list what runs a predicate after what runs none:
+  `Annotated[str, Regex('a+'), Predicate(rule)]`. Each schema is the set it was, and two that were
+  equal are equal.
 
 ## [0.0.41] - 2026-12-16
 

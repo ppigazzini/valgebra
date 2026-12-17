@@ -1042,7 +1042,8 @@ pub enum Schema {
     Refine {
         /// The base schema; a value must belong to it before constraints apply.
         base: Arc<Schema>,
-        /// Constraints that further narrow the base set, checked in order.
+        /// Constraints that further narrow the base set, checked in order,
+        /// which puts a predicate last.
         constraints: Constraints,
     },
     /// A reference to a recursive definition: denotes the same set as the
@@ -1063,9 +1064,15 @@ pub enum Schema {
 }
 
 impl Ord for Schema {
-    /// The variant order, and then each payload in the order it is declared --
-    /// the order a derived comparison gives -- with one step first: two handles of
-    /// one node are equal, read off the address alone.
+    /// The schemas that ask no predicate of the value before those that do
+    /// ([`Schema::asks_a_predicate`]), then the variant order, and then each
+    /// payload in the order it is declared -- the order a derived comparison
+    /// gives -- with one step first: two handles of one node are equal, read off
+    /// the address alone.
+    ///
+    /// A union and a meet denote the same set whatever order they hold their
+    /// members in, and the walk asks them in this one, so a caller's code runs
+    /// only where no other member has settled the value.
     ///
     /// A union and a meet keep their members sorted, so rebuilding one compares
     /// members, and a member's children are shared handles wherever the interner
@@ -1078,6 +1085,10 @@ impl Ord for Schema {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         if core::ptr::eq(self, other) {
             return core::cmp::Ordering::Equal;
+        }
+        let by_predicate = self.asks_a_predicate().cmp(&other.asks_a_predicate());
+        if by_predicate.is_ne() {
+            return by_predicate;
         }
         match (self, other) {
             (Schema::Literal(a), Schema::Literal(b)) => a.cmp(b),
@@ -1142,8 +1153,39 @@ impl PartialOrd for Schema {
 }
 
 impl Schema {
-    /// The variant's place in the declaration, which is where a derived
-    /// comparison orders two variants apart.
+    /// Whether deciding this schema for a value can run a caller's predicate on
+    /// that value itself: a refinement holding one, and a refinement's base, a
+    /// complement, a union or a meet that reaches one.
+    ///
+    /// The last member of a list answers for the list, and the last constraint
+    /// for a refinement, since the order puts what asks a predicate last; so the
+    /// question costs a step a level and a comparison can ask it. A predicate on
+    /// a part of the value -- an element, a field, an attribute -- does not
+    /// count, nor does one past a reference: neither is read without walking the
+    /// tree below.
+    #[must_use]
+    pub fn asks_a_predicate(&self) -> bool {
+        let mut node = self;
+        loop {
+            node = match node {
+                Schema::Refine { base, constraints } => {
+                    if matches!(constraints.last(), Some(Constraint::Predicate(_))) {
+                        return true;
+                    }
+                    base
+                }
+                Schema::Union(members) | Schema::Intersection(members) => match members.last() {
+                    Some(last) => last,
+                    None => return false,
+                },
+                Schema::Complement(inner) => inner,
+                _ => return false,
+            };
+        }
+    }
+
+    /// The variant's place in the declaration, which is where the order puts
+    /// two variants that ask a predicate alike.
     #[must_use]
     pub(crate) fn variant_rank(&self) -> u8 {
         match self {
@@ -1702,8 +1744,6 @@ pub enum Constraint {
     /// range -- the value is outside, as a value whose operation raises an
     /// ordinary exception is (`docs/guides/error-model.md`).
     MultipleOf(OperandIx),
-    /// `pool[i](value)` is truthy. The documented Python-callback slow path.
-    Predicate(PredIx),
     /// The string fully matches this regular expression, anchored at both ends
     /// as `re.fullmatch` anchors, in the Rust engine's dialect rather than `re`'s
     /// (`docs/guides/refinements.md`). A value that is not a `str` has no text to
@@ -1715,6 +1755,10 @@ pub enum Constraint {
     /// regular language over `str` it denotes (`descr/regular.rs`), so
     /// `Regex("a+")` is below `Regex("a*")`.
     Regex(String),
+    /// `pool[i](value)` is truthy. The documented Python-callback slow path, and
+    /// the last variant: a refinement holds its constraints sorted, so the walk
+    /// asks a caller's code after every constraint it reads by itself.
+    Predicate(PredIx),
 }
 
 /// The key and value schemas of one catch-all clause of a [`Schema::KeyedMap`].
