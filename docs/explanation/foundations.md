@@ -181,9 +181,9 @@ which fragment each part settles:
 - **Decided by the comparison operators.** `is_subtype_of`, `is_equivalent`, and
   `is_empty` decide a wider fragment than construction folds — class and literal
   inclusion, refinements (including the emptiness of contradictory bounds like
-  `Ge(10) & Le(0)`), sequences, sets, records and mappings, and recursion at its
-  greatest fixpoint. The [decidability boundary](decidability.md) lists exactly
-  what is decided and what stays conservative.
+  `Ge(10) & Le(0)`), sequences, sets, records and mappings, and recursion,
+  compared coinductively. The [decidability boundary](decidability.md) lists
+  exactly what is decided and what stays conservative.
 - **Conservative.** A predicate refinement is opaque, and a narrow decidable tail
   and the runtime-undecidable constructs remain (the boundary records them). An
   answer is sound relative to the [trust

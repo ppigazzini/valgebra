@@ -94,8 +94,10 @@ walk:
   than overflowing the stack (see [resource limits](../guides/limits.md)).
 
 On the inhabitants — the finite values — the guarded unfolding accepts exactly
-the members, which is why a coinductive *comparison* at the greatest fixpoint
-never contradicts a membership verdict (see [recursion](../guides/recursion.md)).
+the members, which is why a coinductive *comparison* never contradicts a
+membership verdict: it reads a goal it meets again as proved only where a
+constructor lies between the two, so the assumption is one about a smaller value
+(see [recursion](../guides/recursion.md)).
 
 **A stop is not a verdict.** Each guard ends the walk without deciding
 membership, as a predicate that raises (`predicate_error`), a container
@@ -138,8 +140,9 @@ shape of a term.
 contrapositive between two complements (`¬A ⊆ ¬B` when `B ⊆ A`) and emptiness of
 the meet against one (`A ⊆ ¬B` when `A ∩ B` is empty), componentwise inclusion
 for the structural forms,
-and the coinductive rule for recursion (assume the goal on the current path —
-sound for inclusion at the greatest fixpoint). A leaf the rules cannot relate is
+and the coinductive rule for recursion (assume the goal on the current path, and
+read it met again as proved only beneath a constructor, where the assumption is
+about a smaller value). A leaf the rules cannot relate is
 handed to an oracle, which proves, refutes, or declines. Every rule preserves
 "the conclusion holds whenever the premises do", so a `True` from the rules is a
 proof.

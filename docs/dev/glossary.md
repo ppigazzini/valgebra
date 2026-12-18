@@ -94,6 +94,7 @@ Say which one you mean.
 | **universe** | a set values are read in: all of them, which the kinds of `crates/valgebra-core/src/kind.rs` partition, or a set below that, which a complement is read against, as JSON's values are ([the theory page](theory.md)) | the finite values a probe draws ([the testing page](testing.md)): what it finds is a ledger to read and no proof |
 | **cell** | one language of a **split**, with what its keys map to: `Cell` in `crates/valgebra-core/src/descr/maps.rs` | the interior-mutable slot a walk records a stop in ([the walk page](walk.md)) |
 | **witness** | the value a probe looks for: one inside the subtype and outside the supertype, which disproves inclusion | the value a *refutation* stands on, which the `witnessed` guard reads against the subject's own emptiness before believing a mismatch |
+| **greatest fixpoint** | of the inclusion rules: the relation a decision proves by assuming its goal and reading the goal met again beneath a constructor as proved (`Cx::assuming` in `crates/valgebra-core/src/decision.rs`). A relation between schemas, not a set of values | of sets of values: the solution that admits infinite trees as well, which no Python value is. A schema's set is the solution over the finite values, defined by induction on the value ([the theory page](theory.md)) |
 
 ## Words this set avoids
 

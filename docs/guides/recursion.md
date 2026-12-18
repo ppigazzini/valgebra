@@ -250,22 +250,25 @@ the definition against a finite value — a value is in the set when its finite
 unfolding matches. That is not a choice between fixpoints: values are finite, so
 each unfolding asks about strictly smaller values and the set is *defined* by
 that induction. Guardedness is what makes it well founded, which is why a
-non-contractive body is refused rather than resolved somehow. *Inclusion* uses
-the greatest fixpoint coinductively, which is the sound way to relate two such
-definitions without unfolding forever. On the finite values the two agree, so a
-subtype result never contradicts a membership verdict. A walk that stops at the
-depth bound gives none: `recursive(lambda t: union(None, [t]))` is equivalent to
-the same body with a `[None]` branch added, and `is_valid` refuses a list nested
-past the bound from either, as it refuses it from a set's complement.
+non-contractive body is refused rather than resolved somehow. *Inclusion* is
+coinductive: it assumes the goal it is proving, and reads the goal met again as
+proved only where a constructor lies between the two, which is the sound way to
+relate two such definitions without unfolding forever. That is the greatest
+fixpoint of the inclusion rules, a relation between schemas and not a set of
+values. On the finite values membership and inclusion agree, so a subtype result
+never contradicts a membership verdict. A walk that stops at the depth bound
+gives none: `recursive(lambda t: union(None, [t]))` is equivalent to the same body
+with a `[None]` branch added, and `is_valid` refuses a list nested past the bound
+from either, as it refuses it from a set's complement.
 
 *Emptiness* asks the opposite question and takes the **least** fixpoint: a
 reference reached again while resolving it demands an infinite unfolding, and no
 finite value supplies one, so that occurrence is uninhabited. This is why a
-mandatory self-reference with no base case is empty — under the greatest fixpoint
-it would be inhabited by infinite trees, and valgebra validates finite Python
-values. Contractivity is what keeps the two consistent: over the finite values a
-guarded definition names one set, so what inclusion relates and what emptiness
-counts are the same set.
+mandatory self-reference with no base case is empty — read as the greatest
+fixpoint of sets of values, it would be inhabited by infinite trees, and valgebra
+validates finite Python values. Contractivity is what keeps the two consistent:
+over the finite values a guarded definition names one set, so what inclusion
+relates and what emptiness counts are the same set.
 
 ```python
 from valgebra import Validator, recursive, union

@@ -783,7 +783,7 @@ answers `"undecided"`.
   `MaxLen(4)`, on five words. This is the
   semantic-subtyping reduction applied where no structural rule can help — a
   complement has no shape on the right to recurse into.
-- **Recursion.** Equirecursive schemas compare at their greatest fixpoint; the
+- **Recursion.** Equirecursive schemas compare coinductively; the
   rule is sound and is witnessed by an independent reference denotation. The
   *sets* are inductive — a guarded fixpoint contains the values built by finitely
   many unfoldings — while the *comparison* assumes its goal and is coinductive;
