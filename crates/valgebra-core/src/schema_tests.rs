@@ -2430,6 +2430,38 @@ proptest::proptest! {
         proptest::prop_assert_eq!(patterns, expected);
     }
 
+    /// The resolution that keeps each subtree holding no marker is the rewrite
+    /// of every node, and it answers `None` exactly where no marker of the
+    /// token lies below: a marker of another token, or none, leaves the tree
+    /// as it was. The two are held on trees whose member sets are sorted, as
+    /// every constructor leaves them; the generator writes raw ones, which a
+    /// rewrite of every node for a token it never draws sorts, where the
+    /// resolution keeps a set it does not change as it was written.
+    #[test]
+    fn a_resolution_is_the_whole_rewrite_and_none_where_no_marker_lies(
+        tree in measured_tree(),
+        token in 0_u64..3,
+    ) {
+        fn rewritten(schema: &Schema, token: u64, ref_id: DefIx) -> Schema {
+            match schema {
+                Schema::SelfRef(t) if *t == token => Schema::Ref(ref_id),
+                other => other.map_children(&|child| rewritten(child, token, ref_id)),
+            }
+        }
+        fn names(schema: &Schema, token: u64) -> bool {
+            matches!(schema, Schema::SelfRef(t) if *t == token)
+                || schema.children().any(|child| names(child, token))
+        }
+        let ref_id = DefIx::new(5);
+        let tree = rewritten(&tree, 3, ref_id);
+        let resolved = tree.self_resolved(token, ref_id);
+        proptest::prop_assert_eq!(resolved.is_some(), names(&tree, token));
+        proptest::prop_assert_eq!(
+            resolved.unwrap_or_else(|| tree.clone()),
+            rewritten(&tree, token, ref_id)
+        );
+    }
+
     /// A record's fields are sorted by `str`'s own order: the byte loop
     /// `canonical_fields` compares names with answers every pair as `str::cmp`
     /// does -- names parting at any byte, a name before a longer one it

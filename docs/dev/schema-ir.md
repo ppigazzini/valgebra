@@ -540,8 +540,13 @@ judges the walk against something other than itself.
 ## Recursion, and why the guardedness check answers what it does
 
 `recursive` builds a fixpoint. The body is compiled with a `SelfRef` marker,
-which `resolve_self` rewrites to a `Ref` into the definitions table before the
-validator is returned — so no compiled schema holds a `SelfRef`. A `SelfRef`
+which `self_resolved` rewrites to a `Ref` into the definitions table before the
+validator is returned — so no compiled schema holds a `SelfRef`. The rewrite
+answers `None` for a subtree holding no marker of the fixpoint, as
+`remapped_where_moved` does for one whose indices do not move: the paths to the
+places the body names the fixpoint are rebuilt and the rest is shared, and
+`recursive` reads whether the body names it at all off that answer rather than
+comparing the body with its rewrite. A `SelfRef`
 denotes no set, and a question asked inside the builder still meets one: the
 walk stops on it (`unresolved_recursion`), which refuses the value from the
 marker and from its complement alike and is no verdict, so every decider that

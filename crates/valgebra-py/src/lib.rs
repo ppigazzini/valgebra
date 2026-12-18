@@ -98,17 +98,19 @@ fn recursive(builder: &Bound<'_, PyAny>) -> PyResult<Validator> {
     // *this* fixpoint, so the body is not the only place the marker lands.
     let mut named = false;
     for definition in &mut definitions {
-        let resolved = definition.resolve_self(token, ref_id);
-        named |= resolved != *definition;
-        *definition = resolved;
+        if let Some(resolved) = definition.self_resolved(token, ref_id) {
+            *definition = resolved;
+            named = true;
+        }
     }
-    let resolved = body.resolve_self(token, ref_id);
     // A body that never names the fixpoint is its own set -- `μt. A` is `A`
     // where `t` does not occur in `A` -- and is that body, rather than a
     // definition no reference reaches beside a reference to it.
-    if !named && resolved == body {
-        return Validator::checked(body, literals.into_items(), definitions);
-    }
+    let resolved = match body.self_resolved(token, ref_id) {
+        Some(resolved) => resolved,
+        None if !named => return Validator::checked(body, literals.into_items(), definitions),
+        None => body,
+    };
     // Contractivity is a property of the whole system of definitions: an inner
     // fixpoint that names this one puts the occurrence behind a `Ref`, which a
     // walk over the body alone reads as a leaf. The definitions the body's build

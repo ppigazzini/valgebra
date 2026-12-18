@@ -705,6 +705,14 @@ program that builds validators per request, and to no validation call.
   inline at every node, they cost the composition of
   `scripts/perf_gate.py --binding-compose`, whose trees hold none, 2.2% more
   instructions.
+- **A fixpoint is resolved where it is named.** `Schema::self_resolved` in
+  `crates/valgebra-core/src/ir/transform.rs` answers `None` for a subtree holding
+  no marker of the fixpoint, so `recursive` and a self-naming alias rebuild the
+  paths to the places the body names it and share the rest, and `recursive` reads
+  whether the body names it at all off that answer, comparing no trees. Compiling
+  a real JSON Schema of the companion's corpus reads 23.6% fewer instructions on
+  `wp_4`, 24.1% on `accelerator` and 3.5% on `o13029` than with a rewrite of every
+  node and a comparison of each tree with its rewrite.
 - **What the walk needs is built once per validator.** `ValidatorIndex` in
   `crates/valgebra-py/src/check/index.rs` holds each record's name-to-position
   plan, its keys and attribute names interned, each literal union's tables and

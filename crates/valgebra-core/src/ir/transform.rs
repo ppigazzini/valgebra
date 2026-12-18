@@ -670,14 +670,29 @@ impl Schema {
     /// (from enclosing `recursive` definitions) untouched.
     #[must_use]
     pub fn resolve_self(&self, token: u64, ref_id: DefIx) -> Schema {
+        self.self_resolved(token, ref_id)
+            .unwrap_or_else(|| self.clone())
+    }
+
+    /// The same rewrite, answering `None` where no `SelfRef(token)` lies below
+    /// this node.
+    ///
+    /// A fixpoint's marker sits at the few places the body names it, so a
+    /// rewrite of every node would copy the whole body to change those places.
+    /// A subtree holding no marker says so, and a node all of whose children
+    /// said so is kept as the handle the caller already held; the caller reads
+    /// whether the fixpoint is named at all off `is_some`, with no comparison of
+    /// the trees.
+    #[must_use]
+    pub fn self_resolved(&self, token: u64, ref_id: DefIx) -> Option<Schema> {
         match self {
-            Schema::SelfRef(t) if *t == token => Schema::Ref(ref_id),
+            Schema::SelfRef(t) if *t == token => Some(Schema::Ref(ref_id)),
             // Every other node keeps its payloads and passes the rewrite down. A
             // wildcard is right here, unlike in `remapped_by`: this pass rewrites
             // one marker and touches nothing else, so it is already correct for a
             // variant that does not exist yet -- provided that variant's children
-            // are mapped in `map_children`, which is the one place to add them.
-            other => other.map_children(&|s| s.resolve_self(token, ref_id)),
+            // are mapped in `mapped_children`, which is the one place to add them.
+            other => other.mapped_children(&|s| s.self_resolved(token, ref_id)),
         }
     }
 

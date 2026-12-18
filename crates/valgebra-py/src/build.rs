@@ -369,9 +369,11 @@ fn tie_alias(
     // appended, since an inner fixpoint may name this one.
     let ref_id = DefIx::new(defs.len());
     for definition in defs.iter_mut() {
-        *definition = definition.resolve_self(token, ref_id);
+        if let Some(resolved) = definition.self_resolved(token, ref_id) {
+            *definition = resolved;
+        }
     }
-    let resolved = body.resolve_self(token, ref_id);
+    let resolved = body.self_resolved(token, ref_id).unwrap_or(body);
     if resolved.occurs_unguarded_under(ref_id, Guarded::No, defs) {
         return Err(PyValueError::new_err(
             "recursive type alias is not contractive: the alias names itself \
