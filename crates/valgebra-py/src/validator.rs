@@ -305,22 +305,22 @@ impl Validator {
         // is refused below rather than validating as a value nothing matches.
         //
         // One walk per tree reads all three facts the checks below are asked
-        // on; the checks keep their order, so the error a caller sees is the
-        // same whichever of them a schema breaks first. The root's is taken
-        // first and kept, since its count is the one a build naming this
-        // validator holds ([`root_nodes`](Self::root_nodes)).
+        // on, and the patterns compiled after them; the checks keep their
+        // order, so the error a caller sees is the same whichever of them a
+        // schema breaks first. The root's is taken first and kept, since its
+        // count is the one a build naming this validator holds
+        // ([`root_nodes`](Self::root_nodes)).
         let is_open: &dyn Fn(u64) -> bool = &definition_is_open;
-        let root = schema.measure(is_open);
-        let whole =
-            definitions
-                .iter()
-                .map(|tree| tree.measure(is_open))
-                .fold(root, |whole, tree| Measure {
-                    depth: whole.depth.max(tree.depth),
-                    nodes: whole.nodes.saturating_add(tree.nodes),
-                    escaped_self_ref: whole.escaped_self_ref || tree.escaped_self_ref,
-                    holds_a_pattern: whole.holds_a_pattern || tree.holds_a_pattern,
-                });
+        let mut held = Vec::new();
+        let root = schema.measure(is_open, &mut held);
+        let whole = definitions
+            .iter()
+            .map(|tree| tree.measure(is_open, &mut held))
+            .fold(root, |whole, tree| Measure {
+                depth: whole.depth.max(tree.depth),
+                nodes: whole.nodes.saturating_add(tree.nodes),
+                escaped_self_ref: whole.escaped_self_ref || tree.escaped_self_ref,
+            });
         let depth = whole.depth;
         if depth > MAX_SCHEMA_DEPTH {
             return Err(PyValueError::new_err(format!(
@@ -359,10 +359,10 @@ impl Validator {
             ));
         }
         // Most schemas hold no pattern, and the walk above has said so.
-        let patterns = if whole.holds_a_pattern {
-            compile_patterns(&schema, &definitions).map_err(PyValueError::new_err)?
-        } else {
+        let patterns = if held.is_empty() {
             RegexIndex::default()
+        } else {
+            compile_patterns(&held).map_err(PyValueError::new_err)?
         };
         Ok(Validator::holding(
             schema,

@@ -1077,43 +1077,41 @@ pub(crate) fn program(pattern: &str) -> Result<Arc<Regex>, regex::Error> {
 ///
 /// What it returns is the table the walk's index takes, so a validator's
 /// patterns compile once, when it is built.
-pub(crate) fn compile_patterns(
-    schema: &Schema,
-    definitions: &[Schema],
-) -> Result<RegexIndex, String> {
-    compile_patterns_within(PATTERNS_HELD, schema, definitions)
+///
+/// The patterns are the texts the schema holds, as [`Schema::measure`] reads
+/// them off the root and then each definition, which it does in the walk that
+/// accepts the validator, so no walk is taken for them alone.
+pub(crate) fn compile_patterns(patterns: &[&str]) -> Result<RegexIndex, String> {
+    compile_patterns_within(PATTERNS_HELD, patterns)
 }
 
 /// [`compile_patterns`] within `allowance` bytes, the figure a test can make
 /// small enough to reach with patterns that compile in a millisecond.
 pub(crate) fn compile_patterns_within(
     allowance: usize,
-    schema: &Schema,
-    definitions: &[Schema],
+    patterns: &[&str],
 ) -> Result<RegexIndex, String> {
     let mut compiled = RegexIndex::default();
     let mut by_text: FxHashMap<&str, Arc<Regex>> = FxHashMap::default();
     let mut left = allowance;
-    for tree in std::iter::once(schema).chain(definitions) {
-        for pattern in tree.patterns() {
-            let regex = if let Some(regex) = by_text.get(pattern) {
-                regex.clone()
-            } else {
-                let regex = program(pattern)
-                    .map_err(|err| format!("invalid regular expression {pattern:?}: {err}"))?;
-                left = left.checked_sub(regex.memory_usage()).ok_or_else(|| {
-                    format!(
-                        "the patterns of one schema compile to at most {} MiB together, \
-                         and {pattern:?} takes them past it: a validator keeps every \
-                         pattern's program while it lives",
-                        allowance >> 20
-                    )
-                })?;
-                by_text.insert(pattern, Arc::clone(&regex));
-                regex
-            };
-            compiled.insert(pattern.as_ptr() as usize, regex);
-        }
+    for &pattern in patterns {
+        let regex = if let Some(regex) = by_text.get(pattern) {
+            regex.clone()
+        } else {
+            let regex = program(pattern)
+                .map_err(|err| format!("invalid regular expression {pattern:?}: {err}"))?;
+            left = left.checked_sub(regex.memory_usage()).ok_or_else(|| {
+                format!(
+                    "the patterns of one schema compile to at most {} MiB together, \
+                     and {pattern:?} takes them past it: a validator keeps every \
+                     pattern's program while it lives",
+                    allowance >> 20
+                )
+            })?;
+            by_text.insert(pattern, Arc::clone(&regex));
+            regex
+        };
+        compiled.insert(pattern.as_ptr() as usize, regex);
     }
     Ok(compiled)
 }

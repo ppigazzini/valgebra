@@ -2179,38 +2179,42 @@ impl Schema {
         total
     }
 
-    /// Whether this node is a refinement holding a pattern.
-    fn holds_a_pattern(&self) -> bool {
-        matches!(self, Schema::Refine { constraints, .. }
-            if constraints.iter().any(|constraint| matches!(constraint, Constraint::Regex(_))))
+    /// Append the text of each pattern a refinement's `constraints` hold: what
+    /// [`measure`](Self::measure) reads of each refinement for
+    /// [`patterns`](Self::patterns).
+    ///
+    /// Kept out of line, and called only at a refinement holding a pattern:
+    /// inlined into every node's step of the walk, it holds registers that step
+    /// needs, and the composition of `scripts/perf_gate.py --binding-compose`,
+    /// whose trees hold no refinement, reads 2.2% more instructions; called at
+    /// every refinement, the annotated build of `--binding-annotated`, whose
+    /// refinements hold no pattern, reads 0.26% more.
+    #[inline(never)]
+    fn push_patterns<'a>(constraints: &'a Constraints, patterns: &mut Vec<&'a str>) {
+        patterns.extend(
+            constraints
+                .iter()
+                .filter_map(|constraint| match constraint {
+                    Constraint::Regex(pattern) => Some(pattern.as_str()),
+                    _ => None,
+                }),
+        );
     }
 
     /// The patterns this tree's refinements hold, in the order a walk of it
-    /// meets them: each `Constraint::Regex` of every node it reaches, a
-    /// reference read as the leaf it is here, since what it names is a tree of
-    /// the definitions table's own.
+    /// meets them: each `Constraint::Regex` of every node it reaches, the
+    /// shallower first, and of one depth in the order the tree holds them. A
+    /// reference is read as the leaf it is here, since what it names is a tree
+    /// of the definitions table's own.
     ///
-    /// The bindings compile a validator's patterns from this, and key each
-    /// compiled one by where the tree holds its text, so the text is handed
+    /// The reading [`measure`](Self::measure) appends while it measures, which
+    /// is where the bindings take a validator's patterns from; each compiled
+    /// one is keyed by where the tree holds its text, so the text is handed
     /// back where it lives rather than copied.
     #[must_use]
     pub fn patterns(&self) -> Vec<&str> {
         let mut found = Vec::new();
-        let mut pending: Vec<&Schema> = Vec::new();
-        let mut root = Some(self);
-        while let Some(node) = root.take().or_else(|| pending.pop()) {
-            if let Schema::Refine { constraints, .. } = node {
-                found.extend(
-                    constraints
-                        .iter()
-                        .filter_map(|constraint| match constraint {
-                            Constraint::Regex(pattern) => Some(pattern.as_str()),
-                            _ => None,
-                        }),
-                );
-            }
-            node.push_children(&mut pending);
-        }
+        let _measured = self.measure(&|_| true, &mut found);
         found
     }
 
@@ -2329,14 +2333,17 @@ impl Schema {
 
     /// The three facts a validator is accepted on, read in one walk: how deep
     /// the tree nests, how many nodes it spans, and whether it carries a
-    /// self-reference marker whose token `is_open` does not recognize.
+    /// self-reference marker whose token `is_open` does not recognize. The
+    /// same walk appends to `patterns` the text of each pattern a refinement
+    /// holds, which the bindings compile while the validator is built.
     ///
     /// The depth is the one [`Measure::depth`] states, the count is what
-    /// [`node_count`](Self::node_count) returns, and the marker is the test
-    /// below; a property test holds the depth and the marker to recursions over
-    /// the children and the count to `node_count`. They are one walk because
-    /// each of them visits every node and building a validator asks for all
-    /// three, which apart would be three passes over one tree.
+    /// [`node_count`](Self::node_count) returns, the marker is the test below,
+    /// and the patterns come in the order [`patterns`](Self::patterns) states;
+    /// a property test holds the depth, the marker and the patterns to
+    /// recursions over the children and the count to `node_count`. They are one
+    /// walk because each of them visits every node and building a validator
+    /// asks for all four, which apart would be four passes over one tree.
     ///
     /// **The marker.** A finished schema carries none: `recursive` resolves the
     /// one it minted into a back edge before it returns. A marker reaches
@@ -2353,7 +2360,12 @@ impl Schema {
     /// allocates one and frees it; two buffers serve the whole walk, and a leaf
     /// allocates neither. The walk is also iterative, so reading the depth off
     /// a deep schema descends none of the native stack the depth bound is there
-    /// to protect.
+    /// to protect. A level at a time, the depth is a count of levels and no
+    /// node carries its own: with a stack holding each pending node's depth
+    /// beside it, each walk reading every node's patterns inline, compiling a
+    /// real JSON Schema of the companion's corpus (`WashingtonPost/wp_4`) reads
+    /// 12.4% more instructions on the profiled `CPython` 3.15 build than with
+    /// the levels.
     ///
     /// **The level is left before it is counted, rather than counted while the
     /// list is not empty.** The tidier spelling is `while !level.is_empty()`,
@@ -2364,14 +2376,24 @@ impl Schema {
     /// `loop` reads the same condition and compiles to the same walk, and no
     /// single edit to it removes the exit.
     #[must_use]
-    pub fn measure(&self, is_open: &dyn Fn(u64) -> bool) -> Measure {
+    pub fn measure<'a>(
+        &'a self,
+        is_open: &dyn Fn(u64) -> bool,
+        patterns: &mut Vec<&'a str>,
+    ) -> Measure {
         let escapes = |node: &Schema| matches!(node, Schema::SelfRef(token) if !is_open(*token));
         let mut measure = Measure {
             depth: 1,
             nodes: self.own_nodes(),
             escaped_self_ref: escapes(self),
-            holds_a_pattern: self.holds_a_pattern(),
         };
+        if let Schema::Refine { constraints, .. } = self
+            && constraints
+                .iter()
+                .any(|constraint| matches!(constraint, Constraint::Regex(_)))
+        {
+            Self::push_patterns(constraints, patterns);
+        }
         let mut level: Vec<&Schema> = Vec::new();
         let mut next: Vec<&Schema> = Vec::new();
         self.push_children(&mut level);
@@ -2383,7 +2405,13 @@ impl Schema {
             for node in level.drain(..) {
                 measure.nodes += node.own_nodes();
                 measure.escaped_self_ref |= escapes(node);
-                measure.holds_a_pattern |= node.holds_a_pattern();
+                if let Schema::Refine { constraints, .. } = node
+                    && constraints
+                        .iter()
+                        .any(|constraint| matches!(constraint, Constraint::Regex(_)))
+                {
+                    Self::push_patterns(constraints, patterns);
+                }
                 node.push_children(&mut next);
             }
             std::mem::swap(&mut level, &mut next);
@@ -2413,9 +2441,6 @@ pub struct Measure {
     /// Whether a self-reference marker the caller does not recognize is
     /// anywhere in the tree.
     pub escaped_self_ref: bool,
-    /// Whether a refinement anywhere in the tree holds a pattern, which the
-    /// bindings compile while the validator is built ([`Schema::patterns`]).
-    pub holds_a_pattern: bool,
 }
 
 /// The sizes every walk and decision copies, pinned so a layout change is a

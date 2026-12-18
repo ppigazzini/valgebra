@@ -693,7 +693,18 @@ program that builds validators per request, and to no validation call.
 - **A validator is accepted on one walk of each tree.** `Schema::measure` in
   `crates/valgebra-core/src/ir.rs` reads the nesting depth, the node count and
   the self-reference marker in one level-by-level walk against two buffers, and
-  descends no native stack.
+  descends no native stack. The same walk hands back each pattern's text, which
+  the index compiles from that list (`compile_patterns` in
+  `crates/valgebra-py/src/check/index.rs`), so no walk of a tree is taken for its
+  patterns alone. On the profiled CPython 3.15 build, compiling a real JSON Schema
+  of the companion's corpus reads 9.5% to 18.5% fewer instructions than with a
+  walk of its own for the patterns (`o13029`, `accelerator`, `wp_4`). Walked as a
+  stack keeping each pending node's depth beside it, the fused walk saves 4.5% on
+  `wp_4`, since the levels count the depth and keep none for each node. A node's
+  texts are appended out of line, and only where it holds a pattern: appended
+  inline at every node, they cost the composition of
+  `scripts/perf_gate.py --binding-compose`, whose trees hold none, 2.2% more
+  instructions.
 - **What the walk needs is built once per validator.** `ValidatorIndex` in
   `crates/valgebra-py/src/check/index.rs` holds each record's name-to-position
   plan, its keys and attribute names interned, each literal union's tables and

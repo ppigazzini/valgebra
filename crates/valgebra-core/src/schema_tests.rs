@@ -82,9 +82,9 @@ fn patterns_are_read_from_every_node_that_holds_one() {
     found.sort_unstable();
     assert_eq!(found, ["a", "b", "c", "d"]);
     assert_eq!(Schema::Str.patterns(), Vec::<&str>::new());
-    // The walk that measures a tree says whether it holds one, at its root, in
-    // a node below it, or nowhere.
-    let holds = |schema: &Schema| schema.measure(&|_| true).holds_a_pattern;
+    // The walk that measures a tree finds one at its root, in a node below
+    // it, or nowhere.
+    let holds = |schema: &Schema| !schema.patterns().is_empty();
     assert!(holds(&tree));
     assert!(holds(&refined("a")));
     assert!(!holds(&Schema::refine(
@@ -1326,7 +1326,7 @@ fn a_rewrite_of_one_child_keeps_the_rest_of_its_node() {
 /// than child schemas. Neither measure can read a child the other misses.
 #[test]
 fn both_size_measures_read_the_shared_traversal() {
-    let depth = |schema: &Schema| schema.measure(&|_| true).depth;
+    let depth = |schema: &Schema| schema.measure(&|_| true, &mut Vec::new()).depth;
     for schema in every_variant() {
         let children: Vec<&Schema> = schema.children().collect();
         let deepest = children.iter().map(|c| depth(c)).max().unwrap_or(0);
@@ -1535,26 +1535,25 @@ fn the_escaped_marker_walk_finds_a_marker_wherever_it_sits() {
     let open_none: &dyn Fn(u64) -> bool = &|_| false;
     let open_all: &dyn Fn(u64) -> bool = &|_| true;
     let open_seven: &dyn Fn(u64) -> bool = &|token| token == 7;
+    let escapes = |schema: &Schema, is_open: &dyn Fn(u64) -> bool| {
+        schema.measure(is_open, &mut Vec::new()).escaped_self_ref
+    };
 
     // A bare marker is the shortest case, and the one an arm that only
     // recursed into children would miss: a marker has no children.
-    assert!(Schema::SelfRef(7).measure(open_none).escaped_self_ref);
+    assert!(escapes(&Schema::SelfRef(7), open_none));
     // Open is the other answer, and it is the common one: inside the builder
     // of the definition the marker stands for, every schema carries it.
-    assert!(!Schema::SelfRef(7).measure(open_all).escaped_self_ref);
+    assert!(!escapes(&Schema::SelfRef(7), open_all));
     // Which token is which is the caller's fact, so two markers under one
     // predicate answer differently.
-    assert!(!Schema::SelfRef(7).measure(open_seven).escaped_self_ref);
-    assert!(Schema::SelfRef(9).measure(open_seven).escaped_self_ref);
+    assert!(!escapes(&Schema::SelfRef(7), open_seven));
+    assert!(escapes(&Schema::SelfRef(9), open_seven));
 
     // A schema with no marker at all is the finished shape, and `recursive`
     // returns one: the marker it minted is a back edge by then.
-    assert!(
-        !Schema::Ref(DefIx::new(0))
-            .measure(open_none)
-            .escaped_self_ref
-    );
-    assert!(!Schema::Int.measure(open_none).escaped_self_ref);
+    assert!(!escapes(&Schema::Ref(DefIx::new(0)), open_none));
+    assert!(!escapes(&Schema::Int, open_none));
 
     // Buried, under each way a schema holds a child: an escaped marker
     // anywhere in the tree is one the validator must not carry.
@@ -1565,8 +1564,8 @@ fn the_escaped_marker_walk_finds_a_marker_wherever_it_sits() {
             Schema::set(Schema::SelfRef(9)),
         )),
     ]);
-    assert!(buried.measure(open_none).escaped_self_ref);
-    assert!(!buried.measure(open_all).escaped_self_ref);
+    assert!(escapes(&buried, open_none));
+    assert!(!escapes(&buried, open_all));
 }
 
 #[test]
@@ -2372,21 +2371,30 @@ fn measured_tree() -> impl proptest::strategy::Strategy<Value = Schema> {
                     vec![MapClause { key, value }],
                 )
             }),
-            inner.prop_map(|s| Schema::Refine {
-                base: Arc::new(s),
-                constraints: vec![Constraint::MinLen(1), Constraint::MaxLen(4)].into(),
+            (inner, prop::sample::select(vec!["a", "b", "c"])).prop_map(|(s, text)| {
+                Schema::Refine {
+                    base: Arc::new(s),
+                    constraints: vec![
+                        Constraint::Regex(text.to_owned()),
+                        Constraint::MinLen(1),
+                        Constraint::Regex(format!("{text}{text}")),
+                    ]
+                    .into(),
+                }
             }),
         ]
     })
 }
 
 proptest::proptest! {
-    /// One walk reads what the three readings it stands for read: the depth as
+    /// One walk reads what the four readings it stands for read: the depth as
     /// the recursion over every child defines it, the node count as
-    /// `node_count`'s worklist counts it, and an escaped marker as the
-    /// recursion over every child finds one.
+    /// `node_count`'s worklist counts it, an escaped marker as the recursion
+    /// over every child finds one, and the patterns the recursion meets, the
+    /// shallower first and of one depth in the order it meets them, appended
+    /// to what the list held before.
     #[test]
-    fn one_measure_is_the_depth_the_count_and_the_marker_test(
+    fn one_measure_is_the_depth_the_count_the_marker_test_and_the_patterns(
         tree in measured_tree(),
         open in 0_u64..4,
     ) {
@@ -2396,11 +2404,30 @@ proptest::proptest! {
                 _ => schema.children().any(|child| escapes(child, is_open)),
             }
         }
+        fn found<'a>(schema: &'a Schema, depth: usize, out: &mut Vec<(usize, &'a str)>) {
+            if let Schema::Refine { constraints, .. } = schema {
+                for constraint in constraints.iter() {
+                    if let Constraint::Regex(text) = constraint {
+                        out.push((depth, text));
+                    }
+                }
+            }
+            for child in schema.children() {
+                found(child, depth + 1, out);
+            }
+        }
         let is_open: &dyn Fn(u64) -> bool = &|token| token < open;
-        let measure = tree.measure(is_open);
+        let mut patterns = vec!["held before"];
+        let measure = tree.measure(is_open, &mut patterns);
         proptest::prop_assert_eq!(measure.depth, tree.depth());
         proptest::prop_assert_eq!(measure.nodes, tree.node_count());
         proptest::prop_assert_eq!(measure.escaped_self_ref, escapes(&tree, is_open));
+        let mut met = Vec::new();
+        found(&tree, 0, &mut met);
+        met.sort_by_key(|(depth, _)| *depth);
+        let mut expected = vec!["held before"];
+        expected.extend(met.into_iter().map(|(_, text)| text));
+        proptest::prop_assert_eq!(patterns, expected);
     }
 
     /// A record's fields are sorted by `str`'s own order: the byte loop

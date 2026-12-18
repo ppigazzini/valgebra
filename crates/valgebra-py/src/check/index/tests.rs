@@ -44,7 +44,8 @@ fn a_schemas_patterns_compile_within_one_allowance_together() {
                 .into(),
         )
     };
-    let within_one = |schema: &Schema| compile_patterns_within(PATTERN_SIZE_LIMIT, schema, &[]);
+    let within_one =
+        |schema: &Schema| compile_patterns_within(PATTERN_SIZE_LIMIT, &schema.patterns());
     let two = words(2);
     let compiled = within_one(&two).expect("two counted classes fit");
     assert_eq!(compiled.len(), 2);
@@ -69,8 +70,9 @@ fn a_schemas_patterns_compile_within_one_allowance_together() {
         ]
         .into(),
     );
-    let compiled = compile_patterns(&thrice, &[refined(r"\w{1,255}x0")])
-        .expect("two programs, each charged once");
+    let defined = refined(r"\w{1,255}x0");
+    let held = [thrice.patterns(), defined.patterns()].concat();
+    let compiled = compile_patterns(&held).expect("two programs, each charged once");
     assert_eq!(compiled.len(), 4);
     let identifiers = Schema::Union(
         (0..16)
@@ -82,9 +84,9 @@ fn a_schemas_patterns_compile_within_one_allowance_together() {
         within_one(&identifiers).is_err(),
         "past one program's bound"
     );
-    let held = compile_patterns_within(PATTERNS_HELD, &identifiers, &[]);
+    let held = compile_patterns_within(PATTERNS_HELD, &identifiers.patterns());
     assert_eq!(held.map(|compiled| compiled.len()).ok(), Some(16));
-    let invalid = compile_patterns(&refined("(unclosed"), &[]).expect_err("no pattern");
+    let invalid = compile_patterns(&["(unclosed"]).expect_err("no pattern");
     assert!(
         invalid.starts_with("invalid regular expression"),
         "{invalid}"
@@ -505,8 +507,6 @@ mod interpreter {
 /// compiles again.
 #[test]
 fn validators_holding_one_text_hold_one_program() {
-    let refined =
-        |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.to_owned())]);
     let text = r"^\w{1,40}held$";
     let program_of = |compiled: &RegexIndex| {
         compiled
@@ -515,14 +515,14 @@ fn validators_holding_one_text_hold_one_program() {
             .map(Arc::clone)
             .expect("one pattern, one program")
     };
-    let first = compile_patterns(&refined(text), &[]).expect("a pattern that builds");
-    let second = compile_patterns(&refined(text), &[]).expect("a pattern that builds");
+    let first = compile_patterns(&[text]).expect("a pattern that builds");
+    let second = compile_patterns(&[text]).expect("a pattern that builds");
     let held = program_of(&first);
     assert!(Arc::ptr_eq(&held, &program_of(&second)));
     let gone = Arc::downgrade(&held);
     drop((held, first, second));
     assert!(gone.upgrade().is_none(), "the table keeps no program alive");
-    let again = compile_patterns(&refined(text), &[]).expect("a pattern that builds");
+    let again = compile_patterns(&[text]).expect("a pattern that builds");
     assert!(program_of(&again).is_match("éheld"));
 }
 
