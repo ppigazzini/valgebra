@@ -26,7 +26,7 @@ repos:
 
   # Python lint + format (Rust extension is not needed for these).
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.7
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix]
@@ -34,7 +34,7 @@ repos:
 
   # Keep uv.lock in sync with pyproject.toml.
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.16
+    rev: 0.14.0
     hooks:
       - id: uv-lock
 

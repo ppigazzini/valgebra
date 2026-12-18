@@ -90,12 +90,12 @@ ROWS: tuple[Reading, ...] = (
     Reading(
         "bare_receiver",
         ty="Unknown",
-        mypy="object",
+        mypy="Any",
         pyright="Any",
         moves=(
             "A bare `Validator` is `Validator[Any]`, and the receiver overloads "
-            "are ambiguous over it: ty and pyright answer the gradual type by "
-            "the spec's ambiguity rule, mypy the first overload. Nothing in the "
+            "are ambiguous over it: each checker answers the gradual type by "
+            "the spec's ambiguity rule, ty spelling it `Unknown`. Nothing in the "
             "stub moves on a change here; a caller who wants a type writes the "
             "parameter typed, as `docs/guides/static-checking.md` says."
         ),
