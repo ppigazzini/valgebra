@@ -21,8 +21,8 @@ use std::sync::Arc;
 
 use arbitrary::{Arbitrary, Result, Unstructured};
 use valgebra_core::{
-    Attribute, ClassIx, ConstIx, Constraint, DefIx, Field, Guarded, MapClause, NoLeafRelations,
-    OperandIx, PredIx, Relation, Schema, SeqKind, SeqShape,
+    Attribute, ClassIx, ConstIx, Constraint, DefIx, Field, Guarded, LeafRelations, MapClause,
+    NoLeafRelations, OperandIx, PredIx, Relation, Schema, SeqKind, SeqShape,
 };
 
 mod world;
@@ -345,6 +345,9 @@ pub fn check_relations_in(a: &Schema, b: &Schema, defs: &[Schema], world: &World
             "{sub:?} <= {sup:?} is {blind:?} blind and {seen:?} in {world:?}"
         );
     }
+    if !names_no_definition(a, defs) && !names_no_definition(b, defs) {
+        check_the_order_s_characterizations(a, b, world, defs);
+    }
 }
 
 /// Whether a reference beneath `schema` names a definition the table does not hold,
@@ -456,6 +459,67 @@ pub fn check_relations(a: &Schema, b: &Schema, defs: &[Schema]) {
             "mutually included {a:?} and {b:?} are not equivalent"
         );
     }
+    if !names_no_definition(a, defs) && !names_no_definition(b, defs) {
+        check_the_order_s_characterizations(a, b, &NoLeafRelations, defs);
+    }
+}
+
+/// The order of a Boolean algebra stated five ways, each asked of the decision.
+///
+/// `a <= b` holds exactly where `~b <= ~a`, where `a & ~b` is empty, where
+/// `a <= a & b` and where `a | b <= b`; and `a & b` is empty exactly where
+/// `a <= ~b`. Each pair is one question of sets spelled twice, and the two
+/// spellings reach different rules: a meet on the left, a union on the left, a
+/// complement on either side, emptiness. A sound decision may decline either
+/// spelling. It never proves one and refutes the other.
+fn check_the_order_s_characterizations(
+    a: &Schema,
+    b: &Schema,
+    oracle: &dyn LeafRelations,
+    defs: &[Schema],
+) {
+    let relation = |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, oracle, defs);
+    let opposite = |x: Relation, y: Relation| {
+        matches!(
+            (x, y),
+            (Relation::Holds, Relation::Fails) | (Relation::Fails, Relation::Holds)
+        )
+    };
+    let not = |s: &Schema| s.clone().complement();
+    let ab = relation(a, b);
+    let spellings = [
+        ("~b <= ~a", relation(&not(b), &not(a))),
+        (
+            "a & ~b <= nothing",
+            relation(
+                &Schema::meet_within([a.clone(), not(b)], defs),
+                &Schema::Nothing,
+            ),
+        ),
+        (
+            "a <= a & b",
+            relation(a, &Schema::meet_within([a.clone(), b.clone()], defs)),
+        ),
+        (
+            "a | b <= b",
+            relation(&Schema::union_within([a.clone(), b.clone()], defs), b),
+        ),
+    ];
+    for (spelled, other) in spellings {
+        assert!(
+            !opposite(ab, other),
+            "a <= b is {ab:?} and {spelled} is {other:?}, a = {a:?}, b = {b:?}"
+        );
+    }
+    let disjoint = relation(
+        &Schema::meet_within([a.clone(), b.clone()], defs),
+        &Schema::Nothing,
+    );
+    let below_the_complement = relation(a, &not(b));
+    assert!(
+        !opposite(disjoint, below_the_complement),
+        "a & b <= nothing is {disjoint:?} and a <= ~b is {below_the_complement:?}, a = {a:?}, b = {b:?}"
+    );
 }
 
 #[cfg(test)]

@@ -693,7 +693,9 @@ cargo mutants -p valgebra-core -j 2 --timeout-multiplier 20 \
 
 **Denotation preservation is not re-checked in the fuzz targets.** They assert
 procedure-agnostic laws — panic-freedom, reflexivity,
-the top and bottom bounds, equivalence as mutual inclusion — over the **full**
+the top and bottom bounds, equivalence as mutual inclusion, and the order's
+five characterizations (`check_the_order_s_characterizations` in
+`fuzz/src/lib.rs`), never one spelling proved and another refuted — over the **full**
 IR, including the opaque fragment a value oracle cannot model. `decision_oracle`
 asks them again under a pool drawn beside the schemas (`fuzz/src/world.rs`),
 which answers the literal, bound and class questions as the interpreter would,

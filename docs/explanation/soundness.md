@@ -192,7 +192,10 @@ what each layer is blind to beside it.
   right, closing the single-author blind spot.
 - **Coverage-guided fuzzing.** libFuzzer drives the decision procedures over the
   whole IR, asserting the sound order laws (reflexivity, the lattice bounds,
-  equivalence as mutual inclusion); the same invariants gate every merge. A
+  equivalence as mutual inclusion), the same invariants that gate every merge,
+  and that no two spellings a Boolean algebra makes one question — `a <= b`,
+  `~b <= ~a`, `a & ~b` empty, `a <= a & b` and `a | b <= b`, and `a & b` empty
+  beside `a <= ~b` — are answered one proved and the other refuted. A
   second target asks them again under a pool of constants, bounds and classes
   drawn beside the schemas, where an inclusion proved knowing nothing of the
   pool is never refuted knowing it, nor the other way round.
