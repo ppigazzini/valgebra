@@ -411,9 +411,14 @@ real schemas, is a table of its ASCII bytes read no further than the most it
 holds, with the engine asked only of a character past ASCII and only where the
 class holds one. `a_program_matches_the_language_its_pattern_is_written_as`
 holds every program to the anchored pattern `regex` compiles, over 6,859
-patterns. On the profiled CPython 3.15 wheel the instruction gate's `pattern`
-shape, a list of strings under `[0-9a-f]{8}`, reads 45.65% fewer instructions
-than through the engine, and a pattern the engine answers pays one test more.
+patterns. Every program reads a text in time linear in its length: `regex`
+guarantees it of the engine's every search, and the table reads a byte at most
+once. So a text a pattern refuses at its last character costs what one it admits
+does, where `re` backtracks
+(`test_a_pattern_re_backtracks_on_is_matched_in_time_linear_in_the_text`). On
+the profiled CPython 3.15 wheel the instruction gate's `pattern` shape, a list
+of strings under `[0-9a-f]{8}`, reads 45.65% fewer instructions than through the
+engine, and a pattern the engine answers pays one test more.
 
 A thread that finds another building them waits **detached** from the
 interpreter. The build interns strings, and on a free-threaded interpreter that

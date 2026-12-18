@@ -358,6 +358,15 @@ assert Validator(Annotated[str, re.compile(r"\d+")]).is_valid("123")
 assert Validator(Annotated[str, re.compile("abc", re.IGNORECASE)]).is_valid("ABC")
 ```
 
+Linear time is what a pattern from another source needs.
+`^([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*)*$`, a dotted name from a
+published schema, repeats a name inside a repeat, and `re.fullmatch` tries every
+way to split a run of letters into names before it refuses one followed by a
+`!`: 3 s for 26 letters, and four times as long for each two more. valgebra
+refuses that text in 0.09 µs and 100,000 letters in 0.12 ms, on CPython 3.15
+(`test_a_pattern_re_backtracks_on_is_matched_in_time_linear_in_the_text` in
+`tests/test_adversarial_bounds.py`).
+
 A pattern is matched against text, so a `bytes` pattern is refused. So are
 `re.ASCII`, `re.LOCALE` and `re.DEBUG`: the first two change what a character
 class means in ways this engine spells differently (see the dialect section

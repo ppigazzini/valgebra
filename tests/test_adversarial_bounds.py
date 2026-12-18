@@ -1146,6 +1146,41 @@ def test_a_documents_colliding_keys_are_read_in_linear_time() -> None:
     )
 
 
+#: A dotted name, read from a published schema's `pattern`: a name repeated
+#: inside a repeat, so a run of letters splits into names in exponentially many
+#: ways, and an engine that backtracks tries each before it refuses a `!`.
+_DOTTED_NAMES = r"^([A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*)*$"
+
+
+def test_a_pattern_re_backtracks_on_is_matched_in_time_linear_in_the_text() -> None:
+    """A text refused at its last character costs what one admitted costs.
+
+    `re.fullmatch` takes four times as long for each two letters more on this
+    pattern: 3 s for 26 letters and a `!`. A pattern's program reads a text in
+    time linear in its length, as `regex` guarantees of its engine's every
+    search, so a refused text and an admitted one of a length take alike, at 26
+    letters and at 100,000. The short pair comes first: a program that backtracked would
+    fail on it in seconds, where the long one would never return.
+    """
+    pattern = Validator(Annotated[str, Regex(_DOTTED_NAMES)])
+    assert pattern.is_valid("a.b_c.d9")
+    assert not pattern.is_valid("a..b")
+
+    def took(text: str) -> float:
+        return _fastest(lambda: pattern.is_valid(text))
+
+    for letters in (26, 100_000):
+        refused, admitted = "a" * letters + "!", "a" * (letters + 1)
+        assert not pattern.is_valid(refused)
+        assert pattern.is_valid(admitted)
+        slow, fast = took(refused), took(admitted)
+        # Generous, as above: the two read alike.
+        assert slow < fast * 5 + 0.05, (
+            f"{letters:,} letters and a `!` took {slow:.3f}s against {fast:.3f}s "
+            "for a text the pattern admits; the program is backtracking"
+        )
+
+
 def test_wide_union_membership_is_decided_and_bounded() -> None:
     wide = union(*[Literal[i] for i in range(5000)])  # ty: ignore[invalid-type-form]
     # The value-driven work (the linear scan and the capped closest-branch probe)
