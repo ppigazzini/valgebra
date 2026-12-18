@@ -1250,10 +1250,11 @@ impl Validator {
 mod tests;
 
 /// The inclusion of `subject` in `supertype` over the pool and the definitions
-/// the oracle reads, in three answers: the deciders', and where both decline, the
-/// membership of each value of a subject of finitely many
-/// ([`finite`](crate::finite)), and failing that, a value the subject admits and
-/// the supertype refuses, searched for in the two spellings
+/// the oracle reads, in three answers: the deciders', with the pair read by values
+/// where the rules decline it, before the readings past them
+/// ([`read_by_values`]): the membership of each value of a subject of finitely
+/// many ([`finite`](crate::finite)), and failing that, a value the subject admits
+/// and the supertype refuses, searched for in the two spellings
 /// ([`difference`](crate::difference)), which refutes and proves nothing.
 ///
 /// The value readings ask the walks, which run in Python and spend no decision
@@ -1274,12 +1275,41 @@ fn relation_between(
     literals: &[Py<PyAny>],
     definitions: &[Schema],
 ) -> PyResult<Relation> {
-    let relation = subject.subtype_relation_under(supertype, oracle, definitions);
+    let mut raised = None;
+    let relation = subject.subtype_relation_beside(supertype, oracle, definitions, || {
+        read_by_values(py, oracle, subject, supertype, literals, definitions).unwrap_or_else(
+            |err| {
+                raised = Some(err);
+                // A decided answer ends the asking; the error is what the caller reads.
+                Relation::Fails
+            },
+        )
+    });
+    if let Some(err) = raised {
+        return Err(err);
+    }
+    oracle.answer(relation)
+}
+
+/// The pair read by values, where the rules decline it: the membership of each
+/// value of a subject of finitely many, and failing that, a value searched for in
+/// both spellings at once, which refutes the pair where the subject admits it and
+/// the supertype refuses it and proves nothing where none is found.
+///
+/// Asked before the readings past the rules, which decline every pair a value
+/// refutes ([`Schema::subtype_relation_beside`]). A fatal signal a probe of the
+/// rules raised is answered first, before a walk runs.
+fn read_by_values(
+    py: Python<'_>,
+    oracle: &PoolRelations<'_, '_>,
+    subject: &Schema,
+    supertype: &Schema,
+    literals: &[Py<PyAny>],
+    definitions: &[Schema],
+) -> PyResult<Relation> {
     oracle.answer(())?;
-    if relation != Relation::Unknown
-        || !crate::finite::walked_alike(py, oracle, supertype, literals, definitions)
-    {
-        return Ok(relation);
+    if !crate::finite::walked_alike(py, oracle, supertype, literals, definitions) {
+        return Ok(Relation::Unknown);
     }
     if let Some(values) = crate::finite::values_of(py, subject, literals)? {
         let admitted = oracle.admits_every(supertype, &values);
@@ -1290,15 +1320,16 @@ fn relation_between(
             None => Relation::Unknown,
         });
     }
-    // Past that, a value is searched for in both spellings at once: one the subject admits
-    // and the supertype refuses refutes the pair, and where none is found it stays
-    // undecided.
     if !crate::finite::walked_alike(py, oracle, subject, literals, definitions) {
-        return Ok(relation);
+        return Ok(Relation::Unknown);
     }
     let value =
         crate::difference::a_value_outside(py, oracle, subject, supertype, literals, definitions)?;
     let found = value.is_some_and(|value| oracle.finds_outside(subject, supertype, &value));
     oracle.answer(())?;
-    Ok(if found { Relation::Fails } else { relation })
+    Ok(if found {
+        Relation::Fails
+    } else {
+        Relation::Unknown
+    })
 }

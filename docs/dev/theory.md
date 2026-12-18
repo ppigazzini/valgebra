@@ -195,20 +195,20 @@ a class is empty where the bindings place the class below the complement of
 the other members' meet, the identity of [FCB08, §4.1] with `¬¬R` the set `R`
 [FCB08, Def. 4.1], asked of an enumeration a member at a time. `t ≤ s` holds
 exactly where no value of `t` is outside `s` [FCB08, §4.1], so a subject of
-finitely many constants is read value by value where both deciders decline: one
+finitely many constants is read value by value where the rules decline: one
 value outside refutes the pair, and every value inside proves it. A supertype
 holding code of the caller's is not read so, since a second call may answer
-differently. A pair still open holds where the emptiness reads the supertype's
-complement empty, since `a ∧ ¬b` is then empty whatever `a` is [FCB08, §4.1]
-(`below_a_universe`), asked only of a supertype that may hold an object of no
-kind, as the universe does. Where every reading declines, a value the subject
-admits and the supertype refuses is a member of `a ∧ ¬b` and refutes the pair
-[FCB08, §4.1], and one is searched for there: the goals `a` and `¬b` are read
+differently. Failing that, a value the subject admits and the supertype refuses
+is a member of `a ∧ ¬b` and refutes the pair [FCB08, §4.1], and one is searched
+for there, before the readings past the rules: the goals `a` and `¬b` are read
 together, the negation pushed through each operator by not-rewriting
 [ABC+22, §5.2], and a value is built of its parts' values, each container from
 goals on its parts [ABC+22, §6.2], so outside a list of `X` is a list holding one
-value outside `X`.
-The walks judge the value, so one wide of the difference refutes nothing.
+value outside `X`. The walks judge the value, so one wide of the difference
+refutes nothing. A pair still open holds where the emptiness reads the
+supertype's complement empty, since `a ∧ ¬b` is then empty whatever `a` is
+[FCB08, §4.1] (`below_a_universe`), asked only of a supertype that may hold an
+object of no kind, as the universe does.
 
 SOURCE: §13.0 "**Subtyping is semantic, not syntactic.**"; §3 "Status: the set-theoretic model is"
 
@@ -1561,14 +1561,18 @@ stands wherever it decides, and an answer at the first allowance's edge is
 lost only where the second declines it too. A meet's complements are read one
 at a time as the tentative tests of [BBC+26, §6.2, Alg. 3] are, before any
 complete reading, and the tests before the one that answers "must fail
-rapidly", so they share the asking's respelling allowance a complement.
+rapidly", so they share the asking's respelling allowance a complement. A
+reading of the bindings' that spends no step, a pair read by values, is asked
+where the rules decline and before the readings past them, the incomplete check
+of the same pattern before the dearer ones [BBC+26, §6]. Every reading is
+sound, so the order moves the steps a pair spends and no answer.
 **[DEVIATION: the-decision-is-fuel]**
 
 SOURCE: §14.2 "running a work budget instead"; §13.1 "work budget rather than on finiteness of `N(A)`"
 
-IMPLEMENTED-BY: decision.rs::Budget, decision.rs::asked_again, decision/emptiness.rs::Schema::below_the_set_it_complements
+IMPLEMENTED-BY: decision.rs::Budget, decision.rs::asked_again, decision/emptiness.rs::Schema::below_the_set_it_complements, decision.rs::Schema::subtype_relation_beside
 
-HELD-BY: a_query_no_bound_stopped_answers_alike_with_more_steps, a_respelled_pair_stops_at_its_allowance, a_spent_query_reads_its_bounds_under_steps_of_its_own, a_question_declined_at_a_bound_is_asked_again_with_more, the_complements_of_a_meet_share_a_respelling_allowance_each
+HELD-BY: a_query_no_bound_stopped_answers_alike_with_more_steps, a_respelled_pair_stops_at_its_allowance, a_spent_query_reads_its_bounds_under_steps_of_its_own, a_question_declined_at_a_bound_is_asked_again_with_more, the_complements_of_a_meet_share_a_respelling_allowance_each, a_reading_beside_the_rules_is_asked_only_where_they_decline
 
 **A memo saves time, and is charged as the reading it stands for.** The
 shelf's memos serve complete procedures: an assumption set caching every

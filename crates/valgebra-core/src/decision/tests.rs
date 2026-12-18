@@ -12014,6 +12014,65 @@ fn a_question_declined_at_a_bound_is_asked_again_with_more() {
     assert_eq!(respelling(), RESPELLING);
 }
 
+// THEORY: the-decision-is-fuel
+/// A reading beside the rules is asked where they decline, once, and before the
+/// readings past them; a pair they decide asks it nothing.
+///
+/// `str` is below a union of two lengths that between them hold every text, which the
+/// rules decline, as a text is below neither length alone, and the lengths read as
+/// sets prove. The reading handed in answers `Fails` against that proof, so its
+/// answer standing shows it was asked first: an answer is read off the first reading
+/// that gives one.
+#[test]
+fn a_reading_beside_the_rules_is_asked_only_where_they_decline() {
+    let lengths = Schema::union([
+        Schema::refine(Schema::Str, vec![Constraint::MinLen(3)]),
+        Schema::refine(Schema::Str, vec![Constraint::MaxLen(5)]),
+    ]);
+    let budget = Budget::new(DECISION_BUDGET);
+    let rules = Schema::Str.is_subtype_rec(&lengths, &mut Cx::new(&NoLeafRelations, &[], &budget));
+    assert_eq!(rules, Relation::Unknown, "the rules decline the pair");
+    let asked = core::cell::Cell::new(0);
+    let beside = |answer| {
+        let asked = &asked;
+        move || {
+            asked.set(asked.get() + 1);
+            answer
+        }
+    };
+    let relation = |sub: &Schema, sup: &Schema, answer| {
+        sub.subtype_relation_beside(sup, &NoLeafRelations, &[], beside(answer))
+    };
+    assert_eq!(
+        relation(&Schema::Str, &lengths, Relation::Unknown),
+        Relation::Holds
+    );
+    assert_eq!(
+        asked.replace(0),
+        1,
+        "a pair the rules decline asks the reading once"
+    );
+    assert_eq!(
+        relation(&Schema::Str, &lengths, Relation::Fails),
+        Relation::Fails
+    );
+    assert_eq!(asked.replace(0), 1, "its answer is read before the sets'");
+    let int = Schema::Int;
+    let either = Schema::union([Schema::Int, Schema::Str]);
+    assert_eq!(relation(&int, &either, Relation::Fails), Relation::Holds);
+    assert_eq!(relation(&either, &int, Relation::Holds), Relation::Fails);
+    assert_eq!(
+        asked.get(),
+        0,
+        "a pair the rules decide asks the reading nothing"
+    );
+    assert_eq!(
+        Schema::Str.subtype_relation_under(&lengths, &NoLeafRelations, &[]),
+        Relation::Holds,
+        "the relation with no reading beside the rules is the one asked so",
+    );
+}
+
 /// Each root asks a question again where its first asking ends undecided at a
 /// bound, and only there: an oracle that answers whether class 0 is below
 /// class 1 (or below its double complement) only under the second allowance,

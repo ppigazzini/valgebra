@@ -135,20 +135,24 @@ assert (error["path"], error["code"]) == (("qty",), "greater_than_equal")
 flowchart TD
     pair["relation_to(other)"] --> rules["the structural rules:<br/>the pair by its shapes,<br/>recursion read on a trail"]
     rules -->|"decided"| answer["subset or not_subset"]
-    rules -->|"declined"| sets["the set representation:<br/>each kind's part of both sides,<br/>read as a set"]
+    rules -->|"declined"| values["the values:<br/>a finite subject's values walked,<br/>a value outside searched for"]
+    values -->|"decided"| answer
+    values -->|"declined"| sets["the set representation:<br/>each kind's part of both sides,<br/>read as a set"]
     sets -->|"decided"| answer
-    sets -->|"declined"| past["the readings past both:<br/>the pair respelled or split,<br/>a finite subject's values walked,<br/>a value outside searched for"]
+    sets -->|"declined"| past["the readings past both:<br/>the pair respelled or split"]
     past -->|"decided"| answer
     past -->|"declined"| undecided["undecided"]
 ```
 
 The structural rules relate the two schemas by their shapes, and read a recursive schema by
-the pairs already met on the way. Where they decline, the set representation reads each kind's
-part of both sides as a set, under bounds on what it builds. Where both decline, the pair is
-asked again respelled, split on a set the other side negates, or, for a subject of finitely
-many constants, walked value by value. Last, a value of the first schema outside the second is
-searched for in both spellings at once: one the walks agree on refutes the pair, and a search
-that finds none proves nothing.
+the pairs already met on the way. Where they decline, the pair is read by values: a subject of
+finitely many constants is walked value by value, and failing that, a value of the first schema
+outside the second is searched for in both spellings at once. One the walks agree on refutes the
+pair, and a search that finds none proves nothing. Past the values, the set representation reads
+each kind's part of both sides as a set, under bounds on what it builds, and where both decline,
+the pair is asked again respelled or split on a set the other side negates. Every reading is
+sound, so the order moves the time an answer takes and never the answer: a pair a value refutes
+is asked nothing more.
 
 | `relation_to` answers | meaning |
 |---|---|

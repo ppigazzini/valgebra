@@ -1392,8 +1392,7 @@ impl Schema {
     #[must_use]
     #[expect(
         clippy::inline_always,
-        reason = "measured: with its second asking, left to `#[inline]` the decision \
-                  workload read 3.2% more instructions, inlined 0.96%"
+        reason = "the entry below with no reading beside the rules, inlined as that one is"
     )]
     #[inline(always)]
     pub fn subtype_relation_under(
@@ -1402,11 +1401,41 @@ impl Schema {
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> Relation {
+        self.subtype_relation_beside(other, oracle, defs, || Relation::Unknown)
+    }
+
+    /// [`subtype_relation_under`](Self::subtype_relation_under) with `beside`, a reading
+    /// of the pair that is no decider's, asked where the rules decline and before the
+    /// readings past them.
+    ///
+    /// Every reading is sound, so two that decide a pair agree, and asking `beside`
+    /// first changes which reading answers and never the answer. It changes the cost,
+    /// as [BBC+26, §6]'s fast-fail strategy orders a check that may not suffice before
+    /// the dearer one: a pair `beside` decides is asked nothing past the rules, and the
+    /// readings there are the dearest a pair is asked. `beside` spends no step of the
+    /// decision and meets none of its bounds, so the askings after it read the budget
+    /// and the bounds met as the rules left them. The bindings read the pair by values
+    /// there.
+    #[must_use]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: with its second asking, left to `#[inline]` the decision \
+                  workload read 3.2% more instructions, inlined 0.96%"
+    )]
+    #[inline(always)]
+    pub fn subtype_relation_beside(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+        beside: impl FnOnce() -> Relation,
+    ) -> Relation {
         let met = bounds_met();
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(oracle, defs, &budget);
         let first = self
             .is_subtype_rec(other, &mut cx)
+            .or_else(beside)
             .or_else(|| self.read_past_the_rules(other, &mut cx));
         // A context that opened nothing owns nothing, and its drop is a call that frees
         // nothing: asked of every question, 3% of the decision workload.

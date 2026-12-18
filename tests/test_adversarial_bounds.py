@@ -1993,7 +1993,7 @@ def test_a_relation_from_one_long_exact_length_builds_at_most_its_bound(
     """A subject of one value is read value by value up to 4,096 items.
 
     `tuple[Literal[1], ...]` met with an exact length is one value, and the relation
-    reads it by building it where both deciders decline -- here on a supertype whose
+    reads it by building it where the rules decline -- here on a supertype whose
     first item is named apart from the others, over a bound past 120 bits that `1`
     is below. At the bound the value is built and refuted. Past it the search for a
     value outside spends a step an item, so it builds one while its steps last, and

@@ -1,12 +1,12 @@
 //! A refutation from a value of one schema outside another, searched for in both spellings.
 //!
 //! `t ⊆ s` fails exactly where a value of `t` lies outside `s` [FCB08, §4.1], so one such
-//! value refutes the pair whatever the deciders can read of the two sets. Where both
-//! deciders and the finite reading declined, the relation searches for one. A **goal** is a
-//! schema and a side of it, and a value is asked to meet every goal of a set at once,
-//! starting from `t` inside and `s` outside: the two spellings are read together, so a part
-//! that stands alike on both sides is seen to leave no value and the search turns to the
-//! part where they differ.
+//! value refutes the pair whatever the deciders can read of the two sets. Where the rules
+//! and the finite reading decline, the relation searches for one, before the readings past
+//! the rules. A **goal** is a schema and a side of it, and a value is asked to meet every
+//! goal of a set at once, starting from `t` inside and `s` outside: the two spellings are
+//! read together, so a part that stands alike on both sides is seen to leave no value and
+//! the search turns to the part where they differ.
 //!
 //! A complement turns a goal over, a meet inside and a union outside split into goals held
 //! together, and a union inside and a meet outside are a **choice**, as not-rewriting pushes

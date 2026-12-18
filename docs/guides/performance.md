@@ -1667,6 +1667,13 @@ as a list against a length-bounded list of the same element.
   on what its supertype negates, read by its leaves, then put to the sets whole. Every
   reading is sound, so the order moves no answer, and 16,542 relations between real JSON
   Schemas and edits of them take 2.0 seconds, where the sets asked first take 3.5.
+- **A pair is read by values before the readings past the rules.** Where the rules
+  decline, a subject of finitely many constants is walked value by value and a value
+  outside is searched for before the leaves, the sets and the further askings, which
+  decline every pair a value refutes. Every reading is sound, so the order moves no
+  answer, and 6,312 relations between real JSON Schemas and edits of them take 0.72
+  seconds, where the values asked after every other reading take 1.28. A pair proved
+  past the rules pays a search that finds nothing first, up to 3 ms.
 - **A leaf is read by the sets in an asking of its own.** A goal the rules decline, with
   no reference on either side, is the sets' to answer where the pair's own reading
   stopped at a reference beside it. Asked of every such goal, it costs the relation

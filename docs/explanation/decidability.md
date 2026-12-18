@@ -70,23 +70,24 @@ answers `"undecided"`.
   read this way, since its code may answer two calls differently, and neither is
   a constant whose class `==` widens past itself. It is the shape a translation from JSON Schema writes for
   `const` and `enum`.
-- **A value found outside the other schema.** Where neither the rules nor the sets
-  decide a pair, the relation searches for a value the subject admits and the other
-  schema refuses, reading the two spellings together: a part that stands alike in both
-  leaves none, so the search goes to the part where they differ. It builds a scalar at
-  or beside the constants, bounds, steps, lengths and patterns the schemas name, a
-  sequence or a set with one part outside or of a size the other refuses, and a dict
-  that leaves out a key the other requires or holds an entry it refuses, through
-  twenty-four containers, one inside another, and within a bound on its steps. The
-  value is walked through both schemas, and where the subject admits it and the other
-  refuses it, both walks finishing without a stop, the pair is `"not_subset"`. The
-  search proves nothing, so a pair it finds no value for stays `"undecided"`. No
-  instance of a class is built, so a value that has to hold one is not found. A schema
-  holding a predicate, an attribute or a class whose metaclass answers `isinstance`
-  is not read this way, nor one holding a constant, a bound or a step the subject of
-  constants above may not: a bound or a step is an exact `int`, `bool` or `float`, or
-  the standard library's `Fraction` or `Decimal`, since a class of the program's own
-  compares by its code, which a second call may answer anew.
+- **A value found outside the other schema.** Where the rules do not decide a pair,
+  the relation searches for a value the subject admits and the other schema refuses,
+  before it reads the two as sets, reading the two spellings together: a part that
+  stands alike in both leaves none, so the search goes to the part where they
+  differ. It builds a scalar at or beside the constants, bounds, steps, lengths and
+  patterns the schemas name, a sequence or a set with one part outside or of a size
+  the other refuses, and a dict that leaves out a key the other requires or holds an
+  entry it refuses, through twenty-four containers, one inside another, and within a
+  bound on its steps. The value is walked through both schemas, and where the
+  subject admits it and the other refuses it, both walks finishing without a stop,
+  the pair is `"not_subset"`. The search proves nothing, so a pair it finds no value
+  for stays `"undecided"`. No instance of a class is built, so a value that has to
+  hold one is not found. A schema holding a predicate, an attribute or a class whose
+  metaclass answers `isinstance` is not read this way, nor one holding a constant, a
+  bound or a step the subject of constants above may not: a bound or a step is an
+  exact `int`, `bool` or `float`, or the standard library's `Fraction` or `Decimal`,
+  since a class of the program's own compares by its code, which a second call may
+  answer anew.
 
     ```python
     from typing import Annotated, Any, Literal

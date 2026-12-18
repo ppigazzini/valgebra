@@ -3,10 +3,10 @@
 //! `t ⊆ s` holds exactly where no value of `t` lies outside `s` [FCB08, §4.1],
 //! so a subject of finitely many values is related by the membership of each:
 //! a value outside refutes the pair, and every value inside proves it. The
-//! relation asks this only where both deciders declined, of a subject built
-//! from constants -- a literal, `None`, `bool`, and fixed sequences, closed
-//! records and unions of them -- the shape a translation from JSON Schema
-//! writes for `const` and `enum`.
+//! relation asks this where the rules decline, before the readings past them,
+//! of a subject built from constants -- a literal, `None`, `bool`, and fixed
+//! sequences, closed records and unions of them -- the shape a translation from
+//! JSON Schema writes for `const` and `enum`.
 //!
 //! A value stands for its literal's whole set only where the constant is that
 //! set alone (`docs/explanation/soundness.md`, "A literal is its constant's class under
@@ -16,8 +16,7 @@
 //! predicate, no class, no attribute, no constant past those types, and no
 //! bound or step but an exact `int`, `bool` or `float` or the standard
 //! library's `Fraction` or `Decimal`, since another number's comparison runs
-//! code of its own. A pair holding either is left to the deciders, which
-//! decline it.
+//! code of its own. A pair holding either is left to the deciders.
 
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
