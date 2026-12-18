@@ -54,6 +54,7 @@ preprint and the published version can number a result apart.
 | `AC93` | Amadio & Cardelli, "Subtyping Recursive Types", *TOPLAS* 15(4), 1993 | the trail of recursive subtyping, the unfolding of a reference | the published article | [doi:10.1145/155183.155231](https://doi.org/10.1145/155183.155231) |
 | `Alu21` | Aluffi, *Algebra: Notes from the Underground*, Cambridge University Press, 2021 | the integers: a residue and a quotient, the common multiples, a congruence solved | the published book | [doi:10.1017/9781108955911](https://doi.org/10.1017/9781108955911) |
 | `BBC+26` | Baazizi, Ben Ali, Colazzo, Ghelli, Klessinger, Sartiani & Scherzinger, "JSON Schema Inclusion through Refutational Normalization" | the rules of a structural inclusion: the uninhabited subject, the unions on either side, the arrays | the preprint, v4 of 10 August 2026 | [arXiv:2603.25306v4](https://arxiv.org/abs/2603.25306v4) |
+| `BH98` | Brandt & Henglein, "Coinductive Axiomatization of Recursive Type Equality and Subtyping", *Fundamenta Informaticae* 33(4), 1998 | inclusion between recursive types as the greatest fixpoint of its rules, and assuming the goal as its proof principle | the authors' version | [doi:10.3233/FI-1998-33401](https://doi.org/10.3233/FI-1998-33401) |
 | `Cas23` | Castagna, "Typing Records, Maps, and Structs", *PACMPL* 7(ICFP), Article 196, 2023 | records and maps: the atoms, their operations, the backtrack-free rules | the published article, with its appendices | [doi:10.1145/3607838](https://doi.org/10.1145/3607838) |
 | `Cas24` | Castagna, "Programming with Union, Intersection, and Negation Types", *The French School of Programming*, Springer, 2024, pp. 309-378 | subtyping as inclusion, the membership predicate | the preprint, v4 of 27 March 2024 (arXiv:2111.03354v4) | [doi:10.1007/978-3-031-34518-0_12](https://doi.org/10.1007/978-3-031-34518-0_12) |
 | `CD24` | Castagna & Duboc, "Guard Analysis and Safe Erasure Gradual Typing: a Type System for Elixir" | a descriptor per kind of atom, tuples as unions of atoms, the gradual pair | the preprint, v4 of 2 June 2026 | [arXiv:2408.14345v4](https://arxiv.org/abs/2408.14345v4) |
@@ -558,7 +559,13 @@ has addresses. A pair met again reads as its assumption only where a constructor
 lies between the two, which makes the hypothesis one about a smaller value and the
 reading an induction on it: contractive definitions are held to give that, and
 under test every hit on the trail, on the references being resolved and on the
-meets held open is asserted to (`goal_tests::goals::met_again`).
+meets held open is asserted to (`goal_tests::goals::met_again`). The relation so
+proved is the greatest fixpoint of the inclusion rules, which holds pairs no
+finite derivation reaches, as Amadio & Cardelli's subtyping is the greatest
+fixpoint of theirs [BH98, Thm. 4.1]; a set of pairs that holds the goal and that the rules
+reduce to pairs of itself proves every pair it holds [BH98, §4.2]. It relates
+schemas, and the set a schema denotes is still the one the induction on finite
+values defines.
 
 SOURCE: §13.4 "for the trail idea, not arm for arm"
 

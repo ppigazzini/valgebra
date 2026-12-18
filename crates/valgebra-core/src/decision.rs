@@ -4312,7 +4312,9 @@ impl<'a> Cx<'a> {
     ///
     /// The trail is Amadio & Cardelli's, a set of pairs assumed while they are
     /// decided [AC93, §1.5], held as a stack of terms rather than of addresses
-    /// [AC93, §4.4] and popped rather than kept.
+    /// [AC93, §4.4] and popped rather than kept. Assuming the goal is the
+    /// coinduction principle: a set of pairs that holds the goal, and that the
+    /// rules reduce to pairs of itself, proves every pair it holds [BH98, §4.2].
     ///
     /// The two places a reference is unfolded assume here, and the test-side
     /// recorder is told how deep the trail stands, so the longest trail a query

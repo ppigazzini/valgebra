@@ -103,6 +103,7 @@ LABELS: dict[str, str] = {
     "AC93": "REC_Amadio1993_SubtypingRecursiveTypes_TOPLAS",
     "Alu21": "ALG_Aluffi2021_NotesFromTheUnderground",
     "BBC+26": "JSS_Baazizi2026_InclusionRefutationalNormalization",
+    "BH98": "REC_Brandt1998_CoinductiveAxiomatizationRecursiveTypes",
     "CD24": "SST_Castagna2024_GuardAnalysisElixir_v4",
     "Cas23": "SST_Castagna2023_TypingRecordsMapsStructs_ICFP",
     "Cas24": "SST_Castagna2022_ProgrammingUnionIntersectionNegation",
