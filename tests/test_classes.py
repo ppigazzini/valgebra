@@ -241,6 +241,51 @@ def test_a_typeddict_inherits_the_keys_its_base_does_not_name(
     assert Validator(reopened).is_valid({"a": 1, "extra": object()})
 
 
+#: The keywords of each PEP 728 spelling of `Out` below, and the two links of
+#: the chain through it: `In` against `Out`, and `Out` against `Args`.
+CHAIN_THROUGH_OUT: dict[str, tuple[dict[str, object], str, str]] = {
+    "unsaid": ({}, "subset", "not_subset"),
+    "closed=True": ({"closed": True}, "not_subset", "subset"),
+    "extra_items=bool": ({"extra_items": bool}, "not_subset", "subset"),
+}
+
+
+# THEORY: records-maps-and-structs
+@pytest.mark.parametrize("implementation", ["typing", "typing_extensions"])
+@pytest.mark.parametrize("spelling", CHAIN_THROUGH_OUT)
+def test_a_chain_of_typeddicts_forgets_no_key(
+    implementation: str, spelling: str
+) -> None:
+    """A key one record of a chain leaves unnamed keeps the value it holds.
+
+    `In` names `debug` a `str`, `Out` leaves it unnamed, and `Args` names it an
+    optional `bool`. Were `In` within `Out` and `Out` within `Args`, a dict whose
+    `debug` is a `str` would be within `Args`, which refuses it: a checker that
+    forgets the key at the first link and reads it absent at the second accepts
+    both. A key a record does not name reads its tail [Cas23, Def. 4.6], and a
+    record is below another a key at a time [Cas23, (19)], so one link fails
+    whatever `Out`'s tail is. An open `Out` holds a `debug` of any type and is
+    not within `Args`; an `Out` whose tail refuses a `str` does not hold `In`.
+    `In` is closed, so `debug` is the one key either link can fail on.
+    """
+    module = pytest.importorskip(implementation)
+    if not hasattr(module, "NoExtraItems"):
+        pytest.skip(f"{implementation} has no PEP 728 on this release")
+    keywords, in_out, out_args = CHAIN_THROUGH_OUT[spelling]
+    in_ = module.TypedDict("In", {"host": str, "port": int, "debug": str}, closed=True)
+    out = module.TypedDict("Out", {"host": str, "port": int}, **keywords)
+    args = module.TypedDict(
+        "Args", {"host": str, "port": int, "debug": typing.NotRequired[bool]}
+    )
+    assert Validator(in_).relation_to(Validator(out)) == in_out
+    assert Validator(out).relation_to(Validator(args)) == out_args
+    assert Validator(in_).relation_to(Validator(args)) == "not_subset"
+    forgotten = {"host": "localhost", "port": 80, "debug": "Oops!"}
+    assert Validator(in_).is_valid(forgotten)
+    assert Validator(out).is_valid(forgotten) is (in_out == "subset")
+    assert not Validator(args).is_valid(forgotten)
+
+
 def test_typeddict_total_false_makes_keys_optional() -> None:
     schema = Validator(PartialUser)
     assert schema.is_valid({})
