@@ -694,8 +694,10 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
 
 /// Whether `term` is the refinement a meet of refinements of one base is asked as
 /// ([`emptiness::one_refinement_of`](super::emptiness::one_refinement_of)): the base
-/// under constraints the subterms refine it by, in the constructor's order. Finitely
-/// many sets of those constraints exist.
+/// under constraints the subterms refine it by, in the constructor's order. A
+/// subterm refining a refinement of the base refines the base, since the constructor
+/// reads the two as one refinement of it. Finitely many sets of those constraints
+/// exist.
 fn one_refinement_among(term: &Schema, subterms: &[Schema]) -> bool {
     let Schema::Refine { base, constraints } = term else {
         return false;
@@ -703,10 +705,18 @@ fn one_refinement_among(term: &Schema, subterms: &[Schema]) -> bool {
     let refines_by = |one: &Constraint| {
         subterms.iter().any(|t| {
             matches!(t, Schema::Refine { base: theirs, constraints }
-                if theirs == base && constraints.contains(one))
+                if innermost_of(theirs) == &**base && constraints.contains(one))
         })
     };
     constraints.iter().all(refines_by)
+}
+
+/// The schema a chain of refinements refines, `schema` itself where it refines none.
+fn innermost_of(mut schema: &Schema) -> &Schema {
+    while let Schema::Refine { base, .. } = schema {
+        schema = base;
+    }
+    schema
 }
 
 /// Whether `term` is a container a meet of them among `subterms` is asked as
