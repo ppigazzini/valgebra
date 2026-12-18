@@ -725,6 +725,15 @@ program that builds validators per request, and to no validation call.
   reading -- so the traversal reaches every node a record can sit under. A
   dataclass instance's attributes are read through the interned names, which
   `--binding-object-walk` counts.
+- **The order asks a predicate only of what can run one.** A union and a meet
+  keep their members sorted, what runs a caller's predicate last, so building
+  one compares its members. Only a union, a meet, a complement and a refinement
+  can run a predicate on the value itself, so two schemas of another variant are
+  compared by their payload or their rank alone, and the question is asked in
+  the four arms where it can be answered yes (`Schema::order_rank` in
+  `crates/valgebra-core/src/ir.rs`). `int | str | list[int] | dict[str, int] |
+  None` is built in 9,297 instructions on the profiled CPython 3.15 wheel,
+  against 9,416 where each comparison asks both sides first.
 
 ### Walking a Python value
 

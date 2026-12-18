@@ -10826,6 +10826,12 @@ proptest! {
             for right in &drawn {
                 prop_assert_eq!(left.cmp(right), right.cmp(left).reverse());
                 prop_assert_eq!(left.cmp(right).is_eq(), left == right);
+                let (asks, other_asks) = (left.asks_a_predicate(), right.asks_a_predicate());
+                if asks != other_asks {
+                    prop_assert_eq!(left.cmp(right), asks.cmp(&other_asks));
+                } else if left.variant_rank() != right.variant_rank() {
+                    prop_assert_eq!(left.cmp(right), left.variant_rank().cmp(&right.variant_rank()));
+                }
             }
         }
         drawn.sort();
