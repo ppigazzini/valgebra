@@ -65,9 +65,9 @@ def test_the_nightly_profile_draws_at_random_and_keeps_its_failures() -> None:
     }
 
 
-@pytest.mark.parametrize("profile", ["ci", "dev"])
+@pytest.mark.parametrize("profile", ["ci", "matrix", "dev"])
 def test_a_merge_gate_profile_is_the_same_red_on_a_rerun(profile: str) -> None:
-    """The ``ci`` profile is derandomized on purpose; ``dev`` keeps the default.
+    """``ci`` and ``matrix`` are derandomized on purpose; ``dev`` keeps the default.
 
     ``dev`` is asked too, because it is what runs when a caller sets no profile,
     and on a runner it inherits Hypothesis's own derandomized ``ci`` settings.
@@ -75,6 +75,27 @@ def test_a_merge_gate_profile_is_the_same_red_on_a_rerun(profile: str) -> None:
     selected = _selected(profile)
     assert selected["derandomize"] is True
     assert selected["database"] is False
+
+
+def test_one_leg_of_the_matrix_asks_the_merge_gate_s_whole_budget() -> None:
+    """The newest release on Linux draws ``ci``, and every other leg a fifth of it.
+
+    The one leg asks the merge gate's whole budget, and the others ``matrix``'s
+    fifth on their own interpreters. ``tests/conftest.py`` gives the measurement
+    the split stands on.
+    """
+    budgets = [_selected(profile)["max_examples"] for profile in ("matrix", "ci")]
+    assert budgets == [100, 500]
+    (step,) = (
+        step
+        for step in read_workflow()["jobs"]["python"]["steps"]
+        if step.get("name") == "pytest"
+    )
+    chosen = " ".join(str(step["env"]["HYPOTHESIS_PROFILE"]).split())
+    assert chosen == (
+        "${{ (matrix.os == 'ubuntu-26.04' && matrix.python-version == '3.15') "
+        "&& 'ci' || 'matrix' }}"
+    )
 
 
 def test_the_nightly_lane_hands_its_database_back_each_night() -> None:

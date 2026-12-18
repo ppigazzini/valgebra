@@ -247,7 +247,9 @@ HYPOTHESIS_PROFILE=nightly uv run --no-sync pytest tests/test_laws.py
 ```
 
 `dev` is the default and the edit-test loop's, `ci` the wider budget that still
-finishes a merge gate, and `nightly` the deep one that hunts the long tail.
+finishes a merge gate, which the merge gate's newest release on Linux draws,
+`matrix` the fifth of it that its other legs draw, and `nightly` the deep one
+that hunts the long tail.
 
 ## Continuous integration
 

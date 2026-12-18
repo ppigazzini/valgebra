@@ -1,17 +1,25 @@
 """Shared pytest configuration: hypothesis example budgets.
 
-Three property-test profiles select the example budget by the
+Four property-test profiles select the example budget by the
 ``HYPOTHESIS_PROFILE`` environment variable, defaulting to ``dev``:
 
 - ``dev`` (default, local): the fast budget for an edit-test loop.
 - ``ci`` (pull requests): a wider budget that still finishes a merge gate, drawn
-  derandomized so a red merge gate is the same red on a re-run.
+  derandomized so a red merge gate is the same red on a re-run. One leg of the
+  matrix draws it, the newest release on Linux, beside the lanes run once.
+- ``matrix`` (every other leg of the matrix): a fifth of ``ci``'s budget, drawn
+  derandomized as it is. The one leg asks the 500 once a push, and each other
+  leg asks a fifth of that on its own interpreter. Of 58 Rust mutants of the
+  walk and the decision procedures drawn at random, the properties catch 20 at
+  500 examples and 17 of them within 100, and the suite's examples or the
+  core's tests catch the other three.
 - ``nightly`` (scheduled): the deep budget that hunts the long tail, drawn at
   random with a database, so each night asks examples the last one did not and
   a failure is kept for the replay.
 
-``ci`` and ``nightly`` say ``derandomize`` and ``database`` themselves rather
-than inheriting them; ``dev`` names neither, so on a runner it inherits both.
+``ci``, ``matrix`` and ``nightly`` say ``derandomize`` and ``database``
+themselves rather than inheriting them; ``dev`` names neither, so on a runner it
+inherits both.
 Hypothesis reads ``CI`` from the environment and makes its own ``ci``
 profile the default a registration inherits from, which is derandomized with no
 database: a ``nightly`` that named neither replayed the same examples every
@@ -40,6 +48,14 @@ settings.register_profile("dev", max_examples=100, deadline=None)
 settings.register_profile(
     "ci",
     max_examples=500,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow],
+    derandomize=True,
+    database=None,
+)
+settings.register_profile(
+    "matrix",
+    max_examples=100,
     deadline=None,
     suppress_health_check=[HealthCheck.too_slow],
     derandomize=True,

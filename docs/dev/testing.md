@@ -495,18 +495,18 @@ workflow and `tests/conftest.py` — read them there.
 `tests/conftest.py` sets no hypothesis deadline, and says why: the job timeout is
 the bound. Every job carries one.
 
-**`ci` and `nightly` name their own randomness; `dev` inherits it.** On a
+**`ci`, `matrix` and `nightly` name their own randomness; `dev` inherits it.** On a
 runner Hypothesis makes its own `ci` settings -- derandomized, no database --
 the default a registered profile inherits, so a deep profile that names neither
-replays the same examples every night. `ci` is derandomized on purpose, so a red merge gate is the same red on a
-re-run; `nightly` draws at random and keeps what fails in `.hypothesis/examples`,
+replays the same examples every night. `ci` and `matrix` are derandomized on
+purpose, so a red merge gate is the same red on a re-run; `nightly` draws at random and keeps what fails in `.hypothesis/examples`,
 which the nightly lane restores before its deep suite and saves after it, red or
 green, so a kept failure is replayed first on the next night; a red night also
 uploads it. `tests/test_property_profiles.py` reads each profile in a child
 interpreter with `CI` set, where the inheritance happens, and the lane's steps
 around the deep suite. It also holds the deep suite to every file a property is
-drawn in: a file the nightly lane does not name asks only the `ci` profile's
-examples, the same ones on every push -- which would leave out the four
+drawn in: a file the nightly lane does not name asks only the merge gate's
+derandomized examples, the same ones on every push -- which would leave out the four
 properties that hold the walk to pydantic-core and jsonschema, which the deep
 suite asks with the oracles installed and required.
 

@@ -146,7 +146,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     # Property laws run deeper on the merge gate than the proptest default of
-    # 256 cases; the Python decision fuzzers already run 500 on CI.
+    # 256 cases; the Python decision fuzzers run 500 on one leg of CI.
     env:
       PROPTEST_CASES: "1024"
     steps:
@@ -578,11 +578,16 @@ jobs:
       # below. `tests/test_required_jobs.py` holds the two selections to that.
       # Each run lists its thirty slowest tests, so what the suite costs is
       # read off a log rather than believed.
+      # The newest release on Linux draws the `ci` profile's examples, and every
+      # other leg the `matrix` profile's fifth of them, which `tests/conftest.py`
+      # gives the reason for.
       - name: pytest
         continue-on-error: ${{ matrix.python-version == '3.16' }}
         timeout-minutes: 12
         env:
-          HYPOTHESIS_PROFILE: ci
+          HYPOTHESIS_PROFILE: >-
+            ${{ (matrix.os == 'ubuntu-26.04' && matrix.python-version == '3.15')
+            && 'ci' || 'matrix' }}
         run: >-
           uv run --no-sync python -X warn_default_encoding -m pytest
           -m "not repository or interpreter"
@@ -828,7 +833,7 @@ jobs:
       # the audit reads the tree, and the floor leg reads it.
       - name: pytest
         env:
-          HYPOTHESIS_PROFILE: ci
+          HYPOTHESIS_PROFILE: matrix
         run: >-
           .pypy/bin/python -m pytest -q -m "not repository or interpreter"
           --durations=30

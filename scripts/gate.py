@@ -512,9 +512,9 @@ def floor_environment() -> dict[str, str]:
         # interpreter and the build would link the wrong ABI.
         "PYO3_PYTHON": str(interpreter),
         "CARGO_TARGET_DIR": str(ROOT / "target" / f"gate-cargo-{floor}"),
-        # What the lane hands its own pytest step, so the suite draws the same
-        # number of cases here as it does there.
-        "HYPOTHESIS_PROFILE": "ci",
+        # What the floor's leg hands its own pytest step, so the suite draws the
+        # same number of cases here as it does there.
+        "HYPOTHESIS_PROFILE": "matrix",
     }
 
 
