@@ -44,18 +44,54 @@ pub(crate) struct RecordPlan {
     /// a percent. Interning costs a hash and a probe of the interpreter's own
     /// table, once per field per validator.
     pub(crate) keys: Vec<Py<PyString>>,
-    /// The fields the deciding walk reads before the declared order: each one
-    /// decided by its own value and declared after one that is not, in
-    /// declared order.
+    /// The positions of the fields the deciding walk reads ahead of its
+    /// declared loop: in a record read among alternatives
+    /// ([`order_alternatives`]), its order ([`read_order`]), which reads every
+    /// field and is read in place of the loop ([`ordered`](Self::ordered)); in
+    /// any other record, its early fields ([`early_fields`]), which the loop
+    /// reads again; and empty where the record reads its declared order alone,
+    /// as most do.
     ///
-    /// Fields are stored sorted by name, so a tag such as `type` beside a
-    /// recursive `left` is read after the child, and a union of records told
-    /// apart by the tag walked the whole child in every branch it refused:
-    /// branches to the power of the depth. Read first, a tag refuses a wrong
-    /// branch in one comparison whatever it is called. Empty for every record
-    /// whose declared order already reads them first, which is most of them,
-    /// and then the deciding walk is the declared loop alone.
-    pub(crate) early: Box<[usize]>,
+    /// One slice holds both readings, and the flag is read only where the
+    /// slice holds a position, so a record read in its declared order alone
+    /// tests one length before its loop: tested for the flag as well, a list of
+    /// records reads 0.56% more instructions (`--binding-record-list`).
+    ///
+    /// **An order.** A record holds where every field does, so the order
+    /// changes no answer, and it is what a refusal costs: the walk stops at the
+    /// first field that refuses, and every field read before it was read for
+    /// nothing. A record a union chooses among refuses every value another
+    /// branch takes, and there its cheapest fields read first find the refusal
+    /// before a walk into a field. Any other record refuses only a value the
+    /// whole schema refuses, and reads its declared order after its early
+    /// fields: looked up by position, each field of every value the record
+    /// admits costs a bound check and an `Option`, where the early fields cost a
+    /// second lookup each.
+    ///
+    /// **Early fields.** Each one decided by its own value and declared after
+    /// one that is not, in declared order. Fields are stored sorted by name, so
+    /// a tag such as `type` beside a recursive `left` is declared after the
+    /// child, and a value the tag refuses walked the whole child first. Read
+    /// first, a tag refuses in one comparison whatever it is called. An order
+    /// reads them first itself.
+    pub(crate) ahead: Box<[usize]>,
+    /// Whether [`ahead`](Self::ahead) is the record's order, read in place of
+    /// the declared loop, rather than its early fields.
+    pub(crate) ordered: bool,
+    /// The positions of the required fields that reach a reference, which the
+    /// order reads last, in a record that reads another field before them and
+    /// holds no tag, a required field decided by its own value; empty for every
+    /// other record.
+    ///
+    /// A key the value does not carry refuses the record for the cost of a
+    /// lookup, which is what tells apart most of the records of a JSON Schema's
+    /// `oneOf`, and read in the order's place it refused only after every
+    /// smaller field: a pattern ran on the `type` of each branch the value lacks
+    /// the key of. The deciding walk asks for these keys first wherever it keeps
+    /// no count of how far it got. A tag is read first and refuses a value
+    /// without its key for the same lookup, so a record holding one asks for
+    /// nothing first, which would ask on every value the tag refuses.
+    pub(crate) asked_first: Box<[usize]>,
 }
 
 /// Whether a field is decided by its own value, without a walk below it: a
@@ -74,17 +110,50 @@ pub(crate) fn decided_by_its_value(schema: &Schema) -> bool {
     }
 }
 
-/// The fields a record's deciding walk reads first ([`RecordPlan::early`]).
-fn early_fields(fields: &[valgebra_core::Field]) -> Box<[usize]> {
-    let decided = |at: &usize| {
-        fields
-            .get(*at)
-            .is_some_and(|f| decided_by_its_value(&f.schema))
+/// The order the deciding walk reads a record's fields in, where the record
+/// is read among alternatives ([`RecordPlan::ahead`]): the fields decided by
+/// their own value, then the others by the size of their schema, smallest
+/// first, and last the ones that reach a reference, whose size is the
+/// definition's and no count here sees. Each group keeps the declared order,
+/// and an order that is the declared one is left empty.
+///
+/// The size of a field's schema stands for what reading its value costs: no
+/// value is read to choose the order, so the order is the schema's alone. With
+/// the order come the fields whose keys are asked for first
+/// ([`RecordPlan::asked_first`]), none where the order is left empty.
+fn read_order(fields: &[valgebra_core::Field]) -> (Box<[usize]>, Box<[usize]>) {
+    let cost = |at: &usize| {
+        fields.get(*at).map_or(0, |field| {
+            if decided_by_its_value(&field.schema) {
+                0
+            } else if field.schema.has_reference() {
+                usize::MAX
+            } else {
+                field.schema.node_count()
+            }
+        })
     };
-    (0..fields.len())
-        .skip_while(decided)
-        .filter(decided)
-        .collect()
+    let mut order: Vec<usize> = (0..fields.len()).collect();
+    order.sort_by_key(cost);
+    if order.iter().copied().eq(0..fields.len()) {
+        return (Box::default(), Box::default());
+    }
+    // A required field decided by its own value, a tag, is read first and
+    // refuses a value without its key for the lookup a probe would make. A
+    // record holding none reads some other field before its references, or its
+    // order would be the declared one, and that field is read for nothing where
+    // the value lacks one of their keys.
+    let tagged = order
+        .iter()
+        .any(|at| cost(at) == 0 && fields.get(*at).is_some_and(|field| field.required));
+    let asked_first = order
+        .iter()
+        .copied()
+        .filter(|&at| {
+            !tagged && cost(&at) == usize::MAX && fields.get(at).is_some_and(|field| field.required)
+        })
+        .collect();
+    (order.into(), asked_first)
 }
 
 /// The interned attribute names of one [`Schema::AttrRecord`] node, in field
@@ -1349,6 +1418,7 @@ pub(crate) fn build_index_from(
     for def in defs {
         collect(py, def, pool, &mut index);
     }
+    order_alternatives(schema, defs, &mut index);
     index.memo = memo::plan(py, schema, defs, pool);
     if !cfg!(PyPy) {
         index.readings = readings(schema, defs, pool, py, &index.tagged);
@@ -1453,7 +1523,9 @@ fn collect(py: Python<'_>, schema: &Schema, pool: &[Py<PyAny>], index: &mut Vali
                             .iter()
                             .map(|f| PyString::intern(py, &f.name).unbind())
                             .collect(),
-                        early: early_fields(fields),
+                        ahead: early_fields(fields),
+                        ordered: false,
+                        asked_first: Box::default(),
                     });
             }
             for f in fields.iter() {
@@ -1522,6 +1594,83 @@ fn collect(py: Python<'_>, schema: &Schema, pool: &[Py<PyAny>], index: &mut Vali
             }
         }
         _ => {}
+    }
+}
+
+/// The fields a record's declared reading reads first ([`RecordPlan::ahead`]).
+fn early_fields(fields: &[valgebra_core::Field]) -> Box<[usize]> {
+    let decided = |at: &usize| {
+        fields
+            .get(*at)
+            .is_some_and(|f| decided_by_its_value(&f.schema))
+    };
+    (0..fields.len())
+        .skip_while(decided)
+        .filter(decided)
+        .collect()
+}
+
+/// Give a read order ([`read_order`]) to every record read among
+/// alternatives: under a member of a union, the operand of a complement or a
+/// clause of a map that has more than one. A refusal there sends the value on
+/// to the next reading, so a record a union chooses among refuses every value
+/// another branch takes, and reading its cheapest fields first finds that
+/// refusal before a walk into a field. Every other record refuses only a value
+/// the whole schema refuses, and keeps its declared order
+/// ([`RecordPlan::ahead`]).
+///
+/// A branch refused anywhere below it is refused, so the mark holds for every
+/// node under the alternative, through fields, elements, intersections,
+/// refinements and references. A definition is entered at most once marked and
+/// once not, which ends the walk on a recursive one.
+fn order_alternatives(schema: &Schema, defs: &[Schema], index: &mut ValidatorIndex) {
+    let mut entered = FxHashSet::default();
+    let mut pending = vec![(schema, false)];
+    while let Some((node, among)) = pending.pop() {
+        match node {
+            Schema::KeyedMap { fields, defaults } => {
+                if among
+                    && let Some(plan) = index.records.get_mut(&(fields.as_ptr() as usize))
+                    && !plan.ordered
+                {
+                    let (order, asked_first) = read_order(fields);
+                    if !order.is_empty() {
+                        (plan.ahead, plan.asked_first, plan.ordered) = (order, asked_first, true);
+                    }
+                }
+                pending.extend(fields.iter().map(|field| (&field.schema, among)));
+                let clauses = among || defaults.len() > 1;
+                for clause in defaults.iter() {
+                    pending.push((&clause.key, clauses));
+                    pending.push((&clause.value, clauses));
+                }
+            }
+            Schema::Union(members) => pending.extend(members.iter().map(|member| (member, true))),
+            Schema::Intersection(members) => {
+                pending.extend(members.iter().map(|member| (member, among)));
+            }
+            Schema::Complement(inner) => pending.push((inner, true)),
+            Schema::Coll { element, .. } => pending.push((element, among)),
+            Schema::Refine { base, .. } => pending.push((base, among)),
+            Schema::AttrRecord { fields } => {
+                pending.extend(fields.iter().map(|field| (&field.schema, among)));
+            }
+            Schema::Seq { shape, .. } => pending.extend(
+                shape
+                    .prefix
+                    .iter()
+                    .chain(shape.tail.as_deref())
+                    .map(|element| (element, among)),
+            ),
+            Schema::Ref(def) => {
+                if entered.insert((def.get(), among))
+                    && let Some(body) = defs.get(def.get())
+                {
+                    pending.push((body, among));
+                }
+            }
+            _ => {}
+        }
     }
 }
 

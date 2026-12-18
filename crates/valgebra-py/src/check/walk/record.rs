@@ -342,13 +342,13 @@ impl<'a> RecordReading<'a> {
 /// order to report every violation, resuming where the first pass stopped
 /// rather than re-reading the fields it found to match.
 ///
-/// The deciding pass reads over the caller's buffers, in a fast frame of its
-/// own ([`keyed_map_asks_for_its_keys`]), and a fast walk writes neither of
-/// them, so they come back as they went. It keeps what it reached only where
-/// the walk explains, and only for a record it refuses. With buffers of its own
-/// and its progress kept always, a list of two hundred records reads 4.8% more
-/// instructions on the profiled 3.14 wheel, and a record the walk reaches
-/// alone 2.9% more.
+/// The deciding pass reads in the caller's frame, in the mode that writes
+/// nothing ([`keyed_map_asks_for_its_keys`]), and a fast walk writes neither of
+/// the frame's buffers, so they come back as they went. It keeps what it
+/// reached only where the walk explains, and only for a record it refuses.
+/// With buffers of its own and its progress kept always, a list of two hundred
+/// records reads 4.8% more instructions on the profiled 3.14 wheel, and a
+/// record the walk reaches alone 2.9% more.
 ///
 /// The deciding pass reads no location either, so a list's reader hands over
 /// the element's index as `at`, and the index is put on the location for the
@@ -477,6 +477,42 @@ pub(super) fn field_holds(
     sub: &mut Frame<'_, '_>,
 ) -> bool {
     scalar_member(schema, value, sub.ctx, room).unwrap_or_else(|| member(schema, value, sub))
+}
+
+/// [`field_holds`] for a field read from a Python value, which is built for the
+/// type test and again where the field is walked. Built once before the test,
+/// as [`field_holds`] takes it, the value is written to memory at every field
+/// for the one call that reads it there, out of line: a fifty-field record
+/// reads 2.1% more instructions (`--binding-record`), and a list of records
+/// 2.3% more.
+#[inline]
+fn py_field_holds(
+    schema: &Schema,
+    value: &Bound<'_, PyAny>,
+    room: bool,
+    sub: &mut Frame<'_, '_>,
+) -> bool {
+    match scalar_member(schema, &Value::Py(value), sub.ctx, room) {
+        Some(held) => held,
+        None => member(schema, &Value::Py(value), sub),
+    }
+}
+
+/// [`py_field_holds`] for a field read from a parsed JSON value: built once
+/// before the test, a JSON union of records reads 0.60% more instructions
+/// (`--binding-json-union`).
+#[inline]
+fn json_field_holds(
+    schema: &Schema,
+    py: Python<'_>,
+    value: &JsonValue<'_>,
+    room: bool,
+    sub: &mut Frame<'_, '_>,
+) -> bool {
+    match scalar_member(schema, &Value::Json(py, value), sub.ctx, room) {
+        Some(held) => held,
+        None => member(schema, &Value::Json(py, value), sub),
+    }
 }
 
 /// Whether `(key, val)` is covered by some default clause: the key belongs to a
@@ -727,15 +763,21 @@ fn keyed_map_asks_for_its_keys(
     plan: &RecordPlan,
     decided: Option<&mut Decided>,
 ) -> Option<bool> {
-    let (fields, undeclared) = (reading.fields, reading.undeclared);
+    let (fields, defaults, undeclared) = (reading.fields, reading.defaults, reading.undeclared);
     let ctx = frame.ctx;
     if plan.keys.len() != fields.len() {
         return None;
     }
-    // A fast frame over the caller's buffers, which a fast walk writes nothing
-    // to ([`check_keyed_map`]).
-    let mut sub = Frame::new(&mut *frame.path, &mut *frame.out, fast(ctx));
-    with_critical_section(dict.as_any(), || {
+    // Whether how far the walk got is kept, which a union's report reads.
+    let keeps = decided.is_some();
+    // The caller's frame, read in the mode that writes nothing ([`fast`]) and
+    // set back after: a frame of its own over the caller's buffers copies the
+    // context at every record, and a list of records reads 0.85% more
+    // instructions (`--binding-record-list`). A panic ends the walk, and
+    // nothing reads its frames after one.
+    let mode = frame.ctx.mode;
+    frame.ctx.mode = fast(frame.ctx).mode;
+    let answer = with_critical_section(dict.as_any(), || {
         let entries = dict.len();
         // Where the explaining walk would resume if this one refuses, and how
         // far this one got, kept as it goes so that refusing costs nothing
@@ -749,69 +791,78 @@ fn keyed_map_asks_for_its_keys(
             }
         };
         let room = ctx.room_to_descend();
-        // A field decided by its own value and declared after one that is not
-        // -- a tag beside a recursive child -- is read first, so a branch the
-        // tag refuses walks nothing below it ([`RecordPlan::early`]). A refusal
-        // here read no declared prefix, and the explaining walk starts at the
-        // first field.
-        for (passed, &position) in plan.early.iter().enumerate() {
-            let field = fields.get(position)?;
-            let key = plan.keys.get(position)?.bind(dict.py());
-            let refused = match dict.get_item(key) {
-                Ok(Some(value)) => !field_holds(&field.schema, &Value::Py(&value), room, &mut sub),
-                Ok(None) => field.required,
-                Err(err) if is_fatal(&err, dict.py()) => {
-                    record_fatal(err, ctx);
-                    return Some(false);
+        // The declared keys the value does not carry. A record read in its own
+        // order reads every field there and none in the declared loop, which
+        // walks `fields` itself: a slice chosen between them and nothing hides
+        // from the loop the length the test above makes the keys', and reads a
+        // list of records 0.85% more instructions (`--binding-record-list`).
+        let absent = 'read: {
+            if !plan.ahead.is_empty() {
+                if plan.ordered {
+                    let read = fields_hold_in_order(fields, plan, dict, keeps, room, frame, ctx);
+                    break 'read match read {
+                        ControlFlow::Continue(missing) => missing,
+                        ControlFlow::Break(stop) => return stop.answer(stopped),
+                    };
                 }
-                Err(_) => return None,
-            };
-            if refused {
-                stopped(passed, 0, 0, false);
-                return Some(false);
-            }
-        }
-        // How far a refusal at `position` got: the declared fields before it,
-        // and the early ones after it, which were read first.
-        let admitted = |position: usize| {
-            position + plan.early.iter().filter(|&&early| early > position).count()
-        };
-        // The declared keys the value does not carry, of the fields read so far:
-        // the fields found before `position` are `position - absent`. Counted
-        // where a key is missing rather than where one is found, the count is
-        // no value the loop carries across the lookup of every field.
-        let mut absent = 0usize;
-        // Field and key together, of one length by the test above. Looked up by
-        // position, a key is a bound check and an `Option` built and read back: a
-        // fifty-field record reads 8% more instructions on the profiled 3.15
-        // wheel, and 2.2% on the build without a profile (`--binding-record`).
-        for (position, (field, key)) in fields.iter().zip(&plan.keys).enumerate() {
-            match dict.get_item(key.bind(dict.py())) {
-                Ok(Some(value)) => {
-                    if !field_holds(&field.schema, &Value::Py(&value), room, &mut sub) {
-                        let inside = !decided_by_its_value(&field.schema);
-                        stopped(admitted(position), position, position - absent, inside);
+                // A field decided by its own value and declared after one that
+                // is not -- a tag beside a recursive child -- is read first, so
+                // a value the tag refuses walks nothing below it
+                // ([`RecordPlan::ahead`]). A refusal here read no declared
+                // prefix, and the explaining walk starts at the first field. How
+                // many fields it admitted is read only by a union choosing the
+                // branch it explains, and a union's branch reads its order
+                // instead.
+                for &position in &plan.ahead {
+                    let field = fields.get(position)?;
+                    let key = plan.keys.get(position)?.bind(dict.py());
+                    let refused = match dict.get_item(key) {
+                        Ok(Some(value)) => !py_field_holds(&field.schema, &value, room, frame),
+                        Ok(None) => field.required,
+                        Err(err) => return Stopped::failed(err, dict, ctx).answer(stopped),
+                    };
+                    if refused {
+                        stopped(0, 0, 0, false);
                         return Some(false);
                     }
                 }
-                // A key the value does not carry: the record still matches when
-                // the field is optional.
-                Ok(None) if !field.required => absent += 1,
-                Ok(None) => {
-                    stopped(admitted(position), position, position - absent, false);
-                    return Some(false);
-                }
-                // A failed probe is not an answer -- an unhashable key cannot be
-                // in a dict, but a `__eq__` that raises can stop the lookup --
-                // and the scan answers instead, unless what stopped it is a fatal
-                // signal, which the scan would not see raised again.
-                Err(err) if is_fatal(&err, dict.py()) => {
-                    record_fatal(err, ctx);
-                    return Some(false);
-                }
-                Err(_) => return None,
             }
-        }
+            // The declared keys the value does not carry, of the fields read so
+            // far: the fields found before `position` are `position - absent`.
+            // Counted where a key is missing rather than where one is found, the
+            // count is no value the loop carries across the lookup of every
+            // field.
+            let mut absent = 0usize;
+            // Field and key together, of one length by the test above. Looked up
+            // by position, a key is a bound check and an `Option` built and read
+            // back: a fifty-field record reads 8% more instructions on the
+            // profiled 3.15 wheel, and 2.2% on the build without a profile
+            // (`--binding-record`).
+            for (position, (field, key)) in fields.iter().zip(&plan.keys).enumerate() {
+                match dict.get_item(key.bind(dict.py())) {
+                    Ok(Some(value)) => {
+                        if !py_field_holds(&field.schema, &value, room, frame) {
+                            let inside = !decided_by_its_value(&field.schema);
+                            stopped(position, position, position - absent, inside);
+                            return Some(false);
+                        }
+                    }
+                    // A key the value does not carry: the record still matches when
+                    // the field is optional.
+                    Ok(None) if !field.required => absent += 1,
+                    Ok(None) => {
+                        stopped(position, position, position - absent, false);
+                        return Some(false);
+                    }
+                    // A failed probe is not an answer -- an unhashable key cannot
+                    // be in a dict, but a `__eq__` that raises can stop the lookup
+                    // -- and the scan answers instead, unless what stopped it is a
+                    // fatal signal, which the scan would not see raised again.
+                    Err(err) => return Stopped::failed(err, dict, ctx).answer(stopped),
+                }
+            }
+            absent
+        };
         // Every key the value carries is one of the declared ones exactly when
         // the count of declared keys found equals the count it holds; there is
         // then nothing for a clause to govern, whatever the clause. A record
@@ -847,7 +898,7 @@ fn keyed_map_asks_for_its_keys(
                     }
                 });
                 match keys {
-                    Scan::Stopped => Some(other_keys_reach_names(dict, fields, plan, &sub.ctx)),
+                    Scan::Stopped => Some(other_keys_reach_names(dict, fields, plan, &frame.ctx)),
                     _ => Some(read_whole(&keys, ctx)),
                 }
             }
@@ -855,13 +906,135 @@ fn keyed_map_asks_for_its_keys(
             // the `str: J` every object of a JSON Schema translation carries --
             // is asked of each undeclared key, and of nothing the fields above
             // read: an explaining walk resumes past them.
-            Undeclared::Read => Some(undeclared_held(
-                fields,
-                reading.defaults,
-                dict,
-                plan,
-                &sub.ctx,
-            )),
+            Undeclared::Read => Some(undeclared_held(fields, defaults, dict, plan, &frame.ctx)),
+        }
+    });
+    frame.ctx.mode = mode;
+    answer
+}
+
+/// Where a reading of a record's fields ahead of its declared loop stopped
+/// ([`fields_hold_in_order`]).
+enum Stopped {
+    /// A field refused the value, `passed` fields into the reading, `inside`
+    /// its value where the field is not decided by its own value, as
+    /// [`Decided`] keeps the two.
+    Refused { passed: usize, inside: bool },
+    /// The answer, with no refusal to keep: a key asked for first that the
+    /// value does not carry, a fatal signal recorded, or `None` for the scan.
+    Answer(Option<bool>),
+}
+
+impl Stopped {
+    /// What a failed probe answers: not a member where a fatal signal stopped
+    /// it, which is recorded, and otherwise no answer, for the scan to give.
+    fn failed(err: PyErr, dict: &Bound<'_, PyDict>, ctx: Ctx<'_>) -> Stopped {
+        Stopped::Answer(if is_fatal(&err, dict.py()) {
+            record_fatal(err, ctx);
+            Some(false)
+        } else {
+            None
+        })
+    }
+
+    /// The record's answer, keeping a refusal through `stopped`, which a
+    /// refusal ahead of the declared loop leaves to resume at the first field.
+    #[inline]
+    fn answer(self, stopped: impl FnOnce(usize, usize, usize, bool)) -> Option<bool> {
+        match self {
+            Stopped::Refused { passed, inside } => {
+                stopped(passed, 0, 0, inside);
+                Some(false)
+            }
+            Stopped::Answer(answer) => answer,
+        }
+    }
+}
+
+/// A record read among alternatives, in its plan's order
+/// ([`RecordPlan::ahead`]): the declared keys the value does not carry, where
+/// every field holds. How far a refusal got is the fields read before it.
+///
+/// Where how far the walk got is not kept (`keeps`), the keys of the required
+/// fields the order reads last, which reach a reference, are asked for first
+/// ([`RecordPlan::asked_first`]): one the value does not carry refuses before
+/// any field is read. Where it is kept, it refuses in the order's place, past
+/// the fields read before it, as the explaining walk counts them. Part of
+/// [`keyed_map_asks_for_its_keys`], apart for its length; its one caller
+/// inlines it. The profile-guided build trains no union of records, and left
+/// to the profile the call is out of line: the values drawn for six corpus
+/// schemas whose records are read among alternatives read 1.6% to 5.0% more
+/// instructions.
+#[expect(
+    clippy::inline_always,
+    reason = "measured: out of line, the values of a union of records read 1.6% \
+              to 5.0% more instructions on the profiled wheel"
+)]
+#[inline(always)]
+fn fields_hold_in_order(
+    fields: &[Field],
+    plan: &RecordPlan,
+    dict: &Bound<'_, PyDict>,
+    keeps: bool,
+    room: bool,
+    sub: &mut Frame<'_, '_>,
+    ctx: Ctx<'_>,
+) -> ControlFlow<Stopped, usize> {
+    if !keeps {
+        for &at in &plan.asked_first {
+            let Some(key) = plan.keys.get(at) else {
+                return ControlFlow::Break(Stopped::Answer(None));
+            };
+            match dict.contains(key.bind(dict.py())) {
+                Ok(true) => {}
+                Ok(false) => return ControlFlow::Break(Stopped::Answer(Some(false))),
+                Err(err) => return ControlFlow::Break(Stopped::failed(err, dict, ctx)),
+            }
+        }
+    }
+    let mut absent = 0;
+    for (passed, &position) in plan.ahead.iter().enumerate() {
+        let (Some(field), Some(key)) = (fields.get(position), plan.keys.get(position)) else {
+            return ControlFlow::Break(Stopped::Answer(None));
+        };
+        let refused = match dict.get_item(key.bind(dict.py())) {
+            Ok(Some(value)) => (!py_field_holds(&field.schema, &value, room, sub))
+                .then(|| !decided_by_its_value(&field.schema)),
+            Ok(None) if field.required => Some(false),
+            Ok(None) => {
+                absent += 1;
+                None
+            }
+            Err(err) => return ControlFlow::Break(Stopped::failed(err, dict, ctx)),
+        };
+        if let Some(inside) = refused {
+            return ControlFlow::Break(Stopped::Refused { passed, inside });
+        }
+    }
+    ControlFlow::Continue(absent)
+}
+
+/// Whether the fields at `positions` hold of a parsed object, each the value
+/// `found` holds for it or its absence where it is optional: a reading in an
+/// order of its record's plan ([`RecordPlan::ahead`]).
+/// Part of [`keyed_map_matches_json`], apart for its length; its one caller
+/// inlines it.
+#[inline]
+fn json_fields_hold_at(
+    positions: &[usize],
+    fields: &[Field],
+    found: &[Option<&JsonValue<'_>>],
+    py: Python<'_>,
+    room: bool,
+    sub: &mut Frame<'_, '_>,
+) -> bool {
+    positions.iter().all(|&position| {
+        let (Some(field), Some(value)) = (fields.get(position), found.get(position)) else {
+            return false;
+        };
+        match value {
+            Some(value) => json_field_holds(&field.schema, py, value, room, sub),
+            None => !field.required,
         }
     })
 }
@@ -1526,30 +1699,38 @@ pub(super) fn keyed_map_matches_json(
         if !found_by_name(plan, fields, entries, found, undeclared) {
             return false;
         }
-        // The early fields first, as the object path reads them.
-        for &position in &plan.early {
-            let (Some(field), Some(value)) = (fields.get(position), found.get(position)) else {
-                return false;
-            };
-            match value {
-                Some(value) => {
-                    if !field_holds(&field.schema, &Value::Json(py, value), room, &mut sub) {
+        // As the object path reads them: the early fields first, then the
+        // declared order, where the record has no order of its own; otherwise
+        // the order, after the required fields reaching a reference the
+        // document does not carry refuse before any field is read
+        // ([`RecordPlan::asked_first`]): every entry is found by now.
+        'declared: {
+            if !plan.ahead.is_empty() {
+                if plan.ordered {
+                    if plan
+                        .asked_first
+                        .iter()
+                        .any(|&position| found.get(position).is_some_and(Option::is_none))
+                        || !json_fields_hold_at(&plan.ahead, fields, found, py, room, &mut sub)
+                    {
                         return false;
                     }
+                    break 'declared;
                 }
-                None if field.required => return false,
-                None => {}
+                if !json_fields_hold_at(&plan.ahead, fields, found, py, room, &mut sub) {
+                    return false;
+                }
             }
-        }
-        for (field, value) in fields.iter().zip(found.iter().copied()) {
-            match value {
-                Some(value) => {
-                    if !field_holds(&field.schema, &Value::Json(py, value), room, &mut sub) {
-                        return false;
+            for (field, value) in fields.iter().zip(found.iter().copied()) {
+                match value {
+                    Some(value) => {
+                        if !json_field_holds(&field.schema, py, value, room, &mut sub) {
+                            return false;
+                        }
                     }
+                    None if field.required => return false,
+                    None => {}
                 }
-                None if field.required => return false,
-                None => {}
             }
         }
         // The context is `sub`'s, which already lives in memory, rather than

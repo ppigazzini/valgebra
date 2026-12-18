@@ -12,6 +12,19 @@ def test_union_reports_the_branch_that_descends_furthest() -> None:
     assert items == [("int_type", ("n",))]
 
 
+def test_union_reports_the_record_refused_below_its_cheapest_order() -> None:
+    # Both records admit one field before they refuse. The second reads `b`
+    # before `a`, the order its field decided by its own value asks for, and
+    # refuses inside `a`, below the record; the first refuses at a key it
+    # lacks. The one that went below is explained, though the other comes
+    # first.
+    schema = union({"A?": int, "c": int}, {"a": {"x": int}, "b": int})
+    with pytest.raises(ValidationError) as info:
+        schema.validate({"a": {"x": "s"}, "b": 1})
+    items = [(item["code"], item["path"]) for item in info.value.errors]
+    assert items == [("int_type", ("a", "x"))]
+
+
 def test_union_reports_a_nested_branch_failure() -> None:
     schema = union(int, {"value": int})
     with pytest.raises(ValidationError) as info:

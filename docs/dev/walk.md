@@ -332,19 +332,51 @@ explained stops the explaining of the rest, as it stops every later walk.
 `a_branch_read_by_its_entries_ranks_by_how_far_it_got` the choice, by keys and
 by entries.
 
-**A record's deciding pass reads its tag first.** Fields are stored sorted by
-name, so a tag such as `type` sorts after a recursive `left`; read in that
-order, a union of records told apart by the tag would walk the whole child in
-every branch the tag refuses: branches to the power of the depth. The record
-plan lists the fields decided by their own value (a scalar, a literal, a union
-of them) that are declared after one that is not (`RecordPlan::early`), and the
-deciding pass reads those first, on both input paths, before the declared
-loop. The list is empty for most records, which then pay nothing; a
-record with one reads each early field twice. A refusal among the early fields
-read no declared prefix, so the explaining pass starts at the first field; a
-refusal in the declared loop resumes where it stopped, and the report keeps
-the declared order. How far a refusal got counts the early fields
-it had read.
+**A record read among alternatives reads its fields cheapest first.** A record
+holds where every field does, so the order its fields are read in changes no
+answer, and it is what a refusal costs: the walk stops at the first field that
+refuses, and every field read before it was read for nothing. A record a union
+chooses among refuses every value another branch takes, and so does one under a
+complement, under a clause of a map that has more than one, or anywhere below
+one of them; the index marks those records (`order_alternatives`). The record
+plan holds the order such a record's deciding pass reads its fields in
+(`RecordPlan::ahead`, where `RecordPlan::ordered` is set): the fields decided by
+their own value (a scalar, a literal, a union of them), then the others by the
+node count of their schema, smallest first, and last the ones that reach a
+reference, whose one node is a whole definition; each group keeps the declared
+order. Both input paths read it, each field once, and its reader is inlined
+always (`fields_hold_in_order`): the profile-guided build trains no union of
+records and leaves the call out of line, where the values drawn for six corpus
+schemas whose records are read among alternatives read 1.6% to 5.0% more
+instructions. In a record that reads another field before its references and
+holds no tag (a required field decided by its own value), the keys of the
+required references are asked for first (`RecordPlan::asked_first`), wherever
+the walk keeps no count of how far it got: a value without one is refused before
+any field is read, which is what tells apart most of the records of a JSON
+Schema's `oneOf`. A tag is read first and refuses a value without its key for
+the same lookup, so a record holding one asks for nothing first.
+
+Every other record refuses only a value the whole schema refuses, and reads its
+declared order after its early fields (`RecordPlan::ahead`): each field decided
+by its own value and declared after one that is not, such as a tag `type` sorted
+after a recursive `left`, which the declared loop reads again. Read in the
+declared order alone, a value the tag refuses would walk the whole child first.
+A record whose cheapest order is the declared one has no order of its own, and
+one that declares its tags first has no early fields; each reads the declared
+loop alone. The order and the early fields are one slice of the plan, the fields
+read ahead of the declared loop, and the flag that tells the two apart is read
+only where the slice holds a position, so a record reading neither tests one
+length before its loop: tested for the flag as well, a list of records reads
+0.56% more instructions (`--binding-record-list`). The declared loop walks the
+fields themselves: a slice chosen between them and nothing hides their length
+from it and reads 0.85% more. A refusal in the plan's order or among the early
+fields read no declared prefix, so the explaining pass starts at the first
+field; a refusal in the declared loop resumes where it stopped, and the report
+keeps the declared order. How far a refusal got counts the fields read before
+it, in the order they were read
+(`a_record_read_among_alternatives_reads_its_smaller_fields_first`,
+`a_record_read_among_alternatives_asks_first_for_the_keys_it_reads_last`,
+`a_record_reads_its_own_order_only_among_alternatives`).
 
 **Each branch is walked in the caller's mode.** The choice reads the first
 failure only, which a walk stopped there has measured, so under fail-fast a
@@ -545,7 +577,11 @@ it carried read a record of fifty fields 0.49% more instructions on the build
 without a profile, and a list of records 0.28% more (`--binding-record`,
 `--binding-record-list`). The explaining pass resumes from that count, and an
 undeclared key after a missing optional field is reported from it
-(`test_an_extra_key_is_reported_after_an_optional_field_is_missing`). **By a scan**
+(`test_an_extra_key_is_reported_after_an_optional_field_is_missing`). A record
+read in its plan's order keeps the same count in that reading
+(`fields_hold_in_order`), so a value lacking an optional field holds and one
+carrying an undeclared key in its place is refused
+(`a_record_read_in_its_order_counts_the_optional_keys_a_value_lacks`). **By a scan**
 (`keyed_map_scan`): every entry of the value, each key resolved as the dict
 resolves it -- an exact `str` by its text, any other key as the declared name
 its hash and `==` reach (`declared_position`), where the dict answers that name
@@ -591,8 +627,12 @@ a buffer of its own, a clause pair deciding on the fast path inside an
 explaining walk -- builds it from the parts it keeps. A fast walk writes neither of a frame's buffers, so where the
 walk is fast already it asks in the frame it holds: `check_union` walks each
 branch in the union's frame, a mapping's scan keeps one fast frame for every
-entry `covered` asks of its clauses, and a record's deciding pass reads over its
-caller's buffers in a fast frame (`keyed_map_asks_for_its_keys`). Each buffer is a value with a destructor,
+entry `covered` asks of its clauses, and a record's deciding pass reads in its
+caller's frame, set to the fast mode for the reading and set back after
+(`keyed_map_asks_for_its_keys`): in a walk that explains nothing that frame is
+the fast one field for field, and a frame of its own copies the context at every
+record, which reads a list of records 0.85% more instructions
+(`--binding-record-list`). Each buffer is a value with a destructor,
 and a pair built and dropped per branch is a tenth of what a recursive schema's
 walk costs (`--binding-memo`). Where a fast walk has no frame to borrow --
 the entry points `is_valid` and `is_valid_json`, a mapping's scan, a parsed object, a
@@ -940,7 +980,12 @@ most of what they cost, and each asks the test directly:
 - **A record's field.** A field that is a scalar -- most of a `TypedDict` -- is
   its type test in the deciding walk (`field_holds`), read by keys, by the scan
   and in both JSON readings: the binding gate's fifty-field record costs 7%
-  fewer instructions, 10% with interned keys. A dataclass's attribute is walked
+  fewer instructions, 10% with interned keys. Read by keys and by the plan, a
+  field builds the value its walk reads only where the field is walked
+  (`py_field_holds`, `json_field_holds`): built before the type test, the value
+  is written to memory at every field for the one call out of line that reads
+  it, and the fifty-field record reads 2.1% more instructions, a JSON union of
+  records 0.60% more (`--binding-json-union`). A dataclass's attribute is walked
   in the caller's mode, so it takes the explaining walk's quiet admit, below, in
   either mode: a list of dataclasses costs 8% fewer, and 19% under `validate`.
   A scalar attribute asks its type test in the record's own loop, with the

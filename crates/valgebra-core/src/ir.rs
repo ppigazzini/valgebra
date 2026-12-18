@@ -2036,10 +2036,11 @@ impl Schema {
     }
 
     /// Whether any reference is reachable from here, so a caller can tell the
-    /// schemas [`unfolded`](Self::unfolded) would rebuild from the ones it would
-    /// hand straight back.
+    /// schemas `unfolded` would rebuild from the ones it would hand straight
+    /// back, and the binding a field whose one node stands for a whole
+    /// definition.
     #[must_use]
-    pub(crate) fn has_reference(&self) -> bool {
+    pub fn has_reference(&self) -> bool {
         let mut pending = vec![self];
         while let Some(node) = pending.pop() {
             if matches!(node, Schema::Ref(_) | Schema::SelfRef(_)) {
