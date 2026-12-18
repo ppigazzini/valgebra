@@ -738,14 +738,20 @@ program that builds validators per request, and to no validation call.
   `check/walk/record.rs`), reading the depth level and the fatal-signal flag as
   the general walk does, so each refuses exactly where the walk refuses. A
   thousand-element `list[int | None]` costs 87% fewer instructions that way. A
-  mapping whose one clause is two scalars reads the level and the flag once for
-  the dict, and its entries as two type tests each (`scalar_map_matches`): a
-  hundred-entry `dict[str, int]` costs a third fewer instructions that way on
-  the profiled wheels, and the binding gate's sixty-four entries 43% fewer
-  (`--binding-mapping`). A `str` key with a `str` value takes a loop of its own
-  too, where the loop over any two kinds finds each test through a jump table on
-  its kind: a hundred-entry `dict[str, str]` costs 14.72% fewer instructions on
-  the profiled 3.15 wheel (`--binding-mapping-text`). A mapping of several such
+  record's field builds the value its walk reads only where the field is walked
+  (`py_field_holds` and `json_field_holds`): built before the type test, the
+  value is written to memory at every field for the one call out of line that
+  reads it, and the binding gate's fifty-field record reads 2.1% more
+  instructions (`--binding-record`), a JSON union of records 0.60% more
+  (`--binding-json-union`). A mapping whose one clause is two scalars reads the
+  level and the flag once for the dict, and its entries as two type tests each
+  (`scalar_map_matches`): a hundred-entry `dict[str, int]` costs a third fewer
+  instructions that way on the profiled wheels, and the binding gate's
+  sixty-four entries 43% fewer (`--binding-mapping`). A `str` key with a `str`
+  value takes a loop of its own too, where the loop over any two kinds finds
+  each test through a jump table on its kind: a hundred-entry `dict[str, str]`
+  costs 14.72% fewer instructions on the profiled 3.15 wheel
+  (`--binding-mapping-text`). A mapping of several such
   clauses asks each clause's two tests in turn (`scalar_clauses_match`): a
   hundred-entry `{str: int, int: bool}` costs 41% to 42% fewer instructions than
   the scan on the profiled 3.12 and 3.14 wheels. A mapping of `str` keys to any
@@ -844,10 +850,13 @@ program that builds validators per request, and to no validation call.
   `check/walk.rs`), and a mapping's scan keeps one fast frame for every entry its
   clauses are asked of (`covered` in `check/walk/record.rs`), rather than a pair built
   and dropped per branch and per key: a recursive schema's descent costs 10% fewer
-  instructions that way (`--binding-memo`). A record's deciding pass reads over its
-  caller's buffers in a fast frame, and keeps its progress only where the walk explains
-  a record it refuses (`check_keyed_map`): a list of two hundred records costs 4.8%
-  fewer instructions that way, and a record the walk reaches alone 2.9%. The scan reads
+  instructions that way (`--binding-memo`). A record's deciding pass reads in its
+  caller's frame, set to the fast mode and set back after, and keeps its progress only
+  where the walk explains a record it refuses (`check_keyed_map`): a list of two hundred
+  records costs 4.8% fewer instructions that way, and a record the walk reaches alone
+  2.9%. A fast frame of its own over the caller's buffers copies the context at every
+  record, and the binding gate's list of records reads 0.85% more instructions
+  (`--binding-record-list`). The scan reads
   the frame's context where it lies, asking each half of a clause as a record asks a
   field (`field_holds`), rather than copying the context once an entry. Where a fast
   walk has no frame to hold -- `is_valid` and `is_valid_json` themselves, a mapping's
@@ -1078,6 +1087,32 @@ program that builds validators per request, and to no validation call.
   the value lacks rather than the keys it finds, so only a missing key moves the
   count and none is carried across each lookup: that record reads a further
   0.49% fewer on the build without a profile, and 0.9% on the profiled wheel.
+- **A record read among alternatives reads its smaller fields first.** A record
+  holds where every field does, so the order its fields are read in changes no
+  answer and sets what a refusal costs: the deciding walk stops at the first
+  field that refuses. A record a union chooses among refuses every value another
+  branch takes, and so does one under a complement, under a clause of a map that
+  has more than one, or below one of them. The index marks those records
+  (`order_alternatives` in `crates/valgebra-py/src/check/index.rs`) and the
+  record plan holds their order (`RecordPlan::ahead`): the fields decided by
+  their own value, then the others by the node count of their schema, smallest
+  first, and last the ones that reach a reference, each group in declared order.
+  Such a record holding no required tag asks first for the keys of its required
+  references (`RecordPlan::asked_first`), so a value without one is refused
+  before any field is read. Every other record reads its declared loop after its
+  late tags, since in the order each field of a value it admits is looked up by
+  position. Over the 95 schemas of valgebra-jsonschema's corpus that hold a
+  union of object branches, its 5,457 drawn and generic values read 12.2% fewer
+  instructions than without the order: 497.5 million against 566.4, ten rounds
+  under cachegrind with address randomization off, where six runs of one build
+  part by 0.4%. A record with no order of its own tests one length for it, and
+  with the deciding pass in its caller's frame and a field's value built only
+  where the field is walked, the record walks of the instruction gate read 0.15%
+  to 2.26% fewer instructions than on 0.0.41. The order's reader is inlined
+  always (`fields_hold_in_order`): the profile-guided build trains no union of
+  records, and left to the profile the call is out of line, where the values
+  drawn for six corpus schemas whose records are read among alternatives read
+  1.6% to 5.0% more instructions.
 - **The probe is the floor for this shape.** Profiled under callgrind on CPython
   3.12, fifty probes of a fifty-field record are about 143 instructions each and
   64% of the accepting call. Iterating the dict once and resolving each key by
@@ -1788,6 +1823,22 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
 
 - **Resolving a record's keys by iterating the dict**, rather than probing each
   declared key: 47.9% dearer, as above.
+- **Every record read in its own order**, not only one read among alternatives:
+  counted under cachegrind, the drawn values of seven of valgebra-jsonschema's
+  corpus schemas read 4.0% to 10.6% more instructions, since each field of a
+  value a record admits is then looked up by position, though the 95 schemas
+  that hold a union of object branches read 5.4% fewer, 475.5 million against
+  502.9.
+- **A record read in its own order only beside a member that may hold a value
+  of its kind**, so that one a schema takes alone or in a list,
+  `union(list[R], R)`, keeps its declared order. Counted under cachegrind, the
+  95 schemas that hold a union of object branches read 1.3% fewer instructions,
+  494.2 million against 500.9, and the drawn values of two corpus schemas of
+  that form 4.1% and 2.4% fewer, but those of a third 1.9% more, whose records
+  read their late tags once in their order and twice in the declared loop. Over
+  127 corpus schemas counted one by one, the values read as many instructions
+  in all. Under both rules the walk of a list of these records calls pyo3's
+  `get_item::inner` for a lookup 0.0.41 inlines.
 - **Reserving a record's field vector from the dict's length** while building
   it: the build shape reads 9% dearer, because one large request leaves glibc's
   fastbins, where growing from empty is served from bins already warm.
@@ -2094,6 +2145,18 @@ and `--pad 1100`: a difference that is the code's reads the same at each.
 Trimming the heap before the loop, as the binding gate does, is not the remedy
 here: it took `explain_record`'s 3.1% to 0.02% and moved `json_deep`'s from 0.3%
 to 0.7%.
+
+**A block the build allocates moves that heap at every size.** With the table of
+record plans 32 bytes smaller, an entry of one slice and a flag against one of
+two slices, the binding gate's JSON records read by clause count 1.3% to 2.8%
+more and those under a length bound 1.6% to 1.8%, at each of five environment
+sizes, all of it in `_int_malloc` and `unlink_chunk`, while every function of
+the walk reads the same or less; the same tree with each entry padded to 32
+bytes reads them as the build of two slices does. So a difference that holds at
+every size is the code's only where the two builds allocate the same sizes
+before the loop: `valgrind --tool=memcheck --trace-malloc=yes` lists each
+allocation, and two lists that differ in one size name the block that moved the
+heap.
 
 **Read a change against its base built the same way.** A base `--build` made
 differs from the change in its sources alone; a release also differs in the
