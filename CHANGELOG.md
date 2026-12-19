@@ -13,14 +13,62 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
-- fix: ask a predicate after every set beside it
-- fix: report a tagged value against the record its tag names
-- feat: read a pattern beside a length at every length
-- fix: read a method as one predicate however often it is read
-- feat: read complements against each other where the rules decline
-- feat: search both spellings for a value that refutes an inclusion
-- feat: read a pattern of one repeated class by a table of its bytes
 -->
+
+## [0.0.42] - 2026-12-19
+
+A release of relations answered where 0.0.41 said `"undecided"`, of four repairs to the predicates a
+schema asks and the record a report names, and of patterns and unions of records checked faster,
+with no node. A pattern is read beside a length at any length, a Boolean combination against
+another spelling of it, and the two schemas of an inclusion are searched together for a value that
+refutes it. Over 6,312 relations between 1,442 JSON Schemas from real use and edits of them, read
+through `valgebra-jsonschema`, 0.0.41 leaves 26 undecided in 1.15 seconds and this release leaves 6
+in 0.72, every other answer as it was. The values drawn for the 1,931 schemas of that corpus that
+hold a pattern are checked in 15.0% less time in all, and the schemas compile in 10.9% less.
+
+Not every value is checked faster. A predicate is asked after every set beside it, so a union asks a
+branch that runs one after its others: the values drawn for one schema of the corpus count 12.4%
+more instructions than on 0.0.41. A record a union chooses among reads its smaller fields first, and
+one holding no tag asks first for the keys of its required references, so a value lacking one is
+refused before any field is read. Of 178 schemas of the corpus counted one by one, those three timed
+runs read over 5% slower and those the order is decided on, fifteen count 1.0% to 12.9% fewer
+instructions, and beside the one above thirteen count 1.0% to 5.4% more. The values of seven of
+those carry every key a branch asks for, behind tags the plan does not read as tags, or take one
+record or a list of them, which no value meets both of, and the order runs on a path the profiled
+wheel's training does not take, where the walk calls pyo3 for each field's lookup; in the other six,
+the function that walks a record reads 3.5% to 8.0% more, the layout of the loops the order's
+reading shares it with.
+
+Read against 0.0.41 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
+35 of the fifty shapes of `scripts/perf_shapes.py` level within 0.1%, the pattern 45.65% lower, the
+five that check a record from Python 0.67% to 1.08% lower, the fixed tuple 0.51%, and a refused
+record explained and the records `load` builds 0.30% and 0.18%. A record's deciding pass reads in
+its caller's frame and builds a field's value only where the field is walked, which pays for the
+test of whether it reads an order of its own. A list nested twenty-five deep counts 0.57%, and 0.13%
+read from JSON text, a literal 0.20%, a dataclass 0.16% and a record of refined fields 0.13% more,
+an instruction a level that asks whether a member runs a predicate; and the build of a union 0.61%
+more, which compares a predicate last and measures the patterns the accepting walk reads. On the
+instruction gate's binding walks the records count 0.15% to 2.26% fewer, and a pattern the regex
+engine answers pays one test, so the walk of a mapping of narrowed keys counts 0.72% more and that
+of a pattern refinement 0.58%, half of it the test of whether a member runs a predicate. PyO3
+0.30.1, jiter 0.21.0, num-bigint 0.5.1 and smallvec 1.16.7 are held back: PyO3 0.30.1 overflows the
+stack where a detached thread drops a validator, jiter 0.21.0 requires it, PyO3 converts no `BigInt`
+of num-bigint 0.5, and smallvec 1.16.7 reads the records `load` builds 604 instructions a call
+dearer in its iterator's drop, where its fixes reach no code jiter calls here.
+
+The instruction gate's decision workloads ask 0.0.41's questions and get its answers, and four read
+more than 0.1% dearer. A pair the rules decline has its complements read against each other before
+any other reading, so a pair whose complements cancel is asked in fewer nodes: the 1,008 relations
+between `x & ~(~y & ~z)` and `(x & y) | (x & z)` over three of nine schemas take 0.05 seconds, where
+asked after the other readings they take 0.71. Each other pair pays for the reading, and the meets
+holding complements asked below `nothing` count 32.81% more instructions, all but 2.8% of it for
+that reading. A pair every reading leaves open is asked again with its complements pushed to their
+atoms and as its supertype's complement read empty, so the matrix decision workload counts 2.24%
+more, 0.24% of it a length read against a pattern, and the plain decision workload 1.60%. Building
+a union or a meet compares a predicate last, which is the 1.52% the same meets asked for their
+emptiness count more, and that 2.8%. The relation between two dataclasses counts 0.17% more, 0.12%
+of it those comparisons, and building an annotated schema 0.08%, a protocol 0.05% and a dataclass
+0.04% more, the key that reads a method as one predicate.
 
 ### Added
 
@@ -50,9 +98,7 @@ answer of its own, or a repair to a change not yet released.
   goes to the part where they differ. With `J` the JSON values and `both` the dicts holding `"site"`
   and `"app"`, `intersection({"site?": J, "app?": J, "new?": str}, complement(both))` was
   `"undecided"` against the same without `"new?"`, and a chain of records broken three links down
-  against the chain: each is `"not_subset"`. Over 1,442 JSON Schemas from real use, read through
-  `valgebra-jsonschema`, each edited up to five ways and asked in both directions, 6 of 6,312
-  relations stay `"undecided"` in place of 23, in the same time.
+  against the chain: each is `"not_subset"`.
 - **A key that only some clauses of a map take is found.** `{complement(Literal["a"]): int}` is
   `"not_subset"` of `{Literal["b"]: str, complement(Literal["b"]): int}`, on `{"b": 0}`, and
   `dict[float, Annotated[int, Ge(5)]]` of `dict[Literal[1.0], int]`, where each was `"undecided"`.
@@ -60,12 +106,11 @@ answer of its own, or a repair to a change not yet released.
   `isinstance` alone, as nearly every class's does. No instance is built: the value leaves out an
   optional field that asks for one, and a required one leaves the pair to the deciders.
 - **A pattern of one class repeated is read by a table of its bytes, at any count.**
-  `Annotated[str, Regex("[a-z0-9-]+")]` over a list of a thousand 15-letter words takes 8.6 µs on
-  a release build, against 23.8 µs on 0.0.41, and `(?-u)\w{1,1000000}`, refused as past the 32 MiB a
+  `Annotated[str, Regex("[a-z0-9-]+")]` over a list of a thousand 15-letter words takes 9.2 µs on
+  a release build, against 20.3 µs on 0.0.41, and `(?-u)\w{1,1000000}`, refused as past the 32 MiB a
   pattern's program may keep, builds into 256 bytes. A pattern is built for whether a whole text
   matches, so a search, which `valgebra-jsonschema` spells `(?s:.*)(?:p)(?s:.*)`, sheds the loops at
-  its ends. The documents sampled from 1,931 real JSON Schemas that hold a pattern are checked in
-  13.8% less time than on 0.0.41, and none in more.
+  its ends.
 
 ### Fixed
 
@@ -100,6 +145,22 @@ answer of its own, or a repair to a change not yet released.
   `intersection` and a refinement's constraints list what runs a predicate after what runs none:
   `Annotated[str, Regex('a+'), Predicate(rule)]`. Each schema is the set it was, and two that were
   equal are equal.
+
+<!-- changelog-roll
+
+Every feat/fix commit this section accounts for, oldest first; held to
+`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
+a caller cannot see: a step of the set representation that changed no
+answer of its own, or a repair to a change not yet released.
+
+- fix: ask a predicate after every set beside it
+- fix: report a tagged value against the record its tag names
+- feat: read a pattern beside a length at every length
+- fix: read a method as one predicate however often it is read
+- feat: read complements against each other where the rules decline
+- feat: search both spellings for a value that refutes an inclusion
+- feat: read a pattern of one repeated class by a table of its bytes
+-->
 
 ## [0.0.41] - 2026-12-16
 
@@ -6034,7 +6095,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.41...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.42...HEAD
+[0.0.42]: https://github.com/ppigazzini/valgebra/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/ppigazzini/valgebra/compare/v0.0.40...v0.0.41
 [0.0.40]: https://github.com/ppigazzini/valgebra/compare/v0.0.39...v0.0.40
 [0.0.39]: https://github.com/ppigazzini/valgebra/compare/v0.0.38...v0.0.39
