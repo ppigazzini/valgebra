@@ -95,7 +95,7 @@
   "~int&~str": true,
   "~~int": true
  },
- "commit": "2023f3976cab1166d7712cd95bba3c39f842e590",
+ "commit": "ded73c4859ddc4b142c9529f024d785b0cdbba69",
  "decisions": {
   "(int|str)&(str|none) <= (int|str)&(str|none)": "s",
   "(int|str)&(str|none) <= (int|str)&~str": "n",
@@ -1452,8 +1452,8 @@
   "integer-tree&nested-closed <= anything": "s",
   "integer-tree&nested-closed <= bool": "n",
   "integer-tree&nested-closed <= bytes": "n",
-  "integer-tree&nested-closed <= dict[str,int]": "u",
-  "integer-tree&nested-closed <= dict[str,list[int]]": "u",
+  "integer-tree&nested-closed <= dict[str,int]": "n",
+  "integer-tree&nested-closed <= dict[str,list[int]]": "n",
   "integer-tree&nested-closed <= float": "n",
   "integer-tree&nested-closed <= frozenset[str]": "n",
   "integer-tree&nested-closed <= guarded-1": "n",
@@ -1497,9 +1497,9 @@
   "integer-tree&nested-closed <= pred-xy&object-even": "n",
   "integer-tree&nested-closed <= pred-xy-even": "u",
   "integer-tree&nested-closed <= range-less-32": "n",
-  "integer-tree&nested-closed <= record-x": "u",
-  "integer-tree&nested-closed <= record-x-str": "u",
-  "integer-tree&nested-closed <= record-xy": "u",
+  "integer-tree&nested-closed <= record-x": "n",
+  "integer-tree&nested-closed <= record-x-str": "n",
+  "integer-tree&nested-closed <= record-xy": "n",
   "integer-tree&nested-closed <= set[int]": "n",
   "integer-tree&nested-closed <= str": "n",
   "integer-tree&nested-closed <= str-regex-a": "n",
@@ -1507,7 +1507,7 @@
   "integer-tree&nested-closed <= tuple-empty": "n",
   "integer-tree&nested-closed <= tuple[int,...]": "n",
   "integer-tree&nested-closed <= tuple[int,str]": "n",
-  "integer-tree&nested-closed <= typeddict-point": "u",
+  "integer-tree&nested-closed <= typeddict-point": "n",
   "integer-tree&nested-closed <= ~int": "s",
   "integer-tree&nested-closed <= ~int&~str": "s",
   "integer-tree&nested-closed <= ~~int": "n",
@@ -8381,5 +8381,5 @@
   "~~int @ tuple-1-2": "n",
   "~~int @ tuple-1-a": "n"
  },
- "version": "0.0.41"
+ "version": "0.0.42"
 }
