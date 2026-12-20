@@ -11185,7 +11185,8 @@ proptest! {
 /// `¬bool` under a refinement with no constraint, a record -- holds every value,
 /// and the top and a refinement of a union of the top are below it; without
 /// `int` it holds no `bool`, and the top is not placed below it. The oracle
-/// kinds every constant as `None`, as the fuzzer's world did.
+/// kinds every constant as `None`, as the fuzzer's world did. The respelling
+/// reads a complement and the dict kind's top a union deep, asked alone.
 #[test]
 fn a_union_holding_a_complement_is_read_through_its_nested_members() {
     struct Nones;
@@ -11240,6 +11241,37 @@ fn a_union_holding_a_complement_is_read_through_its_nested_members() {
     assert_ne!(
         Schema::ANYTHING.subtype_relation_under(&universal(false), &Nones, &[]),
         Relation::Holds
+    );
+    // Asked of the respelling itself, so a reading that answers before it, the
+    // complements read against each other, stands in for neither answer: the
+    // complement and the dict kind's top a union deep are each found there.
+    let budget = Budget::new(DECISION_BUDGET);
+    let cx = Cx::new(&Nones, &[], &budget);
+    assert_eq!(
+        Schema::ANYTHING.decided_as_respelled(&universal(true), &cx),
+        Relation::Holds
+    );
+    let dicts = Schema::mapping(MapClause {
+        key: Schema::ANYTHING,
+        value: Schema::ANYTHING,
+    });
+    let not_a_record = |name: &str| closed(vec![field(name, Schema::Int, true)]).complement();
+    let neither_record = Schema::Intersection(vec![not_a_record("a"), not_a_record("b")].into());
+    let the_top_nested = raw(vec![
+        neither_record,
+        raw(vec![
+            Schema::list(SeqShape::homogeneous(Schema::Int)),
+            dicts,
+        ]),
+    ]);
+    assert_eq!(
+        Schema::ANYTHING.decided_as_respelled(&the_top_nested, &cx),
+        Relation::Holds
+    );
+    let the_complement_nested = raw(vec![Schema::Int, raw(vec![Schema::Str, not_a_record("a")])]);
+    assert_eq!(
+        Schema::ANYTHING.decided_as_respelled(&the_complement_nested, &cx),
+        Relation::Fails
     );
 }
 
@@ -11389,7 +11421,21 @@ fn a_union_holding_a_complement_is_asked_as_its_difference() {
     };
     let a_int = closed(vec![field("a", Schema::Int, true)]);
     let b_str = closed(vec![field("b", Schema::Str, true)]);
-    assert_eq!(everything_but(a_int, b_str, dicts.clone()), Relation::Holds);
+    assert_eq!(
+        everything_but(a_int.clone(), b_str.clone(), dicts.clone()),
+        Relation::Holds
+    );
+    // Asked of the respelling itself, so the complements read against each
+    // other first, which spell `¬a ∧ ¬b` as `¬(a ∪ b)`, stand in for neither
+    // answer: the dict kind's top is the one member asked as a complement.
+    let budget = Budget::new(DECISION_BUDGET);
+    let cx = Cx::new(&NoLeafRelations, &[], &budget);
+    let neither_record = Schema::Intersection(vec![not(a_int), not(b_str)].into());
+    let beside_the_top = Schema::Union(vec![neither_record, dicts].into());
+    assert_eq!(
+        Schema::ANYTHING.decided_as_respelled(&beside_the_top, &cx),
+        Relation::Holds
+    );
     let list = |of: Schema| Schema::list(SeqShape::homogeneous(of));
     let lists = everything_but(list(Schema::Int), list(Schema::Str), list(Schema::ANYTHING));
     assert_eq!(lists, Relation::Holds);
