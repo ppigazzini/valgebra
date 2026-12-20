@@ -708,7 +708,10 @@ fn an_explained_tagged_union_decides_the_named_record_first() {
 /// tag names once, past the probe as within it, and answers and reports as the
 /// scan does with the plan forgotten: seventy records pinning `t` to the
 /// integers below seventy, each reading an `a` through a counting predicate
-/// before an `x` of a list of `int`.
+/// that refuses `0`, beside an `x` of a list of `int`. A record reads its
+/// fields in an order of its own, and `{'a': 0, 't': 66, 'x': [1]}` holds every
+/// field of the named record but `a`, so each deciding walk of that record runs
+/// the predicate whatever the order, and a second one is counted.
 #[test]
 fn a_wide_tagged_union_decides_its_named_record_once() {
     Python::attach(|py| {
@@ -720,7 +723,7 @@ fn a_wide_tagged_union_decides_its_named_record_once() {
              def counted(value):\n\
              \x20   global calls\n\
              \x20   calls += 1\n\
-             \x20   return True\n",
+             \x20   return value != 0\n",
         );
         let field = |name: &str, schema: Schema| valgebra_core::Field {
             name: name.into(),
@@ -762,6 +765,7 @@ fn a_wide_tagged_union_decides_its_named_record_once() {
         for (source, admits) in [
             ("{'a': 1, 't': 66, 'x': [1]}", true),
             ("{'a': 1, 't': 66, 'x': 's'}", false),
+            ("{'a': 0, 't': 66, 'x': [1]}", false),
             ("{'a': 1, 't': 3, 'x': 's'}", false),
         ] {
             let value = evaluated(py, Some(&module), source);
