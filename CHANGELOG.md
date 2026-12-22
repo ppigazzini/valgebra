@@ -37,9 +37,6 @@ answer of its own, or a repair to a change not yet released.
 
 ### Added
 
-- **A summary a `limit` cut says so.** `str(err)` opens with `the first 5 validation errors (stopped
-  at limit=5):` where the walk stopped at `limit=5`, and with `5 validation errors:` where the value
-  has five. Both opened with the count alone, so five failures and five hundred read alike.
 - **A pattern that lists its words is read as a `Literal` of them is.** `Annotated[str,
   Regex("^(?:red|green|blue)$")]` is looked up in a table of its three words, where the regex engine
   read every text, and so is a search for one, `(?s:.*)(?:^(red|green|blue)$)(?s:.*)`, as
@@ -159,6 +156,12 @@ answer of its own, or a repair to a change not yet released.
   MinLen(1)]` was refused as a constraint that "admits none" of the ints. An `int` has no length of
   its own, but a class deriving from it may write one, as an `enum.IntFlag` counts the bits it sets.
   The form is refused as before, and `Annotated[Flags, MinLen(1)]` over such a class builds.
+
+### Changed
+
+- **A summary a `limit` cut says so.** `str(err)` opens with `the first 5 validation errors (stopped
+  at limit=5):` where the walk stopped at `limit=5`, and with `5 validation errors:` where the value
+  has five. Both opened with the count alone, so five failures and five hundred read alike.
 
 ## [0.0.42] - 2026-12-19
 
