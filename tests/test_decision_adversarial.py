@@ -135,6 +135,44 @@ def test_decision_is_sound_against_membership(
         assert in_a == right.is_valid(v)
 
 
+# THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+@given(sa=_specs, sb=_specs)
+def test_a_set_is_empty_exactly_where_it_is_below_nothing(
+    sa: object, sb: object
+) -> None:
+    """A set holds no value exactly where it is included in the empty one."""
+    a, b = _build(sa), _build(sb)
+    for drawn in (Validator(a), intersection(a, b), intersection(a, complement(b))):
+        assert drawn.is_empty() == (drawn.relation_to(nothing) == "subset")
+
+
+def test_a_range_covered_by_two_hundred_others_is_empty() -> None:
+    """A range with ranges covering it taken out is empty, however many cover it.
+
+    Each range is written as a translation from JSON Schema writes one, an `int` or a
+    whole `float` and no `bool`, so the meet holds 200 complements of a meet of unions.
+    Read a complement at a time they spend the decision's steps, so `is_empty` asks the
+    relation below `nothing`, which reads them as one set.
+    """
+    integer = intersection(
+        union(int, Annotated[float, at.MultipleOf(1)]), complement(bool)
+    )
+
+    def ranged(low: int, high: int) -> Validator[object]:
+        bounds = (at.Ge(low), at.Le(high))
+        return intersection(
+            union(Annotated[float, *bounds], Annotated[int, *bounds]), integer
+        )
+
+    covering = [ranged(10 * low, 10 * low + 9) for low in range(200)]
+    covered = intersection(ranged(0, 1999), *map(complement, covering))
+    assert covered.relation_to(nothing) == "subset"
+    assert covered.is_empty()
+    left = intersection(ranged(0, 2000), *map(complement, covering))
+    assert left.is_valid(2000)
+    assert not left.is_empty()
+
+
 def _json_safe(value: object) -> bool:
     try:
         json.dumps(value)

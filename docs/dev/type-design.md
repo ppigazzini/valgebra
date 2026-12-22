@@ -140,8 +140,9 @@ Three consequences follow, and they are why this is a type rather than a comment
 
 - **The reduction is named once per answer.** `Relation::holds` is the one
   place a relation becomes the `bool` `is_subtype_of` and `is_equivalent`
-  return, and it reads `matches!(self, Relation::Holds)`. Emptiness becomes the
-  `bool` `is_empty` returns in one match, in `Schema::is_empty_with`
+  return, and it reads `matches!(self, Relation::Holds)`. `Validator.is_empty`
+  is the relation below `nothing`, read so too. The core's own emptiness, which
+  the rules ask, becomes a `bool` in one match, in `Schema::is_empty_with`
   (`crates/valgebra-core/src/decision/emptiness.rs`), which reads only
   `Verdict::Empty` as `true` and asks the descriptor where the rules answer
   `Unknown`. So only a proof is `true`, at one place per answer rather than at

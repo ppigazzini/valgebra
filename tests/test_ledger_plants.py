@@ -5484,8 +5484,8 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             "crates/valgebra-py/src/validator.rs",
-            "    ///         answer.\n    fn is_empty(",
-            "    ///         answer.\n"
+            "    ///         rather than being read as an answer.\n    fn is_empty(",
+            "    ///         rather than being read as an answer.\n"
             "    ///     OverflowError: If the decision outruns its budget.\n"
             "    fn is_empty(",
         ),

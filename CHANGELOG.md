@@ -14,6 +14,7 @@ a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
 - fix: read a choice by the kinds and the constants left to it
+- fix: answer is_empty as the relation below nothing
 -->
 
 ### Fixed
@@ -26,6 +27,12 @@ answer of its own, or a repair to a change not yet released.
   search for a value now drops what every value of the kinds left meets, and holds a required key to
   the constants every record leaves it, so each is `"not_subset"` whatever the order: two unions of
   1,500 records in 4 ms, and the string in 6 ms where 0.0.42 takes 9.5 seconds.
+
+- **`is_empty` answers `True` exactly where `relation_to(nothing)` is `"subset"`.** The two asked one
+  question by two procedures, so a range of integers with 199 ranges covering it taken out was proved
+  empty by the relation in 40 ms and left open by `is_empty` after 35 seconds on 0.0.42. `is_empty`
+  is asked as the relation now, and proves it empty in as long. A set of finitely many constants
+  beside a predicate asks the predicate of each constant, as `relation_to` does.
 
 ## [0.0.42] - 2026-12-19
 

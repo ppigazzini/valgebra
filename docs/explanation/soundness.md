@@ -147,7 +147,7 @@ handed to an oracle, which proves, refutes, or declines. Every rule preserves
 "the conclusion holds whenever the premises do", so a `True` from the rules is a
 proof.
 
-Where the rules decline, `is_subtype_of` and `is_empty` ask the **set
+Where the rules decline, `is_subtype_of` asks the **set
 representation** (`crates/valgebra-core/src/descr/`): it lowers each side to the
 set it denotes and decides `A ⊆ B` as the emptiness of `A ∧ ¬B`. A recursive
 reference is unfolded once and cut to a bound — the top on the side read
@@ -161,11 +161,13 @@ one, so a value it holds refutes at any kind and its emptiness proves nothing. A
 schema the representation cannot hold, or one past its build bounds, is a
 decline rather than an answer, so a `True` from this reading is a proof too.
 
-`is_empty` is the **primitive**, not a derived relation: it decides the value
-regions, the complement and disjointness laws, and the refinement bounds
-directly, and the subtyping rules call *into* it — the lattice bounds `∅ ⊆ B` and
-`A ⊆ U` are asked of emptiness, and `A ⊆ ¬B` reduces to `A ∩ B` being empty. So
-emptiness carries its own soundness and lends it upward, which is the direction to
+`is_empty` is inclusion below the empty set, `A ⊆ ∅`, and is asked as that
+relation, so it answers `True` exactly where `relation_to(nothing)` is `subset`
+and inherits its soundness. The rules hold an emptiness reading of their own,
+which decides the value regions, the complement and disjointness laws, and the
+refinement bounds directly, and call *into* it: the lattice bounds `∅ ⊆ B` and
+`A ⊆ U` are asked of emptiness, and `A ⊆ ¬B` reduces to `A ∩ B` being empty. That
+reading carries its own soundness and lends it upward, which is the direction to
 check the argument in. `is_equivalent` is mutual inclusion and inherits from
 subtyping.
 

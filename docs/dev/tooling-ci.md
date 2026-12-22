@@ -315,9 +315,9 @@ gate only catches what it exercises, and the wheel a release ships:
   floats under a whole step, up to the longest period the component reads; dicts
   keyed by words, each meet reading the refinement of two splits; and unions of
   tagged records, one at the node ceiling, so what a join holds reads as a cost;
-  and the last two are one corpus of meets holding complements asked by
-  `is_empty` and below `nothing`, the one question by its two procedures, since
-  no other workload asks `is_empty` of a meet holding a complement and a
+  and the last two are one corpus of meets holding complements asked by the
+  core's `is_empty_with` and below `nothing`, the one question by its two procedures,
+  since no other workload asks `is_empty_with` of a meet holding a complement and a
   reading one procedure asks and the other does not reads as a cost on one
   route alone;
 - the **binding** shapes, which `MODES` in `scripts/perf_gate.py` owns (`--binding`, `--binding-boundary`,
@@ -702,7 +702,7 @@ published wheel:
   published wheel at every cut, so no membership moves, and no decision is lost,
   turned or raised against what a user of the release has. Each schema's
   emptiness is asked twice, by the relation below `nothing` and by `is_empty`,
-  and an `is_empty` proof the relation refutes fails: the two procedures answer
+  and an `is_empty` proof the relation refutes fails: the two spellings ask
   one question, so one of them is wrong.
 - **Time and memory, in the `bench` lane.** That lane installs this tree's
   optimized wheel, built as the release workflow builds one. Beside it, the

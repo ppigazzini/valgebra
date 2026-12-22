@@ -1406,19 +1406,22 @@ SOURCE: §13.1 "`is_subtype_of` is not that reduction applied uniformly"; §13.1
 
 HELD-BY: test_decision_decides_true_relations, test_the_two_deciders_are_measured_against_each_other, the_structural_inclusion_rules_decide_without_the_descriptor
 
-**`is_empty` and the relation below `nothing` are two procedures.** The
+**The core's `is_empty` and the relation below `nothing` are two procedures.** The
 source asks one question: `t ≤ s` is `t ∧ ¬s = ∅` [FCB08, §4.1], so a set's
-emptiness is its relation below the empty set. Here the relation is the
-structural procedure and `is_empty` a chain of readings beside it, so a
+emptiness is its relation below the empty set. `Validator.is_empty` is that
+relation, so a caller is answered by one procedure. Inside the core the relation
+is the structural procedure and `Schema::is_empty_with` a chain of readings
+beside it, asked of a supertype's complement where every other reading declined
+(`below_a_universe`), so a
 reading one asks and the other does not gives one set two answers. The kinds
 a meet may hold were one: a meet holds no kind a member cannot hold, and a
 complement none its inner set holds whole [FCB08, Def. 4.1], which the
-relation read below any set and `is_empty` did not. Answering `is_empty` as
-the relation below `nothing` would make the two one by construction, at the
-cost of reading every meet as its relation, which took 7 to 33 ms a call.
-So parity is kept a reading at a time, a reading the relation asks of a meet
-asked by `is_empty` of the same meet, and a law over drawn meets holds it. The
-relation's set reading of a whole meet is one: `is_empty` asks it of a meet it
+relation read below any set and the chain did not. Answering the chain as the
+relation too moves no answer of the laws, and moves what three tests of a meet's
+complements count, for a question only a pair nothing else decides asks. So there
+parity is kept a reading at a time, a reading the relation asks of a meet
+asked by the chain of the same meet, and a law over drawn meets holds it. The
+relation's set reading of a whole meet is one: the chain asks it of a meet it
 would otherwise read a complement at a time, under the nodes a complement both
 procedures lower that meet under, and a value it finds ends the question as it
 ends the relation's. Parity of answers is a law's; parity of
@@ -1430,7 +1433,7 @@ SOURCE: §14.4 "completeness is a property of **one**"; §13.1 "`is_subtype_of` 
 
 IMPLEMENTED-BY: decision/emptiness.rs::intersection_verdict, decision/emptiness.rs::Schema::the_sets_find_a_value, decision.rs::Schema::inside_what_it_complements
 
-HELD-BY: a_meet_is_read_empty_exactly_where_it_is_below_nothing, below_nothing_exactly_where_read_empty, a_meet_holding_two_complements_is_its_rest_below_either, a_meet_that_may_hold_no_kind_is_read_empty, test_a_meet_that_may_hold_no_kind_is_below_every_set, a_meet_the_sets_find_a_value_in_is_not_read_a_complement_at_a_time, a_meet_of_two_complements_is_read_a_complement_at_a_time, a_meet_below_an_excluded_middle_is_read_empty_by_its_split, a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone, a_meet_past_the_node_budget_is_read_empty_by_one_complement, a_meet_past_the_node_budget_is_lowered_under_it_a_complement
+HELD-BY: test_a_set_is_empty_exactly_where_it_is_below_nothing, a_meet_is_read_empty_exactly_where_it_is_below_nothing, below_nothing_exactly_where_read_empty, a_meet_holding_two_complements_is_its_rest_below_either, a_meet_that_may_hold_no_kind_is_read_empty, test_a_meet_that_may_hold_no_kind_is_below_every_set, a_meet_the_sets_find_a_value_in_is_not_read_a_complement_at_a_time, a_meet_of_two_complements_is_read_a_complement_at_a_time, a_meet_below_an_excluded_middle_is_read_empty_by_its_split, a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone, a_meet_past_the_node_budget_is_read_empty_by_one_complement, a_meet_past_the_node_budget_is_lowered_under_it_a_complement
 
 **The domain is a family of models, one per interpreter.** Models are
 compared by the subtyping they induce, and the source decides the one a

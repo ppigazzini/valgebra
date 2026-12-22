@@ -1278,7 +1278,11 @@ the binding's `leaf_subtype` reads each as the literal of its one object too.
 `a <= b` is `a & ~b` admitting no value, and there are two procedures that reach
 it: the structural rules, and the emptiness of the difference through the
 descriptor. Both are sound and neither subsumes the other, so `is_subtype_of`
-asks the rules and then the descriptor, and `is_empty` asks its own pair. Below
+asks the rules and then the descriptor, and `Schema::is_empty_with` asks its own
+pair. `Validator.is_empty` is `s <= nothing` [FCB08, §4.1] and asks the relation, so
+a caller has one procedure and one answer. The core's own emptiness is what the
+relation asks of a supertype's complement last (`below_a_universe`), and `is_empty`
+on this page names it. Below
 `nothing` the two are one question, so `is_empty` reads what the relation there
 reads where the pair declines: a string subject's texts, a union a member at
 a time, each member's emptiness the rules' or the descriptor's, and a product a

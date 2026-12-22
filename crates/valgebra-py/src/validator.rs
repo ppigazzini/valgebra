@@ -839,27 +839,36 @@ impl Validator {
     ///
     /// A `False` therefore carries two cases -- a value belongs, or nothing
     /// proves none does -- and telling them apart is a relation away.
-    /// Emptiness is `s <= nothing`, so [`relation_to`](Self::relation_to)
-    /// against the bottom gives the three answers: `"subset"` where the schema
-    /// is proved empty, `"not_subset"` where a value says otherwise, and
+    /// Emptiness is `s <= nothing` and is asked as that relation, so
+    /// [`relation_to`](Self::relation_to) against the bottom gives the three
+    /// answers: `"subset"` where the schema is proved empty, `"not_subset"` where a value says otherwise, and
     /// `"undecided"` where no reading settles it. There is no second method
     /// for that, because it would be a second spelling of one question.
     ///
-    /// Deciding a refinement's bounds orders the two operands, which runs their
-    /// rich comparison, so this can call back into Python.
+    /// Runs the same work `relation_to` runs and calls back into Python wherever
+    /// it does.
     ///
     /// Returns:
     ///     `True` if the schema denotes the empty set, else `False`.
     ///
     /// Raises:
-    ///     BaseException: If a comparison of the bounds raises a fatal
-    ///         interpreter signal; it propagates rather than being read as an
-    ///         answer.
+    ///     BaseException: If a predicate, a comparison or a class read the
+    ///         decision runs raises a fatal interpreter signal; it propagates
+    ///         rather than being read as an answer.
     fn is_empty(&self, py: Python<'_>) -> PyResult<bool> {
         refused_memory_is_memory_error(|| {
             let oracle = PoolRelations::new(py, &self.literals, &self.definitions);
-            let empty = self.schema.is_empty_with(&oracle, &self.definitions);
-            oracle.answer(empty)
+            // A set holds no value exactly where it lies in the empty one, so the one
+            // question is one procedure.
+            let below = relation_between(
+                py,
+                &oracle,
+                &self.schema,
+                &Schema::Nothing,
+                &self.literals,
+                &self.definitions,
+            )?;
+            Ok(below == Relation::Holds)
         })
     }
 

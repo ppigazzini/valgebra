@@ -680,7 +680,7 @@ def _decisions(schemas: dict[str, Any], times: dict[str, int]) -> dict[str, str]
     """Every ordered pair under subtyping, and every schema under emptiness.
 
     Each in the three answers of `relation_to`, and emptiness twice, by its two
-    procedures: as the schema against `nothing`, whose three answers keep a
+    spellings: as the schema against `nothing`, whose three answers keep a
     refutation lost to a decline, and as `is_empty`, the boolean a caller asks,
     whose answers and time nothing else here reads.
     """
@@ -911,7 +911,7 @@ def _emptiness_claim(key: str) -> str | None:
 def parted_emptiness(decisions: dict[str, str]) -> list[str]:
     """List the sets `is_empty` proves empty and the relation refutes below `nothing`.
 
-    The two procedures answer one question, so a proof by one and a refutation
+    The two spellings ask one question, so a proof by one and a refutation
     by the other means one of them is wrong. A proof by one where the other
     declines is the incompleteness each is allowed, and is not listed.
     """
