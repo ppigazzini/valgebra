@@ -34,6 +34,7 @@ use pyo3::types::{
 use rustc_hash::FxHashMap;
 use valgebra_core::{
     CollKind, Constraint, Field, MapClause, OperandIx, Schema, SeqKind, SeqShape, a_text_of,
+    every_text_of,
 };
 
 use crate::check::pinned_constants;
@@ -896,8 +897,19 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
 
     /// The texts to try: one written for each pattern the value has to match
     /// ([`a_text_of`]), three short ones, one past each constant it has to miss, and each
-    /// of them grown to every length the goals name.
+    /// of them grown to every length the goals name. Where one of the patterns lists its
+    /// words the value is among them, and the shortest list is all there is to try.
     fn texts(&self, goals: &[Goal<'s>]) -> Vec<String> {
+        let listed = goals
+            .iter()
+            .flat_map(Goal::kept)
+            .filter_map(|kept| match kept {
+                Constraint::Regex(pattern) => every_text_of(pattern),
+                _ => None,
+            });
+        if let Some(words) = listed.min_by_key(Vec::len) {
+            return words;
+        }
         let (mut texts, mut lengths) = (Vec::new(), Vec::new());
         for goal in goals {
             for constraint in goal.kept() {

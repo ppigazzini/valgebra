@@ -64,6 +64,14 @@ pub fn a_text_of(pattern: &str) -> Option<String> {
     descr::regular::RegularSet::a_text_of(pattern)
 }
 
+/// Every text `pattern` matches whole, once and in order, where it lists them
+/// ([`words_listed`]).
+#[must_use]
+pub fn every_text_of(pattern: &str) -> Option<Vec<String>> {
+    let words = descr::regular::RegularSet::listed(pattern)?.into_iter();
+    words.map(|word| String::from_utf8(word).ok()).collect()
+}
+
 /// Every word of a pattern that lists them, as `^(?:red|green)$` lists two.
 ///
 /// `parsed` is the pattern's tree and `written` the bytes of its text. `None` where the

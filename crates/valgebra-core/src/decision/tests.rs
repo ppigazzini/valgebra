@@ -20047,6 +20047,66 @@ fn a_word_under_lengths_breaks_a_constraint_at_any_length() {
     assert_eq!(read, Relation::Unknown);
 }
 
+// THEORY: semantic-subtyping
+/// A pattern listing more words than a table holds is read a word at a time: inside
+/// another where each is a word of it, outside where one is not, and open where a
+/// constraint of either side reads nothing of a word that would settle it.
+#[test]
+fn a_list_past_every_table_is_read_a_word_at_a_time() {
+    let regex = |pattern: &str| Constraint::Regex(pattern.into());
+    let words = |numbers: core::ops::Range<u32>| -> String {
+        let each: Vec<String> = numbers
+            .map(|word| format!("{:x}", u64::from(word) * 0x9e37_79b9))
+            .collect();
+        format!("^(?:{})$", each.join("|"))
+    };
+    let (some, most) = (regex(&words(100..3000)), regex(&words(0..3000)));
+    let Constraint::Regex(pattern) = &some else {
+        unreachable!("a pattern was written");
+    };
+    assert!(
+        crate::descr::regular::RegularSet::pattern(pattern, crate::descr::regular::Alphabet::Text)
+            .is_none()
+    );
+    let keeps = |narrow: &[&Constraint], wide: &[&Constraint]| {
+        let own = |each: &[&Constraint]| each.iter().map(|one| (*one).clone()).collect::<Vec<_>>();
+        constraints::words_keep_to(&Schema::Str, &own(narrow), &own(wide))
+    };
+    let hidden = Constraint::Predicate(PredIx::new(0));
+    let (short, long) = (Constraint::MaxLen(12), Constraint::MinLen(9));
+    assert_eq!(keeps(&[&some], &[&most]), Relation::Holds);
+    assert_eq!(keeps(&[&most], &[&some]), Relation::Fails);
+    assert_eq!(keeps(&[&some], &[&regex("[0-9a-f]+")]), Relation::Holds);
+    assert_eq!(keeps(&[&some], &[&regex("[0-9a-e]+")]), Relation::Fails);
+    assert_eq!(keeps(&[&some], &[&short]), Relation::Holds);
+    assert_eq!(keeps(&[&some], &[&long]), Relation::Holds);
+    assert_eq!(keeps(&[&some], &[&Constraint::MinLen(12)]), Relation::Fails);
+    assert_eq!(keeps(&[&some], &[&Constraint::MaxLen(9)]), Relation::Fails);
+    // A word another constraint of the subject leaves out settles nothing.
+    let first = regex(&words(0..100));
+    assert_eq!(keeps(&[&most, &first], &[&first]), Relation::Holds);
+    assert_eq!(keeps(&[&most, &regex("[a-z]+")], &[&some]), Relation::Holds);
+    // A constraint nothing here reads settles nothing beside one that refuses.
+    assert_eq!(keeps(&[&some], &[&hidden]), Relation::Unknown);
+    assert_eq!(keeps(&[&some], &[&hidden, &first]), Relation::Fails);
+    assert_eq!(keeps(&[&most, &hidden], &[&some]), Relation::Unknown);
+    assert_eq!(keeps(&[&some, &hidden], &[&most]), Relation::Holds);
+    let wide = regex(r"(?:\w{3,4})+");
+    assert_eq!(keeps(&[&some], &[&wide]), Relation::Unknown);
+    assert_eq!(keeps(&[&wide], &[&some]), Relation::Unknown);
+    // A word may be no value of a class, whichever pattern lists it.
+    let class = Schema::Instance(ClassIx::new(0));
+    let (either, one) = ([regex("a|b")], [regex("a")]);
+    assert_eq!(
+        constraints::words_keep_to(&Schema::Str, &either, &one),
+        Relation::Fails
+    );
+    assert_eq!(
+        constraints::words_keep_to(&class, &either, &one),
+        Relation::Unknown
+    );
+}
+
 // THEORY: a-long-word-passes-a-state-twice
 /// A `str` narrowed by patterns and lengths is inside another where every word of it keeps
 /// to each constraint of the other: no word breaks one, and one that is no length and no

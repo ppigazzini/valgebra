@@ -1760,6 +1760,7 @@ jobs:
           tests/test_equality.py
           tests/test_error_contract.py
           tests/test_union_reports.py
+          tests/test_pattern.py
       - name: Keep the example database
         if: always()
         uses: actions/cache/save@v6.1.0

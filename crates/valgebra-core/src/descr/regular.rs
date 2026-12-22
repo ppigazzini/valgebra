@@ -2002,6 +2002,17 @@ pub(crate) fn words_listed(pattern: &Hir, written: usize) -> Option<Vec<Box<str>
         .collect()
 }
 
+/// Every word of `pattern` once, in order, where it lists them ([`words_listed`]).
+fn words_in_a_list(pattern: &Hir, written: usize) -> Option<Vec<Vec<u8>>> {
+    let mut words: Vec<Vec<u8>> = words_listed(pattern, written)?
+        .into_iter()
+        .map(|word| word.into_string().into_bytes())
+        .collect();
+    words.sort_unstable();
+    words.dedup();
+    Some(words)
+}
+
 /// Every word of `parts` one after another, the bytes written taken from `left`.
 fn words_in_order(parts: &[Hir], left: &mut usize) -> Option<Vec<Vec<u8>>> {
     parts.iter().try_fold(vec![Vec::new()], |before, part| {
@@ -2174,6 +2185,14 @@ impl RegularSet {
             // parse wrapped -- `a)|(b` closes the group and opens one the
             // wrapper closes -- and would then be a language nobody wrote.
             let parsed = syntax::parse_with(pattern, &syntax::Config::new().utf8(utf8)).ok()?;
+            // A list of words is its table already, minimal as it is built. Built past the
+            // allowance a question draws on, which is no part of the text: a refusal it
+            // ran out to would be kept for every question after.
+            if let Some(words) = words_in_a_list(&parsed, pattern.len()) {
+                return Some(RegularSet {
+                    dfa: Handles::of(Dfa::of_words(&words)?),
+                });
+            }
             if utf8 && let Some((between, ends)) = word_ends(&parsed) {
                 let between = RegularSet::determinize(&between)?;
                 return ends.into_iter().try_fold(between, |set, end| {
@@ -2182,6 +2201,14 @@ impl RegularSet {
             }
             RegularSet::determinize(&parsed)
         })
+    }
+
+    /// Every word of `pattern`, in order, where it lists them ([`words_listed`]),
+    /// however many states their table takes.
+    #[must_use]
+    pub(crate) fn listed(pattern: &str) -> Option<Vec<Vec<u8>>> {
+        let parsed = syntax::parse_with(pattern, &syntax::Config::new()).ok()?;
+        words_in_a_list(&parsed, pattern.len())
     }
 
     /// A text `pattern` may match, read off its parsed tree where its table is

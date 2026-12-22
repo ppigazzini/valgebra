@@ -10,12 +10,22 @@ import copy
 import json
 import pickle
 import re
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 import annotated_types as at
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
-from valgebra import Regex, ValidationError, Validator, intersection, recursive, union
+from valgebra import (
+    Regex,
+    ValidationError,
+    Validator,
+    complement,
+    intersection,
+    recursive,
+    union,
+)
 
 
 def test_pattern_fullmatch_anchored() -> None:
@@ -241,6 +251,62 @@ def test_a_meet_of_a_pattern_with_a_bound_it_keeps_to_is_the_pattern(
     meet = intersection(hex24, Validator(Annotated[str, at.MaxLen(bound)]))
     assert (meet.relation_to(hex24), hex24.relation_to(meet)) == ("subset", "subset")
     assert meet.relation_to(searched) == "subset"
+
+
+def _listing(words: list[str]) -> Validator:
+    """Spell the `str`s whose text is one of `words`, as a pattern listing them."""
+    return Validator(Annotated[str, Regex(f"^(?:{'|'.join(map(re.escape, words))})$")])
+
+
+_LISTS = st.lists(
+    st.text(alphabet="ab.|é", max_size=3), min_size=1, max_size=8, unique=True
+)
+
+
+@given(_LISTS, _LISTS)
+def test_a_pattern_listing_words_is_related_as_the_set_of_them(
+    ours: list[str], theirs: list[str]
+) -> None:
+    """One list is inside another where its words are, and a `Literal` in its list.
+
+    The list is not inside the `Literal` of its words: a `str` subclass is in a
+    pattern's language by its text, and equals no literal.
+    """
+    literal: Any = Literal
+    narrow, wide = _listing(ours), _listing(theirs)
+    is_inside = set(ours) <= set(theirs)
+    assert narrow.relation_to(wide) == ("subset" if is_inside else "not_subset")
+    constants = Validator(literal[tuple(ours)])
+    assert constants.relation_to(narrow) == "subset"
+    assert constants.relation_to(wide) == ("subset" if is_inside else "not_subset")
+    assert narrow.relation_to(constants) == "not_subset"
+
+
+@pytest.mark.parametrize("width", [3, 300, 3000])
+def test_lists_of_any_width_are_related(width: int) -> None:
+    """Past the widest table a list is read a word at a time, in a field too."""
+    words = [f"{number * 2654435769:x}" for number in range(width)]
+    some, every = _listing(words[1:]), _listing(words)
+    assert some.relation_to(every) == "subset"
+    assert every.relation_to(some) == "not_subset"
+    assert Validator({"k": some, "n": int}).relation_to({"k": every, "n": int}) == (
+        "subset"
+    )
+    assert Validator({"k": every, "n": int}).relation_to({"k": some, "n": int}) == (
+        "not_subset"
+    )
+
+
+def test_a_word_a_list_gains_is_found_beside_what_no_table_reads() -> None:
+    """The search for a value outside tries every word of a list, not one of them."""
+    listed: Any = list
+    beside = intersection(
+        listed[Annotated[str, Regex(r"(?:\w{3,4})+")]],
+        complement(listed[Annotated[str, Regex(r"(?:\w{3,5})+a")]]),
+    )
+    old = Validator({"k": _listing(["circle"]), "v": beside})
+    new = Validator({"k": _listing(["circle", "abcdef"]), "v": beside})
+    assert new.relation_to(old) == "not_subset"
 
 
 def test_a_pattern_held_in_a_definition_alone_is_compiled_where_it_is_built() -> None:

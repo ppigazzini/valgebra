@@ -134,6 +134,21 @@ fn a_scalar_is_found_beside_what_the_goals_name() {
             Some("'aa'"),
         ),
         (
+            "typing.Annotated[str, re.compile('^(?:circle|abcdef|x)$')]",
+            "typing.Annotated[str, re.compile('^(?:abcdef|circle)$')]",
+            Some("'x'"),
+        ),
+        (
+            "typing.Annotated[str, re.compile('[a-z]+'), re.compile('ab|cd|e'), re.compile('cd|ab|e|f')]",
+            "Literal['ab', 'cd']",
+            Some("'e'"),
+        ),
+        (
+            "typing.Annotated[str, re.compile('ab|cd')]",
+            "typing.Annotated[str, re.compile('cd|ab|e')]",
+            None,
+        ),
+        (
             "typing.Annotated[str, re.compile('[b-d]+[0-9]')]",
             "of(str, max_length=1)",
             Some("'b0'"),

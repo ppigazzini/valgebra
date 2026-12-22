@@ -568,11 +568,104 @@ impl Words {
 /// constraint of `wide`, and `Fails` where one is longer than a `MaxLen`, shorter than a
 /// `MinLen` or matched by no word of a pattern: it is the subject's and outside the
 /// supertype, whose own base is the caller's to ask of where they keep to all.
+///
+/// Read by the patterns' tables, and where those leave it open a word at a time
+/// ([`listed_words_keep_to`]).
 pub(super) fn words_keep_to(
     narrow_base: &Schema,
     narrow: &[Constraint],
     wide: &[Constraint],
 ) -> Relation {
+    match tables_keep_to(narrow_base, narrow, wide) {
+        Relation::Unknown if a_pattern_narrows(narrow_base, narrow) => {
+            listed_words_keep_to(narrow, wide)
+        }
+        read => read,
+    }
+}
+
+/// [`words_keep_to`] where a pattern of `narrow` lists its words, however many states a
+/// table of them takes: no word of theirs is outside `wide`, which is what an inclusion
+/// asks [FCB08, §4.1], and a finite set is read for one by reading it.
+#[inline(never)]
+fn listed_words_keep_to(narrow: &[Constraint], wide: &[Constraint]) -> Relation {
+    let pattern = |constraint: &Constraint| match constraint {
+        Constraint::Regex(pattern) => RegularSet::listed(pattern),
+        _ => None,
+    };
+    let Some(words) = narrow.iter().find_map(pattern) else {
+        return Relation::Unknown;
+    };
+    let (narrow, wide) = (Reader::of_each(narrow), Reader::of_each(wide));
+    let mut kept = Relation::Holds;
+    for word in &words {
+        let is_ours = Reader::admits(&narrow, word);
+        if is_ours == Some(false) {
+            continue;
+        }
+        match Reader::admits(&wide, word) {
+            Some(true) => {}
+            Some(false) if is_ours == Some(true) => return Relation::Fails,
+            _ => kept = Relation::Unknown,
+        }
+    }
+    kept
+}
+
+/// What says whether a constraint admits one word.
+enum Reader {
+    /// The table of a pattern.
+    Table(RegularSet),
+    /// The words of a pattern no table holds, in order.
+    Listed(Vec<Vec<u8>>),
+    /// The least and the most characters.
+    Length(usize, usize),
+    /// Nothing here: another constraint, or a pattern no table holds that lists none.
+    Unread,
+}
+
+impl Reader {
+    fn of_each(constraints: &[Constraint]) -> Vec<Reader> {
+        let read = |constraint: &Constraint| match constraint {
+            Constraint::MinLen(least) => Reader::Length(*least, usize::MAX),
+            Constraint::MaxLen(most) => Reader::Length(0, *most),
+            Constraint::Regex(pattern) => RegularSet::pattern(pattern, Alphabet::Text)
+                .map(Reader::Table)
+                .or_else(|| RegularSet::listed(pattern).map(Reader::Listed))
+                .unwrap_or(Reader::Unread),
+            _ => Reader::Unread,
+        };
+        constraints.iter().map(read).collect()
+    }
+
+    /// Whether every one of `readers` admits `word`, `None` where that is left open.
+    fn admits(readers: &[Reader], word: &[u8]) -> Option<bool> {
+        let mut admitted = Some(true);
+        for reader in readers {
+            let admits = match reader {
+                Reader::Table(table) => table.holds(word),
+                Reader::Listed(words) => words
+                    .binary_search_by(|held| held.as_slice().cmp(word))
+                    .is_ok(),
+                Reader::Length(least, most) => {
+                    let characters = String::from_utf8_lossy(word).chars().count();
+                    (*least..=*most).contains(&characters)
+                }
+                Reader::Unread => {
+                    admitted = None;
+                    continue;
+                }
+            };
+            if !admits {
+                return Some(false);
+            }
+        }
+        admitted
+    }
+}
+
+/// [`words_keep_to`] by the tables of the patterns.
+fn tables_keep_to(narrow_base: &Schema, narrow: &[Constraint], wide: &[Constraint]) -> Relation {
     let Some(words) = Words::of(narrow_base, narrow)
         .or_else(|| Words::of_lengths_alone(narrow_base, narrow, wide))
     else {

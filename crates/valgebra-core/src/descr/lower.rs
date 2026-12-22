@@ -2124,12 +2124,14 @@ fn lengths(
 ///
 /// A base holding no string meets the pattern in nothing. That is an answer,
 /// given before the automaton is built, so a pattern past its size bound
-/// still decides it.
+/// still decides it. A pattern listing more words than one table holds is their
+/// union, as a union of as many constants is ([`words_in_halves`]).
 fn words(pattern: &str, base: &Descr) -> Option<Descr> {
     if !base.reaches(Kind::Str) {
         return Some(Descr::nothing());
     }
     Descr::pattern(pattern, Kind::Str)
+        .or_else(|| words_in_halves(&RegularSet::listed(pattern)?, Kind::Str))
 }
 
 #[cfg(test)]

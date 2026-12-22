@@ -1274,6 +1274,26 @@ proptest! {
         }
     }
 
+    /// The table built of a pattern's words is the one its text determinizes to, and a
+    /// pattern of words is inside another where its words are among the other's.
+    #[test]
+    fn a_table_of_the_words_is_the_table_of_the_pattern(
+        ours in proptest::collection::vec("[ab]{0,3}|é", 0..12),
+        theirs in proptest::collection::vec("[ab]{0,3}|é", 0..12),
+    ) {
+        let spelled = |words: &[String]| match words {
+            [] => "[a&&b]".to_owned(),
+            words => format!("^(?:{})$", words.join("|")),
+        };
+        let (narrow, wide) = (spelled(&ours), spelled(&theirs));
+        prop_assert!(listed(&narrow).is_some());
+        let determinized = RegularSet::compile(&format!("({narrow})"), true);
+        prop_assert_eq!(Some(language(&narrow)), determinized);
+        let is_inside = ours.iter().all(|word| theirs.contains(word));
+        let outside = language(&narrow).intersect(&language(&wide).complement());
+        prop_assert_eq!(outside.map(|set| set.is_empty()), Some(is_inside));
+    }
+
     /// An alternation of words lists every one, however many it holds and
     /// whatever they share.
     #[test]
@@ -1290,6 +1310,26 @@ proptest! {
         }
         prop_assert_eq!(read, words);
     }
+}
+
+/// A pattern's table is kept for every later question, so the table of its words draws on
+/// no allowance of the question that first asks for it: one with nothing left builds it,
+/// where a union of as many constants is refused.
+#[test]
+fn a_table_of_the_words_is_built_past_the_allowance() {
+    let mut words: Vec<String> = (1..500_u64)
+        .map(|word| format!("{:x}", word * 0x9e37_79b9))
+        .collect();
+    words.sort_unstable();
+    let pattern = words.join("|");
+    let each: Vec<Vec<u8>> = words.iter().map(|word| word.as_bytes().to_vec()).collect();
+    let (built, beside) = crate::descr::budget::under(0, || {
+        let built = RegularSet::pattern(&pattern, Alphabet::Text);
+        (built, RegularSet::of_words(&each))
+    });
+    assert!(beside.is_none(), "a table of these words is charged for");
+    let built = built.expect("a pattern's table is not");
+    assert!(each.iter().all(|word| built.holds(word)) && !built.holds(b"9"));
 }
 
 /// A word is written where the pattern is sure to match it: `^` before everything and
@@ -1895,4 +1935,13 @@ fn the_crates_guess_at_a_text_is_the_regular_sets() {
     assert_eq!(crate::a_text_of(r"(?:\w{3,4})+").as_deref(), Some("000"));
     assert_eq!(crate::a_text_of("(a)(?:b)?c*").as_deref(), Some("a"));
     assert_eq!(crate::a_text_of("(unclosed"), None);
+}
+
+/// The crate's texts of a pattern are the words it lists, in order and once each, and
+/// none where it lists no words.
+#[test]
+fn the_crates_texts_of_a_pattern_are_the_words_it_lists() {
+    let texts = crate::every_text_of("^(?:red|é|green|red)$");
+    assert_eq!(texts, Some(["green", "red", "é"].map(str::to_owned).into()));
+    assert_eq!(crate::every_text_of("[a-z]+"), None);
 }

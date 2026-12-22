@@ -454,6 +454,25 @@ time it was asked again, most of a millisecond, and reads it back in five
 microseconds (`a_counted_table_is_kept_under_the_compilers_text`). The memo is
 bounded by the bytes it holds, `COMPILED_BYTES`, and starts over past it.
 
+**A pattern that lists its words is the table of them** (`words_in_a_list` in
+`descr/regular.rs`). `^(?:red|green)$` lists two, read off its parsed tree as the
+walk reads them ([the walk page](walk.md)), and a table of words in order is minimal
+as it is built, so no pattern of them is determinized: two lists of five hundred
+words are related in 5.5 ms where the determinized tables take 25. The set is the
+same (`a_table_of_the_words_is_the_table_of_the_pattern`), and it differs from a
+union of literals in one thing alone: a `str` subclass is in the pattern's by its
+text. The table is built past the asking's allowance
+(`a_table_of_the_words_is_built_past_the_allowance`), since the thread keeps a
+refusal for every asking after.
+
+A list of some thousands of words has no table within `MAX_STATES`. It lowers as
+the union of its halves, as a union of as many constants does (`words_in_halves`),
+and the rule of two refinements reads it a word at a time (`listed_words_keep_to` in
+`decision/constraints.rs`): each word the subject's other constraints admit is asked
+of the supertype's, in a table, a sorted list or a length, so one refused is a value
+outside and none refused is a proof. Eight thousand words are related to as many and
+one more in 52 ms.
+
 **A meet holding a union is asked as its clauses, in a further asking**
 (`a_meet_distributed_below`, `asked_distributed`). Where a root question every asking
 leaves undecided has a meet holding a union for its subject, it is asked once more, with a
@@ -821,7 +840,8 @@ set of goals over one kind, and a value is built of it:
 
 - a scalar from what the goals name: the constants, the numbers at and beside
   each bound that are multiples of every step, a text written for each pattern and
-  grown to each length;
+  grown to each length, or, where a pattern lists its words, those words, which
+  every text of the value is among;
 - a sequence or a set whose parts meet the goals of every container held, one of
   them outside for each container missed, or of a size it refuses;
 - a dict that, for each record missed, leaves out a key the record requires or
