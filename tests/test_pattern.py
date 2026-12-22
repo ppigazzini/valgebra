@@ -309,6 +309,38 @@ def test_a_word_a_list_gains_is_found_beside_what_no_table_reads() -> None:
     assert new.relation_to(old) == "not_subset"
 
 
+def _narrowed(*constraints: object) -> Any:
+    """Spell the `str`s under ``constraints``, a text among them read as a pattern."""
+    each = (Regex(one) if isinstance(one, str) else one for one in constraints)
+    return Annotated[(str, *each)]
+
+
+@pytest.mark.parametrize(
+    ("narrow", "wide"),
+    [
+        (_narrowed("[a-z]+"), _narrowed("[a-z]{1,3}")),
+        (_narrowed("[a-z]+"), union(_narrowed("[a-m]+"), _narrowed("[n-z]+"))),
+        (_narrowed("[a-z]+", at.MinLen(5)), _narrowed("[a-m]+|a[a-z]*")),
+        (_narrowed("[a-z]+", at.MaxLen(5)), _narrowed("[a-y]+", at.MaxLen(9))),
+        (_narrowed("[a-z]+", ".*[0-9a]b"), Literal["aab"]),
+    ],
+)
+def test_a_text_is_found_of_every_pattern_at_once(narrow: Any, wide: Any) -> None:
+    """Beside a part no table reads, the search finds a text of both sides' patterns.
+
+    No text written for one pattern alone settles these: a letter of the one half is in
+    the other, and a shortest text of the subject is in the supertype.
+    """
+    listed: Any = list
+    beside = intersection(
+        listed[_narrowed(r"(?:\w{3,4})+")],
+        complement(listed[_narrowed(r"(?:\w{3,5})+a")]),
+    )
+    ours, theirs = (Validator({"k": each, "v": beside}) for each in (narrow, wide))
+    assert ours.relation_to(theirs) == "not_subset"
+    assert ours.relation_to(ours) == "subset"
+
+
 def test_a_pattern_held_in_a_definition_alone_is_compiled_where_it_is_built() -> None:
     # A recursive body read whole is the definition its root names by
     # reference, so the pattern lies in the definition alone; the validator

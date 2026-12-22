@@ -840,8 +840,11 @@ set of goals over one kind, and a value is built of it:
 
 - a scalar from what the goals name: the constants, the numbers at and beside
   each bound that are multiples of every step, a text written for each pattern and
-  grown to each length, or, where a pattern lists its words, those words, which
-  every text of the value is among;
+  grown to each length, and where none of those is a value, a shortest text of every
+  goal at once, a word of the one language their patterns, lengths and constants come
+  to (`Search::text_apart`): beside `[a-z]+`, the two halves `[a-m]+` and `[n-z]+` are
+  missed together by `an` alone, which none of the three writes; or, where a pattern lists its words, those
+  words, which every text of the value is among;
 - a sequence or a set whose parts meet the goals of every container held, one of
   them outside for each container missed, or of a size it refuses;
 - a dict that, for each record missed, leaves out a key the record requires or
@@ -850,8 +853,8 @@ set of goals over one kind, and a value is built of it:
 A set of goals is searched once and its value kept, and one met again inside a
 value being built of it has none to give, since the value it would hold is itself
 one. The steps are bounded (`DIFFERENCE_STEPS`), each a goal read, a way of a
-choice weighed or a part built, and each is paid before it is taken, a set's
-parts as a sequence's, so a search out of steps builds nothing more
+choice weighed, a part built, or a constraint and a thousand entries of a table read
+for a text, and each is paid before it is taken, a set's parts as a sequence's, so a search out of steps builds nothing more
 (`a_search_pays_a_step_for_each_part_it_reads`). So are the containers one inside
 another (`DIFFERENCE_DEPTH`). The choices and the parts are walked on a list, so the
 native stack holds a few frames a container.
@@ -862,8 +865,8 @@ supertype refuses refutes, and a stop on either side decides nothing. So the
 builder reads a constraint loosely or not at all, and a search that ends with no
 value is no proof of inclusion: no instance of a class is built, a set holds at
 most one element for each set it misses, and a text of two patterns at once is
-found only where one of them writes it. Both sides must walk alike, as the finite
-reading's supertype must, and that guard reads a bound or a step as alike only
+found only where one of them writes it or the tables of both build. Both sides must
+walk alike, as the finite reading's supertype must, and that guard reads a bound or a step as alike only
 where its operand is an exact `int`, `bool` or `float`, or the standard library's
 `Fraction` or `Decimal`: a class of the program's own compares by its code, which a
 second call may answer anew. A float meets a `Decimal` bound as the `Decimal` it

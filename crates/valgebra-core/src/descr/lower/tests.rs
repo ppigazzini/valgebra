@@ -4195,3 +4195,114 @@ fn a_bound_of_wide_bits_lowers_and_one_past_declines() {
     assert!(!held.admits(Value::integer(i64::MAX)));
     assert!(refined(Pool(vec![at(past)])).is_none());
 }
+
+/// A pattern over `a` and `b`, or a length, that a group of strings is drawn from.
+fn text_constraint() -> impl Strategy<Value = Constraint> {
+    let patterns = [
+        "a*", "b", "a|b", "[ab]+", "(?:ab)*", "a[ab]*", "[ab]*b", "[ab]{2}",
+    ];
+    prop_oneof![
+        4 => prop::sample::select(patterns.to_vec())
+            .prop_map(|pattern| Constraint::Regex(pattern.to_owned())),
+        1 => (0usize..4).prop_map(Constraint::MinLen),
+        1 => (0usize..4).prop_map(Constraint::MaxLen),
+    ]
+}
+
+/// Whether `constraint` admits `text`, a pattern by its own table.
+fn admits_text(constraint: &Constraint, text: &str) -> bool {
+    match constraint {
+        Constraint::Regex(pattern) => crate::descr::regular::RegularSet::pattern(
+            pattern,
+            crate::descr::regular::Alphabet::Text,
+        )
+        .expect("a small pattern")
+        .holds(text.as_bytes()),
+        Constraint::MinLen(least) => text.chars().count() >= *least,
+        Constraint::MaxLen(most) => text.chars().count() <= *most,
+        other => unreachable!("{other:?} is no text constraint"),
+    }
+}
+
+proptest! {
+    // THEORY: semantic-subtyping
+    /// The text read of a group is a shortest one every kept constraint admits, some
+    /// constraint of each refinement missed refuses, and no excluded text is; and where
+    /// none is read, no short text is one [ABC+22, §3.4.2].
+    ///
+    /// Every pattern drawn reads any two letters past `a` and `b` alike, so one other
+    /// letter stands for them all.
+    #[test]
+    fn a_text_read_apart_is_a_shortest_of_its_group(
+        kept in prop::collection::vec(text_constraint(), 0..3),
+        missed in prop::collection::vec(prop::collection::vec(text_constraint(), 1..3), 0..4),
+        excluded in prop::sample::subsequence(vec!["", "a", "b", "ab", "aa"], 0..4),
+    ) {
+        let is_one = |text: &str| {
+            kept.iter().all(|one| admits_text(one, text))
+                && missed.iter().all(|each| each.iter().any(|one| !admits_text(one, text)))
+                && !excluded.contains(&text)
+        };
+        let mut layer = vec![String::new()];
+        let mut shortest = None;
+        for _ in 0..=5 {
+            shortest = shortest.or_else(|| layer.iter().find(|text| is_one(text)).cloned());
+            layer = layer
+                .iter()
+                .flat_map(|text| ["a", "b", "c"].map(|letter| format!("{text}{letter}")))
+                .collect();
+        }
+        let kept: Vec<&Constraint> = kept.iter().collect();
+        let missed: Vec<&[Constraint]> = missed.iter().map(Vec::as_slice).collect();
+        let (read, _) = crate::a_text_apart(&kept, &missed, &excluded, 64);
+        if let Some(text) = &read {
+            prop_assert!(is_one(text), "{text:?} is not of the group");
+        }
+        let length = |text: &Option<String>| text.as_ref().map(String::len);
+        if shortest.is_some() || length(&read).is_none_or(|length| length < 6) {
+            prop_assert_eq!(length(&read), length(&shortest));
+        }
+    }
+}
+
+/// What a table does not say of a group is left out of the reading: a constraint that is no
+/// text's, on either side, and a missed pattern past the build's limit. Left out of a
+/// refinement missed, it leaves the rest wider, and a text outside that is outside it; a
+/// refinement none of which is read is passed over. A kept pattern past the limit ends the
+/// reading, and so do units spent, which says what is left of them.
+#[test]
+fn a_text_apart_is_read_of_what_a_table_says() {
+    let regex = |pattern: &str| Constraint::Regex(pattern.to_owned());
+    let read = |kept: &[&Constraint], missed: &[&[Constraint]], excluded: &[&str]| {
+        crate::a_text_apart(kept, missed, excluded, 1 << 10).0
+    };
+    let past_the_limit = regex(r"(?:\w{3,4})+");
+    let hidden = Constraint::Predicate(crate::ir::PredIx::new(0));
+    let letters = regex("[ab]+");
+    let some = |text: &str| Some(text.to_owned());
+    assert_eq!(read(&[&letters, &hidden], &[], &["a"]), some("b"));
+    assert_eq!(read(&[&letters, &past_the_limit], &[], &["a"]), None);
+    assert_eq!(read(&[&past_the_limit], &[], &[]), None);
+    assert_eq!(
+        read(&[&letters], &[&[hidden.clone(), regex("a")]], &[]),
+        some("b")
+    );
+    assert_eq!(
+        read(
+            &[&letters],
+            &[&[hidden, past_the_limit], &[regex("a")]],
+            &[]
+        ),
+        some("b")
+    );
+    assert_eq!(read(&[&letters, &regex("c")], &[], &[]), None);
+    // Each of the two holds what the other misses, so only a text of both letters is left.
+    let either = [&[regex("a+")][..], &[regex("b+")]];
+    assert_eq!(read(&[&letters], &either, &[]), some("ab"));
+    let long = Constraint::MinLen(200);
+    let (none, left) = crate::a_text_apart(&[&long], &[&[regex("a")]], &[], 1);
+    assert_eq!((none, left), (None, 0));
+    let (text, left) = crate::a_text_apart(&[&long], &[&[regex("a")]], &[], 1 << 10);
+    assert_eq!(text.map(|text| text.len()), Some(200));
+    assert!((1..1 << 10).contains(&left), "{left} units are left");
+}

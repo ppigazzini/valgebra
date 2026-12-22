@@ -1066,6 +1066,59 @@ fn narrows(key: &Schema) -> bool {
 /// or `None`, some of it, which no language reads.
 type Held = Option<bool>;
 
+/// The texts a pattern or a length admits, or `None` for any other constraint and for
+/// one whose table is past the build's limit.
+fn texts_of(constraint: &Constraint) -> Option<RegularSet> {
+    match constraint {
+        Constraint::Regex(pattern) => RegularSet::pattern(pattern, Alphabet::Text),
+        Constraint::MinLen(least) => RegularSet::at_least(*least, Alphabet::Text),
+        Constraint::MaxLen(most) => RegularSet::at_most(*most, Alphabet::Text),
+        _ => None,
+    }
+}
+
+/// [`crate::a_text_apart`] under the allowance in force: the patterns and the lengths of a
+/// group of strings meet in one language, those it has to miss complemented first
+/// [ABC+22, §3.4.2], and a word of that language is one of the group.
+///
+/// The kept ones are read first and the reading ends where they leave no word, so a pattern
+/// missed is read only beside a word it may refuse.
+pub(crate) fn a_text_apart(
+    kept: &[&Constraint],
+    missed: &[&[Constraint]],
+    excluded: &[&str],
+) -> Option<String> {
+    let is_of_texts = |constraint: &&&Constraint| {
+        matches!(
+            constraint,
+            Constraint::Regex(_) | Constraint::MinLen(_) | Constraint::MaxLen(_)
+        )
+    };
+    let mut kept = kept.iter().filter(is_of_texts);
+    let mut texts = match kept.next() {
+        Some(constraint) => texts_of(constraint)?,
+        None => RegularSet::all(Alphabet::Text),
+    };
+    for constraint in kept {
+        texts = texts.intersect(&texts_of(constraint)?)?;
+    }
+    for constraints in missed {
+        if texts.is_empty() {
+            return None;
+        }
+        // A constraint left unread leaves the meet of the others wider than the refinement,
+        // and a text outside that is outside the refinement.
+        let mut read = constraints.iter().filter_map(texts_of);
+        let Some(first) = read.next() else { continue };
+        let held = read.try_fold(first, |held, set| held.intersect(&set))?;
+        texts = texts.intersect(&held.complement())?;
+    }
+    for text in excluded {
+        texts = texts.intersect(&RegularSet::word(text.as_bytes())?.complement())?;
+    }
+    String::from_utf8(texts.a_shortest_word()?).ok()
+}
+
 /// [`narrowed_cover`] as one [`Held`] per part beside the language, the shape the
 /// connectives are pointwise over [FCB08, Def. 4.1]. The `str` part is held by
 /// none: the language says what it holds.
@@ -1112,13 +1165,7 @@ fn narrowed_parts(key: &Schema) -> Option<(Vec<Held>, RegularSet)> {
         Schema::Refine { base, constraints } => {
             let (parts, mut words) = narrowed_parts(base)?;
             for constraint in constraints.iter() {
-                let keys = match constraint {
-                    Constraint::Regex(pattern) => RegularSet::pattern(pattern, Alphabet::Text)?,
-                    Constraint::MinLen(least) => RegularSet::at_least(*least, Alphabet::Text)?,
-                    Constraint::MaxLen(most) => RegularSet::at_most(*most, Alphabet::Text)?,
-                    _ => return None,
-                };
-                words = words.intersect(&keys)?;
+                words = words.intersect(&texts_of(constraint)?)?;
             }
             // Of every part but `str` the base holds any of, the constraints keep
             // some: a length of a tuple, a pattern no value of the kind has.

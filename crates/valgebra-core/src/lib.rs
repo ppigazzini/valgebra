@@ -72,6 +72,25 @@ pub fn every_text_of(pattern: &str) -> Option<Vec<String>> {
     words.map(|word| String::from_utf8(word).ok()).collect()
 }
 
+/// A text every constraint of `kept` admits, some constraint of each refinement in `missed`
+/// refuses, and `excluded` does not name, beside what is left of `units`.
+///
+/// A guess, which the caller puts to the walk: a constraint that is no pattern and no length
+/// is left unread, and so is a missed pattern whose table is past the build's limit. `None`
+/// where the constraints read leave no text, where a kept pattern or a meet has no table,
+/// and where `units` runs out, a unit being about a thousand entries of a table read.
+#[must_use]
+pub fn a_text_apart(
+    kept: &[&Constraint],
+    missed: &[&[Constraint]],
+    excluded: &[&str],
+    units: u64,
+) -> (Option<String>, u64) {
+    descr::budget::pooled(units, || {
+        descr::budget::under(units, || descr::lower::a_text_apart(kept, missed, excluded))
+    })
+}
+
 /// Every word of a pattern that lists them, as `^(?:red|green)$` lists two.
 ///
 /// `parsed` is the pattern's tree and `written` the bytes of its text. `None` where the

@@ -33,8 +33,8 @@ use pyo3::types::{
 };
 use rustc_hash::FxHashMap;
 use valgebra_core::{
-    CollKind, Constraint, Field, MapClause, OperandIx, Schema, SeqKind, SeqShape, a_text_of,
-    every_text_of,
+    CollKind, Constraint, Field, MapClause, OperandIx, Schema, SeqKind, SeqShape, a_text_apart,
+    a_text_of, every_text_of,
 };
 
 use crate::check::pinned_constants;
@@ -783,11 +783,7 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                 Kinds::BYTES => [&b""[..], b"a"]
                     .map(|value| PyBytes::new(py, value).into_any())
                     .into(),
-                Kinds::TEXT => self
-                    .texts(goals)
-                    .iter()
-                    .map(|text| PyString::new(py, text).into_any())
-                    .collect(),
+                Kinds::TEXT => return Ok(self.text(goals)),
                 Kinds::FLOAT => self
                     .floats(goals)
                     .into_iter()
@@ -800,9 +796,62 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                     .collect::<PyResult<_>>()?,
             }
         };
-        Ok(tried
-            .into_iter()
-            .find(|value| self.pays(1) && goals.iter().all(|goal| self.is_met(goal, value))))
+        Ok(tried.into_iter().find(|value| self.meets(goals, value)))
+    }
+
+    /// Whether a scalar is on the side each goal asks, a step paid for asking.
+    fn meets(&self, goals: &[Goal<'s>], value: &Bound<'py, PyAny>) -> bool {
+        self.pays(1) && goals.iter().all(|goal| self.is_met(goal, value))
+    }
+
+    /// A string on the side each goal asks. Where a pattern it has to match lists its words
+    /// it is one of them, and the shortest list is all there is to try; elsewhere the texts
+    /// written for the goals one at a time are tried first ([`texts`](Self::texts)), and
+    /// the text read of them all at once ([`text_apart`](Self::text_apart)) where none is.
+    fn text(&self, goals: &[Goal<'s>]) -> Option<Bound<'py, PyAny>> {
+        let first = |texts: Vec<String>| {
+            let mut each = texts
+                .iter()
+                .map(|text| PyString::new(self.py, text).into_any());
+            each.find(|value| self.meets(goals, value))
+        };
+        let listed = goals
+            .iter()
+            .flat_map(Goal::kept)
+            .filter_map(|kept| match kept {
+                Constraint::Regex(pattern) => every_text_of(pattern),
+                _ => None,
+            });
+        if let Some(words) = listed.min_by_key(Vec::len) {
+            return first(words);
+        }
+        first(self.texts(goals)).or_else(|| first(self.text_apart(goals).into_iter().collect()))
+    }
+
+    /// A shortest text every pattern and length of the goals leaves, read of the one
+    /// language they come to ([`a_text_apart`]): a step for each constraint and constant
+    /// read, and one for every unit of the tables it takes.
+    fn text_apart(&self, goals: &[Goal<'s>]) -> Option<String> {
+        let kept: Vec<&Constraint> = goals.iter().flat_map(Goal::kept).collect();
+        let missed: Vec<&[Constraint]> = goals.iter().map(Goal::missed).collect();
+        let excluded = self.excluded_texts(goals);
+        let excluded: Vec<&str> = excluded.iter().map(String::as_str).collect();
+        let read = kept.len() + missed.iter().map(|each| each.len()).sum::<usize>();
+        if !self.pays(read + excluded.len()) {
+            return None;
+        }
+        let units = u64::try_from(self.left.get()).unwrap_or(u64::MAX);
+        let (text, left) = a_text_apart(&kept, &missed, &excluded, units);
+        self.left.set(usize::try_from(left).unwrap_or(usize::MAX));
+        text
+    }
+
+    /// The texts among the constants the goals name.
+    fn excluded_texts(&self, goals: &[Goal<'s>]) -> Vec<String> {
+        let constants = goals.iter().filter_map(|goal| self.constant(goal.schema));
+        constants
+            .filter_map(|constant| constant.extract::<String>().ok())
+            .collect()
     }
 
     /// Whether a scalar is on the side `goal` asks, for the atoms its kind leaves open.
@@ -896,20 +945,9 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     }
 
     /// The texts to try: one written for each pattern the value has to match
-    /// ([`a_text_of`]), three short ones, one past each constant it has to miss, and each
-    /// of them grown to every length the goals name. Where one of the patterns lists its
-    /// words the value is among them, and the shortest list is all there is to try.
+    /// ([`a_text_of`]), four short ones, one past each constant it has to miss, and each
+    /// of them grown to every length the goals name.
     fn texts(&self, goals: &[Goal<'s>]) -> Vec<String> {
-        let listed = goals
-            .iter()
-            .flat_map(Goal::kept)
-            .filter_map(|kept| match kept {
-                Constraint::Regex(pattern) => every_text_of(pattern),
-                _ => None,
-            });
-        if let Some(words) = listed.min_by_key(Vec::len) {
-            return words;
-        }
         let (mut texts, mut lengths) = (Vec::new(), Vec::new());
         for goal in goals {
             for constraint in goal.kept() {
@@ -930,11 +968,11 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
             }
         }
         texts.extend(["", "a", "0", "\n"].map(str::to_owned));
-        let excluded = goals.iter().filter_map(|goal| self.constant(goal.schema));
-        let excluded: Vec<String> = excluded
-            .filter_map(|constant| constant.extract::<String>().ok())
-            .collect();
-        if let Some(longest) = excluded.into_iter().max_by_key(String::len) {
+        if let Some(longest) = self
+            .excluded_texts(goals)
+            .into_iter()
+            .max_by_key(String::len)
+        {
             texts.push(longest + "a");
         }
         let mut grown = Vec::new();

@@ -628,6 +628,38 @@ impl Dfa {
         }
     }
 
+    /// A word of the fewest bytes this automaton accepts, or `None` where it accepts none:
+    /// the states a byte leads to are read before the states two do, each kept with the
+    /// step that first led to it, so the first that accepts is read back to the start.
+    fn a_shortest_word(&self) -> Option<Vec<u8>> {
+        let bytes: Vec<u8> = (0..self.class_count)
+            .map(|class| representative(&self.classes, class))
+            .collect::<Option<_>>()?;
+        let mut led_by: Vec<Option<(u32, u8)>> = vec![None; self.state_count()];
+        let mut queue = std::collections::VecDeque::from([0u32]);
+        while let Some(state) = queue.pop_front() {
+            if self.accepts(state) {
+                let (mut word, mut at) = (Vec::new(), state);
+                while at != 0 {
+                    let (from, byte) = (*led_by.get(at as usize)?)?;
+                    word.push(byte);
+                    at = from;
+                }
+                word.reverse();
+                return Some(word);
+            }
+            for &byte in &bytes {
+                let target = self.step(state, self.class_of(byte));
+                let led = led_by.get_mut(target as usize)?;
+                if target != 0 && led.is_none() {
+                    *led = Some((state, byte));
+                    queue.push_back(target);
+                }
+            }
+        }
+        None
+    }
+
     /// The transitions between live states ([`Layers`]), or `None` where a class counts its
     /// bytes apart.
     fn layers(&self, live: &[bool], text: bool) -> Option<Layers> {
@@ -2442,6 +2474,12 @@ impl RegularSet {
     #[must_use]
     pub(crate) fn words(&self, limit: usize) -> Option<Vec<Vec<u8>>> {
         self.dfa.words(limit)
+    }
+
+    /// A word of the fewest bytes this set holds, or `None` where it holds none.
+    #[must_use]
+    pub(crate) fn a_shortest_word(&self) -> Option<Vec<u8>> {
+        self.dfa.a_shortest_word()
     }
 
     /// Whether this set of text is proved to hold `count` words: any number where their

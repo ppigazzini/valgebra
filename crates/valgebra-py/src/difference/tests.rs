@@ -156,6 +156,60 @@ fn a_scalar_is_found_beside_what_the_goals_name() {
     ]);
 }
 
+/// Where no text written for one goal alone is on the side of each, a shortest one is read
+/// of them all at once: one of two patterns that is in neither of two others, one no
+/// length leaves to the short words, and one past the constants left out.
+#[test]
+fn a_text_is_read_of_every_goal_at_once() {
+    let letters = "typing.Annotated[str, re.compile('[a-z]+')]";
+    let but = |patterns: &str| format!("typing.Annotated[str, re.compile('{patterns}')]");
+    holds(&[
+        (letters, &but("[a-z]{1,3}"), Some("'aaaa'")),
+        (letters, &but("[a-m]+|[n-z]+"), Some("'an'")),
+        (
+            letters,
+            &format!("{} or {}", but("[a-m]+"), but("[n-z]+")),
+            Some("'an'"),
+        ),
+        (
+            "typing.Annotated[str, re.compile('[a-z]+'), re.compile('.*[0-9a]b')]",
+            "None",
+            Some("'ab'"),
+        ),
+        (
+            "typing.Annotated[str, re.compile('[a-c]{2}')]",
+            "Literal['aa', 'ab']",
+            Some("'ac'"),
+        ),
+        (letters, &but("[a-z]+[a-z]*"), None),
+    ]);
+}
+
+/// Where no table is built the texts are the ones the patterns write: every word of a list,
+/// the longest among them, and a guess at a text of a pattern past the build's limit.
+#[test]
+fn a_text_is_found_where_no_table_is_built() {
+    let listing = |numbers: std::ops::Range<u32>| {
+        let each: Vec<String> = numbers.map(|number| format!("w{number:07x}y")).collect();
+        let words = each.join("|");
+        format!("typing.Annotated[str, re.compile('^(?:{words})$')]")
+    };
+    holds(&[
+        (&listing(0..3000), &listing(0..2999), Some("'w0000bb7y'")),
+        (&listing(0..2999), &listing(0..3000), None),
+        (
+            r"typing.Annotated[str, re.compile(r'(?:\w{3,4})+')]",
+            "None",
+            Some("'000'"),
+        ),
+        (
+            "typing.Annotated[str, re.compile('^(?:000|aaaaa)$')]",
+            r"typing.Annotated[str, re.compile(r'(?:\w{3,4})+')]",
+            Some("'aaaaa'"),
+        ),
+    ]);
+}
+
 /// A number held to several steps is a multiple of them all, and half a step stands
 /// outside a wider one.
 #[test]
@@ -965,6 +1019,12 @@ fn a_search_pays_a_step_for_each_part_it_reads() {
                 14,
             ),
             (tagged(&["p", "q"]), tagged(&["p"]), 25),
+            // Two patterns kept, one missed and a constant are read for one text.
+            (
+                "typing.Annotated[str, re.compile('[a-c]+'), re.compile('[a-z]{2}')]".into(),
+                "typing.Annotated[str, re.compile('a[a-z]|[a-z]a')] or Literal['bb']".into(),
+                17,
+            ),
         ];
         let mut figures = Vec::new();
         for (subject, supertype, spent) in &rows {
