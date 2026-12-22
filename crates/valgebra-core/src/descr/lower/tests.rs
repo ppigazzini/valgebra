@@ -3334,10 +3334,10 @@ fn a_key_holding_part_of_a_kind_refuses() {
 /// The paper's map containment reads every key type as infinite
 /// [Cas23, Lem. 4.7], so a constraint the default
 /// cannot meet is met by a key no label names. `None`'s part holds one key
-/// and `bool`'s two, and the complement `open` writes beside either leaves
-/// them so: `{None: int | str}` opened is below the union of `{None: int}`
-/// and `{None: str}` opened, since its one key holds one of the two, and the
-/// same over `bool` is not, on `{True: 1, False: "x"}`.
+/// and `bool`'s two, and a clause freeing the complement of either beside it
+/// leaves them so: `{None: int | str}` is below the union of `{None: int}` and
+/// `{None: str}`, each open to every other key, since its one key holds one of
+/// the two, and the same over `bool` is not, on `{True: 1, False: "x"}`.
 #[test]
 fn a_complement_beside_a_finite_part_leaves_its_keys_finite() {
     let pool = empty_pool();

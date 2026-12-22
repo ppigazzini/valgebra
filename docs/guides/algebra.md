@@ -157,7 +157,7 @@ assert not shape.is_valid(1.5)  # matches no case, falls to the default
 
 "At least one of these keys is present", and its siblings, are also algebra. A
 record that merely asserts a key is present is an open record requiring it —
-`Validator({key: anything}).open()` — and the cardinality follows from `union`,
+`Validator({key: anything, anything: anything})` — and the cardinality follows from `union`,
 `intersection`, and `complement`. A complement holds every value outside its
 argument, the values that are not dicts included, so "not both" is met with
 `dict` to stay a statement about mappings; `exactly_one` needs no guard, since
@@ -168,7 +168,7 @@ from valgebra import Validator, anything, complement, intersection, union
 
 
 def has(key):
-    return Validator({key: anything}).open()
+    return Validator({key: anything, anything: anything})
 
 
 at_least_one = union(has("a"), has("b"))

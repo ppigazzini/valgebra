@@ -43,8 +43,6 @@ SHAPES = (
 CRITERION_OUTPUT = """\
 reindexed_record_width64
                         time:   [1.1745 µs 1.1786 µs 1.1825 µs]
-with_records_open_depth32
-                        time:   [4.3191 µs 4.3335 µs 4.3537 µs]
 """
 
 
@@ -159,12 +157,11 @@ def test_a_run_cut_short_reports_nothing(tmp_path: Path, cut: str) -> None:
     assert refused.value.code == 2
 
 
-def test_an_estimate_belongs_to_the_last_name_criterion_printed() -> None:
+def test_an_estimate_belongs_to_the_name_criterion_printed_above_it() -> None:
     # A name too long for its column takes a line of its own, and its estimate
     # the next: read line by line alone, it would have none.
     assert figures.criterion_medians(CRITERION_OUTPUT) == {
         "reindexed_record_width64": "1.1786 µs",
-        "with_records_open_depth32": "4.3335 µs",
     }
 
 

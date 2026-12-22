@@ -1535,7 +1535,7 @@ These are the readings that refute, each with the value it stands on:
   entry the subject's dict may carry and the supertype's rejects. For a field
   only the subject declares, the entry is the field's own name with a value of
   the field outside the one supertype clause whose key holds every string; a
-  clause whose key holds none -- the `complement(str)` that `open` writes --
+  clause whose key holds none -- the `complement(str)` that frees the rest --
   never reads a name, and a clause keyed by literals reads only those exact
   constants, so beside one the entry's key is a `str` subclass's instance equal
   to the name, which the field reads, since the walk looks the name up, and the
@@ -1701,10 +1701,10 @@ answers it loses none. `holds_parts` stays as it is for a refinement over a cons
 reading those too moved `Annotated[list[B3], Len(1, 1)]` below `nothing` and read 22.8%
 more on `--decision-matrix`.
 
-**A key read beside a table.** `open` writes a literal key's complement beside it, which
-reads no constant of that table, so a clause of `b` holding a constant has one reader
-(`read_once`), and `{Literal["a"]: str}` opened is refuted below the same over `bool`, on
-`{"a": "s"}`. In the asking by leaves two more keys refute: a constant a clause of `b` names, of
+**A key read beside a table.** A map that frees the keys a literal leaves writes the literal's
+complement beside it, which reads no constant of that table, so a clause of `b` holding a
+constant has one reader (`read_once`), and `{Literal["a"]: str}` beside that clause is refuted
+below the same over `bool`, on `{"a": "s"}`. In the asking by leaves two more keys refute: a constant a clause of `b` names, of
 a kind `mine` holds whole (`a_constant_of_theirs_refuted`), and a word of a language the
 keys of `b` leave out, read by the sets alone, with no field beside it to read the word
 (`a_word_no_clause_reads`), which is what a recursion over narrowed keys stops the pair's

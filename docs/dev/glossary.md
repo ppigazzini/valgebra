@@ -85,12 +85,12 @@ Say which one you mean.
 |---|---|---|
 | **gate** | a CI step that asserts | the local build-health command set, which is a preview of the merge gate rather than a single check |
 | **oracle** | an independent judge in a test | `LeafRelations`, the trait the decision procedure asks about a class or a value |
-| **close** | of the algebra: the combinators' results stay inside the schemas, so they **close** into a lattice (the README's first paragraph) | `close`, the transform that refuses the key-type region no clause claims, so a record admits only the keys it declares |
+| **closed** | of the algebra: the combinators' results stay inside the schemas, so they close into a lattice (the README's first paragraph) | of a record: it admits only the keys it declares, writing no clause beside its fields |
 | **budget** | the recorded instruction count of a workload in `scripts/perf_budget.json`, read where no base count exists | `DECISION_BUDGET`, the work ceiling one decision query may spend. Not `Bounds`, which holds a *build* rather than a query |
 | **ledger** | a list held to the tree in both directions | the completeness ledger, which is that shape but about *relations* rather than about files |
 | **snapshot** | a recorded expected output a test compares against, held by `syrupy` under `tests/__snapshots__` | the tuple copy a list walk reads in place of the list where the interpreter makes the copy the cheaper read (`snapshot_pays` in `crates/valgebra-py/src/check/walk/sequence.rs`): a cost reading that never changes an answer |
 | **floor** | the oldest interpreter release the package supports, which `ci.yml` names and `scripts/gate.py` builds beside the caller's | a committed minimum a figure may not fall below: a coverage scope's, or a ratchet's |
-| **region** | one part of the scalar partition `Region` computes | the key-type region a mapping's clauses leave unclaimed, which `open` frees and `close` refuses |
+| **region** | one part of the scalar partition `Region` computes | the key-type region a mapping's clauses claim, or the one they leave unclaimed |
 | **universe** | a set values are read in: all of them, which the kinds of `crates/valgebra-core/src/kind.rs` partition, or a set below that, which a complement is read against, as JSON's values are ([the theory page](theory.md)) | the finite values a probe draws ([the testing page](testing.md)): what it finds is a ledger to read and no proof |
 | **cell** | one language of a **split**, with what its keys map to: `Cell` in `crates/valgebra-core/src/descr/maps.rs` | the interior-mutable slot a walk records a stop in ([the walk page](walk.md)) |
 | **witness** | the value a probe looks for: one inside the subtype and outside the supertype, which disproves inclusion | the value a *refutation* stands on, which the `witnessed` guard reads against the subject's own emptiness before believing a mismatch |

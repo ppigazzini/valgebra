@@ -186,16 +186,18 @@ def _schemas() -> tuple[dict[str, object], dict[str, tuple[object, object]]]:
     )
     json_object = keyed(json_value)
 
-    def guarded(field: object) -> object:
+    def guarded(field: object, *, closed: bool = False) -> object:
         """Guard a record to objects, as a JSON Schema `properties` is written.
 
         Any value that is not an object passes the guard; an object must carry a
-        `tag` of `field` and a `tag` of any JSON value.
+        `tag` of `field` and a `tag` of any JSON value, and no other key where the
+        record is `closed`.
         """
+        rest: dict[object, object] = {} if closed else {anything: anything}
         return intersection(
             json_object,
-            union(complement(json_object), Validator({"tag": field}).open()),
-            union(complement(json_object), Validator({"tag": json_value}).open()),
+            union(complement(json_object), Validator({"tag": field, **rest})),
+            union(complement(json_object), Validator({"tag": json_value, **rest})),
         )
 
     guarded_4 = guarded(guarded(guarded(guarded(int))))
@@ -240,13 +242,7 @@ def _schemas() -> tuple[dict[str, object], dict[str, tuple[object, object]]]:
         ),
     )
     integer_tree = recursive(lambda ref: union({"a": integer}, str, keyed(ref)))
-    nested_closed = Validator(
-        {
-            "a": Validator(
-                {"a": Validator({"tag": Validator({"a": json_value}).open()}).open()}
-            ).close()
-        }
-    ).close()
+    nested_closed = Validator({"a": {"a": {"tag": {"a": json_value}}}})
 
     scalars: dict[str, object] = {
         "bool": bool,
@@ -361,7 +357,8 @@ def _schemas() -> tuple[dict[str, object], dict[str, tuple[object, object]]]:
         "integer-cell": integer_cell,
         "range-less-32": range_less_32,
         "open-a&open-b": intersection(
-            Validator({"a": int}).open(), Validator({"b": str}).open()
+            Validator({"a": int, anything: anything}),
+            Validator({"b": str, anything: anything}),
         ),
     }
     schemas = {
@@ -379,7 +376,7 @@ def _schemas() -> tuple[dict[str, object], dict[str, tuple[object, object]]]:
 
 
 def _pairs(
-    json_value: object, guarded: Callable[[object], object]
+    json_value: object, guarded: Callable[..., object]
 ) -> dict[str, tuple[object, object]]:
     """Build the named pairs: the shapes a change since the release regressed on.
 
@@ -392,6 +389,7 @@ def _pairs(
     from valgebra import (  # noqa: PLC0415
         Regex,
         Validator,
+        anything,
         complement,
         intersection,
         nothing,
@@ -450,12 +448,13 @@ def _pairs(
     # once a query, and lost while each goal read them again.
     number = intersection(union(int, float), complement(bool))
     count = intersection(number, union(Annotated[int, Ge(0)], Annotated[float, Ge(0)]))
-    guarded_record = Validator({"a": guarded(guarded(guarded(count)))}).close()
+    nested = guarded(guarded(guarded(count, closed=True), closed=True), closed=True)
+    guarded_record = Validator({"a": nested})
     other_record = Validator(
         {
             "a": intersection(json_value, Literal[True, "a"]),
-            "b?": Validator({"a": json_value}).open(),
-            str: Validator({"a": GenericAlias(tuple, (json_value, ...))}).close(),
+            "b?": Validator({"a": json_value, anything: anything}),
+            str: Validator({"a": GenericAlias(tuple, (json_value, ...))}),
         }
     )
     # A pattern over a Unicode class beneath four lists: a product of two automata

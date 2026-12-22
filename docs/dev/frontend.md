@@ -733,8 +733,8 @@ the decision still reads, its key check a conjunct it sets aside, so it stays be
 `dict[str, V]` and is empty beside a record giving one of its keys another value. A
 map keyed by a callback would leave every relation over it to the structural rules,
 each of which reads a clause's key -- the keyed-map rules in `decision/records.rs`,
-the readings and the emptiness beside them, `open` and `close` -- and each would
-have to be shown to decline, or to ask the relation, for a key that is no language.
+the readings and the emptiness beside them -- and each would have to be shown to
+decline, or to ask the relation, for a key that is no language.
 A proposal starts from that reading and from
 `test_a_key_narrowed_past_a_language_is_refused` in
 `tests/test_heterogeneous_maps.py`, which holds the refusal and the recipe's two
@@ -914,14 +914,13 @@ read the metadata before the base it qualifies, against the order above, and
 mypy, pyright and ty all read the form as `Validator[object]`, where
 `instance_of(Box)` reads as `Validator[Box]`.
 
-**A transform: `Validator(Box).nominal()`.** A third term rewrite beside `open`
-and `close`, and the one the IR cannot define: dropping "the record the class
-brought" needs to know which record that was, and a record built from two
-classes is one interned node (`a_node_built_twice_is_one_node_in_every_family`
-in `crates/valgebra-core/src/ir/intern/tests.rs`). `open` and `close` are not
-functions of the set
-(`test_a_meet_of_open_records_closes_apart_from_its_record` in
-`tests/test_projection_laws.py`).
+**A transform: `Validator(Box).nominal()`.** A term rewrite, and one the IR
+cannot define: dropping "the record the class brought" needs to know which
+record that was, and a record built from two classes is one interned node
+(`a_node_built_twice_is_one_node_in_every_family` in
+`crates/valgebra-core/src/ir/intern/tests.rs`). A rewrite of the records a term
+writes is no function of the set either, which is what refuses a method that
+opens them ([the schema IR page](schema-ir.md)).
 
 **A mode: `Validator(spec, fields=False)`.** Two readings of one annotation,
 chosen per call, so a nested schema could not mix them (`list[A | B]` with `A`

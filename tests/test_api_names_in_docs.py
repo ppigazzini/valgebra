@@ -176,6 +176,6 @@ def test_the_scan_reads_the_names_that_are_there() -> None:
     """A scan that read nothing would pass every page, so it reads them all."""
     methods = {name for _, name in _written_as_methods()}
     listed = {name for _, name, _ in _listed_beside_a_method()}
-    assert {"is_valid", "is_empty", "open"} <= methods, sorted(methods)
+    assert {"is_valid", "is_empty", "ensure"} <= methods, sorted(methods)
     assert {"relation_to", "is_subtype_of", "is_equivalent"} <= listed, sorted(listed)
     assert {"fail_fast"} <= _PARAMETERS, sorted(_PARAMETERS)

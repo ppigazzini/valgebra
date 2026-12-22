@@ -5,7 +5,7 @@
 //!
 //! Rewriting one node into another -- shifting an index into another
 //! validator's pool, resolving a self-reference, unfolding a recursive
-//! definition, opening a record, pruning the definitions table -- is
+//! definition, pruning the definitions table -- is
 //! [`transform`], which is a child of this module because every rewrite is
 //! written against the node definitions here and none of them adds a shape.
 //!
@@ -33,9 +33,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
 use crate::codes;
-use crate::oracle::{
-    Connective, NoLeafRelations, complemented_members, has_complementary_pair_within,
-};
+use crate::oracle::{Connective, NoLeafRelations, has_complementary_pair_within};
 
 mod intern;
 mod transform;
@@ -365,8 +363,8 @@ impl PathSegment {
 /// The clause list an open record carries, allocated once for the process.
 ///
 /// Every open record's catch-all is the same pair -- any key, any value -- so
-/// every record built or reopened would otherwise allocate its own copy. A shared
-/// list makes the carry a refcount bump, which is what sharing the list is for;
+/// every record built would otherwise allocate its own copy. A shared list makes
+/// the carry a refcount bump, which is what sharing the list is for;
 /// the same goes for the empty lists a closed record and a fieldless one hold.
 fn open_clauses() -> Clauses {
     static OPEN: OnceLock<Clauses> = OnceLock::new();
@@ -392,332 +390,13 @@ fn no_members() -> Members {
     NONE.get_or_init(|| Members::from([])).clone()
 }
 
-/// The clause list for an openness, shared either way.
+/// The clause list for an openness, shared either way: the default field, which
+/// is all an open and a closed record type differ by [Cas23, §4].
 fn clauses_for(open: Openness) -> Clauses {
     match open {
         Openness::Open => open_clauses(),
         Openness::Closed => no_clauses(),
     }
-}
-
-/// The region no clause of `defaults` claims, as a key schema.
-///
-/// The clauses denote a union of key-by-value rectangles, so the keys they
-/// speak for are the union of their key schemas [Cas23, fn. 15] and the rest is
-/// its complement, the keys the wildcard names [Cas23, §4.4], which with the
-/// named key types make every key [Cas23, fn. 13]. A record claims nothing, so
-/// its unclaimed region is the whole key space -- which is why a bare catch-all
-/// is what openness reads as there.
-fn unclaimed_region(defaults: &[MapClause]) -> Schema {
-    keys_joined(defaults.iter().map(|clause| clause.key.clone())).complement()
-}
-
-/// The join of keys a rewrite writes, where a set beside its complement is every
-/// key [FCB08, Def. 4.1].
-///
-/// The constructor folds that pair only over an atom known to be a set, since a
-/// term `==` and the deciders read is built on the fold, and it has no bindings
-/// to ask. A rewrite asks nothing: over an atom answering one way for a key the
-/// pair is every key, and an atom answering two ways gives the list no set for
-/// `open` to widen or `close` to narrow. So a class reads as a kind does here,
-/// and the two maps `dict[K, anything]` and `dict[complement(K), anything]`, which
-/// open to one term, each close to no more than their own closing.
-fn keys_joined(keys: impl IntoIterator<Item = Schema>) -> Schema {
-    let joined = Schema::union(keys);
-    let every_key = match &joined {
-        Schema::Union(parts) => complemented_members(parts, Connective::Join, |wanted| {
-            parts.binary_search(wanted).is_ok()
-        })
-        .next()
-        .is_some(),
-        _ => false,
-    };
-    if every_key { Schema::ANYTHING } else { joined }
-}
-
-/// A key as a rewrite reads it: each join in it read by [`keys_joined`], and the
-/// complement of what stands, every key's being none [FCB08, Def. 4.1], so what
-/// stands of a class is what stands of a kind, whose join the constructor folds.
-fn key_read(key: &Schema) -> Schema {
-    match key {
-        Schema::Union(parts) => keys_joined(parts.iter().map(key_read)),
-        Schema::Complement(inner) => key_read(inner).complement(),
-        other => other.clone(),
-    }
-}
-
-/// What of `clause` stands once the default of the unclaimed region is taken
-/// out: the clause, nothing, or the keys it claims beside that region.
-///
-/// That default is what `close` removes and `open` writes, and it is recognized
-/// rather than marked: a clause carrying every value over exactly the keys the
-/// others leave over. Recognizing it structurally keeps this file below the
-/// decision procedure, which is where the representation belongs.
-///
-/// **`open` folds the region into a clause carrying every value**, since two
-/// clauses carrying one value are one clause over the union of their keys:
-/// `{int: anything, str: int}` opens to `{int | ~(int | str): anything, str:
-/// int}`. The complement in that key is the region `open` freed -- the
-/// complement of every key claimed, the clause's own beside it included -- and
-/// the rest of the key is what the clause claims. So the complement alone goes
-/// and the claimed keys stand, which is the paper's reading of openness as the
-/// default of the key-types a record does not name [Cas23, §4.4], the named
-/// ones untouched either way. Read as the whole clause, closing an opened
-/// mapping beside a clause with another value would keep the freed region and
-/// admit every key. Where the key is every key ([`keys_joined`]), the clause's
-/// own claim is not in the term to keep: what stays is the clause over the keys
-/// the other clauses claim, at which it admits every value, since closing
-/// touches no claimed region.
-fn claimed_beside_the_region(
-    clause: &MapClause,
-    defaults: &[MapClause],
-    index: usize,
-) -> Option<MapClause> {
-    if clause.value != Schema::ANYTHING {
-        return Some(clause.clone());
-    }
-    let others = || {
-        defaults
-            .iter()
-            .enumerate()
-            .filter(move |(at, _)| *at != index)
-            .map(|(_, other)| other.key.clone())
-    };
-    let claimed_by_others = keys_joined(others());
-    let unclaimed = claimed_by_others.clone().complement();
-    if clause.key == unclaimed {
-        return None;
-    }
-    // Every key: the region and what the clause claimed, so its own claim is
-    // not in the term to read back. What the other clauses claim it admits every
-    // value at too, and that stays.
-    if clause.key == Schema::ANYTHING {
-        return (claimed_by_others != Schema::Nothing).then(|| MapClause {
-            key: claimed_by_others,
-            value: clause.value.clone(),
-        });
-    }
-    let Schema::Union(parts) = &clause.key else {
-        return Some(clause.clone());
-    };
-    for (at, part) in parts.iter().enumerate() {
-        let Schema::Complement(region) = part else {
-            continue;
-        };
-        let claimed = || {
-            parts
-                .iter()
-                .enumerate()
-                .filter(move |(other, _)| *other != at)
-                .map(|(_, kept)| kept.clone())
-        };
-        if **region == keys_joined(claimed().chain(others())) {
-            // What stands is read the same way, so the pass that takes one
-            // complement out leaves no other for a second pass to take.
-            return claimed_beside_the_region(
-                &MapClause {
-                    key: keys_joined(claimed()),
-                    value: clause.value.clone(),
-                },
-                defaults,
-                index,
-            );
-        }
-    }
-    Some(clause.clone())
-}
-
-/// The clause list an openness gives a node that already carries `defaults`.
-///
-/// **Openness is the default of the region no clause claims.** Open and closed
-/// are the two kinds of record type [Cas23, §3.2], and an example of
-/// [Cas23, §4.4] writes both as quasi K-step functions, each region with a
-/// default of its own [Cas23, Def. 4.6], since a clause is a key-type region
-/// with its own default, and these two operators are about the region the
-/// clauses leave over. Closing sends it to bottom -- the clause that frees it
-/// goes -- and opening sends it to the top, which is one clause admitting every
-/// value at every key the others do not claim. The claimed regions are
-/// untouched either way, so the paper's own closed `{|"a" = Int, String =>
-/// Bool|}` keeps its `String => Bool`. The clauses admitting every value are
-/// read as the one clause they are first ([`tops_merged`]), so the region does
-/// not turn on how they are split.
-///
-/// **A list a join would write the region of stands as written.** One clause a
-/// key is what a dict display can spell ([`one_clause_a_key`]), and the join it
-/// takes can lose the clause that claims: `{anything: int, int: anything,
-/// complement(int): anything}` has every key claimed by its first clause, so
-/// closing frees none, and the join writes `{anything: anything}`, the term of
-/// the whole region, which a second `close` takes out. No shorter term says what
-/// the list says, so a join is kept only where the list it writes closes to
-/// itself, and otherwise the list stands. A record of the paper writes no such
-/// list, its keys being disjoint [Cas23, §4.4], so this departs from it only where
-/// it says nothing. Either way the answer closes to itself,
-/// and a list naming each key once keeps no value the read took out by standing:
-/// the join leaves a term reading otherwise only where the clause it wrote and
-/// the others cover every key, which leaves no key to free.
-#[inline]
-fn clauses_over(defaults: &[MapClause], open: Openness) -> Clauses {
-    // A node with no clauses claims no key, so the unclaimed region is the
-    // whole key space and the answer is the shared list either way: the top
-    // clause, or none. That is a record, which is most of what is opened, and
-    // computing the region for it is a complement of an empty union.
-    if defaults.is_empty() {
-        return clauses_for(open);
-    }
-    clauses_over_a_list(defaults, open)
-}
-
-/// [`clauses_over`] where the node carries clauses, each region with a default
-/// of its own [Cas23, Def. 4.6]. Out of line, so a record opened pays the one
-/// test.
-#[inline(never)]
-fn clauses_over_a_list(defaults: &[MapClause], open: Openness) -> Clauses {
-    // Whoever wrote a key, the rest reads it as [`key_read`] does. An atom holds
-    // nothing to read, which is most of what is rewritten.
-    let keys_read;
-    let written = if defaults
-        .iter()
-        .any(|clause| matches!(clause.key, Schema::Union(_) | Schema::Complement(_)))
-    {
-        keys_read = defaults
-            .iter()
-            .map(|clause| MapClause {
-                key: key_read(&clause.key),
-                value: clause.value.clone(),
-            })
-            .collect::<Vec<_>>();
-        &keys_read[..]
-    } else {
-        defaults
-    };
-    let merged;
-    let read = if written
-        .iter()
-        .filter(|clause| clause.value == Schema::ANYTHING)
-        .nth(1)
-        .is_some()
-    {
-        merged = tops_merged(written);
-        &merged[..]
-    } else {
-        written
-    };
-    let mut kept: Vec<MapClause> = read
-        .iter()
-        .enumerate()
-        .filter_map(|(at, clause)| claimed_beside_the_region(clause, read, at))
-        .collect();
-    match open {
-        Openness::Open => {
-            let region = unclaimed_region(&kept);
-            // A clause list already claiming every key leaves nothing to free, and
-            // an empty region would be a rectangle over no key at all.
-            if region != Schema::Nothing {
-                kept.push(MapClause {
-                    key: region,
-                    value: Schema::ANYTHING,
-                });
-            }
-            merge_by_value(&mut kept);
-            // A merge can write one key twice, and the join that makes one
-            // clause of them can write one value twice, or lose the clause
-            // that claimed what a clause admitting every value reads as. So
-            // what a join leaves is read again, and it takes a clause short of
-            // every value each time, which bounds the reading.
-            if one_clause_a_key(&mut kept) {
-                return clauses_over(&kept, open);
-            }
-        }
-        Openness::Closed => {
-            if one_clause_a_key(&mut kept) && clauses_over(&kept, open)[..] != kept[..] {
-                kept = defaults.to_vec();
-            }
-        }
-    }
-    share_clauses(&mut kept)
-}
-
-/// Clauses over one key schema written as one clause over the join of their
-/// values, in the constructor's order, answering whether a clause went.
-///
-/// A key is read by some clause, so `K x V` beside `K x W` is `K x (V | W)`.
-/// The order is the constructor's since two orders of one clause list are one
-/// schema: the freed clause folds wherever its value first appears, and an
-/// opened map is equal to its own clauses written out again. It sets the two
-/// clauses side by side, and the join moves no key.
-fn one_clause_a_key(clauses: &mut Vec<MapClause>) -> bool {
-    let written = clauses.len();
-    canonical_clauses(clauses);
-    clauses.dedup_by(|later, earlier| {
-        if later.key != earlier.key {
-            return false;
-        }
-        earlier.value = Schema::union([earlier.value.clone(), later.value.clone()]);
-        true
-    });
-    clauses.len() != written
-}
-
-/// The clauses admitting every value, read as one clause over the union of
-/// their keys, the others as they stand.
-///
-/// Two clauses each admitting every value at their own keys are one rectangle
-/// over the join of the keys, and the region `open` frees is such a clause, so
-/// which of them is the region is not a question the pair can answer apart:
-/// `{str: anything, complement(str): anything}` is the top clause written
-/// twice, the wildcard of [Cas23, §4.4] spelled as the union [Cas23, fn. 15]
-/// reads one as. Read one at a time, each would be tested against the
-/// complement of the others' keys, and the answer would turn on whether that
-/// complement folds: the pair alone closes to `{}` as the top does, and beside
-/// a `bytes: int` clause, or split over `complement(int)` and
-/// `complement(str)`, it would keep every clause and admit every dict. Merged,
-/// the clause is read as the top is -- the part over the keys the others claim
-/// stays, and the rest is the region -- however it is split.
-fn tops_merged(defaults: &[MapClause]) -> Vec<MapClause> {
-    let mut merged: Vec<MapClause> = Vec::with_capacity(defaults.len());
-    let mut top: Option<usize> = None;
-    for clause in defaults {
-        if clause.value != Schema::ANYTHING {
-            merged.push(clause.clone());
-            continue;
-        }
-        if let Some(kept) = top.and_then(|at| merged.get_mut(at)) {
-            kept.key = keys_joined([kept.key.clone(), clause.key.clone()]);
-        } else {
-            top = Some(merged.len());
-            merged.push(clause.clone());
-        }
-    }
-    merged
-}
-
-/// Fold clauses carrying one value into one clause over the union of their keys.
-///
-/// The clauses denote a union of key-by-value rectangles, so two sharing a
-/// value are one rectangle over the join of their keys [Cas23, fn. 15] -- the
-/// same set, one clause shorter. Read after the unclaimed region is freed,
-/// because that is where the pair arises: a record declaring `str => anything`
-/// for the keys it does not name is what a `TypedDict` builds, and freeing the
-/// key-types beside it gives two clauses carrying `anything` between them.
-///
-/// Leaving them apart costs a pair its answer where the region claimed holds a
-/// literal: the region freed is then the literal's complement, a key holding
-/// part of a kind, which the set representation declines
-/// (`docs/explanation/decidability.md`), so the same set written the long way stops
-/// being decided. Over whole kinds the long way is decided too, and the fold
-/// is the shorter term. Where the values differ there is nothing to fold and
-/// the complement stands, which is the mapping case the page records.
-fn merge_by_value(clauses: &mut Vec<MapClause>) {
-    let mut folded: Vec<MapClause> = Vec::with_capacity(clauses.len());
-    for clause in clauses.drain(..) {
-        // First occurrence keeps the position; the caller puts the list in
-        // the constructor's order afterwards, as every spelling of it is.
-        match folded.iter_mut().find(|kept| kept.value == clause.value) {
-            Some(kept) => kept.key = keys_joined([kept.key.clone(), clause.key]),
-            None => folded.push(clause),
-        }
-    }
-    *clauses = folded;
 }
 
 /// A field list, shared when it is empty and owned when it is not.
@@ -1574,22 +1253,6 @@ impl Schema {
         }
     }
 
-    /// The same, from a buffer the caller keeps rather than owns, so a rebuild
-    /// that borrowed its buffer from the pool can hand it back. What the buffer
-    /// holds afterwards is the sharing's business: a list the table already
-    /// holds leaves the fields where they are and drops them, and one it does
-    /// not takes them.
-    #[must_use]
-    // A `Vec` rather than a slice because interning drains the fields into the
-    // shared list when the table does not hold them, which a slice cannot give.
-    fn keyed_map_from(fields: &mut Vec<Field>, defaults: Clauses) -> Schema {
-        canonical_fields(fields);
-        Schema::KeyedMap {
-            fields: share_fields(fields),
-            defaults,
-        }
-    }
-
     /// An object node: the attributes an instance must carry, in canonical order.
     ///
     /// The record half of a class schema, met with the `Instance` atom that
@@ -1851,35 +1514,6 @@ impl MapClause {
     }
 }
 
-/// Whether a record's own clauses already say what this field says.
-///
-/// The paper's `dom` leaves out a label mapped to what the default gives every
-/// key the record does not name [Cas23, Def. 2.2], so two records differing
-/// only in such a field are one record. This reads it where the record gives
-/// every unnamed key one of the two bounds: a closed record says every unnamed
-/// key is absent [Cas23, §3.2], which is what an optional field admitting
-/// nothing says; an open one says every unnamed key is free, which is what an
-/// optional field admitting everything says.
-///
-/// A *required* field is never covered: it says the key must be there, and no
-/// clause says that of a key it does not name.
-///
-/// Asked of every field of every record an operator rewrites, twice, so the
-/// clause is read in place rather than compared with a top clause built and
-/// dropped for each field: `open` over a chain of records read 8% more
-/// instructions that way.
-#[inline]
-fn already_said(field: &Field, defaults: &[MapClause]) -> bool {
-    if field.required {
-        return false;
-    }
-    match defaults {
-        [] => matches!(field.schema, Schema::Nothing),
-        [clause] if clause.is_top() => matches!(field.schema, Schema::Anything(_)),
-        _ => false,
-    }
-}
-
 /// A named attribute of a [`Schema::AttrRecord`]: present on the value, and in
 /// its set. There is no optional attribute, so there is no flag for one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -2083,25 +1717,6 @@ impl Schema {
         let mut pending = vec![self];
         while let Some(node) = pending.pop() {
             if matches!(node, Schema::Ref(_) | Schema::SelfRef(_)) {
-                return true;
-            }
-            node.push_children(&mut pending);
-        }
-        false
-    }
-
-    /// Whether a `recursive` placeholder is reachable from here: a marker for a
-    /// definition its builder has not returned, open or outlived alike.
-    ///
-    /// A rewrite that reaches a fixpoint's records through the reference to its
-    /// definition has nothing to reach behind one, so the binding asks this
-    /// before it opens or closes a schema. A `Ref` is not followed: the
-    /// definition it names is in the caller's table, which the caller asks too.
-    #[must_use]
-    pub fn holds_a_self_ref(&self) -> bool {
-        let mut pending = vec![self];
-        while let Some(node) = pending.pop() {
-            if matches!(node, Schema::SelfRef(_)) {
                 return true;
             }
             node.push_children(&mut pending);

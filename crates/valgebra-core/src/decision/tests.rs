@@ -23,6 +23,31 @@ fn structural(sub: &Schema, sup: &Schema) -> bool {
         .holds()
 }
 
+/// The dict kind's top is `dict[anything, anything]` alone: a dict holding its keys or
+/// its values to less, one with a field, and any other set are not it.
+#[test]
+fn the_dicts_top_holds_its_keys_and_its_values_to_nothing() {
+    let clause = |key, value| MapClause { key, value };
+    let dict = |fields, key, value| Schema::keyed_map(fields, vec![clause(key, value)]);
+    let any = || Schema::ANYTHING;
+    assert!(the_dicts_top(&dict(Vec::new(), any(), any())));
+    let field = Field {
+        name: "k".into(),
+        schema: Schema::Int,
+        required: false,
+    };
+    for schema in [
+        dict(Vec::new(), Schema::Str, any()),
+        dict(Vec::new(), any(), Schema::Int),
+        dict(vec![field], any(), any()),
+        Schema::keyed_map(Vec::new(), Vec::new()),
+        Schema::list(SeqShape::homogeneous(any())),
+        any(),
+    ] {
+        assert!(!the_dicts_top(&schema), "{schema:?}");
+    }
+}
+
 /// Every set is below the universe, however the universe is spelled.
 ///
 /// A refinement with no constraint denotes exactly its base, and a procedure
@@ -6664,8 +6689,8 @@ fn a_clause_key_the_rules_cannot_read_leaves_the_field_unproven() {
 /// The extra-field rule asks which of the supertype's clauses read the field's
 /// name. A key holding every string -- `str`, `anything`, a union with `str`
 /// in it, the complement of a kind that is not `str` -- reads it; a key
-/// holding no string -- another kind, the `complement(str)` that `open`
-/// writes on a mapping -- never does, and a literal reads its exact constant
+/// holding no string -- another kind, the `complement(str)` that frees the
+/// other keys of a mapping -- never does, and a literal reads its exact constant
 /// alone, so the witness's key is a `str` subclass's instance equal to the
 /// name. Only a key the rules cannot place leaves the field undecided. Asked of
 /// the rules alone.
@@ -6688,8 +6713,9 @@ fn a_clause_reads_a_field_by_whether_its_key_holds_every_string_or_none() {
     let with_int = closed(vec![field("extra", Schema::Int, true)]);
     let listed = Schema::list(SeqShape::homogeneous(Schema::Int));
 
-    // `{"a": str}` against `{str: int}.open()`: the complement reads no name,
-    // so `str: int` alone does, and `{"a": ""}` is outside.
+    // `{"a": str}` against `{str: int, complement(str): anything}`: the
+    // complement reads no name, so `str: int` alone does, and `{"a": ""}` is
+    // outside.
     assert_eq!(
         relation(
             &with_str,

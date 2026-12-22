@@ -136,7 +136,7 @@ ROUNDTRIP_SCHEMAS = [
     # or as one that builds a different schema.
     tuple[()],
     recursive(lambda t: int | list[t]),  # ty: ignore[invalid-type-form]
-    Validator({"name": str}).open(),
+    Validator({"name": str, anything: anything}),
     recursive(lambda t: {"value": int, "left?": t}),
     # Two definitions, written in the order that does not print first: the
     # repr orders them by their renderings, and reads back as this schema.
@@ -164,7 +164,7 @@ ROUNDTRIP_SCHEMAS = [
     # it is a `TypeError`.
     union({"a": int}, {"b": str}),
     union([int, str], int),
-    union(Validator({"a": int}).open(), None),
+    union(Validator({"a": int, anything: anything}), None),
     # A record's name is spelled as Python spells it: printed between quotes
     # as it stands, a name carrying a quote would close the string and read
     # back as two fields.

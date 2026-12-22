@@ -1,27 +1,9 @@
 use super::*;
 use crate::oracle::PoolRelations;
 use pyo3::types::{PyBytes, PyDict};
+use valgebra_core::SeqShape;
 use valgebra_core::descr::lower::{Constants, Operand};
 use valgebra_core::{ClassIx, ConstIx, Kind};
-use valgebra_core::{DefIx, Field, MapClause, SeqShape};
-
-/// A validator whose root is a bare back edge, so every schema it declares
-/// sits in the definitions table. This is the shape a rewrite reaching only
-/// the root leaves untouched, and it is what `recursive` builds.
-fn recursive_record() -> Validator {
-    Validator::new(
-        Schema::Ref(DefIx::new(0)),
-        Vec::new(),
-        vec![Schema::record(
-            vec![Field {
-                name: "a".into(),
-                schema: Schema::Int,
-                required: true,
-            }],
-            Openness::Closed,
-        )],
-    )
-}
 
 /// An oracle over a pool of objects, for the reader the descriptor uses.
 fn pooled_over(literals: Vec<Py<PyAny>>) -> Validator {
@@ -155,47 +137,6 @@ fn a_class_that_answers_isinstance_itself_refuses_the_lowering() {
         // `ABCMeta.register` can add a subclass after the schema is built, so
         // the class names no fixed set and the lowering declines it.
         assert_eq!(oracle.class(ClassIx::new(0)), None);
-    });
-}
-
-#[test]
-fn map_schemas_rewrites_the_definitions_table() {
-    Python::attach(|py| {
-        let mapped = recursive_record()
-            .map_schemas(py, |schema| schema.with_records_open(Openness::Open))
-            .expect("opening one record stays within the construction bounds");
-        // The root is a leaf, so the rewrite has to land in the definitions
-        // table for the record to have been opened at all.
-        assert_eq!(mapped.schema, Schema::Ref(DefIx::new(0)));
-        let Schema::KeyedMap { defaults, .. } = &mapped.definitions[0] else {
-            panic!("the definition is a record");
-        };
-        assert_eq!(
-            &defaults[..],
-            [MapClause::top()],
-            "the record in the definitions table gained its catch-all clause"
-        );
-    });
-}
-
-#[test]
-fn map_schemas_measures_what_the_rewrite_produced() {
-    Python::attach(|py| {
-        // Routing through `checked` rather than `new` is what rejects a
-        // rewrite that grows the schema past the node bound.
-        let wide = Validator::new(
-            Schema::Union(vec![Schema::Int; MAX_SCHEMA_NODES / 2].into()),
-            Vec::new(),
-            Vec::new(),
-        );
-        assert!(wide.map_schemas(py, Schema::clone).is_ok());
-        let doubled = wide.map_schemas(py, |schema| {
-            Schema::Union(vec![schema.clone(), schema.clone()].into())
-        });
-        assert!(
-            doubled.is_err(),
-            "a rewrite that doubles the node count is past the bound"
-        );
     });
 }
 

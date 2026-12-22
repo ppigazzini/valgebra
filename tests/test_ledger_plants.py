@@ -3753,12 +3753,12 @@ PLANTS = (
     Plant(
         # A method respelled in a sentence that calls it on a validator.
         "tests/test_api_names_in_docs.py",
-        ("docs/guides/schema-language.md",),
+        ("docs/guides/static-checking.md",),
         lambda tree: _edit(
             tree,
-            "docs/guides/schema-language.md",
-            "adding or removing an `.open()`",
-            "adding or removing an `.opened()`",
+            "docs/guides/static-checking.md",
+            "`Validator(Point).ensure(value)` is a `Point`",
+            "`Validator(Point).ensured(value)` is a `Point`",
         ),
         trips=("test_every_name_written_as_a_method_is_one",),
     ),

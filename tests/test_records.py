@@ -227,122 +227,10 @@ def test_non_string_key_does_not_fill_a_same_named_field() -> None:
     assert not schema.is_valid({0: 1})
 
 
-def test_open_is_a_function_on_sets() -> None:
-    """Equal records open to equal records, which is what makes `open` an operation.
-
-    `{"a?": nothing}` and `{}` admit exactly the empty dict: the field allows the
-    key to be absent and admits no value for it, which is what a closed record
-    already says of every key it does not name. So they are one record, and
-    opening them has to give one record — an operation that mapped equal sets to
-    unequal sets would not be part of the algebra at all.
-    """
-    redundant = Validator({"a?": nothing})
-    empty = Validator({})
-    for value in ({}, {"x": 1}, {"a": 1}):
-        assert redundant.is_valid(value) == empty.is_valid(value), value
-        assert redundant.open().is_valid(value) == empty.open().is_valid(value), value
-        assert redundant.close().is_valid(value) == empty.close().is_valid(value), value
-    assert redundant.open().is_equivalent(empty.open())
-    assert redundant.close().is_equivalent(empty.close())
-
-
-# THEORY: open-and-close-read-the-region
-def test_opening_a_mapping_frees_the_keys_no_clause_claims() -> None:
-    """Openness is the default of the region no clause claims.
-
-    A clause is a key-type region carrying its own default, so the two operators
-    decide the regions the clauses leave over and nothing else. The record case
-    is the special one, not the general: a record claims no region, so opening it
-    frees every key and closing it refuses every key, which is the whole of what
-    a catch-all says.
-
-    A mapping claims one. `dict[str, int]` says what a `str` key maps to and
-    leaves every other key-type unclaimed, so opening it has to keep the first
-    and free the second — the `str` region is not the operator's to touch.
-    """
-    mapping = Validator(dict[str, int])
-    opened = mapping.open()
-
-    # The region the clause claims reads the same through both operators.
-    for schema in (mapping, opened):
-        assert schema.is_valid({"a": 1}), schema
-        assert not schema.is_valid({"a": "x"}), schema
-
-    # The regions no clause claims: refused where it is closed, free where open.
-    assert not mapping.is_valid({1: "x"})
-    assert opened.is_valid({1: "x"})
-
-    # So the two are inverse on a mapping, as they are on a record.
-    assert opened.close() == mapping
-
-
-# THEORY: open-and-close-read-the-region
-def test_closing_an_opened_mapping_takes_out_only_the_region_opening_freed() -> None:
-    """`close` after `open` refuses again what `open` freed, and nothing more.
-
-    Opening folds the freed region into a clause admitting every value, so
-    `{C: Any, str: int}` opens to a clause over `C` beside the complement of `C`
-    and `str`, and closing takes the complement out and keeps `C`. Read as the
-    whole clause, the round trip would keep the region, and admit a `None` key
-    that `close` refuses, over a class and a kind alike.
-    """
-
-    class Key:
-        pass
-
-    for schema in (Validator({Key: Any, str: int}), Validator({int: Any, str: int})):
-        round_trip = schema.open().close()
-        assert round_trip == schema.close(), round_trip
-        assert not round_trip.is_valid({None: 1})
-        assert schema.open().is_valid({None: 1})
-
-    # Where the opened key is every key, the claim is not in the term to keep, and
-    # closing lands on a smaller term than `close` gives: never a larger one.
-    for whole in (Validator(dict[int | str, Any]), Validator(dict[Key, Any])):
-        assert repr(whole.open()) == "dict[anything, anything]"
-        assert whole.open().close().relation_to(whole.close()) == "subset"
-        assert not whole.open().close().is_valid({None: 1})
-    literal_key = Validator(dict[Literal["a", "b"], Any])
-    assert Validator(dict[Any, Any]).relation_to(literal_key.open()) == "subset"
-
-    # A clause admitting every key beside another keeps the keys the other
-    # claims: closing touches no claimed region.
-    catch_all = Validator({anything: anything, str: int})
-    assert catch_all.close().is_valid({"a": "not an int"})
-    assert not catch_all.close().is_valid({1: 1})
-
-
-def test_opening_a_record_that_claims_a_region_leaves_one_clause() -> None:
-    """A `TypedDict` is a record with a clause, and opening it stays decidable.
-
-    `TypedDict` builds named fields beside `str: anything` for the keys it does
-    not name, so opening it frees the key-types that clause leaves over. Those
-    two clauses carry one value between them and cover every key, which is one
-    clause -- the catch-all an opened record has.
-
-    Writing it as two would cost the pair rather than the answer: a clause keyed
-    by a complement is a shape the set representation declines, so the same set
-    spelled the long way stops being decided. The merge is what keeps `open`
-    inside the fragment `docs/explanation/decidability.md` promises.
-    """
-
-    class Rec(TypedDict):
-        a: int
-
-    typed = Validator(Rec).open()
-    spelled = Validator({"a": int}).open()
-
-    assert repr(typed) == "{'a': int, anything: anything}"
-    assert typed.is_equivalent(spelled)
-    # The named field is untouched, and every other key is free.
-    assert typed.is_valid({"a": 1, "b": "free", 2: None})
-    assert not typed.is_valid({"a": "not an int"})
-
-
 def test_open_record_explains_a_failing_field() -> None:
     # An open record admits extra keys, so it fails only on a declared
     # field; the aggregating walk reports that field.
-    schema = Validator({"name": str}).open()
+    schema = Validator({"name": str, anything: anything})
     assert schema.is_valid({"name": "Ada", "extra": 1})
     with pytest.raises(ValidationError) as info:
         schema.validate({"name": 1, "extra": 2})
@@ -468,7 +356,7 @@ def test_every_reading_of_a_record_finds_the_key_the_dict_finds() -> None:
         Validator({"a": int}),
         Validator({"a": int, str: int}),
         Validator(Typed),
-        Validator({"a": int}).open(),
+        Validator({"a": int, anything: anything}),
     ]
     for key in (_EqualToA(), _ReachesA("b")):
         for record in records:

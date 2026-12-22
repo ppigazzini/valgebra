@@ -496,12 +496,15 @@ def test_a_map_the_partition_cannot_read_is_left_out_of_the_meet() -> None:
     """A meet is below the members it keeps, whatever the one it leaves out holds.
 
     `{str: nothing}` is `{}` alone, so beside the complement of `{}` it is
-    empty, and stays so beside an opened record keyed by an integer, whose
+    empty, and stays so beside an open record keyed by an integer, whose
     clause names a part of a kind the key partition cannot hold: the set
     representation reads the rest empty.
     """
     pair = intersection(Validator({str: nothing}), complement(Validator({})))
-    keyed_by_one = Validator({1: str}).open()
+    keyed_by_one = Validator({1: str, complement(Literal[1]): anything})
     assert intersection(pair, keyed_by_one).relation_to(nothing) == "subset"
-    either = union(keyed_by_one, Validator({1: complement(str)}).open())
+    either = union(
+        keyed_by_one,
+        Validator({1: complement(str), complement(Literal[1]): anything}),
+    )
     assert intersection(pair, either).relation_to(nothing) == "subset"

@@ -1752,7 +1752,6 @@ jobs:
           tests/test_heterogeneous_maps.py
           tests/test_json.py
           tests/test_operators.py
-          tests/test_projection_laws.py
           tests/test_refinements.py
           tests/test_unions.py
           tests/test_constraints.py

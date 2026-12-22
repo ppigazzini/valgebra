@@ -397,7 +397,7 @@ answers `"undecided"`.
     be. So the meet of open records is related as one record, below a record
     and minus records alike, and a member of another shape beside them, a
     predicate say, leaves a proof standing; so does a record whose clause
-    names part of a kind, an opened record keyed by `1`, which the key
+    names part of a kind, an open record keyed by `1`, which the key
     partition does not hold, beside an emptiness the set representation
     reads of the rest. Records that meet in nothing are empty beside such a
     member too. The meet holds a value where every
@@ -826,7 +826,7 @@ answers `"undecided"`.
   and reading that `t` as the reference already open would read the meet
   empty. Emptiness is decided wherever the meet reads, and a value is named
   where its records meet in one record whose required fields hold values, open
-  or closed: `intersection(chain, Validator({"next": None}).open())`, which
+  or closed: `intersection(chain, {"next": None, anything: anything})`, which
   `{"next": None}` is in, is `not_subset` of `nothing`. A meet with a class
   answers `"undecided"` (below). A reference written
   inside a key's union, the way a record that names itself is spelled, decides
@@ -1196,8 +1196,8 @@ the shape. What is left below is what the descriptor cannot hold.
   approximating, so a relation about such a map is left to the rules. They
   refute one key kind at a time: a kind the subject's clause holds whole, read
   by one of the supertype's clauses or by none, names a key whose entry the two
-  maps judge apart, so `{str: int}.open()` is outside `{str: int}` on `{7:
-  "x"}`. They prove a clause below the supertype where one of its clauses holds
+  maps judge apart, so `{str: int, complement(str): anything}` is outside
+  `{str: int}` on `{7: "x"}`. They prove a clause below the supertype where one of its clauses holds
   the key and the value, or where the clauses holding the value hold the key
   between them, so `dict` is below `{Literal["a"]: anything,
   complement(Literal["a"]): anything}`. A refutation past the rules is the
@@ -1237,7 +1237,7 @@ the shape. What is left below is what the descriptor cannot hold.
     # A complement of a whole kind is the other kinds, and the sets decide it.
     assert Validator({str: anything, not_str: anything}).is_equivalent({object: object})
     # A key kind the supertype reads one way refutes: `{7: "x"}`.
-    assert Validator({str: int}).open().relation_to({str: int}) == "not_subset"
+    assert free_the_rest.relation_to({str: int}) == "not_subset"
 
     # A complement of a literal holds part of `str`. The clauses holding a value
     # hold every key between them, so this admits every dict, and is proved to.
@@ -1254,12 +1254,11 @@ the shape. What is left below is what the descriptor cannot hold.
     assert either.relation_to({not_a: int, str: str}) == "undecided"
     ```
 
-    This is the shape `open` writes on a **mapping**: freeing the key-types a
-    clause leaves over means a clause over the complement of the ones it claims,
-    which is whole kinds for `dict[str, int]` and part of one for
-    `dict[Literal["a"], int]`. Opening a *record* stays decided, because the
-    regions it frees and the ones its clauses claim cover every key with one
-    value between them, which is one catch-all clause rather than two.
+    This is how a **mapping** frees the key-types its clauses leave over: a
+    clause over the complement of the ones they claim, which is whole kinds
+    beside `str: int` and part of one beside `Literal["a"]: int`. An open
+    *record* stays decided, its fields standing beside one clause over every
+    key.
 
 - **A clause keyed by a float literal.** The partition names a literal key by
   its value, and it holds no float value: the typing spec admits none in a

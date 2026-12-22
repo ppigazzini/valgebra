@@ -908,11 +908,13 @@ def test_records_met_over_a_guarded_fixpoint_are_related_as_one_record() -> None
     assert met.relation_to(narrowed) == "subset"
     assert met.relation_to({"tags": [Literal["a"]]}) == "not_subset"
     opened = intersection(
-        Validator({"tags": [str]}).open(), Validator({"tags?": guard}).open()
+        Validator({"tags": [str], anything: anything}),
+        Validator({"tags?": guard, anything: anything}),
     )
-    assert opened.relation_to(narrowed.open()) == "subset"
+    open_record = {"tags": [tag], anything: anything}
+    assert opened.relation_to(open_record) == "subset"
     clauses = intersection({"tags": [str], str: _JSON}, {"tags?": guard, str: _JSON})
-    assert clauses.relation_to(narrowed.open()) == "subset"
+    assert clauses.relation_to(open_record) == "subset"
     assert clauses.is_valid({"tags": ["a"], "other": [None]})
 
 
@@ -935,10 +937,10 @@ def test_a_guard_beside_a_member_of_the_kind_it_complements_is_its_branch() -> N
         union({"tags?": guard, str: _JSON}, complement(dict[Any, Any])),
         _JSON,
     )
-    assert held.relation_to(Validator({"tags": [tag]}).open()) == "subset"
-    assert held.relation_to(Validator({"tags": [Literal["a"]]}).open()) == (
-        "not_subset"
-    )
+    assert held.relation_to(Validator({"tags": [tag], anything: anything})) == "subset"
+    assert held.relation_to(
+        Validator({"tags": [Literal["a"]], anything: anything})
+    ) == ("not_subset")
     assert held.is_valid({"tags": ["b"], "n": 1})
     assert not held.is_valid({"tags": ["c"]})
 
@@ -1044,7 +1046,7 @@ def test_a_branch_that_is_a_meet_of_records_is_one_clause() -> None:
     legacy = Validator(Annotated[str, at.Predicate(lambda value: value == "Old User")])
 
     def has(*names: str) -> Validator[object]:
-        return Validator(dict.fromkeys(names, anything)).open()
+        return Validator({**dict.fromkeys(names, anything), anything: anything})
 
     nested = union(intersection(has("w"), has("w", "t")), complement(has("w")))
     flat = union(has("w", "t"), complement(has("w")))
@@ -1366,18 +1368,18 @@ def test_a_fractional_number_met_with_a_recursive_universe_is_inhabited() -> Non
 def test_a_union_beside_every_dict_is_asked_as_its_difference() -> None:
     """`a <= b | dict` is `a & ~dict <= b`, the dict kind's top read as `~~dict`.
 
-    `{"a?": object}.open()` is `dict[anything, anything]`, and `rest` holds
+    `{"a?": object, anything: anything}` holds every dict, and `rest` holds
     every value that is not a dict, so `rest` beside it is everything: the union
     with `~dict` folds to `anything`, which is below it.
     """
-    holds_a = Validator({"a": complement(str)}).open()
+    holds_a = Validator({"a": complement(str), anything: anything})
     tagged = intersection(holds_a, complement(Validator(dict[Literal["a"], bytes])))
     record = Validator({"a": float, str: bytes})
     keyed = Validator(dict[Literal["a"], complement(None)])  # ty: ignore[invalid-type-form]
     rest = intersection(
         union(complement(record), complement(keyed)), complement(tagged)
     )
-    every_dict = Validator({"a?": object}).open()
+    every_dict = Validator({"a?": object, anything: anything})
     covering = union(rest, every_dict)
     assert union(complement(dict), rest, every_dict).relation_to(covering) == "subset"
     assert anything.relation_to(covering) == "subset"
@@ -1406,7 +1408,7 @@ def test_a_subject_read_empty_is_below_every_set() -> None:
     number = intersection(union(int, float), complement(bool))
     element = intersection(
         objects,
-        Validator({"tag": intersection(number, values)}).open(),
+        Validator({"tag": intersection(number, values), anything: anything}),
         union(complement(objects), values),
     )
     subject = intersection(union(None, Literal[0.0]), list[element])  # ty: ignore[invalid-type-form]
@@ -1457,12 +1459,15 @@ def test_a_narrowed_meet_left_open_is_distributed_as_written() -> None:
         )
     )
     tagged = intersection(
-        union(str, Validator({"tag": {"tag": Literal[1], str: values}}).open()),
-        Validator({"tag": {str: str}}).open(),
+        union(
+            str,
+            Validator({"tag": {"tag": Literal[1], str: values}, anything: anything}),
+        ),
+        Validator({"tag": {str: str}, anything: anything}),
         values,
         union(
             complement(Validator(dict[str, values])),  # ty: ignore[invalid-type-form]
-            Validator({"tag": complement(str)}).open(),
+            Validator({"tag": complement(str), anything: anything}),
         ),
     )
     assert tagged.relation_to(nothing) == "subset"
@@ -1488,9 +1493,9 @@ def test_a_question_declined_at_an_allowance_is_asked_again_with_more() -> None:
         objects,
         union(
             complement(objects),
-            Validator({"tag": union(complement(number), big)}).open(),
+            Validator({"tag": union(complement(number), big), anything: anything}),
         ),
-        union(complement(objects), Validator({"tag": _JSON}).open()),
+        union(complement(objects), Validator({"tag": _JSON, anything: anything})),
     )
     assert guarded.is_valid({"tag": "x"})
     assert not Validator(tree).is_valid({"tag": "x"})
@@ -1634,9 +1639,9 @@ def test_a_meet_holding_a_complement_is_read_as_its_relation() -> None:
 
     words = complement(union(complement(str), Annotated[str, at.Len(2, 4)]))
     tagged = Validator({"tag": Literal[0], str: json})
-    word_record = Validator({"a": intersection(tagged, words)}).close()
+    word_record = Validator({"a": intersection(tagged, words)})
     text_or_tagged = union(
-        Validator({"a": union(complement(str), Annotated[str, at.Len(1, 3)])}).close(),
+        Validator({"a": union(complement(str), Annotated[str, at.Len(1, 3)])}),
         Validator({"a": Validator({"tag": Literal["b"], str: json}), str: object}),
     )
     assert word_record.relation_to(text_or_tagged) == "subset"
@@ -1714,16 +1719,16 @@ def test_a_narrowed_meet_left_open_leaves_steps_to_the_readings_after_it() -> No
         return intersection(
             obj,
             union(complement(obj), record),
-            union(complement(obj), Validator({"tag": json}).open()),
+            union(complement(obj), Validator({"tag": json, anything: anything})),
         )
 
     integer = intersection(
         union(int, Annotated[float, at.MultipleOf(1)]), complement(bool)
     )
     up_to_one = union(Annotated[int, at.Le(1)], Annotated[float, at.Le(1)])
-    tag_int = Validator({"tag": intersection(integer, up_to_one)}).open()
+    tag_int = Validator({"tag": intersection(integer, up_to_one), anything: anything})
     guarded = Validator(
-        {"a": complement(guard(Validator({"tag": guard(tag_int)}).open()))}
+        {"a": complement(guard(Validator({"tag": guard(tag_int), anything: anything})))}
     )
     assert guarded.relation_to(union(obj, complement(Validator(str)))) == "subset"
 
@@ -1752,21 +1757,19 @@ def test_a_declined_narrowed_meet_is_read_once_a_query() -> None:
     def guard(field: Any) -> Validator[Any]:
         return intersection(
             obj,
-            union(complement(obj), Validator({"tag": field}).open()),
-            union(complement(obj), Validator({"tag": json}).open()),
+            union(complement(obj), Validator({"tag": field})),
+            union(complement(obj), Validator({"tag": json})),
         )
 
     number = intersection(union(int, float), complement(bool))
     at_least_zero = union(Annotated[int, at.Ge(0)], Annotated[float, at.Ge(0)])
     nested = guard(guard(guard(intersection(number, at_least_zero))))
-    record = Validator({"a": nested}).close()
+    record = Validator({"a": nested})
     other = Validator(
         {
             "a": intersection(json, Literal[True, "a"]),
-            "b?": Validator({"a": json}).open(),
-            str: Validator(
-                {"a": Validator(tuple[json, ...])}  # ty: ignore[invalid-type-form]
-            ).close(),
+            "b?": Validator({"a": json, anything: anything}),
+            str: Validator({"a": Validator(tuple[json, ...])}),  # ty: ignore[invalid-type-form]
         }
     )
     assert record.relation_to(complement(other)) == "subset"
@@ -1919,11 +1922,12 @@ def test_a_complemented_union_is_read_by_de_morgan_below_any_supertype() -> None
     """
     no_bytes = intersection(
         Validator({str: complement(bytes)}),
-        complement(Validator({"a?": bytes}).open()),
+        complement(Validator({"a?": bytes, anything: anything})),
     )
     de_morgan = complement(union(complement(no_bytes), Validator(dict[str, str])))
     not_a_dict = intersection(
-        complement(Validator({"a?": complement(nothing)}).open()), complement(dict)
+        complement(Validator({"a?": complement(nothing), anything: anything})),
+        complement(dict),
     )
     assert de_morgan.relation_to(dict) == "subset"
     assert de_morgan.relation_to(complement(not_a_dict)) == "subset"

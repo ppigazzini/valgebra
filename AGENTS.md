@@ -238,8 +238,7 @@ what to do instead.
   flake8-builtins rules, which `select = ["ALL"]` turns on, refuse the builtin
   half over the package and its stub: an export (A001, A004) and a parameter
   (A002). The standard-library half is a reviewer's. A method may carry its
-  domain's word, as `Validator.open` and `close` do: attribute lookup reads no
-  caller's name, and open and closed are the record kinds the theory names.
+  domain's word, since attribute lookup reads no caller's name.
 
 - **Write American English, names included.** `behavior`, `normalize`,
   `color`, `analyze`, `labeled`, `canceled`: in prose, comments, messages,

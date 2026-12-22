@@ -188,7 +188,7 @@ def test_fixed_length_list_over_json() -> None:
 
 
 def test_open_record_over_json_admits_extra_keys() -> None:
-    v = Validator({"a": int}).open()
+    v = Validator({"a": int, anything: anything})
     assert v.is_valid_json('{"a": 1, "b": 2}') is True
     assert v.is_valid_json('{"a": "x"}') is False  # declared value still checked
 
@@ -268,13 +268,13 @@ def test_json_walk_matches_the_object_walk(spec: object, value: object) -> None:
 
 
 # A key language with a recursive definition, read by two members of one
-# schema: two clauses, an opened record's clause beside the free one, and two
+# schema: two clauses, an open record's clause beside the free one, and two
 # mappings in a union. The walk keeps the second member's answer for the
 # definition at the key, and each key of an object is its own value.
 _KEY_WORDS = recursive(lambda k: union(Annotated[str, Regex("b+")], [k]))
 _TWO_READERS = (
     Validator({_KEY_WORDS: int, complement(_KEY_WORDS): str}),
-    Validator({_KEY_WORDS: int}).open(),
+    Validator({_KEY_WORDS: int, complement(_KEY_WORDS): anything}),
     Validator(union({_KEY_WORDS: int}, {complement(_KEY_WORDS): str})),
 )
 

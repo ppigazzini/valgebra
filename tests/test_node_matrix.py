@@ -332,8 +332,6 @@ _SELF_ANSWERS: dict[str, Callable[[Validator, object], bool]] = {
     "is_equivalent": lambda v, spec: v.is_equivalent(spec),
     "relation_to": lambda v, spec: v.relation_to(spec) == "subset",
     "is_empty": lambda v, spec: v.is_empty() is (spec is nothing),
-    "open": lambda v, _spec: v.is_subtype_of(v.open()),
-    "close": lambda v, _spec: v.close().is_subtype_of(v),
     "__eq__": lambda v, spec: v == Validator(spec),
     "__hash__": lambda v, spec: hash(v) == hash(Validator(spec)),
     "__or__": lambda v, _spec: (v | nothing).is_equivalent(v),

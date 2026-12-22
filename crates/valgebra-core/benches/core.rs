@@ -1,11 +1,10 @@
 //! Wall-clock micro-benchmarks for the pure-Rust schema operations.
 //!
 //! These cover the transformations the compiler and combinators lean on:
-//! `reindexed` (validator composition), `with_records_open` (the `open`/`close`
-//! recursive transform), and the decision procedures over the shapes a real
-//! annotation produces. The walk
-//! over Python values lives in the bindings crate and is benchmarked from
-//! Python; this harness isolates the work that is independent of `PyO3`.
+//! `reindexed` (validator composition) and the decision procedures over the
+//! shapes a real annotation produces. The walk over Python values lives in the
+//! bindings crate and is benchmarked from Python; this harness isolates the work
+//! that is independent of `PyO3`.
 
 use std::hint::black_box;
 use std::sync::Arc;
@@ -30,8 +29,7 @@ fn wide_record(width: usize) -> Schema {
     Schema::record(fields, Openness::Closed)
 }
 
-/// A record nested `depth` levels deep, each level holding a small record, so
-/// `with_records_open` rebuilds the whole spine.
+/// A record nested `depth` levels deep, each level holding a small record.
 fn nested_records(depth: usize) -> Schema {
     let mut inner = Schema::record(
         vec![Field {
@@ -66,13 +64,6 @@ fn bench_reindexed(c: &mut Criterion) {
     let table: Vec<usize> = (0..64).map(|slot| slot + 100).collect();
     c.bench_function("reindexed_record_width64", |b| {
         b.iter(|| black_box(&schema).reindexed(&table, DefShift::new(0)));
-    });
-}
-
-fn bench_with_records_open(c: &mut Criterion) {
-    let schema = nested_records(32);
-    c.bench_function("with_records_open_depth32", |b| {
-        b.iter(|| black_box(&schema).with_records_open(Openness::Open));
     });
 }
 
@@ -204,11 +195,5 @@ fn bench_lowering(c: &mut Criterion) {
     });
 }
 
-criterion_group!(
-    benches,
-    bench_reindexed,
-    bench_with_records_open,
-    bench_decision,
-    bench_lowering
-);
+criterion_group!(benches, bench_reindexed, bench_decision, bench_lowering);
 criterion_main!(benches);

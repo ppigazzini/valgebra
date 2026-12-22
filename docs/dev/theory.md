@@ -364,7 +364,7 @@ than whether it is empty [Cas23, Rem. 4.3].
 
 SOURCE: §3 "The model behind `Schema::KeyedMap`"; §13.3 "**The representation Theorem 4.2 produces.**"
 
-IMPLEMENTED-BY: decision.rs::Schema::holds_a_value_shallowly, decision/emptiness.rs::Schema::a_value_the_leaves_read, decision/emptiness.rs::Schema::a_part_read_empty, decision/readings.rs::Schema::holds_its_prefix_alone_within, decision/emptiness.rs::intersection_verdict, decision/records.rs::keyed_map_meet_verdict, decision/records.rs::keyed_map_subtype, decision/records.rs::covered_between_them, decision/records.rs::entered, decision/records.rs::Labels::of, descr/maps.rs, descr/maps.rs::Wanted, descr/maps.rs::Search::assign, descr/maps.rs::MapAtom::absorbed, descr/maps.rs::MapAtom::emptiness, descr/maps.rs::MapAtom::meet, descr/maps.rs::MapAtom::complement, descr/maps.rs::MapLattice::narrowed_record, descr/records.rs, descr/records.rs::Atom::meet, descr/records.rs::Atom::emptiness, descr/records.rs::Atom::complement, descr/records.rs::Atom::tidy, descr/records.rs::RecordLattice::attribute, descr/values.rs::Field::top, descr/values.rs::Field::meet, descr/values.rs::Field::join, descr/values.rs::Field::complement, descr/values.rs::Field::emptiness, descr/lower.rs::map, ir.rs::Schema::record, ir.rs::canonical_fields, ir.rs::already_said, valgebra-py/src/check/walk/record.rs::keyed_map_scan, valgebra-py/src/check/walk/record.rs::keyed_map_asks_for_its_keys, valgebra-py/src/check/walk/record.rs::keyed_map_matches_json, descr/values.rs::Field, decision/readings.rs::Schema::admits_the_empty, decision/readings.rs::Schema::disjoint_with, decision/readings.rs::tagged_unions_disjoint
+IMPLEMENTED-BY: decision.rs::Schema::holds_a_value_shallowly, decision/emptiness.rs::Schema::a_value_the_leaves_read, decision/emptiness.rs::Schema::a_part_read_empty, decision/readings.rs::Schema::holds_its_prefix_alone_within, decision/emptiness.rs::intersection_verdict, decision/records.rs::keyed_map_meet_verdict, decision/records.rs::keyed_map_subtype, decision/records.rs::covered_between_them, decision/records.rs::entered, decision/records.rs::Labels::of, descr/maps.rs, descr/maps.rs::Wanted, descr/maps.rs::Search::assign, descr/maps.rs::MapAtom::absorbed, descr/maps.rs::MapAtom::emptiness, descr/maps.rs::MapAtom::meet, descr/maps.rs::MapAtom::complement, descr/maps.rs::MapLattice::narrowed_record, descr/records.rs, descr/records.rs::Atom::meet, descr/records.rs::Atom::emptiness, descr/records.rs::Atom::complement, descr/records.rs::Atom::tidy, descr/records.rs::RecordLattice::attribute, descr/values.rs::Field::top, descr/values.rs::Field::meet, descr/values.rs::Field::join, descr/values.rs::Field::complement, descr/values.rs::Field::emptiness, descr/lower.rs::map, ir.rs::Schema::record, ir.rs::canonical_fields, valgebra-py/src/check/walk/record.rs::keyed_map_scan, valgebra-py/src/check/walk/record.rs::keyed_map_asks_for_its_keys, valgebra-py/src/check/walk/record.rs::keyed_map_matches_json, descr/values.rs::Field, decision/readings.rs::Schema::admits_the_empty, decision/readings.rs::Schema::disjoint_with, decision/readings.rs::tagged_unions_disjoint
 
 HELD-BY: the_lattice_laws_hold_of_the_dicts, the_lattice_laws_hold_of_the_dicts_over_drawn_dicts, test_a_chain_of_typeddicts_forgets_no_key, test_a_record_is_proved_below_a_split_by_languages_only_where_the_walk_agrees, a_meet_of_maps_holds_only_the_dicts_of_both, a_meet_holds_the_dicts_of_both_over_drawn_dicts, an_emptiness_holds_no_drawn_dict, a_map_constrains_one_part_of_the_key_partition, a_key_of_whole_kinds_opens_the_parts_it_holds, a_product_beside_a_component_past_the_bounds_holds_a_value_by_its_components, a_product_beside_a_component_past_the_bounds_is_empty_by_its_components, a_meet_among_a_key_s_types_is_spliced_into_theirs
 
@@ -519,17 +519,14 @@ Pierce, *TAPL* ch. 20--21 is where the two are set beside each other; the
 definitions table is the same shape pydantic-core's `definition-ref` has. So a
 builder may apply to its placeholder only what commutes with putting the
 fixpoint in its place. The constructors do, folding only identities that hold
-whatever set the placeholder comes to denote. `open` and `close` reach a
-fixpoint's records through the reference to its definition, which inside the
-builder is not built, so they refuse a schema holding the placeholder, and give
-one set for a fixpoint and for its unfolding.
+whatever set the placeholder comes to denote.
 **[LOAD-BEARING: a-reference-denotes-its-definition]**
 
 SOURCE: §4 "an **equirecursive** reading"
 
 IMPLEMENTED-BY: ir/transform.rs::Schema::unfolded, valgebra-py/src/check/walk.rs::check_ref
 
-HELD-BY: test_a_reference_denotes_the_definition_it_names, test_the_unfolding_is_sound_in_both_directions, decides_recursive_subtyping_coinductively, a_reference_and_its_definition_are_one_set_over_drawn_definitions, test_a_fixpoint_and_its_unfolding_are_one_set, test_opening_a_fixpoint_is_opening_its_unfolding, test_a_builder_rewriting_its_placeholder_as_a_term_is_refused
+HELD-BY: test_a_reference_denotes_the_definition_it_names, test_the_unfolding_is_sound_in_both_directions, decides_recursive_subtyping_coinductively, a_reference_and_its_definition_are_one_set_over_drawn_definitions, test_a_fixpoint_and_its_unfolding_are_one_set
 
 **A descent past the bound is an error, never a crash.** The walk unfolds to
 `MAX_RECURSION_DEPTH` and reports `recursion_limit` past it, which converts any
@@ -1309,62 +1306,19 @@ SOURCE: §13.1 "enumeration is the source of the exponent"; §14.4 "An exhaustib
 
 HELD-BY: test_the_two_deciders_are_measured_against_each_other, test_decision_decides_true_relations, the_two_deciders_agree_under_an_oracle
 
-**`open` and `close` read the region no clause claims, and nothing else.**
-Openness is the default of the key-type region the clauses leave over: `open`
-frees that region and `close` refuses it, and neither touches a region a clause
-claims, open and closed being the two kinds of record type [Cas23, §3.2] and
-each region carrying a default of its own [Cas23, Def. 4.6]. A clause short of
-every value claims its keys; the clauses admitting every value are one clause
-over the union of their keys, the wildcard of [Cas23, §4.4] written as the union
-[Cas23, fn. 15] reads one as, sugar for the key types no clause names
-[Cas23, fn. 13], of which the part over keys another clause claims stays and the rest is
-the region. So a mapping opened keeps what a `str` key maps to and admits an
-`int` key with any value, one clause is read the same whether or not a field is
-declared beside it, and the top split over `str` and `complement(str)` closes as
-the top does. Every record is rewritten, the one a clause maps a key to
-included. A rewrite names each key once, and where that join would write the
-term of a region a clause claims, the list stands as written: every key of
-`{anything: int, int: anything, complement(int): anything}` is claimed, and the
-top clause it would join to closes to `{}`. A record of the paper writes no such
-list, its keys being disjoint [Cas23, §4.4], so that answer is read off these
-statements rather than off the paper. A set and its complement join to every key
-[FCB08, Def. 4.1], and a rewrite reads them so whatever the constructor folds, a
-class among them: an atom answering one way for a key makes the pair every key,
-and one answering two ways leaves the list no set for a rewrite to move. What
-the laws hold of the sets is narrower than "a function of the set": closing
-commutes with absorption, applying either operator twice gives the term applying
-it once gave, a name the rewritten clauses say being dropped in the first pass,
-and a name saying what its record says of every key it does not name moves no
-set either operator gives. **[OBLIGATION: open-and-close-read-the-region]**
+**A record's openness is its default field.** An open and a closed record type
+differ by the type the keys they do not name take, every value or none
+[Cas23, §4], so each is a term a caller writes: `{"a": int}` beside the clause
+`anything: anything`, or beside none, a record nested in another saying its own.
+No method writes that clause for a caller. One reaching every record a term
+declares would read the term, and two terms of one set would open into two sets.
+**[OBLIGATION: openness-is-the-default-field]**
 
-SOURCE: §14.6 "Operators belong on the representation built for them"
+SOURCE: §14.6 "the type of its default field"
 
-IMPLEMENTED-BY: ir/transform.rs::Schema::with_records_open, ir.rs::unclaimed_region, ir.rs::claimed_beside_the_region, ir.rs::clauses_over, ir.rs::tops_merged, ir.rs::merge_by_value, ir.rs::keys_joined, ir.rs::key_read, ir.rs::clauses_over_a_list
+IMPLEMENTED-BY: ir.rs::clauses_for
 
-HELD-BY: test_opening_a_mapping_frees_the_keys_no_clause_claims, test_a_clause_is_read_the_same_with_or_without_a_field_beside_it, test_one_term_closes_one_way_whichever_reading_wrote_it, test_closing_commutes_with_absorption, closing_commutes_with_absorption, opening_or_closing_twice_gives_the_term_once_did, a_clause_list_rewritten_twice_gives_the_term_once_did, closing_reads_what_stands_of_a_key_until_it_reads_as_itself, a_class_key_beside_every_key_reads_as_every_key, a_set_beside_its_complement_is_every_key_to_a_rewrite, a_class_key_rewrites_as_a_kind_does, test_the_round_trip_over_a_class_is_at_most_closing, test_a_list_claiming_every_key_closes_to_itself, test_opening_folds_until_neither_fold_applies, test_a_class_key_beside_every_key_opens_once_and_closes_as_it_did, with_records_open_reaches_the_record_a_clause_maps_to, test_opening_reaches_the_record_a_mapping_maps_to, opening_widens_closing_narrows_and_the_round_trip_is_at_most_closing, closing_an_opened_mapping_takes_out_the_region_opening_freed, test_closing_an_opened_mapping_takes_out_only_the_region_opening_freed, opening_under_a_complement_narrows_and_closing_widens, closing_an_opened_record_is_not_closing_the_record, test_closing_an_opened_schema_is_not_closing_it, a_name_the_record_already_says_moves_no_set_either_operator_gives
-
-**`open` and `close` are term rewrites, and the cost is a spelling.** They read
-the clauses a term *writes* rather than the set it denotes, so two terms the
-algebra calls equal need not open alike, or close alike. `{"a?": int}` and
-`{} | {"a": int}` admit the same dicts, and the branch declaring no field frees
-every key on its own when opened. A meet of two open records admits what the
-open record of both fields admits, and closing the meet closes each record on
-its own, to two records no dict belongs to both of. A `close` on sets would
-need the record normal form with its positive atoms merged, which is a change
-to the constructors for an operator no failing use case asks for, and
-closedness is per declaration wherever else it is spelled. The argument licenses
-exactly this -- a spelling-sensitive operator is permitted provided it is
-declared -- and what it forbids is one clause read two ways according to an
-unrelated field, which is incoherence rather than syntax-sensitivity.
-
-The rows below are about the **term**: what the rewrite writes, which is the
-thing a reader of `ir/transform.rs` checks against. The set the operators give
-is the obligation above, and its rows ask values.
-**[DEVIATION: open-and-close-are-term-rewrites]**
-
-SOURCE: §14.6 "Operators belong on the representation built for them"; §13.4b "So a spelling-sensitive `open`/`close` is *permitted*"
-
-HELD-BY: opening_a_mapping_frees_the_region_no_clause_claims, with_records_open_keeps_the_region_a_mapping_claims, opening_a_record_that_claims_a_region_leaves_one_clause, the_two_readings_of_one_term_close_to_one_set, test_opening_is_not_a_function_of_the_set, test_a_meet_of_open_records_closes_apart_from_its_record
+HELD-BY: a_records_openness_is_its_clause_over_every_key, test_a_nested_record_says_its_own_openness, test_no_method_opens_or_closes_the_records_of_a_schema
 
 **The IR is exactly as expressive as its producers.** Every variant the enum
 has is one the frontend or the fuzzer builds, and a variant no producer reaches
@@ -1502,7 +1456,7 @@ SOURCE: §13.3 "**the `S` component is absent**"
 
 IMPLEMENTED-BY: descr/maps.rs::Wanted
 
-HELD-BY: two_spellings_of_one_keyed_map_are_one_term, opening_drops_a_field_the_record_already_said, a_label_carrying_its_regions_default_is_absorbed
+HELD-BY: two_spellings_of_one_keyed_map_are_one_term, a_label_carrying_its_regions_default_is_absorbed
 
 **A `str` part may be split by regular languages.** The partition of a quasi
 `K`-step function is any finite one [Cas23, Def. 4.6], and the source fixes it in

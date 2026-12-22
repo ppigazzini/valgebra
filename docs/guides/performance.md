@@ -484,7 +484,6 @@ Core micro-benchmarks (criterion, release+LTO, indicative single run):
 | Operation | Corpus | Median |
 | --- | --- | --- |
 | `reindexed` | 64-field pool-indexed record | ~1.2 us |
-| `with_records_open` | record spine, depth 32 | ~4.2 us |
 
 ## Honest limits
 
@@ -1795,9 +1794,9 @@ nothing behind them; `--binding-relation` relates two dataclasses through
   rebuild is a reference count rather than a copy; a field's name is an
   `Arc<str>`, atomic because a validator is shared across threads on a
   free-threaded interpreter.
-- **A transform hands back what it was given when nothing changed**, so opening
-  a schema that holds no record, or shifting the half of a composition whose
-  indices do not move, returns the caller's own handle.
+- **A transform hands back what it was given when nothing changed**, so shifting
+  the half of a composition whose indices do not move returns the caller's own
+  handle.
 - **An operand whose indices do not move is not walked.** Composed into a pool
   and a table that hold nothing yet, or into a table holding its definitions at
   its start with its constants at their slots, an operand is the handle it holds
@@ -1834,10 +1833,6 @@ nothing behind them; `--binding-relation` relates two dataclasses through
   into two copies rather than `m` of `m`. The bodies stand while a thread asks under one
   table of definitions, since a relation unfolds schema after schema over it, and 45 of
   the dearest relations between real JSON Schemas read 9% fewer instructions.
-- **A record opened pays one test.** `clauses_over` answers a node with no
-  clauses in its caller and reads a clause list out of line (`clauses_over_a_list`
-  in `ir.rs`): with the whole function a call, opening the core workload's records
-  reads 1.9% dearer.
 - **Lists are assembled in per-thread buffers**, sized from the list they rebuild, and
   moved into the node. An empty list borrows none, a complement hands its members on
   without a list between, and a node is looked for and stored under one borrow of the

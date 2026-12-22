@@ -712,7 +712,7 @@ impl Bounds {
 /// which is the widest shallow shape the sets are asked to decide. A two-field
 /// record against the four records that fix both keys spends 1,137 units, and
 /// the three-field record against its eight corners 2,234. A dict below the
-/// complement of three dict shapes -- an opened record whose field refuses a
+/// complement of three dict shapes -- an open record whose field refuses a
 /// constant, a mapping to that constant, and a mapping keyed by one name --
 /// spends 4,885: the product admits each pair into a list kept in canonical
 /// form, which holds more summands there than one list compacted at the end

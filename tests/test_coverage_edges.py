@@ -17,6 +17,7 @@ import pytest
 from valgebra import (
     ValidationError,
     Validator,
+    anything,
 )
 
 
@@ -144,7 +145,7 @@ def test_native_list_forms_compile_and_check() -> None:
 
 def test_open_record_explain_path_admits_extra_keys() -> None:
     # The aggregating walk over an open record returns without flagging extras.
-    Validator({"a": int}).open().validate({"a": 1, "b": 2, "c": 3})
+    Validator({"a": int, anything: anything}).validate({"a": 1, "b": 2, "c": 3})
 
 
 def test_native_mapping_form_compiles_and_checks() -> None:

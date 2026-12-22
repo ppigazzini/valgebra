@@ -27,6 +27,7 @@ answer of its own, or a repair to a change not yet released.
 - perf: keep nothing for a meet no walk comes back to
 - fix: read a bound and a step off what a value holds
 - feat: decide a kind no bound of a schema is asked of
+- feat: retire open and close
 -->
 
 ### Added
@@ -96,6 +97,17 @@ answer of its own, or a repair to a change not yet released.
   another record's tag or a `union_error`. A relation reads such a tag too: whether two unions of
   forty records whose tags are met with their type share one was `"undecided"`, and is decided in
   0.4 ms.
+
+### Removed
+
+- **`Validator.open` and `Validator.close`.** An open record is written with the clause that opens it,
+  `{"a": int, anything: anything}`, and a closed one without, each nested record saying its own. The
+  methods wrote or took out that clause in every record a schema declares, so they answered the
+  spelling and not the set: `{"a?": int}` and `union({}, {"a": int})` hold the same dicts, and
+  opened into two sets. They reached the mappings of a recursive type as well, so
+  `Validator({"tag": J}).open()`, over the JSON values `J`, admitted under `tag` a value no document
+  holds. A mapping frees the keys its clauses leave by the complement of the ones they claim,
+  `{str: int, complement(str): anything}`.
 
 ### Fixed
 

@@ -17,7 +17,7 @@ use pyo3::prelude::*;
 use pyo3::sync::{OnceLockExt, PyOnceLock};
 use pyo3::types::{PyBool, PyString};
 use pyo3::{PyTraverseError, PyVisit};
-use valgebra_core::{Measure, Openness, Polarity, Relation, Schema};
+use valgebra_core::{Measure, Polarity, Relation, Schema};
 
 use crate::build::{Pool, PoolKeys, build_root, build_root_inside};
 use crate::check::{
@@ -276,8 +276,8 @@ impl Validator {
     /// Assemble a validator, rejecting one whose schema is too deep, holds too
     /// many recursive definitions, or spans too many nodes. Every growth path —
     /// the `Validator(...)` constructor, the `|`/`union`/`intersection`/
-    /// `complement` combinators, `recursive`, `instance_of`, and the
-    /// whole-schema rewrites `open` and `close` — routes through here, so no public call can build a schema that overflows the stack or
+    /// `complement` combinators, `recursive` and `instance_of` — routes through
+    /// here, so no public call can build a schema that overflows the stack or
     /// exhausts memory on a later walk. A combinator's schema reaching this point
     /// grew by one step from operands already within the bounds, so it is at most
     /// one step past them — shallow and small enough that measuring it and
@@ -371,61 +371,6 @@ impl Validator {
             patterns,
             Some(root.nodes),
         ))
-    }
-
-    /// Rebuild this validator with `f` applied to the root schema and to every
-    /// recursive definition.
-    ///
-    /// Both fields hold the carrier. A recursive validator's root is a single
-    /// [`Schema::Ref`] leaf and every record, union and refinement it declares
-    /// lives in the definitions table, so a rewrite reaching only the root is a
-    /// no-op on exactly the schemas with the most to rewrite.
-    ///
-    /// The result goes through [`checked`](Self::checked) because a rewrite is a
-    /// growth path: opening a closed record adds a catch-all clause.
-    fn map_schemas(&self, py: Python<'_>, f: impl Fn(&Schema) -> Schema) -> PyResult<Validator> {
-        Validator::checked(
-            f(&self.schema),
-            self.literals.iter().map(|o| o.clone_ref(py)).collect(),
-            self.definitions.iter().map(&f).collect(),
-        )
-    }
-
-    /// Refuse to open or close a schema holding a `recursive` placeholder.
-    ///
-    /// Both operations reach a fixpoint's records through the reference to its
-    /// definition, and a placeholder names a definition its builder has not
-    /// returned, so there is nothing behind it to rewrite. Read instead as a
-    /// term declaring no record, the placeholder would come out of the rewrite
-    /// as it went in, and the fixpoint built from the body would not be that
-    /// body written out around it: `open(t)` would be `t` inside the builder and
-    /// the definition opened after it. The definitions are asked too, because
-    /// an inner `recursive` naming the outer placeholder holds it in one.
-    fn refuse_a_placeholder(&self, openness: Openness) -> PyResult<()> {
-        let holds = std::iter::once(&self.schema)
-            .chain(&self.definitions)
-            .any(Schema::holds_a_self_ref);
-        if !holds {
-            return Ok(());
-        }
-        let (operation, instead) = match openness {
-            Openness::Open => (
-                "open",
-                "Open the validator recursive(...) returns, or write the clause \
-                 `anything: anything` into the record to open.",
-            ),
-            Openness::Closed => (
-                "close",
-                "Close the validator recursive(...) returns, or declare the record \
-                 with no clause beside its fields.",
-            ),
-        };
-        Err(PyValueError::new_err(format!(
-            "{operation}() rewrites the records a schema declares, those of its \
-             recursive definitions included, and this schema holds a recursive(...) \
-             placeholder, whose definition is not built until its builder returns. \
-             {instead}"
-        )))
     }
 
     /// The precompute, built once from this validator's schema, definitions, and
@@ -1075,85 +1020,6 @@ impl Validator {
     /// is mutable, so a deep copy is the object itself and the memo is unused.
     fn __deepcopy__<'py>(slf: Bound<'py, Self>, _memo: &Bound<'py, PyAny>) -> Bound<'py, Self> {
         slf
-    }
-
-    /// Open every record and mapping in the schema: a key no clause claims is
-    /// admitted with any value, throughout, including inside recursive
-    /// definitions.
-    ///
-    /// Returns a new validator; this one is unchanged. A clause keeps what it
-    /// says: a record claims no key beyond its fields, so opening it admits
-    /// every other key, while `{"a": int, str: int}` opened still maps a `str`
-    /// key to an `int` and frees only the keys that are not strings.
-    /// `open` and `close` are idempotent projections rather than inverses.
-    ///
-    /// Opening a mapping writes the freed region as a clause keyed by the
-    /// complement of the keys it claims. Over whole kinds the relations decide
-    /// the result like any other map. Over literals, which is what
-    /// `dict[Literal["a"], int]` claims, the complement holds part of a kind,
-    /// and a relation about the result may answer `"undecided"`. Membership is
-    /// exact either way.
-    ///
-    /// **These two read the schema, not the set it denotes.** Every relation on
-    /// this surface answers about the set, so two spellings of one set give one
-    /// answer; these rewrite the records the schema is written out of, and two
-    /// spellings can open into two different sets. `{"a?": int}` and
-    /// `union({}, {"a": int})` admit the same dicts, and opening the first keeps
-    /// `a` an integer while opening the second admits every dict -- because the
-    /// branch declaring no field opens to every dict on its own. Apply them to
-    /// the record you mean rather than to a union of spellings of it. One
-    /// record has two spellings of the same kind: an optional field saying
-    /// what the record says of every key it does not name is the record's own
-    /// default, so the closed `{"a?": nothing}` is the closed `{}` and opens to
-    /// every dict, while `{"a?": intersection(int, str)}`, the same set spelled
-    /// as a field, opens with `a` refused. A key stays refused in the record
-    /// opened where it is written beside a clause that frees the rest, as
-    /// `{"a?": nothing, str: anything}` is.
-    ///
-    /// **Not inside a `recursive` builder.** A fixpoint's records are reached
-    /// through the reference to its definition, and the placeholder a builder
-    /// is handed names a definition not built until the builder returns, so a
-    /// schema holding one has nothing there to open and is refused. Open the
-    /// validator `recursive` returns, or write `anything: anything` into the
-    /// record you mean to open.
-    ///
-    /// Returns:
-    ///     A validator whose every record and mapping admits the keys no clause
-    ///     claims.
-    ///
-    /// Raises:
-    ///     ValueError: If the schema holds a `recursive` placeholder, or if
-    ///         admitting undeclared keys expands the schema past the size
-    ///         bound; opening a record adds a catch-all clause, so a validator
-    ///         near the limit can cross it.
-    fn open(&self, py: Python<'_>) -> PyResult<Validator> {
-        self.refuse_a_placeholder(Openness::Open)?;
-        self.map_schemas(py, |schema| schema.with_records_open(Openness::Open))
-    }
-
-    /// Close every record and mapping in the schema: a key no clause claims is
-    /// refused, throughout, including inside recursive definitions.
-    ///
-    /// Returns a new validator; this one is unchanged. A clause short of every
-    /// value keeps what it says, and so does a `str: anything` clause beside
-    /// declared fields; the clauses admitting every value close as one clause,
-    /// so `{str: anything, complement(str): anything}` closes to `{}`. A record
-    /// with no clause admits only its declared keys, `{"a": int, str: int}` closed still admits a `str` key
-    /// mapped to an `int`, and `Validator(dict[str, int]).close()` is the
-    /// mapping it was asked of.
-    ///
-    /// Reads the schema rather than the set, and refuses a schema holding a
-    /// `recursive` placeholder, for the reasons [`open`](Self::open) gives.
-    ///
-    /// Returns:
-    ///     A validator whose every record and mapping refuses the keys no clause
-    ///     claims.
-    ///
-    /// Raises:
-    ///     ValueError: If the schema holds a `recursive` placeholder.
-    fn close(&self, py: Python<'_>) -> PyResult<Validator> {
-        self.refuse_a_placeholder(Openness::Closed)?;
-        self.map_schemas(py, |schema| schema.with_records_open(Openness::Closed))
     }
 
     /// Whether `obj` is a member of the schema's set: the operator form of

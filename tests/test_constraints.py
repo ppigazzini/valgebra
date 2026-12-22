@@ -28,6 +28,7 @@ from valgebra import (
     Regex,
     ValidationError,
     Validator,
+    anything,
     complement,
     intersection,
     nothing,
@@ -1482,9 +1483,9 @@ def test_a_sized_base_and_its_least_length_zero_are_one_set() -> None:
         assert Validator(spelled).relation_to(supertype) == "not_subset", base
     empty_dict = Annotated[dict, at.MaxLen(0)]
     assert Validator(empty_dict).relation_to({"a": int}) == "not_subset"
-    assert Validator(empty_dict).relation_to(Validator({"a": int}).open()) == (
-        "not_subset"
-    )
+    assert Validator(empty_dict).relation_to(
+        Validator({"a": int, anything: anything})
+    ) == ("not_subset")
 
 
 #: The floats a step over floats reads apart: whole on both sides of the edges

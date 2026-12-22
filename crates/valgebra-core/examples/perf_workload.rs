@@ -2,11 +2,11 @@
 //!
 //! This is the body of the instruction-count regression gate. It runs the
 //! composition index remap -- the pool interned through a table, as composing
-//! two validators renumbers it -- and the open/closed record transform a fixed
-//! number of times over a fixed corpus, then prints a checksum so the
-//! optimizer cannot discard the work. Run under cachegrind, its
-//! instruction count is deterministic for a given build, so a committed budget
-//! catches a regression without depending on a noisy wall clock.
+//! two validators renumbers it -- over a wide record and over a deep one a fixed
+//! number of times, then prints a checksum so the optimizer cannot discard the
+//! work. Run under cachegrind, its instruction count is deterministic for a
+//! given build, so a committed budget catches a regression without depending on
+//! a noisy wall clock.
 //!
 //! The count must be dominated by the work, not process startup, so the
 //! iteration count is large. Keep the corpus and `ITERATIONS` fixed; changing
@@ -29,12 +29,13 @@ fn wide_record(width: usize) -> Schema {
     Schema::record(fields, Openness::Closed)
 }
 
-/// A record nested `depth` levels deep.
+/// A record nested `depth` levels deep over a pool-indexed leaf, so moving the
+/// index rebuilds every level.
 fn nested_records(depth: usize) -> Schema {
     let mut inner = Schema::record(
         vec![Field {
             name: "leaf".into(),
-            schema: Schema::Int,
+            schema: Schema::Literal(ConstIx::new(0)),
             required: true,
         }],
         Openness::Closed,
@@ -68,7 +69,7 @@ fn main() {
         );
         checksum = checksum.wrapping_add(
             std::hint::black_box(&nested)
-                .with_records_open(Openness::Open)
+                .reindexed(&table, DefShift::new(0))
                 .depth_marker(),
         );
     }

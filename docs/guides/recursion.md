@@ -194,21 +194,6 @@ assert asked == ["undecided", "not_subset", False]
 assert Validator(Literal[1]).relation_to(tree) == "subset"
 ```
 
-`open()` and `close()` refuse a schema holding the placeholder, with
-`ValueError`. Both reach a fixpoint's records through the reference to its
-definition, and inside the builder that definition is not built. Open the
-validator `recursive` returns, or write the clause that opens a record where you
-declare it; the two are one schema:
-
-```python
-from valgebra import anything, recursive, union
-
-opened = recursive(lambda t: union(None, {"k": t})).open()
-declared = recursive(lambda t: union(None, {"k": t, anything: anything}))
-assert opened == declared
-assert opened.is_valid({"k": {"k": None, "z": 1}})
-```
-
 A placeholder kept past its builder is refused when it is composed into a new
 schema, with `ValueError`.
 

@@ -425,10 +425,8 @@ with a matching value, and a closed record admits no key outside the declared
 names. The typing spelling is a `TypedDict`, open as the typing spec defines one
 or closed with `closed=True` (PEP 728; in `typing` from 3.15 and in
 `typing_extensions` before). A static checker reads it as its own type, so
-`is_valid` narrows to it ([static checkers](static-checking.md)). `close()`
-does not close one: its openness is the clause `str: anything` its reading
-carries, a region that clause claims, and `close` shuts only the keys no clause
-claims (below). The closed record is `closed=True`.
+`is_valid` narrows to it ([static checkers](static-checking.md)). An open one
+reads as its fields beside the clause `str: anything`.
 
 ```python
 from typing import NotRequired
@@ -516,205 +514,50 @@ It is one of the forms whose `repr` does not read back as Python: it renders as
 `page?` is required, where `{'page?': int}` would read back as the optional key
 `page` ([boundaries](../explanation/boundaries.md), and [stable repr](#stable-repr) below).
 
-Open the record with `open` (undeclared keys admitted) or re-close it with
-`close`:
+### An open record
+
+A record says what it takes under the keys it does not name by a clause beside
+its fields, and `anything: anything` takes any value under any key:
 
 ```python
-from valgebra import Validator
+from valgebra import Validator, anything
 
 closed = Validator({"name": str})
 assert not closed.is_valid({"name": "Ada", "extra": 1})
-assert closed.open().is_valid({"name": "Ada", "extra": 1})
+
+free = Validator({"name": str, anything: anything})
+assert free.is_valid({"name": "Ada", "extra": 1, 7: None})
+assert not free.is_valid({"name": 1, "extra": 1})  # a declared field is still read
 ```
 
-**Openness is the default of the keys no clause claims.** A clause names a
-region of the key space — `str: int` claims the `str` keys — and the two
-transforms decide the keys the clauses leave over and nothing else. The clauses
-admitting every value are one clause over the union of their keys, however they
-are written, so `{str: anything, complement(str): anything}` closes to `{}` as
-the top does, and beside `bytes: int` it closes to the `bytes` keys alone. A record
-claims no region, which is why opening one frees every key and closing one
-refuses every key; that is the common case, not the general rule. A *mapping*
-claims one, so opening `dict[str, int]` keeps what a `str` key maps to and frees
-only the key-types beside it.
-
-They apply at any depth -- a record a mapping maps its keys to, and inside a
-recursive definition. They are projections rather than inverses: applying
-either twice gives the schema it gave the first time, equal by `==`: a name
-saying what the new catch-all says is dropped by the first rewrite. And `close`
-after `open` is **at most** `close` -- it returns the regions `open` freed
-everywhere but the two shapes below.
-
-Both rewrite the records a schema *writes*, not the set it denotes, so two
-spellings of one set can close apart. Close the records, not their meet: a meet
-of two open records admits what the open record of their fields admits, and
-closing it closes each record on its own, which no dict satisfies at once.
+**Each record says its own openness.** A clause is about the keys of the record
+it is written in, so a record nested in an open one is closed until it writes
+the clause too:
 
 ```python
-from valgebra import Validator, anything, intersection
+from valgebra import Validator, anything
 
-meet = intersection(
-    Validator({"a": int, anything: anything}),
-    Validator({"b": str, anything: anything}),
-)
-record = Validator({"a": int, "b": str, anything: anything})
-assert meet.is_equivalent(record)
-assert meet.close().is_empty()  # each record closed on its own
-assert record.close().is_valid({"a": 1, "b": "x"})
+outer = Validator({"user": {"name": str}, anything: anything})
+assert outer.is_valid({"user": {"name": "Ada"}, "meta": 1})
+assert not outer.is_valid({"user": {"name": "Ada", "role": "admin"}})
+
+both = Validator({"user": {"name": str, anything: anything}, anything: anything})
+assert both.is_valid({"user": {"name": "Ada", "role": "admin"}, "meta": 1})
 ```
 
-```python
-from valgebra import Validator
-
-# A mapping: the region its clause claims is not the transform's to touch.
-mapping = Validator(dict[str, int])
-assert not mapping.is_valid({1: "x"})  # no clause claims an int key
-assert mapping.open().is_valid({1: "x"})  # opened, that region is free
-assert not mapping.open().is_valid({"a": "x"})  # and a str key still maps to int
-assert mapping.open().close() == mapping
-
-# `{}` declares no field and claims no region: closed it admits the empty dict
-# alone, opened it admits every dict.
-assert Validator({}).is_valid({}) and not Validator({}).is_valid({"x": 1})
-assert Validator({}).open().is_valid({"x": 1})
-
-# And a clause reads the same whether or not a field is declared beside it.
-beside_a_field = Validator({"name": str, str: int})
-assert beside_a_field.close().is_equivalent(beside_a_field)
-assert beside_a_field.open().is_valid({"name": "Ada", 7: "free"})
-assert not beside_a_field.open().is_valid({"name": "Ada", "count": "not an int"})
-```
-
-Where it is not a round trip, the reason is that the transforms **normalize**,
-and both normalizations are forced. Each drops a declared optional name that
-says what its record says of every key it does not name, where that is one of
-the two bounds -- absent beside a closed record, anything beside an open one,
-the cases `dom` reads in the construction -- and an optional name typed like a
-narrower catch-all, `{"a?": int, str: int}`, is kept: `open` writes the
-catch-all beside `{"a?": anything}`, and the `close` after it drops the name --
-and it has to, or `{"a?": anything}` and `{}`, one set once opened, would close
-to two. Two
-clauses over one key schema are one clause over the join of their values, as
-closing `{str: anything, bytes: int, complement(str): anything}` gives `{bytes:
-anything}`, and two clauses carrying one value are one clause over the union of
-their keys, so opening `dict[str, anything]` gives a single clause over every key -- and that
-has to be so too: where the keys claimed hold a literal, the long spelling is
-keyed by the literal's complement, a shape [the set representation
-declines](../explanation/decidability.md). The one join `close` leaves out is the one that
-would write the top clause, which closes to `{}`: `{anything: int, int: anything,
-complement(int): anything}` claims every key in its first clause, and closes to
-itself. Neither fold is recoverable, so closing afterwards
-lands on the smaller term:
-
-```python
-from valgebra import Validator
-
-record = Validator({"a?": object})
-assert record.close().is_valid({"a": 1})  # closing it alone keeps the name
-assert record.open().is_valid({"a": 1})
-assert not record.open().close().is_valid({"a": 1})  # the name is gone
-assert record.open().close() == Validator({})
-
-mapping = Validator(dict[str, object])
-assert repr(mapping.open()) == "dict[anything, anything]"  # two clauses, folded
-assert not mapping.open().close().is_valid({"a": 1})
-```
-
-The name the closed record drops is the one it says of every key it does not
-name: an optional field admitting nothing is the closed record's default, so
-`{"a?": nothing}` is `{}` and opens as `{}` does, to every dict. A key that
-stays refused once opened is written beside a clause that frees the rest:
+A key an open record refuses is an optional field admitting nothing, beside the
+clause that frees the rest:
 
 ```python
 from valgebra import Validator, anything, nothing
 
-assert Validator({"a?": nothing}).open() == Validator({}).open()
-assert Validator({"a?": nothing}).open().is_valid({"a": 1})
-
-refused = Validator({"a?": nothing, str: anything}).open()
+refused = Validator({"a?": nothing, anything: anything})
 assert not refused.is_valid({"a": 1})
 assert refused.is_valid({"b": 1, 2: None})
 ```
 
-`dict[str, int]` above is the ordinary case: its clause carries a value that is
-not the top, nothing folds, and the round trip is exact.
-
-The merged clause is recoverable while the freed region still stands in it:
-`{int: Any, str: int}` opens to a clause over `int` beside the complement of `int
-| str`, and `close` takes out that complement and nothing else. It is the folded
-key above -- every key, with the claim inside it not spelled -- that closes to
-the smaller term. A class is read the same way. Construction keeps
-`complement(C) | C` as written, since `isinstance` may run a hook, but `open` and
-`close` read it as every key: it is every key wherever `isinstance` answers one way
-for a key. `dict[C, Any]` and `dict[complement(C), Any]` open to every key, and no
-term tells them apart, so each closes to `{}`, as `dict[int, Any]` does:
-
-```python
-from typing import Any
-
-from valgebra import Validator, complement
-
-
-class Key:
-    pass
-
-
-mapping = Validator(dict[Key, Any])
-assert repr(mapping.open()) == "dict[anything, anything]"
-assert mapping.open().close() == Validator({})
-assert Validator({complement(Key): Any}).open().close() == Validator({})
-
-mixed = Validator({Key: Any, str: int})
-assert mixed.open().close() == mixed.close()
-assert not mixed.open().close().is_valid({None: 1})
-```
-
-To free some key-types and constrain others without `open`, write the
-permissive clause yourself as the `complement` of the keys you constrained —
-which is what `open` writes when the regions it frees are not the whole of what
-is left:
-
-```python
-from valgebra import Validator, anything, complement
-
-partly_open = Validator({"name": str, str: int, complement(Validator(str)): anything})
-assert partly_open.is_valid({"name": "a", "count": 1})
-assert partly_open.is_valid({"name": "a", 7: object()})  # no clause claims it
-assert not partly_open.is_valid({"name": "a", "count": "not an int"})
-```
-
-#### Under a `complement`, the direction reverses
-
-A record reached through a `complement` is rewritten like any other. Opening it
-makes the complemented set larger, which makes the complement — and so the whole
-schema — **smaller**:
-
-```python
-from valgebra import Validator, anything, complement
-
-not_a_k_record = complement(Validator({"k": anything}))
-schema = Validator({"x": not_a_k_record})
-value = {"x": {"k": 1, "z": 2}}
-
-# `{"k": 1, "z": 2}` is not a closed `{k: …}` record, so it is in the complement.
-assert schema.is_valid(value)
-
-# Opening admits it to the inner record, so it leaves the complement.
-assert not schema.open().is_valid(value)
-assert repr(schema.open()) == (
-    "{'x': complement({'k': anything, anything: anything}), anything: anything}"
-)
-```
-
-`close` reverses under a complement for the same reason: it narrows the inner
-record, which widens the schema.
-
-So "open admits more" holds of the record the transform rewrites, and of the
-whole schema only where no complement stands between them. Under a negation the
-two swap. The practical consequence is that adding or removing an `.open()`
-**inside** a complement changes the schema in the direction opposite to the one
-the name suggests, and the change is invisible from outside unless you check —
-`repr` shows it, as above.
+Under a `complement` a wider record is a narrower schema: the complement of an
+open record holds less than the complement of the same record closed.
 
 ### Heterogeneous maps and catch-alls
 
@@ -878,10 +721,7 @@ assert not counts.is_valid({0: 1})
 Because the clauses are a disjunction, a clause that matches every key subsumes
 every narrower one. So freeing the keys beside a typed clause means a clause
 over the **complement** of the keys that one claims: disjoint clauses cannot
-widen each other, and the constrained keys stay constrained.
-
-That is what [`open`](#records) writes. Written by hand it is how a caller frees
-*some* of what is left rather than all of it:
+widen each other, and the constrained keys stay constrained:
 
 ```python
 from valgebra import Validator, anything, complement
@@ -891,9 +731,6 @@ partly_open = Validator({"name": str, str: int, complement(Validator(str)): anyt
 assert partly_open.is_valid({"name": "Ada", "age": 36})
 assert partly_open.is_valid({"name": "Ada", 7: object()})  # no clause claims it
 assert not partly_open.is_valid({"name": "Ada", "age": "old"})
-
-# And `open` frees the same region, so it writes the same schema.
-assert Validator({"name": str, str: int}).open().is_equivalent(partly_open)
 ```
 
 A complement of whole kinds stays in the [decided
@@ -1060,8 +897,7 @@ and the spec makes a `TypedDict` open — reading it as a narrower set would be 
 deviation the class carries no mark of. The dict-literal form is this library's
 own spelling, and a schema written as a *shape* means that shape. Both sets are
 spellable both ways: write `closed=True` (PEP 728) for a closed `TypedDict`, and
-`{"name": str, anything: anything}` for an open shape -- or `.open()`, which
-does the same to every record in a schema at once.
+`{"name": str, anything: anything}` for an open shape.
 
 **A `TypedDict` admits an instance of a `dict` subclass** -- an `OrderedDict`, a
 `defaultdict`, a class of your own -- read by its storage as every container
@@ -1238,9 +1074,8 @@ assert repr(tree) == "recursive(lambda X: {'left?': X, 'value': int})"
 assert recursive(lambda X: {"value": int, "left?": X}) == tree
 
 # An open record prints the catch-all it carries, so it reads back as itself.
-opened = Validator({"name": str}).open()
-assert repr(opened) == "{'name': str, anything: anything}"
-assert Validator({"name": str, anything: anything}) == opened
+free = Validator({"name": str, anything: anything})
+assert repr(free) == "{'name': str, anything: anything}"
 ```
 
 It is a **rendering**, not a serialization. A few forms cannot be written as an

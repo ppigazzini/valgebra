@@ -15,12 +15,11 @@ so a caller cannot observe which handle it was given.
 
 `ir/transform.rs` owns the rewrites: a schema into another schema with one
 thing changed -- an index shifted into another validator's pool, a
-self-reference resolved, a recursive definition unfolded once, a record opened,
-a definitions table pruned of what nothing reaches. Every rewrite is written
-against the child set `Schema::map_children` maps rather than against the
-variants a second time, and none of them adds a shape: what a node denotes
-is settled here, and a rewrite carries the denotation across a renumbering
-rather than changing it.
+self-reference resolved, a recursive definition unfolded once, a definitions
+table pruned of what nothing reaches. Every rewrite is written against the child
+set `Schema::map_children` maps rather than against the variants a second time,
+and none of them adds a shape: what a node denotes is settled here, and a
+rewrite carries the denotation across a renumbering rather than changing it.
 
 `pruned` walks the tree only until it has reached every definition, since past
 the last one the walk finds nothing a pruning reads: a validator holding no
@@ -263,17 +262,6 @@ subtype rule could disagree over it without any caller seeing.
 `test_an_optional_attribute_is_reached_without_a_flag` in
 `tests/test_closure_ledger.py` holds the derivation the flag fails on.
 
-**A mark telling a top clause a list joined to from the one `open` writes.**
-Refused. `{anything: anything}` with a mark would denote what it denotes without
-one, so the mark holds no set of its own and is neither a generator nor a
-representative, and what it serves is `close` reading a term, which a term
-rewrite may do unmarked. A list a join would turn into that clause stands as
-written, and neither other answer holds: two clauses over one key render as a
-dict display that reads back as the last of them
-(`a_rewritten_map_names_each_key_schema_once`), and closing the list to `{}`
-takes out values a clause claims
-(`a_clause_list_rewritten_twice_gives_the_term_once_did`).
-
 **A node, a kind or a parameter for another value universe.** Refused where its
 values embed in Python's. JSON's are what `json.loads` returns, so every JSON set
 is a set of Python values below the JSON values' own top
@@ -414,27 +402,24 @@ covering every region -- is a decision, and the relations make it without
 rewriting the term. `test_no_method_reduces_a_schema` in
 `tests/test_public_surface.py` fails if one named `simplify` is added.
 
-**An `open` or a `close` of the placeholder, held until its builder returns.**
-Refused. Held as a marker and rewritten once the definition exists, it would
-give the reading after the builder everywhere. It is a third build marker, and
-`AGENTS.md` admits two, `Ref` and `SelfRef`; the case for a third would be a set
-no spelling reaches without it, and each is reached in two calls. The fixpoint
-of a body that opens its placeholder is the body around the fixpoint already
-opened: `recursive(lambda t: union(None, {"k": t})).open()` built first, then a
-record holding it. `test_what_opening_a_placeholder_meant_is_written_another_way`
-in `tests/test_recursion.py` builds it.
-
-**`open` and `close` stopping at a reference, as a declared class's openness
-does.** Refused. pydantic's `extra` and msgspec's `forbid_unknown_fields` are
-settings of the class declared, and an open model holding a closed one refuses
-an unknown key inside it. Read so, `open` would need no definition and no
-builder would have to refuse it, but it would tell a fixpoint from its
-unfolding: the fixpoint's root is a reference, so it would come out as it went
-in, while its unfolding opens the outer record. That breaks the equirecursive
-reading [AC93, §3.2], under which a reference is the definition it names, and
-the classes of those two libraries are nominal, where a fixpoint is not its own
-unfolding. `test_opening_a_fixpoint_is_opening_its_unfolding` in
-`tests/test_laws.py` fails on it.
+**A method that opens or closes the records of a schema.** Refused. A method
+stays by the test this page states for a node: it says what neither typing nor
+the algebra can. The open record of `{"a": int}` is written `{"a": int,
+anything: anything}`, one entry in the record that is open. A method writing
+that clause into every record a schema declares answers the term and not the
+set: `{"a?": int}` and `union({}, {"a": int})` admit the same dicts, and the
+clause written into each record of the two gives two sets, which `{"a": "x"}`
+tells apart. Closing parts a meet of two open records from the open record of
+their fields, one set, into an empty meet and a record. It also reaches further
+than the record a caller means: the mappings inside a recursive type a field
+names are records of the same schema, so opening `{"tag": J}` over the JSON
+values `J` admits a `J` no document holds. And inside a `recursive` builder it
+has no reading, the records of the fixpoint standing behind a definition not
+built yet. The theory asks for no such operator: an open and a closed record
+type differ by the type of their default field alone [Cas23, §4], which is the
+entry a caller writes.
+`test_no_method_opens_or_closes_the_records_of_a_schema` in
+`tests/test_public_surface.py` holds the pair the method tells apart.
 
 **A display text on `Regex`, so a failure names the pattern a caller wrote rather
 than the one valgebra was given.** Refused. A translator writes a pattern in this
@@ -591,13 +576,9 @@ one case of `A | B` folding to `A` wherever `A` contains `B`, and a containment
 is what the decision procedures answer rather than what a constructor folds
 ([the decision page](decision.md) draws the line). A `recursive` whose body
 never names the fixpoint is that body, `μt. A` being `A` where `t` does not occur
-in `A`, rather than a definition no reference reaches. And the clause list
-`open` and `close` rewrite names each key schema once, two clauses over one key
-being one over the join of their values (`clauses_over` in `ir.rs`); the
-constructor reads a clause list as written, and the frontend refuses a dict
-display whose two keys build one key schema. `close` keeps that join only where
-the list it writes closes to itself: the top clause reads as the region whatever
-it was joined from, so a list whose keys a clause claims all of stands as written.
+in `A`, rather than a definition no reference reaches. The constructor reads a clause
+list as written, and the frontend refuses a dict display whose two keys build
+one key schema.
 
 The three complement laws differ from the rest in what they need. `~~A` holds of
 anything, because a complement is evaluated by negating what is under it, so
@@ -611,10 +592,7 @@ hand -- `Schema::union_within` and `Schema::meet_within` pass `NoLeafRelations`
 **every** `Instance`, a plain class included: `intersection(C, complement(C))`
 stays a meet of the pair, and `is_empty()` decides it empty. The law holds of the
 set a plain class denotes; only the fold declines, and the decision procedures,
-which do ask the bindings, answer it. `open` and `close` read that pair as every
-key without asking (`keys_joined` and `key_read` in `ir.rs`): it is every key over
-an atom answering one way for a key, and an atom answering two ways gives the list
-no set for a rewrite to move, so a class rewrites as a kind does.
+which do ask the bindings, answer it.
 
 **A record's fields are ordered by name**, as `str` orders two names, so two
 spellings of one record are one term. `canonical_fields` in `ir.rs` compares
@@ -1053,37 +1031,10 @@ allocate a component per kind to fill one: an empty component is an empty
 kind and the kindless slot -- moved by value. The cost is in the products, which
 is what the three bounds hold.
 
-## Which whole-schema operations stay
+## Which methods stay
 
-`open`, `close` and `ensure` stay; a method that reduces a schema is refused
-above.
-
-The test is the one this page states for a node, applied to a method: a method is
-justified by what neither typing nor the algebra can express. `open` and `close`
-rewrite **every record a schema declares, at any depth, inside its recursive
-definitions** -- the sets they produce are spellable one at a time
-(`{"a": int, anything: anything}`), and the traversal is not. They are the
-whole-schema operations the contract admits. Both are term rewrites, declared
-as such: two spellings of one set can open into two, and close into two -- a
-meet of two open records and the open record of their fields are one set, and
-closing them gives an empty meet and a record. What the laws hold is that
-closing commutes with absorption and that a second application gives the set
-the first did ([the theory page](theory.md)).
-
-Neither is defined inside a `recursive` builder. The rewrite reaches a
-fixpoint's records through the reference to its definition, and the placeholder
-a builder holds names a definition not built yet. Read as a term declaring no
-record, the placeholder would come out of the rewrite as it went in, and
-`recursive(lambda t: union(None, {"k": Validator(t).open()}))` would be the
-fixpoint built without `.open()`, which refuses `{"k": {"k": None, "z": 1}}`
-where its body written out around it admits that value. So both ask
-`Schema::holds_a_self_ref` of the root and of every definition first, and refuse
-a schema holding one (`refuse_a_placeholder` in
-`crates/valgebra-py/src/validator.rs`). The refusal is wider than the failures:
-a body whose opened part reaches no record outside the call would keep its
-unfolding, and no rewrite can tell it apart before the builder returns. Each set
-it refuses is written another way, by opening the validator `recursive` returns
-or by writing `anything: anything` where a record is declared.
+A method that reduces a schema and a method that opens or closes its records
+are refused above.
 
 `ensure` is `validate(x); return x` and is kept for what it reads as, typed as
 the identity it is. That is a judgment about the surface rather than about the
@@ -1120,10 +1071,8 @@ an open hypothesis may not be kept once the hypothesis is discharged. The rules
 carry a work budget instead ([the decision page](decision.md)).
 
 A transform over the tree answers with the handle it was given when it changed
-nothing: opening a schema with no record in it, closing one already closed, or
-rebuilding one side of a composition whose indices do not move all return the
-input rather than a copy of it. `with_records_open_depth32` in
-`cargo bench --bench core` is the shape that reads it.
+nothing: rebuilding one side of a composition whose indices do not move returns
+the input rather than a copy of it.
 
 The trade the shared representation makes is visible in the gates. Carrying a
 subtree is cheap and the node is small -- `ir.rs` pins its size, so a layout

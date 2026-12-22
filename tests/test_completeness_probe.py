@@ -41,6 +41,7 @@ from _reason import is_a_reason
 from valgebra import (
     Regex,
     Validator,
+    anything,
     complement,
     intersection,
     nothing,
@@ -191,7 +192,7 @@ SCHEMAS: list[tuple[str, Validator]] = [
     ("dict[Lit['a','b'],int]", _v(dict[Literal["a", "b"], int])),
     ("dict[object,int]", _v(dict[object, int])),
     ("{a:int}", _v(_Rec)),
-    ("{a:int,...}", _v(_Rec).open()),
+    ("{a:int,...}", _v({"a": int, anything: anything})),
     ("{a:int,b:str}", _v(_Rec2)),
     ("{a:int}|{a:int,b:str}", union(_Rec, _Rec2)),
     # A record whose fields each take two types, beside the union of the four

@@ -384,10 +384,10 @@ pub(super) fn keyed_map_subtype(
                 // `a` carries that key only where one of `a`'s clauses produces
                 // it, so only a clause whose **key admits the name** has
                 // anything to say about it. A clause whose key holds no string
-                // -- another kind, or the complement of `str` that `open` writes
-                // -- never spells the name, so it governs nothing here and its
-                // value type is beside the point; reading it anyway refutes on
-                // a value `a` does not have.
+                // -- another kind, or the complement of `str` -- never spells
+                // the name, so it governs nothing here and its value type is
+                // beside the point; reading it anyway refutes on a value `a`
+                // does not have.
                 None => Relation::all(da.iter().map(|clause| {
                     if clause.key.holds_every_value_of(Kind::Str, cx.oracle) {
                         // Every string key, so this clause does spell the name.
@@ -1033,8 +1033,8 @@ fn by_constants<'b>(
 fn read_once<'b>(label: &Label, db: &'b [MapClause], cx: &Cx<'_>) -> (Option<&'b Schema>, bool) {
     let mut reader = None;
     for theirs in db {
-        // The complement of a table holding the key does not read it, which is what
-        // `open` writes beside a literal key.
+        // The complement of a table holding the key does not read it: the clause a
+        // display writes beside a literal key to free every other.
         if let Schema::Complement(inner) = &theirs.key
             && key_cover(inner, cx.oracle).is_some_and(|(labels, _)| labels.contains(label))
         {
@@ -1261,7 +1261,7 @@ pub(super) fn keyed_map_minus_keyed_maps(members: &[Schema], cx: &mut Cx<'_>) ->
 /// A meet is below the members it keeps [FCB08, Def. 4.1], so the meet of the
 /// rest is a superset, and its emptiness is the meet's. A record whose clause
 /// names part of a kind -- `{Literal[1]: str, ~Literal[1]: anything}`, an
-/// opened record keyed by an integer -- leaves the records' readings the whole
+/// open record keyed by an integer -- leaves the records' readings the whole
 /// meet unread, and the rest is asked of the set representation, which reads
 /// no decision step of the query's: a reading asked beside the ones that
 /// declined spends nothing they share.

@@ -346,73 +346,6 @@ def test_a_placeholder_does_not_cross_a_thread_into_another_definition() -> None
     assert "unresolved recursive placeholder" in str(outcome[0])
 
 
-#: Builders that open or close a term holding the placeholder. Opening reaches a
-#: fixpoint's records through the reference to its definition, which inside the
-#: builder is not built; read as a term declaring no record, the placeholder
-#: would come out as it went in, and the first, the record beside a closed one
-#: and the record closed would each build a fixpoint other than its body written
-#: out around it. The last three would not, and are refused all the same: no
-#: rewrite can tell them apart before the builder returns.
-_REWRITING_BUILDERS: dict[str, Callable[[Validator], object]] = {
-    "the placeholder opened": lambda t: union(None, {"k": Validator(t).open()}),
-    "the placeholder closed": lambda t: union(None, {"k": Validator(t).close()}),
-    "a union holding it opened": lambda t: union(None, {"k": union(t, int).open()}),
-    "a record holding it opened beside a closed one": lambda t: union(
-        None, {"a": Validator({"k": t}).open(), "b": t}
-    ),
-    "a record holding it closed": lambda t: union(
-        None, {"c": Validator({"k": t}).close()}
-    ),
-    "an inner fixpoint naming it opened": lambda t: union(
-        None, {"k": recursive(lambda u: union(None, {"a": u, "b": t})).open()}
-    ),
-    "the whole body opened": lambda t: Validator(union(None, {"k": t})).open(),
-    "a record opened beside no other record": lambda t: union(
-        int, [t], Validator({"k": t}).open()
-    ),
-}
-
-
-@pytest.mark.parametrize(
-    "builder", _REWRITING_BUILDERS.values(), ids=_REWRITING_BUILDERS.keys()
-)
-def test_opening_or_closing_a_placeholder_is_refused(
-    builder: Callable[[Validator], object],
-) -> None:
-    with pytest.raises(ValueError, match=r"holds a recursive\(\.\.\.\) placeholder"):
-        recursive(builder)
-
-
-def test_a_placeholder_kept_past_its_builder_is_not_opened_either() -> None:
-    kept: list[Validator] = []
-
-    def keep(placeholder: Validator) -> object:
-        kept.append(placeholder)
-        return union(None, [placeholder])
-
-    recursive(keep)
-    with pytest.raises(ValueError, match="placeholder"):
-        kept[0].open()
-    with pytest.raises(ValueError, match="placeholder"):
-        kept[0].close()
-
-
-def test_what_opening_a_placeholder_meant_is_written_another_way() -> None:
-    # Read after the builder, opening a reference opens the definition it names,
-    # so the record a body opens around the placeholder is built in two calls:
-    # the fixpoint, then its opened copy inside a record that stays closed.
-    closed = recursive(lambda t: union(None, {"k": t}))
-    outer_closed = union(None, {"k": closed.open()})
-    assert outer_closed.is_valid({"k": {"k": None, "z": 1}})
-    assert not outer_closed.is_valid({"k": None, "z": 1})
-    assert not closed.is_valid({"k": {"k": None, "z": 1}})
-    # A record opened where it is declared is the record `open` writes.
-    assert closed.open() == recursive(
-        lambda t: union(None, {"k": t, anything: anything})
-    )
-    assert Validator({"k": int}).open() == Validator({"k": int, anything: anything})
-
-
 def test_a_recursive_record_is_refuted_at_the_depth_the_tree_reads() -> None:
     """Two records over a complement of their own fixpoint are refuted on a value.
 
@@ -936,34 +869,17 @@ def test_recursive_schema_renders_as_the_call_that_builds_it() -> None:
     assert recursive(lambda x: {"value": int, "left?": x}) == tree
 
 
-# --- Whole-schema transforms reach the definitions table ----------------------
-#
-# A recursive validator's root is a single back edge and every record, union and
-# refinement it declares lives in the definitions table. A transform that rewrites
-# only the root is a no-op on exactly the schemas that carry the most structure,
-# and a property asserting that a transform *preserves* membership passes
-# vacuously against one. Each case below asserts the change, not its absence.
-
-
-def test_open_admits_undeclared_keys_inside_a_recursive_definition() -> None:
-    node = recursive(lambda n: Validator({"a": int, "next": union(None, n)}))
-    extra = {"a": 1, "next": None, "undeclared": 9}
-    assert not node.is_valid(extra)
-    assert node.open().is_valid(extra)
-
-
-def test_open_reaches_a_record_nested_under_the_back_edge() -> None:
-    node = recursive(lambda n: Validator({"a": int, "next": union(None, n)}))
-    nested = {"a": 1, "next": {"a": 2, "next": None, "undeclared": 9}}
-    assert not node.is_valid(nested)
-    assert node.open().is_valid(nested)
-
-
-def test_close_removes_the_catch_all_from_a_recursive_definition() -> None:
-    node = recursive(lambda n: Validator({"a": int, "next": union(None, n)})).open()
-    extra = {"a": 1, "next": None, "undeclared": 9}
-    assert node.is_valid(extra)
-    assert not node.close().is_valid(extra)
+def test_a_recursive_record_is_open_at_every_depth_its_body_writes() -> None:
+    # The body is one record, so the clause it writes frees the keys of every node.
+    closed = recursive(lambda n: {"a": int, "next": union(None, n)})
+    free = recursive(lambda n: {"a": int, "next": union(None, n), anything: anything})
+    for extra in (
+        {"a": 1, "next": None, "undeclared": 9},
+        {"a": 1, "next": {"a": 2, "next": None, "undeclared": 9}},
+    ):
+        assert not closed.is_valid(extra)
+        assert free.is_valid(extra)
+    assert not free.is_valid({"a": 1, "next": {"a": "x", "next": None}})
 
 
 def test_a_recursive_definition_is_built_in_the_normal_form() -> None:

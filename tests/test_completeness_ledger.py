@@ -1172,7 +1172,7 @@ _DECIDED = [
         "refutes",
         complement(
             union(
-                Validator({"a?": complement(Literal[0])}).open(),
+                Validator({"a?": complement(Literal[0]), anything: anything}),
                 dict[str, Literal[0]],
                 dict[Literal["a"], object],
             )
@@ -1191,7 +1191,7 @@ _DECIDED = [
         "refutes",
         intersection(
             union(
-                complement(Validator({"a": None}).open()),
+                complement(Validator({"a": None, anything: anything})),
                 complement(dict[str, bytes]),
             ),
             {"a": bytes, "b?": complement(Literal[0])},
@@ -1351,15 +1351,15 @@ _DECIDED = [
     # refutes is listed beside each row.
     pytest.param(
         "refutes",
-        Validator({str: int}).open(),
+        {str: int, complement(str): anything},
         {str: int},
-        id="key:opened-mapping!<=mapping",  # {7: "x"}
+        id="key:open-mapping!<=mapping",  # {7: "x"}
     ),
     pytest.param(
         "refutes",
         {"a": str},
-        Validator({str: int}).open(),
-        id="key:record!<=opened-mapping",  # {"a": ""}
+        {str: int, complement(str): anything},
+        id="key:record!<=open-mapping",  # {"a": ""}
     ),
     pytest.param(
         "refutes", {str: bytes}, _JSON, id="key:str-to-bytes!<=json"
@@ -1396,8 +1396,8 @@ _DECIDED = [
     pytest.param(
         "refutes",
         _Plain,
-        Validator({str: int}).open(),
-        id="key:class!<=opened-mapping",  # _Plain()
+        {str: int, complement(str): anything},
+        id="key:class!<=open-mapping",  # _Plain()
     ),
     pytest.param(
         "refutes", _Plain, {tuple: int}, id="key:class!<=tuple-key"
@@ -1431,14 +1431,20 @@ _DECIDED = [
     # two may be one of each.
     pytest.param(
         "subtype",
-        Validator({None: union(int, str)}).open(),
-        union(Validator({None: int}).open(), Validator({None: str}).open()),
+        {None: union(int, str), complement(None): anything},
+        union(
+            {None: int, complement(None): anything},
+            {None: str, complement(None): anything},
+        ),
         id="key:none-part<=union-of-its-values",
     ),
     pytest.param(
         "refutes",
-        Validator({bool: union(int, str)}).open(),
-        union(Validator({bool: int}).open(), Validator({bool: str}).open()),
+        {bool: union(int, str), complement(bool): anything},
+        union(
+            {bool: int, complement(bool): anything},
+            {bool: str, complement(bool): anything},
+        ),
         id="key:bool-part!<=union-of-its-values",  # {True: 1, False: "x"}
     ),
     # Divisibility, which the steps decide between them: every multiple of `a`
@@ -1819,8 +1825,8 @@ def _guarded(field: object) -> Validator:
     """Guard a record to objects: any non-object passes, an object carries `tag`."""
     return intersection(
         _OBJECT,
-        union(complement(_OBJECT), Validator({"tag": field}).open()),
-        union(complement(_OBJECT), Validator({"tag": _JSON}).open()),
+        union(complement(_OBJECT), Validator({"tag": field, anything: anything})),
+        union(complement(_OBJECT), Validator({"tag": _JSON, anything: anything})),
     )
 
 
@@ -1847,16 +1853,10 @@ def _patterns(members: int) -> Validator:
 
 # An integer tree beside a closed record nested three deep, and their meet.
 _INTEGER_TREE = recursive(lambda t: union({"a": _INTEGER}, str, {str: t}))
-_NESTED_CLOSED = Validator(
-    {
-        "a": Validator(
-            {"a": Validator({"tag": Validator({"a": _JSON}).open()}).open()}
-        ).close()
-    }
-).close()
+_NESTED_CLOSED = Validator({"a": {"a": {"tag": {"a": _JSON}}}})
 # A record of the universe, outside it, and the JSON universe widened by a
 # constant two ways.
-_OUTSIDE = intersection(complement(_JSON), Validator({"a": _JSON}).open())
+_OUTSIDE = intersection(complement(_JSON), Validator({"a": _JSON, anything: anything}))
 _WIDENED = union(_JSON, Literal[0.5, True])  # ty: ignore[invalid-type-form]
 _NARROWED = union(intersection(_JSON, _NUMBER), Literal["paid", ""])
 # A recursive universe beside a pattern, and the inner universe a complement of
@@ -1882,13 +1882,15 @@ _GUARDED_MEET = intersection(
                         {
                             "tag": intersection(
                                 _JSON, complement(intersection(_NUMBER, _JSON))
-                            )
+                            ),
+                            anything: anything,
                         }
-                    ).open(),
+                    ),
                     union(_OBJECT, _JSON),
-                )
+                ),
+                anything: anything,
             }
-        ).open(),
+        ),
     ),
     _JSON,
 )
@@ -2360,7 +2362,10 @@ _TRANSLATED: list[object] = [
         "refutes",
         union(
             [_JSON, _JSON],
-            [int, Validator({"a": Annotated[str, Regex("[0-9]+")]}).open()],
+            [
+                int,
+                Validator({"a": Annotated[str, Regex("[0-9]+")], anything: anything}),
+            ],
         ),
         nothing,
         id="json:two-fixed-lists-are-inhabited",

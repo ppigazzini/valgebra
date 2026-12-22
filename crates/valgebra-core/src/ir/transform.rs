@@ -2,8 +2,7 @@
 //!
 //! Everything here takes a node and gives back a node with one thing changed:
 //! an index moved to another validator's pool, a definition renumbered, a
-//! reference unfolded once, a record opened, a definitions table pruned of what
-//! nothing reaches. None of it decides anything about a value -- the shapes and
+//! reference unfolded once, a definitions table pruned of what nothing reaches. None of it decides anything about a value -- the shapes and
 //! the questions asked of them are the parent module's -- and none of it edits
 //! in place: a rewrite that changes nothing gives back `None` (or the node it
 //! was handed), which is what lets an unchanged subtree keep its `Arc` instead
@@ -19,10 +18,9 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 
 use super::{
-    Attribute, Clauses, Constraint, Constraints, DefIx, DefShift, Field, Fields, MapClause,
-    Members, Openness, OperandIx, Remap, Schema, SeqShape, already_said, canonical_clauses,
-    clauses_over, share_attributes, share_clauses, share_fields, share_members, share_node,
-    with_field_buffer, with_member_buffer,
+    Attribute, Clauses, Constraint, Constraints, DefIx, DefShift, Fields, MapClause, Members,
+    OperandIx, Remap, Schema, SeqShape, canonical_clauses, share_attributes, share_clauses,
+    share_fields, share_members, share_node, with_field_buffer, with_member_buffer,
 };
 
 /// An atom of a schema, which says of a value by itself whether it is in: a node no other
@@ -781,120 +779,6 @@ impl Schema {
             // variant that does not exist yet -- provided that variant's children
             // are mapped in `mapped_children`, which is the one place to add them.
             other => other.mapped_children(&|s| s.self_resolved(token, ref_id)),
-        }
-    }
-
-    /// Return a copy with every [`Schema::KeyedMap`] in the tree set to `open`:
-    /// under a field, a clause's key or value, a union, a meet or a complement.
-    ///
-    /// This backs the `open`/`close` methods. **Openness is the default of the
-    /// region no clause claims**, the open and closed records of [Cas23, §3.2]
-    /// read over key types [Cas23, §4.4], where a clause is a key-type region
-    /// carrying its own default, so the operators rewrite that one region and
-    /// leave every claimed one alone. A record claims none, which is why
-    /// opening it frees every key and closing it refuses every key -- the
-    /// record is the special case, not the general one. A mapping claims one,
-    /// so `dict[str, int]` opened still says what a `str` key maps to and frees
-    /// only the key-types beside it.
-    ///
-    /// It is a rewrite of the term, not an operation on the set: two terms for
-    /// one set may open, or close, to two. A meet of two open records and the
-    /// record of their fields are one set, and closing the meet closes each
-    /// record on its own, to two records no dict belongs to both of.
-    ///
-    /// **The labels are read on the semantic `dom` first.** Naming a key and
-    /// giving it exactly what the record already gives every key it does not
-    /// name says nothing, so `{"a?": nothing}` and `{}` are one record -- and
-    /// unless the redundant name is dropped they open to different ones, which
-    /// would part one record by how it was written.
-    #[must_use]
-    pub fn with_records_open(&self, open: Openness) -> Schema {
-        self.records_opened(open).unwrap_or_else(|| self.clone())
-    }
-
-    /// The same transform, answering `None` for a subtree it leaves alone.
-    ///
-    /// A schema with no record under it is returned to the caller as the handle
-    /// it already had: opening a list of integers rebuilt every node of it to
-    /// arrive back where it started, and a record whose catch-all already says
-    /// what the openness asks for is in the same position.
-    fn records_opened(&self, open: Openness) -> Option<Schema> {
-        match self {
-            // The one node this transform is about: every keyed map rewrites
-            // the default of the region its clauses leave over. Having no field
-            // does not make one a mapping, and having one does not exempt it --
-            // what a clause claims is a region, and the operator is about the
-            // rest.
-            Schema::KeyedMap { fields, defaults } => {
-                // The clauses are part of the tree as well: a mapping's value may
-                // be a record, `dict[str, {"b": int}]`, and that record is opened
-                // with the rest. Read first, because the region the clauses leave
-                // over is a property of the clauses as they stand afterwards.
-                let inner = mapped_clauses(defaults, &|schema| schema.records_opened(open));
-                let current = inner.as_ref().unwrap_or(defaults);
-                let wanted = clauses_over(current, open);
-                let opened = mapped_fields(fields, &|schema| schema.records_opened(open));
-                let updated = opened.as_ref().unwrap_or(fields);
-                // A name is judged as it stands afterwards too, against those
-                // clauses, and this one test decides both whether the node is
-                // rebuilt and which names the rebuilt node keeps. So whether a
-                // name survives turns on what that name says alone, never on
-                // another name beside it. It is judged against the clauses the
-                // rewrite leaves as well: a name they say is said twice in the
-                // result, and judged on a second pass it would be dropped there,
-                // so the operators would not be idempotent by `==`.
-                let said =
-                    |field: &Field| already_said(field, current) || already_said(field, &wanted);
-                let dropping = updated.iter().any(said);
-                if !dropping && opened.is_none() && *defaults == wanted {
-                    return None;
-                }
-                let updated = opened.unwrap_or_else(|| fields.clone());
-                if !dropping {
-                    // The names and their order are the ones this node already
-                    // had, so the list is canonical without being sorted again.
-                    return Some(Schema::KeyedMap {
-                        fields: updated,
-                        defaults: wanted,
-                    });
-                }
-                // A field a name says twice -- once as its own and once through
-                // the catch-all the openness adds -- is dropped, and the list
-                // has to be assembled again around the hole.
-                Some(with_field_buffer(|kept| {
-                    kept.extend(updated.iter().filter(|field| !said(field)).cloned());
-                    Schema::keyed_map_from(kept, Arc::clone(&wanted))
-                }))
-            }
-            // Every other node carries the transform to its children and keeps
-            // its own payloads. Spelling the descent out here again is what let
-            // it end in a wildcard, where a new child-carrying variant would be
-            // cloned unopened rather than failing to compile.
-            // Refolded, because this transform can *make* a shape the
-            // constructors promise never survives them: opening the records in
-            // `{a: int} | ~{a: int}` maps both sides to one schema beside its own
-            // complement, and a rule downstream is entitled to assume no such
-            // shape exists. [`map_children`] itself stays raw -- reindexing uses
-            // it to relabel pool slots, and a relabeling that changed the shape
-            // would not be one.
-            _ => self
-                .mapped_children(&|s| s.records_opened(open))
-                .map(Schema::refolded),
-        }
-    }
-
-    /// This node rebuilt through its own smart constructor.
-    ///
-    /// The children are already whatever they should be; only the node itself
-    /// may have become a shape construction folds. Written as one step so a
-    /// transform can descend with [`map_children`](Self::map_children) and
-    /// still leave the tree in the shape the constructors guarantee.
-    fn refolded(self) -> Schema {
-        match self {
-            Schema::Union(members) => Schema::union(members.iter().cloned()),
-            Schema::Intersection(members) => Schema::meet(members.iter().cloned()),
-            Schema::Complement(inner) => Arc::unwrap_or_clone(inner).complement(),
-            other => other,
         }
     }
 }

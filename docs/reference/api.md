@@ -21,29 +21,6 @@ from the top-level `valgebra` namespace.
 
 ::: valgebra.instance_of
 
-The whole-schema transforms `open` and `close` are methods on the compiled
-validator (`Validator.open`/`close`), documented above.
-
-What `open` and `close` move is the **key-type region no clause claims**:
-opening frees it and closing refuses it, and neither touches a region a clause
-already claims. A clause short of every value claims its keys; the clauses
-admitting every value are read as one clause over the union of their keys, and
-where that clause covers every key the others leave over, its part over keys
-another clause claims stays and the rest is the region, so `{str: anything, complement(str): anything}` closes to `{}` as
-`dict[anything, anything]` does. A closed record claims none, which is why
-opening one admits every key its fields do not name. A `dict[str, int]` claims the `str` region, so
-opening it keeps `str` keys mapping to integers and frees the rest, and an open
-`TypedDict` claims it too, through the `str: anything` clause its reading
-carries.
-
-Opening a mapping writes the freed region as a clause keyed by the complement
-of the keys it claims. Where those are whole kinds -- `dict[str, int]` -- the
-relations decide the result like any other map. Where they are literals --
-`dict[Literal["a"], int]` -- the complement is part of `str`, which the set
-representation has no part for, and a relation about the result may answer
-`"undecided"` ([decidability](../explanation/decidability.md)). Membership is exact either
-way.
-
 A fixed-length list is the native `[A, B]` literal (see the [schema
 language](../guides/schema-language.md)).
 

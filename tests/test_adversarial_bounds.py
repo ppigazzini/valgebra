@@ -1202,59 +1202,6 @@ def test_hostile_dict_keys_are_handled() -> None:
     assert not mapping.is_valid({"bad": "not an int"})
 
 
-# --- Every whole-schema transform is bounded ----------------------------------
-#
-# The construction bounds are enforced at one choke point, and a transform that
-# rebuilds a validator without reaching it hands the next caller a schema already
-# past the ceiling. Opening a closed record adds a catch-all clause, so `open` is
-# a growth path and not a size-preserving rebuild.
-
-_TRANSFORMS = ["open", "close", "__copy__"]
-
-
-def test_opening_past_the_node_bound_refuses() -> None:
-    """Opening a validator near the ceiling raises rather than handing one back.
-
-    The row below reads a transform that *may* refuse or may stay within the
-    bound, and passes either way -- which is right for a transform whose result
-    depends on the shape, and holds nothing about the refusal itself. `open` at
-    this size does refuse, and the docstring promises the `ValueError`, so the
-    promise is asserted rather than tolerated.
-
-    A record is two nodes and a catch-all clause adds two more, so a union of
-    `MAX_SCHEMA_NODES // 3` records spans well under the ceiling closed and well
-    over it open.
-    """
-    records = MAX_SCHEMA_NODES // 3
-    within = union(*[Validator({f"f{i}": int}) for i in range(records)])
-    with pytest.raises(ValueError, match="too large"):
-        within.open()
-
-
-@pytest.mark.parametrize("transform", _TRANSFORMS)
-def test_no_whole_schema_transform_escapes_the_node_bound(transform: str) -> None:
-    # A union of closed records, sized so the schema is within the node ceiling
-    # and opening it is not: a record is two nodes and a catch-all clause adds two
-    # more, so `n` records span `2n + 1` nodes closed and `4n + 1` open, and
-    # `MAX_SCHEMA_NODES // 3` sits between the two. Rejecting is as correct as
-    # staying within the bound; handing back an oversized validator is not.
-    records = MAX_SCHEMA_NODES // 3
-    within = union(*[Validator({f"f{i}": int}) for i in range(records)])
-    try:
-        rebuilt = getattr(within, transform)()
-    except ValueError:
-        return
-    # Composing the result reports its size, so a validator past the ceiling is
-    # visible here even though the transform accepted it.
-    try:
-        union(rebuilt, Validator(int))
-    except ValueError as error:
-        message = str(error)
-        assert "too large" not in message, (
-            f"{transform}() returned a validator already past the node bound: {message}"
-        )
-
-
 def test_a_schema_of_exactly_the_node_ceiling_builds() -> None:
     """The ceiling is a limit, not the first refused size.
 
@@ -1471,9 +1418,9 @@ def test_validators_holding_one_pattern_hold_one_program() -> None:
         import resource
         resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
         from typing import Annotated
-        from valgebra import Regex, Validator, intersection
+        from valgebra import Regex, Validator, anything, intersection
         field = Validator({"a": Annotated[str, Regex(r"^\\w{1,200}$")]})
-        rest = Validator({"b?": int}).open()
+        rest = Validator({"b?": int, anything: anything})
         kept = [intersection(field, rest) for _ in range(400)]
         print(len(kept), kept[-1].is_valid({"a": "word"}))
         """

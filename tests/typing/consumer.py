@@ -188,21 +188,15 @@ def parameters(typed: Validator[int]) -> None:
     takes_untyped(typed)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
 
-def reshape(schema: Validator[int]) -> Validator[object]:
-    """Reshape through the whole-schema operations, and copy the result.
-
-    `close` and the copies keep the set the annotation names; `open` frees the
-    key region no clause claims, so what it builds reads as `object`.
-    """
-    assert_type(schema.open(), Validator[object])
-    assert_type(schema.close(), Validator[int])
+def copied(schema: Validator[int]) -> Validator[int]:
+    """Copy a validator, which keeps the set the annotation names."""
     assert_type(copy.copy(schema), Validator[int])
     assert_type(copy.deepcopy(schema), Validator[int])
     # `copy` types its result by the argument's type, and never reads the two
     # methods; called by name, a checker reads what the stub declares for them.
     assert_type(schema.__copy__(), Validator[int])
     assert_type(schema.__deepcopy__({}), Validator[int])
-    return schema.open().close()
+    return copy.copy(schema)
 
 
 def report(schema: Validator, value: object) -> tuple[str, tuple[str | int, ...]]:

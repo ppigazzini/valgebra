@@ -195,15 +195,14 @@ def test_a_narrowed_key_reads_a_document_as_it_reads_the_object() -> None:
     assert not headers.is_valid_json('{"n": 1, "y": "s"}')
 
 
-def test_opening_and_closing_read_the_words_the_clause_leaves() -> None:
+def test_the_complement_of_a_narrowed_key_frees_the_words_it_leaves() -> None:
     closed = Validator(dict[A, int])
-    opened = closed.open()
+    opened = Validator({A: int, complement(A): anything})
     assert opened.is_valid({"b": object()})
     assert opened.is_valid({"ab": 1})
     assert not opened.is_valid({"ab": object()})
     assert closed.relation_to(opened) == "subset"
     assert opened.relation_to(closed) == "not_subset"
-    assert opened.close() == closed
 
 
 def test_a_narrowed_key_renders_as_it_reads_back() -> None:
@@ -616,21 +615,18 @@ def test_a_key_keeping_the_hash_of_its_text_stands_against_no_proof() -> None:
 
 
 def test_a_clause_keyed_by_a_literal_is_refuted_beside_its_complement() -> None:
-    """`open` writes the complement beside a literal key, which reads no constant."""
+    """The complement beside a literal key frees the rest and reads no constant."""
     one: Any = Literal["a"]
-    assert (
-        Validator({one: str}).open().relation_to(Validator({one: bool}).open())
-        == "not_subset"
-    )
-    assert (
-        Validator({one: bool}).open().relation_to(Validator({one: int}).open())
-        == "subset"
-    )
-    assert (
-        Validator({}).open().relation_to(Validator({one: bool}).open()) == "not_subset"
-    )
-    assert not Validator({one: bool}).open().is_valid({"a": "s"})
-    assert Validator({}).open().is_valid({"a": "s"})
+
+    def beside(value: object) -> Validator[object]:
+        return Validator({one: value, complement(one): anything})
+
+    every_dict = Validator({anything: anything})
+    assert beside(str).relation_to(beside(bool)) == "not_subset"
+    assert beside(bool).relation_to(beside(int)) == "subset"
+    assert every_dict.relation_to(beside(bool)) == "not_subset"
+    assert not beside(bool).is_valid({"a": "s"})
+    assert every_dict.is_valid({"a": "s"})
 
 
 def test_a_name_a_table_leaves_out_is_held_by_its_complement() -> None:

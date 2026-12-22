@@ -20,7 +20,7 @@ import pytest
 
 import valgebra
 from _tree import ROOT
-from valgebra import ValidationError, Validator, nothing
+from valgebra import ValidationError, Validator, anything, union
 
 
 def test_a_validator_names_the_package_a_user_imports_it_from() -> None:
@@ -185,21 +185,23 @@ def test_no_method_reduces_a_schema() -> None:
     assert not hasattr(Validator, "simplify")
 
 
-def test_the_whole_schema_rewrites_stay() -> None:
-    """`open` and `close` reach every record a schema declares, at any depth.
+# THEORY: openness-is-the-default-field
+def test_no_method_opens_or_closes_the_records_of_a_schema() -> None:
+    """Openness is a clause of the record that writes it, so a record says its own.
 
-    The sets they produce are spellable one at a time; the traversal is not,
-    which is what a whole-schema operation is and why these two stay. They are
-    functions on sets: two records denoting one set open to one set.
+    A method writing the clause into every record a schema declares reads the
+    term and not the set. `{"a?": int}` and `union({}, {"a": int})` admit the
+    same dicts, and the clause written into each record of the two gives two
+    sets, which `{"a": "x"}` tells apart.
     """
-    nested = Validator({"outer": {"inner": int}})
-    assert nested.open().is_valid({"outer": {"inner": 1, "x": 2}, "y": 3})
-    assert not nested.is_valid({"outer": {"inner": 1, "x": 2}})
-    assert nested.open().close() == nested
-
-    # Equal records open to equal records, which is the law that makes them
-    # functions on sets rather than rewrites of a spelling.
-    assert Validator({"a?": nothing}).open() == Validator({}).open()
+    assert Validator({"a?": int}).is_equivalent(union({}, {"a": int}))
+    one = Validator({"a?": int, anything: anything})
+    other = union({anything: anything}, {"a": int, anything: anything})
+    assert not one.is_valid({"a": "x"})
+    assert other.is_valid({"a": "x"})
+    assert other.relation_to(one) == "not_subset"
+    assert not hasattr(Validator, "open")
+    assert not hasattr(Validator, "close")
 
 
 #: The methods the stub marks positional-only, with a value each takes.
