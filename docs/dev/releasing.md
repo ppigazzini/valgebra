@@ -109,6 +109,20 @@ each one younger than the week Dependabot waits.
 
 A dependency bump is tested at the call sites it changes, and by the lanes.
 
+**The last night.** The scheduled run sweeps every mutant, fuzzes, draws the deep
+laws and reads branch coverage, and no push does. Before the bump, read the newest
+scheduled run of `main` that finished, and see that its commit holds the window's Rust
+and tests:
+
+```bash
+gh run list --workflow ci.yml --event schedule --limit 5
+```
+
+A red lane other than a mutation ratchet stops the cut. A ratchet that names a
+surviving mutant does not: the test that kills it is folded into the commit of the
+window that left it out, or lands as a `test` commit where a release holds that commit.
+Where no night has read the window, the bump's message says so.
+
 **Performance, of the code that changed and of no other.** The window's diff
 names it:
 
