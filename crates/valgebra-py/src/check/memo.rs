@@ -48,13 +48,16 @@
 //!
 //! Remembering costs a hash insert and a reference a walk, so it runs only
 //! where it can be found again: in the walk of a member after the first, of a
-//! node whose members reach a definition in common ([`MemoPlan::shares`]),
-//! once an earlier member has entered a definition ([`Memo::entered`]). A
-//! member that refuses by its kind -- `list[T]` against a dict -- enters none,
-//! so a JSON schema's branches, which share their element definition and
-//! never read one value twice, arm nothing. A remembered answer is looked up
-//! by every later walk of the call, armed or not, which is what keeps a
-//! branch's first walk from walking again what a later one kept.
+//! node whose members reach a definition in common ([`MemoPlan::shares`]), once
+//! an earlier member has entered a definition ([`Memo::entered`]). A member
+//! that refuses by its kind -- `list[T]` against a dict -- enters none, so a
+//! JSON schema's branches, which share their element definition and never read
+//! one value twice, arm nothing. Nor does a meet no definition holds where two
+//! of its members reach the definition, up to [`UNARMED_MEETS`] of such meets
+//! one inside another: no walk comes back to it at the value, so nothing would
+//! find what the second member kept. A remembered answer is looked up by every
+//! later walk of the call, armed or not, which is what keeps a branch's first
+//! walk from walking again what a later one kept.
 
 use std::cell::Cell;
 
@@ -72,6 +75,14 @@ use crate::input::Value;
 pub(crate) const PLANNED_DEFINITIONS: usize = u128::BITS as usize;
 
 const _: () = assert!(crate::validator::MAX_DEFINITIONS <= PLANNED_DEFINITIONS);
+
+/// The meets one path of a schema may hold, outside every definition, with none
+/// of them arming the memo for two members that share one ([`collect_shared`]).
+/// Each reads its value again below the one around it, where an armed walk
+/// keeps each pair once: over five hundred lists of two scalars a reading takes
+/// 9 us and the keeping 48, so three are the most that cost less than keeping
+/// does with room for a value dearer to read.
+pub(crate) const UNARMED_MEETS: usize = 3;
 
 /// Which definitions a walk may remember, and which nodes arm it: built once
 /// per validator, beside the other plans in its index.
@@ -149,9 +160,10 @@ pub(crate) fn plan(
     );
     let mut shared = FxHashSet::default();
     if remembered != 0 {
-        for node in std::iter::once(schema).chain(defs) {
-            collect_shared(node, &reach, remembered, &mut shared);
+        for body in defs {
+            collect_shared(body, &reach, remembered, UNARMED_MEETS, &mut shared);
         }
+        collect_shared(schema, &reach, remembered, 0, &mut shared);
     }
     // A node opens at most two levels, a meet and a record read at one element;
     // the two levels past that are the reference's own. Read only where a walk
@@ -233,44 +245,74 @@ fn calls_code(py: Python<'_>, schema: &Schema, pool: &[Py<PyAny>]) -> bool {
     }
 }
 
-/// Record every union, meet and clause list below `schema` two of whose
-/// members reach a remembered definition in common.
+/// Record every union, meet and clause list below `schema` two of whose members
+/// reach a remembered definition in common, and answer the most of them one
+/// path below `schema` holds. `around` is how many of them `schema` stands
+/// inside, and in a definition's body as many as leave none out.
+///
+/// A meet that no definition holds is left out where two of its members share a
+/// definition, and no path through it holds more than [`UNARMED_MEETS`] of
+/// these nodes. The first of the two is walked unarmed whatever is planned, and
+/// what the second kept is found by a later walk at the same value alone. A
+/// definition's node has one, each level of a recursion walking the level below
+/// by both members, so left out there the time doubles with each level. A node
+/// outside every definition is walked once for each walk of the node around it,
+/// so the second member costs what it costs alone, and the nodes of the
+/// definitions it reaches arm for themselves. A union is recorded wherever it
+/// stands: the explaining walk reads each of its branches again.
 fn collect_shared(
     schema: &Schema,
     reach: &[u128],
     remembered: u128,
+    around: usize,
     shared: &mut FxHashSet<usize>,
-) {
+) -> usize {
     let reached = |named: u128| through(reach, named) & remembered;
-    match schema {
-        Schema::Union(members) | Schema::Intersection(members) => {
-            if overlap(members.iter().map(|m| reached(names(m)))) {
-                shared.insert(members.as_ptr() as usize);
-            }
-        }
-        Schema::KeyedMap { defaults, .. } => {
-            let clauses = defaults
-                .iter()
-                .map(|clause| reached(names(&clause.key) | names(&clause.value)));
-            if overlap(clauses) {
-                shared.insert(defaults.as_ptr() as usize);
-            }
-        }
-        _ => {}
-    }
+    let (node, sharing) = match schema {
+        Schema::Union(members) | Schema::Intersection(members) => (
+            members.as_ptr() as usize,
+            sharing(members.iter().map(|m| reached(names(m)))),
+        ),
+        Schema::KeyedMap { defaults, .. } => (
+            defaults.as_ptr() as usize,
+            sharing(
+                defaults
+                    .iter()
+                    .map(|clause| reached(names(&clause.key) | names(&clause.value))),
+            ),
+        ),
+        _ => (0, 0),
+    };
+    let through_here = around + usize::from(sharing > 0);
+    let mut below = 0;
     for_each_child(schema, &mut |child| {
-        collect_shared(child, reach, remembered, shared);
+        below = below.max(collect_shared(
+            child,
+            reach,
+            remembered,
+            through_here,
+            shared,
+        ));
     });
+    if sharing == 0 {
+        return below;
+    }
+    let read_once = matches!(schema, Schema::Intersection(_)) && sharing == 2;
+    if !read_once || through_here + below > UNARMED_MEETS {
+        shared.insert(node);
+    }
+    below + 1
 }
 
-/// Whether two of these definition sets have one in common.
-fn overlap(mut reaches: impl Iterator<Item = u128>) -> bool {
-    let mut seen = 0u128;
-    reaches.any(|bits| {
-        let met = seen & bits != 0;
-        seen |= bits;
-        met
-    })
+/// How many of these definition sets hold a definition another of them holds.
+fn sharing(reaches: impl Iterator<Item = u128>) -> usize {
+    let reaches: Vec<u128> = reaches.collect();
+    let (mut once, mut twice) = (0u128, 0u128);
+    for bits in &reaches {
+        twice |= once & bits;
+        once |= bits;
+    }
+    reaches.iter().filter(|&bits| bits & twice != 0).count()
 }
 
 /// Call `visit` on each schema directly below `schema`, references not

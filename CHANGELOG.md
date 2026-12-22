@@ -24,6 +24,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: refute a pair at the bounds of its opaque parts
 - feat: say in a summary where a limit stopped the walk
 - feat: refute a bound on sets by the set it names
+- perf: keep nothing for a meet no walk comes back to
 -->
 
 ### Added
@@ -65,6 +66,9 @@ answer of its own, or a repair to a change not yet released.
 - **Two `Ge` bounds on sets, and two `Le`, are decided both ways.** `Annotated[set[int], Ge({2})]` is
   `"not_subset"` of the same under `Ge({1})`, by the set `{2}`, where 0.0.42 proved an inclusion and
   left every other pair `"undecided"`.
+- **A meet of two schemas that reach one recursion is walked as each is alone.**
+  `intersection(dict[str, J], J)`, for `J` the recursive JSON values, checks a document of five
+  thousand short lists in 177 µs against 840, and reports a refusal of it in 368 µs against 957.
 - **A relation compiles no pattern its schemas hold.** A value it tries is read by the programs the
   two validators compiled, where each question compiled its patterns again. The sixteen sets `str`
   met with four patterns makes, each pattern in or complemented, are asked below `nothing` in 5.6

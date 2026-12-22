@@ -10,7 +10,9 @@ use pyo3::types::{PyDict, PyList, PyModule, PyTuple};
 use valgebra_core::{Constraint, DefIx, MapClause, PredIx, SeqShape};
 
 use super::*;
-use crate::check::memo::{Answer, Memo, MemoPlan, PLANNED_DEFINITIONS, Room, plan};
+use crate::check::memo::{
+    Answer, Memo, MemoPlan, PLANNED_DEFINITIONS, Room, UNARMED_MEETS, for_each_child, plan,
+};
 use crate::check::{WalkState, build_index};
 use crate::codes::{RECURSION_LIMIT, RECURSION_LOOP};
 
@@ -954,6 +956,96 @@ fn a_meet_refused_by_its_first_member_arms_nothing() {
         let walked = walk(py, &reference(), &value, (&[], &defs), WalkMode::Fast, true);
         assert!(!walked.admitted);
         assert!(!walked.used, "the meet's first member armed the memo");
+    });
+}
+
+/// The shared nodes a plan records of `schema`'s meets, outermost first.
+fn armed_meets(index: &MemoPlan, schema: &Schema) -> Vec<bool> {
+    let mut armed = Vec::new();
+    if let Schema::Intersection(members) = schema {
+        armed.push(index.shares(members.as_ptr() as usize));
+    }
+    for_each_child(schema, &mut |child| {
+        armed.extend(armed_meets(index, child));
+    });
+    armed
+}
+
+/// `J & list[J & list[... J]]`, `levels` meets one inside another.
+fn meets_in_turn(levels: usize) -> Schema {
+    (0..levels).fold(reference(), |inner, _| {
+        Schema::Intersection(vec![reference(), list_of(inner)].into())
+    })
+}
+
+/// A meet no definition holds, two of whose members reach one, arms nothing: no walk
+/// comes back to what the second kept. One a definition holds arms, since each level of
+/// the recursion walks the level below by both members, and so do a meet where a third
+/// member finds what the second kept, a union, whose branches are explained after they
+/// are decided, and every meet of a path holding more than `UNARMED_MEETS`, each of which would
+/// read the levels below it again.
+#[test]
+fn a_meet_no_definition_holds_arms_nothing() {
+    Python::attach(|py| {
+        let defs = vec![union_of(vec![Schema::Int, list_of(reference())])];
+        let planned = |schema: &Schema, defs: &[Schema]| build_index(py, schema, defs, &[]).memo;
+        let armed = |schema: &Schema| armed_meets(&planned(schema, &defs), schema);
+        for levels in 1..=UNARMED_MEETS {
+            assert_eq!(armed(&meets_in_turn(levels)), vec![false; levels]);
+        }
+        for levels in [UNARMED_MEETS + 1, UNARMED_MEETS + 2] {
+            assert_eq!(armed(&meets_in_turn(levels)), vec![true; levels]);
+        }
+        // The longest path through a meet is the one counted, whichever part holds it.
+        for parts in [
+            [meets_in_turn(3), meets_in_turn(1)],
+            [meets_in_turn(1), meets_in_turn(3)],
+        ] {
+            let short = parts.iter().position(|part| *part == meets_in_turn(1));
+            let inside = Schema::Intersection(
+                vec![reference(), Schema::tuple(SeqShape::fixed(parts))].into(),
+            );
+            let expected = match short {
+                Some(0) => [true, false, true, true, true],
+                _ => [true, true, true, true, false],
+            };
+            assert_eq!(armed(&inside), expected);
+        }
+        let either = || union_of(vec![reference(), Schema::Str]);
+        let three =
+            Schema::Intersection(vec![reference(), list_of(either()), list_of(reference())].into());
+        assert_eq!(armed(&three), [true]);
+        // A member reaching no definition the others reach finds nothing they keep.
+        let beside = Schema::Intersection(
+            vec![
+                list_of(reference()),
+                list_of(Schema::Int),
+                list_of(either()),
+            ]
+            .into(),
+        );
+        assert_eq!(armed(&beside), [false]);
+        let lists = union_of(vec![list_of(reference()), list_of(either())]);
+        let Schema::Union(members) = &lists else {
+            unreachable!("two lists are a union");
+        };
+        assert!(planned(&lists, &defs).shares(members.as_ptr() as usize));
+        let held = a_meet();
+        let plan = planned(&reference(), &held);
+        assert_eq!(armed_meets(&plan, &held[0]), [true]);
+
+        // Walked, the meet outside enters what its two members enter alone.
+        let value = nested(
+            1i64.into_pyobject(py).expect("an int").into_any(),
+            12,
+            in_a_list,
+        );
+        let at = (&[][..], &defs[..]);
+        let meet = meets_in_turn(1);
+        let alone = walk(py, &reference(), &value, at, WalkMode::Explain, true).entered;
+        let walked = walk(py, &meet, &value, at, WalkMode::Explain, true);
+        assert!(walked.admitted && !walked.used);
+        assert_eq!(walked.entered, 2 * alone - 1);
     });
 }
 

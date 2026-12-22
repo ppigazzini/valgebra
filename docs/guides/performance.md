@@ -962,6 +962,17 @@ program that builds validators per request, and to no validation call.
   asked once the mode and the prefix are read: asked with the prefix where the reading
   declines, they cost the plain `list[J]` reader an instruction an element.
 
+- **A meet no recursion comes back to keeps nothing.** The walk keeps the answers of a
+  definition for a member that meets it again. Where a meet outside every definition has
+  two members that reach one, only a walk back to the value would find what the second
+  kept, and there is none, so the plan leaves the meet out (`collect_shared` in
+  `check/memo.rs`) and the second member reads its trees of scalars by type. On a
+  release build `dict[str, J] & J` over a document of five thousand lists of two scalars
+  checks in 177 us, where keeping each takes 840, and a refusal of it is reported in 368
+  us against 957: 3.34 million instructions a call against 9.39. Three such meets one
+  inside another are the most a path holds unarmed, and a deeper nest keeps its answers,
+  since each reads the levels below it again.
+
 ### Sequences and sets
 
 - **A sequence of one scalar kind is a loop per kind.** `scalar_list_matches`
@@ -1997,6 +2008,10 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
   and every frame holding a validator is laid out anew: `--binding-boundary`
   read 2.9% dearer on the build without a profile, though it walks no
   reference. One word fits the alignment's padding.
+- **Keeping nothing in a node's last member**, wherever the node stands: a definition's
+  meet of two members is where a recursion comes back to a value, and its second member is
+  the only one that keeps. `int | list[T]` met with `int | list[T | str]` doubles with each
+  level, 1.77 s over a list nested twenty-four deep, where the armed member takes 12 us.
 - **Leaving a tree of scalars out of the memo**: a value meets at most one of a tree's
   members, so a walk of it reads each value below once, and a JSON Schema translation's
   meets of `list[J]` and `dict[str, J]` arm the memo for the tree alone. Not remembered,
