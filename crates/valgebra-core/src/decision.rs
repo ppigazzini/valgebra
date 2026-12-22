@@ -1393,12 +1393,14 @@ impl Schema {
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> Relation {
-        self.subtype_relation_beside(other, oracle, defs, || Relation::Unknown)
+        self.subtype_relation_beside(other, oracle, defs, || None)
     }
 
     /// [`subtype_relation_under`](Self::subtype_relation_under) with `beside`, a reading
     /// of the pair that is no decider's, asked where the rules decline and before the
-    /// readings past them.
+    /// readings past them. An answer of it ends the asking, `Unknown` among them, which
+    /// it gives of a pair no reading past the rules decides, and `None` leaves the pair to
+    /// those.
     ///
     /// Every reading is sound, so two that decide a pair agree, and asking `beside`
     /// first changes which reading answers and never the answer. It changes the cost,
@@ -1420,15 +1422,21 @@ impl Schema {
         other: &Schema,
         oracle: &dyn LeafRelations,
         defs: &[Schema],
-        beside: impl FnOnce() -> Relation,
+        beside: impl FnOnce() -> Option<Relation>,
     ) -> Relation {
-        let met = bounds_met();
+        let mut met = bounds_met();
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(oracle, defs, &budget);
-        let first = self
-            .is_subtype_rec(other, &mut cx)
-            .or_else(beside)
-            .or_else(|| self.read_past_the_rules(other, &mut cx));
+        let mut first = self.is_subtype_rec(other, &mut cx);
+        if first == Relation::Unknown {
+            let by_the_rules = bounds_met();
+            if let Some(answer) = beside() {
+                return answer;
+            }
+            // A bound a question of `beside` met is none of this one's.
+            met += bounds_met() - by_the_rules;
+            first = self.read_past_the_rules(other, &mut cx);
+        }
         // A context that opened nothing owns nothing, and its drop is a call that frees
         // nothing: asked of every question, 3% of the decision workload.
         if cx.open.is_none() {

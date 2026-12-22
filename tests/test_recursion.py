@@ -140,6 +140,9 @@ def _chain(depth: int, leaf: object, wrap: Callable[[object], object]) -> object
     return leaf
 
 
+_WORDS = Annotated[str, Regex("a|b")]
+_IS_A = at.Predicate(lambda value: value == "a")
+
 _CYCLE: list[object] = [1]
 _CYCLE.append(_CYCLE)
 
@@ -571,6 +574,36 @@ def test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers(
         left, right = Validator(subject), Validator(supertype)
         assert left.relation_to(right) == relation, (left, right)
     assert not asked
+
+
+# THEORY: a-predicate-is-a-variable
+@pytest.mark.parametrize(
+    ("subject", "supertype", "relation"),
+    [
+        (_WORDS, Annotated[str, _IS_A], "not_subset"),
+        (Annotated[_WORDS, _IS_A], complement(Literal["a"]), "not_subset"),
+        (
+            intersection(Literal["a", "b"], Annotated[_WORDS, _IS_A]),
+            Literal["a"],
+            "subset",
+        ),
+        (union(Literal[1], _WORDS), Annotated[Any, _IS_A], "not_subset"),
+        (Annotated[_WORDS, _IS_A], [_WORDS], "not_subset"),
+        (Annotated[list[Any], _IS_A], list[int], "undecided"),
+        (Annotated[list[Any], _IS_A], int, "undecided"),
+        (list[Any], Annotated[list[Any], _IS_A], "undecided"),
+    ],
+)
+def test_a_predicate_asked_of_a_value_decides_its_pair(
+    subject: object, supertype: object, relation: str
+) -> None:
+    """A predicate asked of a constant or a pattern's text decides, and no other does.
+
+    `_IS_A` takes `"a"` alone, and each pair holds under one set in its place and fails
+    under another. The first five are decided by what it answers of `"a"` or `"b"`, and
+    the last three name no value to ask it of.
+    """
+    assert Validator(subject).relation_to(supertype) == relation
 
 
 def test_a_pair_the_deciders_decline_is_refuted_on_a_value_found() -> None:

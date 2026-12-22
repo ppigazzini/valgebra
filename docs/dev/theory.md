@@ -58,6 +58,7 @@ preprint and the published version can number a result apart.
 | `Cas23` | Castagna, "Typing Records, Maps, and Structs", *PACMPL* 7(ICFP), Article 196, 2023 | records and maps: the atoms, their operations, the backtrack-free rules | the published article, with its appendices | [doi:10.1145/3607838](https://doi.org/10.1145/3607838) |
 | `Cas24` | Castagna, "Programming with Union, Intersection, and Negation Types", *The French School of Programming*, Springer, 2024, pp. 309-378 | subtyping as inclusion, the membership predicate | the preprint, v4 of 27 March 2024 (arXiv:2111.03354v4) | [doi:10.1007/978-3-031-34518-0_12](https://doi.org/10.1007/978-3-031-34518-0_12) |
 | `CD24` | Castagna & Duboc, "Guard Analysis and Safe Erasure Gradual Typing: a Type System for Elixir" | a descriptor per kind of atom, tuples as unions of atoms, the gradual pair, a type's two materializations | the preprint, v4 of 2 June 2026 | [arXiv:2408.14345v4](https://arxiv.org/abs/2408.14345v4) |
+| `CX11` | Castagna & Xu, "Set-theoretic Foundation of Parametric Polymorphism and Subtyping", ICFP 2011 | a predicate as a type variable: a relation under every assignment of sets | the published paper | [doi:10.1145/2034773.2034788](https://doi.org/10.1145/2034773.2034788) |
 | `DV14` | D'Antoni & Veanes, "Minimization of Symbolic Automata", POPL 2014 | the word and sequence automata: guards, minimality, partition refinement | the published paper | [doi:10.1145/2535838.2535849](https://doi.org/10.1145/2535838.2535849) |
 | `FCB08` | Frisch, Castagna & Benzaken, "Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types", *JACM* 55(4), 2008 | the model: interpretation, normal forms, kinds, products, simulations | the published article | [doi:10.1145/1391289.1391293](https://doi.org/10.1145/1391289.1391293) |
 | `HSHP20` | Habib, Shinnar, Hirzel & Pradel, "Type Safety with JSON Subschema" | a step entailed by a step it divides | the preprint, v2, of the ISSTA 2021 paper | [arXiv:1911.12651v2](https://arxiv.org/abs/1911.12651v2) |
@@ -648,6 +649,23 @@ consistent is no inclusion, and stays undecided where nothing else decides it.
 IMPLEMENTED-BY: ir/transform.rs::Schema::materialized, valgebra-py/src/finite.rs::bounded_by_facts
 
 HELD-BY: a_schema_lies_between_its_bounds_whatever_is_unknown, an_unknown_atom_is_cut_to_the_bound_its_place_asks, a_schema_is_bounded_by_the_atoms_that_are_facts, test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers, test_no_pair_is_refuted_that_a_reading_of_its_predicates_proves
+
+**A pair with a predicate is related as one with a type variable is.** A variable is
+assigned a set of values, and one type is below another where it is under every
+assignment [CX11, (7)]. To a decider a predicate is such a variable: two places holding
+one hold one set, and which set is not known. So a pair it proves is an inclusion under
+every assignment, a pair it refutes is one under none, and a pair that two assignments
+part is neither. Two are read, each predicate taking every value and each taking none,
+and a pair they part is undecided with nothing more asked of it. One they do not part is
+asked on, since the assignments between them may. A predicate a decider asks of a value,
+a constant the pair names or a text of a pattern it holds, is known at that value and is
+given no assignment. The work goes on to decide the pairs with variables, in a model where
+every type with a value has infinitely many; here such a pair stays undecided where the
+readings leave it. **[LOAD-BEARING: a-predicate-is-a-variable]**
+
+IMPLEMENTED-BY: ir/transform.rs::Schema::assigned, valgebra-py/src/finite.rs::turns_on_its_predicates
+
+HELD-BY: an_answer_stands_under_every_assignment_of_the_predicates, an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands, a_predicate_is_opaque_where_no_reading_asks_it, a_pair_that_turns_on_its_predicates_is_one_no_decider_answers, test_a_predicate_asked_of_a_value_decides_its_pair
 
 ## Refinement types
 
@@ -1560,7 +1578,7 @@ SOURCE: §14.2 "running a work budget instead"; §13.1 "work budget rather than 
 
 IMPLEMENTED-BY: decision.rs::Budget, decision.rs::asked_again, decision/emptiness.rs::Schema::below_the_set_it_complements, decision.rs::Schema::subtype_relation_beside
 
-HELD-BY: a_query_no_bound_stopped_answers_alike_with_more_steps, a_respelled_pair_stops_at_its_allowance, a_spent_query_reads_its_bounds_under_steps_of_its_own, a_question_declined_at_a_bound_is_asked_again_with_more, the_complements_of_a_meet_share_a_respelling_allowance_each, a_reading_beside_the_rules_is_asked_only_where_they_decline
+HELD-BY: a_query_no_bound_stopped_answers_alike_with_more_steps, a_respelled_pair_stops_at_its_allowance, a_spent_query_reads_its_bounds_under_steps_of_its_own, a_question_declined_at_a_bound_is_asked_again_with_more, a_bound_met_beside_the_rules_asks_no_question_again, the_complements_of_a_meet_share_a_respelling_allowance_each, a_reading_beside_the_rules_is_asked_only_where_they_decline
 
 **A memo saves time, and is charged as the reading it stands for.** The
 shelf's memos serve complete procedures: an assumption set caching every

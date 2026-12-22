@@ -32,6 +32,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: refuse a length of int for the length it has not
 - feat: read a meet empty by the branches of two of its unions
 - feat: ask a pair beside a meet on either side as its difference
+- perf: decline a pair that turns on its predicates at once
 -->
 
 ### Added
@@ -89,6 +90,12 @@ answer of its own, or a repair to a change not yet released.
 - **A meet of two schemas that reach one recursion is walked as each is alone.**
   `intersection(dict[str, J], J)`, for `J` the recursive JSON values, checks a document of five
   thousand short lists in 177 µs against 840, and reports a refusal of it in 368 µs against 957.
+- **A pair that turns on what a predicate takes is `"undecided"` at once.** A pair that holds where its
+  predicates take no value and fails where they take every one is decided by neither, and every
+  reading was asked before it was declined. `Annotated[R, Predicate(f)]` is below `int` where `f`
+  takes nothing and is not where it takes something: for `R` the meet of `{"start": int, "end": int,
+  "note?": str}` with `union(complement(N), {"note": Annotated[str, MinLen(1)], str: object})`, `N`
+  the dicts with a `note`, the answer takes 13 µs against 4.9 ms on 0.0.42.
 - **A relation compiles no pattern its schemas hold.** A value it tries is read by the programs the
   two validators compiled, where each question compiled its patterns again. The sixteen sets `str`
   met with four patterns makes, each pattern in or complemented, are asked below `nothing` in 5.6

@@ -107,6 +107,7 @@ LABELS: dict[str, str] = {
     "CD24": "SST_Castagna2024_GuardAnalysisElixir_v4",
     "Cas23": "SST_Castagna2023_TypingRecordsMapsStructs_ICFP",
     "Cas24": "SST_Castagna2022_ProgrammingUnionIntersectionNegation",
+    "CX11": "SST_Castagna2011_SetTheoreticFoundationPolymorphism",
     "DV14": "AUT_DAntoni2014_MinimizationSymbolicAutomata_POPL",
     "FCB08": "SST_Frisch2008_SemanticSubtyping_JACM",
     "HSHP20": "JSS_Habib2020_TypeSafetyJSONSubschema_preprint",

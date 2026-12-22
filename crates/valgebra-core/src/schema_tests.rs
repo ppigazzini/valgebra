@@ -1496,6 +1496,38 @@ fn an_unknown_atom_is_cut_to_the_bound_its_place_asks() {
     }
 }
 
+// THEORY: a-predicate-is-a-variable
+/// An assignment gives an unknown atom one set wherever it stands: every value or none,
+/// with no complement above it turning the one into the other.
+#[test]
+fn an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands() {
+    let known = |atom: Atom<'_>| !matches!(atom, Atom::Constraint(Constraint::Predicate(at)) if at.get() == 0);
+    let ruled = |at: usize| {
+        let rule = Constraint::Predicate(PredIx::new(at));
+        Schema::refine(Schema::Str, vec![Constraint::MinLen(1), rule])
+    };
+    let long = Schema::refine(Schema::Str, vec![Constraint::MinLen(1)]);
+    let list_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    for (takes_all, read) in [(true, long), (false, Schema::Nothing)] {
+        let assigned = |schema: &Schema| schema.assigned(takes_all, &known);
+        assert_eq!(assigned(&ruled(0)), Some(read.clone()));
+        let outside = read.clone().complement();
+        assert_eq!(assigned(&ruled(0).complement()), Some(outside.clone()));
+        assert_eq!(
+            assigned(&list_of(list_of(ruled(0)).complement()).complement()),
+            Some(list_of(list_of(read.clone()).complement()).complement())
+        );
+        let beside = |schema: Schema| Schema::Union(vec![schema, Schema::Int].into());
+        assert_eq!(
+            assigned(&beside(ruled(0).complement())),
+            Some(Schema::union([outside, Schema::Int]))
+        );
+        for no_atom_is_unknown in [ruled(1), ruled(1).complement(), list_of(Schema::Int)] {
+            assert_eq!(assigned(&no_atom_is_unknown), None);
+        }
+    }
+}
+
 /// An unfolding builds one body for each definition, unfoldings left and
 /// polarity, however many references name it: forty references to one
 /// definition, unfolded twice, build the body once at each of the two depths

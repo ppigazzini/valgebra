@@ -741,7 +741,10 @@ impl PoolRelations<'_, '_> {
     ///
     /// A class failing any of them stays the `isinstance` atom it was, which is
     /// sound for every enumeration and merely less complete.
-    fn enum_members<'py>(&self, class: &Bound<'py, PyAny>) -> Option<Vec<Bound<'py, PyAny>>> {
+    pub(crate) fn enum_members<'py>(
+        &self,
+        class: &Bound<'py, PyAny>,
+    ) -> Option<Vec<Bound<'py, PyAny>>> {
         let py = class.py();
         let class = class.cast::<PyType>().ok()?;
         let (meta, flag, base) = enum_types(py)?;

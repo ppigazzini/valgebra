@@ -57,6 +57,7 @@ flowchart TD
     W -->|undecided| V
     V -->|proved| H
     V -->|refuted| F
+    V -->|"turns on a predicate"| U([undecided])
     V -->|neither| DESC["the descriptor<br/>is a ∧ ¬b empty?"]
     DESC -->|empty| H
     DESC -->|inhabited| F
@@ -946,6 +947,29 @@ rules decline paying a search that finds nothing. The values spend no step of th
 decision and meet none of its bounds, so the askings after them read the budget as the
 rules left it, and a pair the values leave open is asked as it would be with no values
 at all.
+
+**A pair that turns on its predicates is asked nothing past the values.** A decider
+knows which predicate it reads and nothing of what it takes, so an inclusion it proves
+holds whatever sets the predicates are, as one between types with variables does
+[CX11, (7)], and one it refutes fails whatever they are. So where the pair fails with
+every predicate of it taking every value and holds with every one taking none, or the
+other way round, no reading decides it, and it is `"undecided"` at once
+(`turns_on_its_predicates` in `finite.rs`, over `Schema::assigned`). Each of the two
+is asked the rules and the values. A record of a start and an end met with a rule on a
+third key, under a predicate comparing the two, fails to be an `int` where the predicate
+takes every record and is one where it takes none: read so in 13 µs, against the 14 ms
+the readings past the values spend to decline it.
+
+The predicates given an assignment are the ones no reading asks of a value
+(`opaque_predicates` in `finite.rs`). A decider asks one of a constant the pair names and
+of a text of a pattern it holds: `Annotated[str, Regex("a|b")]` is outside
+`Annotated[str, Predicate(f)]` on a text `f` refuses. With every predicate given one,
+387 answers of 180,000 drawn pairs are lost, and none is as it stands.
+
+**A pair whose sides share no value is not asked as its subject's emptiness.** The two
+are one question, and the emptiness is the cheaper to decline. Asked in place of the
+pair it loses 5 answers of those 180,000, a subject the pair's readings take by its parts
+and the emptiness leaves open.
 
 **Reading an exhausted search as a proof is refused.** The method it bounds decides
 emptiness, since its passes end with every variable read empty or given a value

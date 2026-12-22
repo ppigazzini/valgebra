@@ -10239,6 +10239,48 @@ fn schema_with_rules() -> impl Strategy<Value = Schema> {
     })
 }
 
+proptest! {
+    // THEORY: a-predicate-is-a-variable
+    /// An answer of a pair holding predicates is its answer under every assignment of sets
+    /// to them [CX11, (7)], read here with each predicate taking every value or none. No
+    /// pair is proved that one assignment refutes, or refuted that one proves.
+    #[test]
+    fn an_answer_stands_under_every_assignment_of_the_predicates(
+        left in schema_with_rules(),
+        right in schema_with_rules(),
+        beside in 0usize..4,
+        takes_all in [any::<bool>(), any::<bool>()],
+    ) {
+        let supertype = match beside {
+            0 => right,
+            1 => Schema::union([left.clone(), right]),
+            2 => Schema::meet([left.clone(), right]),
+            _ => Schema::union([right.clone(), Schema::meet([left.clone(), right.complement()])]),
+        };
+        let defs = [Schema::union([
+            Schema::Int,
+            Schema::list(SeqShape::homogeneous(Schema::Ref(DefIx::new(0)))),
+        ])];
+        let relation = |left: &Schema, right: &Schema| {
+            left.subtype_relation_under(right, &NoLeafRelations, &defs)
+        };
+        let assigned = |schema: &Schema| {
+            (0..).zip(takes_all).fold(schema.clone(), |read, (at, takes_all)| {
+                read.assigned(takes_all, &|atom| {
+                    !matches!(atom, Atom::Constraint(Constraint::Predicate(one)) if one.get() == at)
+                })
+                .unwrap_or(read)
+            })
+        };
+        let open = relation(&left, &supertype);
+        let closed = relation(&assigned(&left), &assigned(&supertype));
+        prop_assert!(
+            open == closed || [open, closed].contains(&Relation::Unknown),
+            "{left:?} <= {supertype:?}: {open:?}, and {closed:?} under {takes_all:?}"
+        );
+    }
+}
+
 /// [`Schema::asks_a_predicate`] by every member and every constraint, where that
 /// reads the last of each.
 fn asks_by_every_member(schema: &Schema) -> bool {

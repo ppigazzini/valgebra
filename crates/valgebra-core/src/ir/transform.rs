@@ -546,7 +546,33 @@ impl Schema {
         side: Polarity,
         known: &impl Fn(Atom<'_>) -> bool,
     ) -> Option<Schema> {
-        let read = |child: &Schema| child.materialized(side, known);
+        self.cut_at_the_unknown(side, true, known)
+    }
+
+    /// The set this schema denotes under the assignment giving each atom `known` declines
+    /// every value, or none where `takes_all` is `false` [CX11, (7)]. `None` where every
+    /// atom is known.
+    ///
+    /// An atom is one set wherever it stands, whatever complements are above it, where
+    /// [`materialized`](Self::materialized) reads two places of one atom apart.
+    pub fn assigned(&self, takes_all: bool, known: &impl Fn(Atom<'_>) -> bool) -> Option<Schema> {
+        let side = if takes_all {
+            Polarity::Widen
+        } else {
+            Polarity::Narrow
+        };
+        self.cut_at_the_unknown(side, false, known)
+    }
+
+    /// The schema with each atom `known` declines cut to the bound `side` names, turned
+    /// over by each complement above it where the cut `turns`.
+    fn cut_at_the_unknown(
+        &self,
+        side: Polarity,
+        turns: bool,
+        known: &impl Fn(Atom<'_>) -> bool,
+    ) -> Option<Schema> {
+        let read = |child: &Schema| child.cut_at_the_unknown(side, turns, known);
         match self {
             Schema::Literal(_)
             | Schema::Instance(_)
@@ -557,9 +583,11 @@ impl Schema {
             {
                 Some(side.cut())
             }
-            Schema::Complement(inner) => inner
-                .materialized(side.flipped(), known)
-                .map(Schema::complement),
+            Schema::Complement(inner) => {
+                let within = if turns { side.flipped() } else { side };
+                let read = inner.cut_at_the_unknown(within, turns, known);
+                read.map(Schema::complement)
+            }
             Schema::Union(members) => {
                 mapped_members(members, &read).map(|read| Schema::union(read.iter().cloned()))
             }

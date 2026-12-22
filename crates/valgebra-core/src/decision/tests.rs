@@ -12262,7 +12262,7 @@ fn a_question_declined_at_a_bound_is_asked_again_with_more() {
 /// rules decline, as a text is below neither length alone, and the lengths read as
 /// sets prove. The reading handed in answers `Fails` against that proof, so its
 /// answer standing shows it was asked first: an answer is read off the first reading
-/// that gives one.
+/// that gives one, and `Unknown` handed in is an answer, which ends the asking.
 #[test]
 fn a_reading_beside_the_rules_is_asked_only_where_they_decline() {
     let lengths = Schema::union([
@@ -12280,27 +12280,24 @@ fn a_reading_beside_the_rules_is_asked_only_where_they_decline() {
             answer
         }
     };
-    let relation = |sub: &Schema, sup: &Schema, answer| {
+    let relation = |sub: &Schema, sup: &Schema, answer: Option<Relation>| {
         sub.subtype_relation_beside(sup, &NoLeafRelations, &[], beside(answer))
     };
-    assert_eq!(
-        relation(&Schema::Str, &lengths, Relation::Unknown),
-        Relation::Holds
-    );
+    assert_eq!(relation(&Schema::Str, &lengths, None), Relation::Holds);
     assert_eq!(
         asked.replace(0),
         1,
         "a pair the rules decline asks the reading once"
     );
-    assert_eq!(
-        relation(&Schema::Str, &lengths, Relation::Fails),
-        Relation::Fails
-    );
-    assert_eq!(asked.replace(0), 1, "its answer is read before the sets'");
+    for answer in [Relation::Fails, Relation::Unknown] {
+        assert_eq!(relation(&Schema::Str, &lengths, Some(answer)), answer);
+        assert_eq!(asked.replace(0), 1, "its answer is read before the sets'");
+    }
     let int = Schema::Int;
     let either = Schema::union([Schema::Int, Schema::Str]);
-    assert_eq!(relation(&int, &either, Relation::Fails), Relation::Holds);
-    assert_eq!(relation(&either, &int, Relation::Holds), Relation::Fails);
+    let (holds, fails) = (Some(Relation::Holds), Some(Relation::Fails));
+    assert_eq!(relation(&int, &either, fails), Relation::Holds);
+    assert_eq!(relation(&either, &int, holds), Relation::Fails);
     assert_eq!(
         asked.get(),
         0,
@@ -12311,6 +12308,40 @@ fn a_reading_beside_the_rules_is_asked_only_where_they_decline() {
         Relation::Holds,
         "the relation with no reading beside the rules is the one asked so",
     );
+}
+
+// THEORY: the-decision-is-fuel
+/// A bound met inside a reading beside the rules is none of the question's, so a pair
+/// they left open is asked again only where a reading of its own met one, whatever a
+/// question before it met.
+#[test]
+fn a_bound_met_beside_the_rules_asks_no_question_again() {
+    /// Decides nothing, at a bound where `0`, and counts the second askings that reach it.
+    struct Open(bool, core::cell::Cell<u32>);
+    impl crate::descr::lower::Constants for Open {}
+    impl LeafRelations for Open {
+        fn leaf_subtype(&self, _sub: &Schema, _sup: &Schema) -> Option<bool> {
+            if self.0 {
+                a_bound_is_met();
+            }
+            self.1
+                .set(self.1.get() + u32::from(respelling() == RESPELLING_AGAIN));
+            None
+        }
+    }
+    let class = |index| Schema::Instance(ClassIx::new(index));
+    a_bound_is_met();
+    for meets_one in [false, true] {
+        let oracle = Open(meets_one, core::cell::Cell::new(0));
+        let beside = || {
+            a_bound_is_met();
+            a_bound_is_met();
+            None
+        };
+        let relation = class(0).subtype_relation_beside(&class(1), &oracle, &[], beside);
+        assert_eq!(relation, Relation::Unknown);
+        assert_eq!(oracle.1.get() > 0, meets_one, "asked again: {meets_one}");
+    }
 }
 
 /// Each root asks a question again where its first asking ends undecided at a

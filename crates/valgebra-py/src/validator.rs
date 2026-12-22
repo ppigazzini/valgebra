@@ -25,6 +25,7 @@ use crate::check::{
     compile_patterns, member, root_scalar,
 };
 use crate::errors::{into_pyerr, refused_memory_is_memory_error};
+use crate::finite::turns_on_its_predicates;
 use crate::input::{JsonInput, Value, decode_json_input, parse_json};
 use crate::oracle::PoolRelations;
 use crate::render::render;
@@ -1102,7 +1103,8 @@ mod tests;
 /// ([`read_by_values`]): the membership of each value of a subject of finitely
 /// many ([`finite`](crate::finite)), and failing that, a value the subject admits
 /// and the supertype refuses, searched for in the two spellings
-/// ([`difference`](crate::difference)), which refutes and proves nothing.
+/// ([`difference`](crate::difference)), which refutes and proves nothing. A pair that
+/// turns on what its predicates take is left at that ([`turns_on_its_predicates`]).
 ///
 /// The value readings ask the walks, which run in Python and spend no decision
 /// step, so the finite one is asked only of a subject of at most
@@ -1124,13 +1126,26 @@ fn relation_between(
 ) -> PyResult<Relation> {
     let mut raised = None;
     let relation = subject.subtype_relation_beside(supertype, oracle, definitions, || {
-        read_by_values(py, oracle, subject, supertype, literals, definitions).unwrap_or_else(
-            |err| {
-                raised = Some(err);
-                // A decided answer ends the asking; the error is what the caller reads.
-                Relation::Fails
-            },
-        )
+        let read = read_by_values(py, oracle, subject, supertype, literals, definitions);
+        read.and_then(|read| match read {
+            Relation::Unknown => {
+                let turns = turns_on_its_predicates(
+                    py,
+                    oracle,
+                    [subject, supertype],
+                    literals,
+                    definitions,
+                    |below, above| read_by_values(py, oracle, below, above, literals, definitions),
+                );
+                turns.map(|turns| turns.then_some(Relation::Unknown))
+            }
+            read => Ok(Some(read)),
+        })
+        .unwrap_or_else(|err| {
+            raised = Some(err);
+            // An answer ends the asking; the error is what the caller reads.
+            Some(Relation::Fails)
+        })
     });
     if let Some(err) = raised {
         return Err(err);
@@ -1152,7 +1167,7 @@ fn relation_between(
 /// Asked before the readings past the rules, which decline every pair a value
 /// refutes ([`Schema::subtype_relation_beside`]). A fatal signal a probe of the
 /// rules raised is answered first, before a walk runs.
-fn read_by_values(
+pub(crate) fn read_by_values(
     py: Python<'_>,
     oracle: &PoolRelations<'_, '_>,
     subject: &Schema,
