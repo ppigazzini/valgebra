@@ -110,6 +110,17 @@ from valgebra import Validator, intersection
 assert intersection(Validator(str), Validator(bytes)).is_empty()
 ```
 
+Whether two schemas share a value is also one relation, `A` below the complement of
+`B`. It builds no meet, so it answers where the meet of two large schemas is past a
+bound and raises `ValueError`:
+
+```python
+from valgebra import Validator, complement
+
+assert Validator(str).relation_to(complement(bytes)) == "subset"  # no value shared
+assert Validator(int).relation_to(complement(bool)) == "not_subset"  # `True` is in both
+```
+
 One of the two is wrong, and neither can be read alone. The dual question is a
 test that can never fail:
 

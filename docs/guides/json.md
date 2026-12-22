@@ -63,13 +63,17 @@ assert v.is_valid_json(doc) == v.is_valid(json.loads(doc))
 The two paths part only where the parser is stricter than `json.loads`. A
 `bytes` argument is read as UTF-8 alone, where `json.loads` detects a UTF-8
 byte-order mark or a UTF-16 or UTF-32 encoding and decodes it (below). And four
-kinds of document are held to the JSON grammar or to the parser's limits: the
-non-standard float tokens (below), a document nested past the parser's
-recursion limit (below), an integer longer than the parser's digit limit once
-the interpreter's own limit is lifted (below), and an escape naming a **lone
-surrogate**. `"\ud800"` is a half of a pair that encodes no character, and the
-parser reports `json_invalid` where `json.loads` builds a `str` the object path
-admits.
+kinds of document are refused by the parser alone: the non-standard float tokens
+(below), a document nested past the parser's recursion limit (below), an integer
+longer than the parser's digit limit once the interpreter's own limit is lifted
+(below), and an escape naming a **lone surrogate**. `"\ud800"` is a half of a
+pair that encodes no character. The JSON grammar admits the escape and calls what
+software makes of it unpredictable
+([RFC 8259, section 8.2](https://www.rfc-editor.org/rfc/rfc8259#section-8.2)), and
+the I-JSON profile forbids it
+([RFC 7493, section 2.1](https://www.rfc-editor.org/rfc/rfc7493#section-2.1)). The
+parser reads it as I-JSON does and reports `json_invalid`, where `json.loads`
+builds a `str` the object path admits.
 
 ```python
 import json
@@ -78,7 +82,7 @@ from valgebra import ValidationError, Validator
 
 text = Validator(str)
 assert text.is_valid(json.loads(r'"\ud800"'))  # the object path admits it
-assert not text.is_valid_json(r'"\ud800"')  # the JSON grammar does not
+assert not text.is_valid_json(r'"\ud800"')  # the parser refuses the escape
 
 raised = False
 try:
