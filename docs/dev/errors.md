@@ -129,7 +129,9 @@ cuts the report to `n`, since one child can add several. The memo answers a
 limited walk only where nothing is reported yet, as it answers a fail-fast one:
 a report kept after some failures stopped at fewer than one begun before them
 needs. `test_a_limit_reports_the_first_failures_the_full_report_lists` in
-`tests/test_error_contract.py` holds the prefix over drawn schemas.
+`tests/test_error_contract.py` holds the prefix over drawn schemas. The summary's
+first line counts failures, so where the walk stopped at the limit it names the limit
+(`stopped_at` in `into_pyerr`): a count alone would say the value has that many.
 
 Independent means what it says: two bad fields of one record are two violations,
 and a bad field of a bad element is one, because the walk stops descending where

@@ -641,9 +641,10 @@ impl Validator {
             // A composite stops once its report holds `reported` failures, and
             // one child can add several, so the report is cut to the count.
             violations.truncate(reported);
+            let stopped_at = limit.filter(|count| violations.len() == *count);
             // The report is where a refusal builds Python objects, so a member
             // pays for no catch.
-            refused_memory_is_memory_error(|| Err(into_pyerr(obj.py(), violations)))
+            refused_memory_is_memory_error(|| Err(into_pyerr(obj.py(), violations, stopped_at)))
         }
     }
 

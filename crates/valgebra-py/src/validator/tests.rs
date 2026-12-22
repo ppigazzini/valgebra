@@ -232,7 +232,10 @@ fn a_report_holds_the_count_its_caller_asks_for() {
                 .map(str::to_owned)
         };
         assert_eq!(reported(None).as_deref(), Some("4 validation errors:"));
-        assert_eq!(reported(Some(2)).as_deref(), Some("2 validation errors:"));
+        let cut =
+            |count| format!("the first {count} validation errors (stopped at limit={count}):");
+        assert_eq!(reported(Some(2)), Some(cut(2)));
+        assert_eq!(reported(Some(4)), Some(cut(4)));
         assert_eq!(reported(Some(9)).as_deref(), Some("4 validation errors:"));
         // A set reports every failing element, its reports sorted, and the
         // report is cut to the count after it.
@@ -242,6 +245,6 @@ fn a_report_holds_the_count_its_caller_asks_for() {
             .validate(words.as_any(), false, Some(2))
             .expect_err("four words are no set of integers");
         let summary = refused.value(py).to_string();
-        assert_eq!(summary.lines().next(), Some("2 validation errors:"));
+        assert_eq!(summary.lines().next().map(str::to_owned), Some(cut(2)));
     });
 }

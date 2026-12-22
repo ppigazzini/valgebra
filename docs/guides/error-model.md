@@ -164,8 +164,15 @@ try:
 except ValidationError as err:
     raised = True
     assert [e["path"] for e in err.errors] == [(0,), (2,)]
+    assert str(err).splitlines()[0] == (
+        "the first 2 validation errors (stopped at limit=2):"
+    )
 assert raised
 ```
+
+The first line of `str(exc)` counts the failures the value has, `3 validation errors:`,
+and names the limit where the walk stopped at it, since whether more follow is not known
+there. A report of one failure is that failure's message, under `limit=1` as under none.
 
 `limit` is a count of at least one, and `limit=0` raises `ValueError`. A set's
 elements are reported in the order their reports sort, so every failing element

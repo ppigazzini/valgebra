@@ -304,7 +304,7 @@ pub(crate) fn json_invalid_error(py: Python<'_>, description: &str) -> PyErr {
         expected: "valid JSON".to_owned(),
         value_summary: truncate(description, SUMMARY_CHARS),
     };
-    into_pyerr(py, vec![violation])
+    into_pyerr(py, vec![violation], None)
 }
 
 /// The failures a raised [`ValidationError`] reports, carried until asked for.
@@ -521,7 +521,14 @@ pub(crate) fn validation_error_reduce<'py>(
 /// `code`/`path`/`message`/`expected`/`value`, so `json.dumps(err.errors)` is
 /// the JSON output mode. The scalar `message`/`code`/`path`/`expected`/`value`
 /// mirror the first item; `str(exc)` is a summary of every failure.
-pub(crate) fn into_pyerr(py: Python<'_>, violations: Vec<Violation>) -> PyErr {
+///
+/// `stopped_at` is the count the caller limited the report to, where the walk
+/// stopped at it.
+pub(crate) fn into_pyerr(
+    py: Python<'_>,
+    violations: Vec<Violation>,
+    stopped_at: Option<usize>,
+) -> PyErr {
     debug_assert!(!violations.is_empty(), "into_pyerr needs a failure");
     // The caller always reports at least one failure, and the reader below takes
     // the first one. A walk arm that reports a non-member without a violation is
@@ -531,7 +538,7 @@ pub(crate) fn into_pyerr(py: Python<'_>, violations: Vec<Violation>) -> PyErr {
     // The message is built here because it is the exception's `args`, which is
     // what `str(error)` reads and what pickling carries. Everything else waits
     // for an access -- see `Failures`.
-    let message = summary_message(&first.to_string(), first, rest);
+    let message = summary_message(&first.to_string(), first, rest, stopped_at);
     // If building the instance or attaching the failures fails, surface that
     // rather than shipping an error whose `.errors` is silently empty while
     // `str(error)` still summarizes real failures.
@@ -592,11 +599,26 @@ impl<'py> Keys<'py> {
 
 /// The exception's `str()`: the single message for one failure, or a counted,
 /// newline-joined summary for several.
-fn summary_message(message: &str, first: &Violation, rest: &[Violation]) -> String {
+///
+/// The count is of the failures the value has, so a walk that stopped at a limit
+/// writes the limit beside it: whether more follow is not known where it stops. A
+/// report of one failure counts none.
+fn summary_message(
+    message: &str,
+    first: &Violation,
+    rest: &[Violation],
+    stopped_at: Option<usize>,
+) -> String {
     if rest.is_empty() {
         return message.to_owned();
     }
-    let mut summary = format!("{} validation errors:", rest.len() + 1);
+    let count = rest.len() + 1;
+    let mut summary = match stopped_at {
+        Some(limit) => {
+            format!("the first {count} validation errors (stopped at limit={limit}):")
+        }
+        None => format!("{count} validation errors:"),
+    };
     for violation in core::iter::once(first).chain(rest) {
         summary.push('\n');
         summary.push_str(&violation.to_string());

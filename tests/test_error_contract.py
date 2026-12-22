@@ -17,6 +17,7 @@ sentence the page wrote the rule for.
 from __future__ import annotations
 
 import functools
+import pickle
 import re
 import sys
 import typing
@@ -210,6 +211,31 @@ def test_a_limit_reports_the_first_failures_the_full_report_lists(
     for count in range(1, len(full) + 2):
         assert _report(validator, value, limit=count) == full[:count], count
     assert _report(validator, value, fail_fast=True) == full[:1]
+
+
+# PROMISE: Aggregation and fail-fast
+def test_a_summary_says_where_a_limit_stopped_the_walk() -> None:
+    """The first line counts the value's failures, or names the limit it stopped at.
+
+    A walk that stops at its limit does not know whether more failures follow, so the
+    line says so at the last failure too. One failure is its own message under any
+    limit, and a walk that found fewer than its limit read the whole value.
+    """
+    schema = Validator(list[int])
+
+    def first_line(**how: object) -> str:
+        with pytest.raises(ValidationError) as caught:
+            schema.validate(["a", 1, "b", "c"], **how)  # ty: ignore[invalid-argument-type]
+        assert pickle.loads(pickle.dumps(caught.value)).args == caught.value.args  # noqa: S301
+        return str(caught.value).splitlines()[0]
+
+    assert first_line() == "3 validation errors:"
+    assert first_line(limit=4) == "3 validation errors:"
+    for count in (2, 3):
+        line = f"the first {count} validation errors (stopped at limit={count}):"
+        assert first_line(limit=count) == line
+    alone = "at [0]: expected int, got 'a' [int_type]"
+    assert first_line(limit=1) == first_line(fail_fast=True) == alone
 
 
 # PROMISE: Aggregation and fail-fast

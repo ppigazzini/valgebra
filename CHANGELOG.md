@@ -22,10 +22,14 @@ answer of its own, or a repair to a change not yet released.
 - feat: ask a pair left open as its difference
 - perf: read a held pattern's program in a relation
 - feat: refute a pair at the bounds of its opaque parts
+- feat: say in a summary where a limit stopped the walk
 -->
 
 ### Added
 
+- **A summary a `limit` cut says so.** `str(err)` opens with `the first 5 validation errors (stopped
+  at limit=5):` where the walk stopped at `limit=5`, and with `5 validation errors:` where the value
+  has five. Both opened with the count alone, so five failures and five hundred read alike.
 - **A pattern that lists its words is read as a `Literal` of them is.** `Annotated[str,
   Regex("^(?:red|green|blue)$")]` is looked up in a table of its three words, where the regex engine
   read every text, and so is a search for one, `(?s:.*)(?:^(red|green|blue)$)(?s:.*)`, as

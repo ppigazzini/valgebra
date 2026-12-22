@@ -22,7 +22,7 @@ fn violation(code: &'static str, path: Vec<PathSegment>) -> Violation {
 #[should_panic(expected = "into_pyerr needs a failure")]
 fn an_empty_violation_list_trips_the_debug_assert() {
     Python::attach(|py| {
-        let _ = into_pyerr(py, Vec::new());
+        let _ = into_pyerr(py, Vec::new(), None);
     });
 }
 
@@ -37,7 +37,7 @@ fn into_pyerr_maps_violations_to_the_structured_attributes() {
             violation("int_type", vec![PathSegment::Key("a".into())]),
             violation("missing", vec![PathSegment::Index(2)]),
         ];
-        let err = into_pyerr(py, violations);
+        let err = into_pyerr(py, violations, None);
         let value = err.value(py);
 
         // The scalar attributes mirror the first violation; the path is the
@@ -88,7 +88,7 @@ fn the_failures_under_one_key_share_its_string() {
             violation("int_type", under(&other, 0)),
             violation("int_type", under(&other, 1)),
         ];
-        let errors = into_pyerr(py, violations)
+        let errors = into_pyerr(py, violations, None)
             .value(py)
             .getattr("errors")
             .unwrap();
