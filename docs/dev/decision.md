@@ -211,15 +211,20 @@ other, a meet a clause of its unions at a time -- so without it the two answer o
 question two ways. An object whose `t` is one of two constants, and the first of them
 where it is present, is one whose `t` is the first; over the recursive JSON values the
 sets decide neither half of that union, and the relation leaves the pair open where the
-difference is read empty (`a_key_is_read_beside_what_its_presence_implies`). Of 100,000
-pairs drawn over such values 126 are open without the reading, 110 of them with a
-difference read empty, and 15 with it.
-`a_meet_is_below_a_set_where_their_difference_is_read_empty` in `laws.rs` holds the two
+difference is read empty (`a_key_is_read_beside_what_its_presence_implies`). Of 12,000
+pairs `a ⊆ a ∧ (b ∪ c)` drawn over such values 212 are open without the reading and one
+with it.
+`a_set_is_below_another_where_their_difference_is_read_empty` in `laws.rs` holds the two
 procedures to one answer.
 
-A supertype that is a meet is asked a conjunct at a time, `a ∧ ¬(b ∧ c)` being
-`(a ∧ ¬b) ∨ (a ∧ ¬c)`, since its complement is a union and the emptiness splits one
-union of a meet. `¬(p ∨ ¬p)` is not read empty, so a predicate answering two calls
+The subject is asked a member of its union at a time and the supertype a conjunct of its
+meet at a time: the normal form of a union is the union of its members', and that of the
+complement of a meet the union of its complements' [FCB08, Lem. 6.2], and a union is empty
+where each member is. The emptiness reads two unions of a meet a branch at a time, which
+the parts then keep for their own: over 45,000 drawn pairs whose subject is a union holding
+a meet, as many are open with the subject asked whole, and those take an eighth less time
+split. Each part is asked its difference and not every reading of a pair, which would leave
+a pair that stays open a quarter more time for 6 answers in 66,000. `¬(p ∨ ¬p)` is not read empty, so a predicate answering two calls
 apart is read as the relation reads it
 (`a_supertype_read_as_the_universe_holds_every_subject`).
 
@@ -228,9 +233,13 @@ than in their place: a clause refutes a pair as the rules read it, where the com
 of a predicate's refinement leaves the difference open
 (`a_meet_holding_a_union_is_asked_a_clause_at_a_time`). It is asked last, so a pair
 another reading decides pays nothing for it, and only where a difference reads more than
-its pair: of a subject that is a meet, whose members the complement stands beside, and
-of a supertype that may hold an object of none of the eleven kinds, as a fresh
-`object()` is, whose complement may be empty alone. The universe holds every such
+its pair: where a side holds a meet, alone or under a union, and of a supertype that may
+hold an object of none of the eleven kinds, as a fresh `object()` is, whose complement may
+be empty alone. A union of atoms is its own normal form [FCB08, Lem. 6.2], so with no meet
+on either side there is nothing to distribute, and the emptiness reads a member beside the
+complements of the supertype's members as the rules read the pair (`holds_a_meet`). A pair
+of opaque refinements asked it all the same takes twice the time to stay open, and the
+relation matrix 9.8 times the instructions. The universe holds every such
 object, so a set that holds none is not it: one that may is the top, a complement, a
 class, an attribute record or a definition, a union with one among its members, and a
 meet or a refinement made of them

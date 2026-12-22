@@ -316,6 +316,18 @@ fn may_hold_an_object_of_no_kind(schema: &Schema) -> bool {
     }
 }
 
+/// Whether `schema` is a meet, or a union with one among its members. A union of atoms is
+/// its own normal form [FCB08, Lem. 6.2], so the difference of two sets holding no meet is
+/// a clause for each member of the subject, of it and the complements of the supertype's
+/// members, which the rules read as the pair. A meet in either is distributed.
+fn holds_a_meet(schema: &Schema) -> bool {
+    match schema {
+        Schema::Intersection(_) => true,
+        Schema::Union(members) => members.iter().any(holds_a_meet),
+        _ => false,
+    }
+}
+
 /// Whether `subject` is a meet one of whose members is a union, the shape a
 /// further asking distributes.
 fn a_meet_holding_a_union(subject: &Schema) -> bool {
@@ -1640,13 +1652,14 @@ impl Schema {
     /// of its unions at a time, by the sets as by the rules -- so asked here the two
     /// procedures do not answer one question two ways.
     ///
-    /// A supertype that is a meet is asked a conjunct at a time, `a ∧ ¬(b ∧ c)` being
-    /// `(a ∧ ¬b) ∨ (a ∧ ¬c)` [FCB08, Lem. 6.2] and a union empty where each member is: its
-    /// complement is a union of them, and the emptiness splits one union of a meet.
+    /// The subject is asked a member of its union at a time and the supertype a conjunct of
+    /// its meet at a time, `(a ∨ b) ∧ ¬(c ∧ d)` being the union of `a ∧ ¬c`, `a ∧ ¬d`,
+    /// `b ∧ ¬c` and `b ∧ ¬d` [FCB08, Lem. 6.2] and a union empty where each member is, so
+    /// that the unions the emptiness reads a branch at a time are left to the parts.
     ///
     /// Asked last, so a pair another reading decides pays nothing for it, and only where the
-    /// difference reads what the pair does not: of a subject that is a meet, whose members
-    /// the complement stands beside, and of a supertype that may be the universe
+    /// difference reads what the pair does not: where a side holds a meet
+    /// ([`holds_a_meet`]), and of a supertype that may be the universe
     /// ([`may_hold_an_object_of_no_kind`]), whose complement may be empty alone.
     fn below_by_its_difference(
         &self,
@@ -1654,17 +1667,23 @@ impl Schema {
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> bool {
-        if !matches!(self, Schema::Intersection(_)) && !may_hold_an_object_of_no_kind(other) {
+        if !holds_a_meet(self) && !holds_a_meet(other) && !may_hold_an_object_of_no_kind(other) {
             return false;
         }
-        let holds_it = |conjunct: &Schema| {
-            Schema::meet_within([self.clone(), conjunct.clone().complement()], defs)
-                .is_empty_with(oracle, defs)
+        let clauses = match self {
+            Schema::Union(members) => &members[..],
+            _ => std::slice::from_ref(self),
         };
-        match other {
-            Schema::Intersection(conjuncts) => conjuncts.iter().all(holds_it),
-            _ => holds_it(other),
-        }
+        let conjuncts = match other {
+            Schema::Intersection(conjuncts) => &conjuncts[..],
+            _ => std::slice::from_ref(other),
+        };
+        clauses.iter().all(|clause| {
+            conjuncts.iter().all(|conjunct| {
+                Schema::meet_within([clause.clone(), conjunct.clone().complement()], defs)
+                    .is_empty_with(oracle, defs)
+            })
+        })
     }
 
     /// The set representation of the pair, then both deciders asked of its

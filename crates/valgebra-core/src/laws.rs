@@ -9852,29 +9852,38 @@ proptest! {
     })]
 
     // THEORY: semantic-subtyping, emptiness-and-the-relation-below-nothing-are-two-procedures
-    /// `a ⊆ b` is `a ∧ ¬b = ∅` [FCB08, §4.1], and the relation answers it so: a meet whose
-    /// difference from a set is read empty is proved below the set, over a recursive
-    /// definition, where the sets decide neither.
+    /// `a ⊆ b` is `a ∧ ¬b = ∅` [FCB08, §4.1], and the relation answers it so: a set whose
+    /// difference from another is read empty is proved below it, whichever of the two is a
+    /// meet or a union, over a recursive definition, where the sets decide neither.
     #[test]
-    fn a_meet_is_below_a_set_where_their_difference_is_read_empty(
-        members in proptest::collection::vec(a_member_over_nested_values(), 2..4),
-        other in a_member_over_nested_values(),
-        is_a_member in proptest::bool::ANY,
+    fn a_set_is_below_another_where_their_difference_is_read_empty(
+        members in proptest::collection::vec(a_member_over_nested_values(), 1..4),
+        parts in proptest::collection::vec(a_member_over_nested_values(), 1..3),
+        shape in 0usize..4,
+        beside in proptest::option::of(a_member_over_nested_values()),
     ) {
         let defs = nested_values();
-        // A supertype that is a branch of the subject's own union is where the two part.
+        let meet = Schema::meet_within(members.clone(), &defs);
+        let subject = Schema::union([meet].into_iter().chain(beside));
+        // The supertypes the two procedures part at are made of the subject: a branch of a
+        // union of its own, a meet it is a member of, and the split of it by another set.
         let of_a_union = members.iter().find_map(|member| match member {
-            Schema::Union(branches) if is_a_member => branches.first().cloned(),
+            Schema::Union(branches) => branches.first().cloned(),
             _ => None,
         });
-        let other = of_a_union.unwrap_or(other);
-        let meet = Schema::meet_within(members, &defs);
-        let difference = Schema::meet_within([meet.clone(), other.clone().complement()], &defs);
-        if matches!(meet, Schema::Intersection(_))
-            && difference.is_empty_with(&NoLeafRelations, &defs)
-        {
-            let below = meet.subtype_relation_under(&other, &NoLeafRelations, &defs);
-            prop_assert_eq!(below, Relation::Holds, "{:?} below {:?}", meet, other);
+        let other = match (shape, of_a_union) {
+            (0, Some(branch)) => branch,
+            (1, _) => Schema::meet_within([subject.clone(), Schema::union(parts)], &defs),
+            (2, _) => {
+                let outside = Schema::meet_within([subject.clone(), parts[0].clone().complement()], &defs);
+                Schema::union([Schema::meet_within(parts, &defs), outside])
+            }
+            _ => Schema::union(parts),
+        };
+        let difference = Schema::meet_within([subject.clone(), other.clone().complement()], &defs);
+        if difference.is_empty_with(&NoLeafRelations, &defs) {
+            let below = subject.subtype_relation_under(&other, &NoLeafRelations, &defs);
+            prop_assert_eq!(below, Relation::Holds, "{:?} below {:?}", subject, other);
         }
     }
 }

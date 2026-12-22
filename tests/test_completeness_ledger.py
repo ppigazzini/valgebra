@@ -133,6 +133,17 @@ def _one_of_two_names() -> Validator[object]:
 _TAGGED = Validator({"t?": int, object: object})
 _OF_JSON = Validator({"t?": object, str: _JSON})
 
+#: An object schema with a field declared, as a translation writes it.
+_PATHS = Validator({"path": str, str: _JSON})
+
+
+def _paths_and_a_guard() -> Validator[object]:
+    """Return ``_PATHS`` beside ``if`` a key is there, ``then`` an object."""
+    objects = Validator({str: _JSON})
+    guard = union({"a": _JSON, str: _JSON}, complement(dict))
+    then = union(intersection(objects, complement(guard)), intersection(guard, _JSON))
+    return intersection(_PATHS, then)
+
 
 def _properties(fields: dict[str, object]) -> Validator[object]:
     """Return what a translation writes for ``properties`` with no ``type``."""
@@ -2539,6 +2550,22 @@ _TRANSLATED: list[object] = [
         ),
         None,
         id="empty:R&~(~(int|S)|json)",
+    ),
+    # A record is below the meet of itself and a set it is below: the supertype's
+    # complement is a union, which the emptiness of the difference distributes, whether
+    # the meet stands alone or under a union.
+    pytest.param("subtype", _PATHS, _paths_and_a_guard(), id="difference:R<=R&X"),
+    pytest.param(
+        "subtype",
+        _PATHS,
+        union(int, _paths_and_a_guard()),
+        id="difference:R<=(R&X)|int",
+    ),
+    pytest.param(
+        "subtype",
+        union(intersection(_TAGGED, _OF_JSON), int),
+        intersection(union(_TAGGED, int), _JSON),
+        id="difference:(R&S)|int<=(R|int)&json",
     ),
     # No class derives from `bool`, so no value of it has a length.
     pytest.param(

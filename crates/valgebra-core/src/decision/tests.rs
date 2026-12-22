@@ -305,8 +305,10 @@ fn the_members_placed_at_the_root_are_kept_at_their_places() {
 // THEORY: semantic-subtyping
 /// The pair asked as its difference: `(int ∪ str) ∧ ¬str` is below `int`, and below the
 /// meet of `int` and a union a conjunct at a time, since the difference of each is empty,
-/// and is not below `str`. The difference is asked of a meet subject or of a supertype
-/// that may be the universe, and of no other pair.
+/// and is not below `str`. So is a union holding that meet, a member at a time, and one
+/// that holds a member outside is not. The difference is asked where a side holds a meet,
+/// alone or under a union, and of a supertype that may be the universe, and of no other
+/// pair.
 #[test]
 fn a_pair_is_asked_as_its_difference() {
     let below = |subject: &Schema, other: &Schema| {
@@ -323,9 +325,53 @@ fn a_pair_is_asked_as_its_difference() {
     assert!(!below(&subject, &Schema::Str));
     let half = Schema::Intersection(vec![either, Schema::Str].into());
     assert!(!below(&subject, &half));
+    let held = Schema::Union(vec![subject.clone(), Schema::Bool].into());
+    let beside = Schema::Union(vec![Schema::Int, Schema::Bytes].into());
+    assert!(below(&held, &Schema::Int));
+    assert!(below(&held, &beside));
+    assert!(!below(
+        &Schema::Union(vec![subject, Schema::Float].into()),
+        &beside
+    ));
+    assert!(below(
+        &Schema::Int,
+        &Schema::Union(vec![meet, Schema::Bytes].into())
+    ));
     assert!(!below(&Schema::Int, &Schema::Int), "asked of no such pair");
+    assert!(!below(&Schema::Int, &beside), "asked of no such pair");
     let not_text = Schema::Complement(Arc::new(Schema::Str));
     assert!(below(&Schema::Int, &not_text));
+}
+
+// THEORY: semantic-subtyping
+/// A union is asked as its difference a member at a time, which leaves the emptiness the
+/// unions a member holds: over `t = None | int | str | list[t]`, `str` and the lists of
+/// `int` or of `t` that are an `int` or no list of `t` are read outside `list[int]` each
+/// alone, where the difference of the two together holds a union more than the emptiness
+/// reads a branch at a time.
+#[test]
+fn a_union_is_asked_as_its_difference_a_member_at_a_time() {
+    let list = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let nested = || list(Schema::Ref(DefIx::new(0)));
+    let either = |a: Schema, b: Schema| Schema::Union(vec![a, b].into());
+    let defs = [Schema::union([
+        Schema::NoneType,
+        Schema::Int,
+        Schema::Str,
+        nested(),
+    ])];
+    let lists = Schema::Intersection(
+        vec![
+            either(list(Schema::Int), nested()),
+            either(nested().complement(), Schema::Int),
+        ]
+        .into(),
+    );
+    let subject = either(Schema::Str, lists);
+    let other = list(Schema::Int).complement();
+    assert!(subject.below_by_its_difference(&other, &NoLeafRelations, &defs));
+    let whole = Schema::meet_within([subject, other.complement()], &defs);
+    assert!(!whole.is_empty_with(&NoLeafRelations, &defs));
 }
 
 /// The pair asked a clause at a time where the subject is a meet holding a

@@ -31,6 +31,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: retire fail_fast
 - fix: refuse a length of int for the length it has not
 - feat: read a meet empty by the branches of two of its unions
+- feat: ask a pair beside a meet on either side as its difference
 -->
 
 ### Added
@@ -50,12 +51,14 @@ answer of its own, or a repair to a change not yet released.
 - **A refused record of such a union is reported against the record its tag names**, as one whose
   tags are constants is: `{"kind": "hexagon", "v": "x"}` reports `v` alone, where 0.0.42 reported the
   tag and `v` against the first record of the union.
-- **A relation holds wherever the difference of its two sides is read empty.** `a.relation_to(b)` was
+- **A pair every rule leaves open is asked as the difference of its two sides.** `a.relation_to(b)` was
   `"undecided"` for some pairs where `intersection(a, complement(b)).is_empty()` was `True`, the two
   being one question. For `J` the recursive JSON values, an object under
   `{"type?": Literal["a", "z"], str: J}` that is under `{"type?": Literal["a"], str: J}` wherever it
-  has the key, as `dependentSchemas` says it in JSON Schema, is `"subset"` of the latter. Of 100,000
-  pairs drawn over such values 126 were `"undecided"`, and 15 are.
+  has the key, as `dependentSchemas` says it in JSON Schema, is `"subset"` of the latter. So is a set
+  `a` of `intersection(a, b)` for a `b` it is a subset of, as an object schema is of itself with an
+  `if` and `then` that ask no more of it: of 12,000 drawn pairs of an `a` over such values and
+  `intersection(a, union(b, c))`, 194 are `"undecided"` on 0.0.42 and one is now.
 - **A meet is read empty through two of its unions, and through one a complement hides.** For `J` the
   recursive JSON values and `R` the dicts `{"t?": int, object: object}`,
   `intersection(union(int, list[int]), union(R, complement(J)))` holds no value, and its `is_empty()`
