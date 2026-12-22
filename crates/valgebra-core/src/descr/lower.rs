@@ -20,7 +20,7 @@ use super::floats::FloatSet;
 use super::maps::{KEY_KINDS, Label};
 use super::regular::{Alphabet, RegularSet};
 use super::wide::WideInt;
-use super::{BoolSet, Descr, EVERY_PART, Parts, integers::IntSet, part};
+use super::{BoolSet, Descr, EVERY_PART, KINDLESS_PART, Parts, integers::IntSet, part};
 use crate::ir::{
     ClassIx, CollKind, ConstIx, Constraint, Field, MapClause, OperandIx, Polarity, Schema, SeqKind,
     SeqShape,
@@ -1642,10 +1642,10 @@ fn a_refinement(member: &Schema) -> Option<(&Schema, &[Constraint], bool)> {
 /// [FCB08, Def. 4.1]. `Annotated[int | float, Ge(0)]` is the non-negative ints
 /// and the non-negative floats, each in the component that holds it, where the
 /// union as one base lands in neither. And a constraint is Python's own
-/// operation, whose error the walk reads as a non-match: `None` orders against
-/// no builtin value, has no length, takes no remainder and matches no pattern,
-/// and no class derives from `NoneType` to answer otherwise, so `None` under
-/// any constraint but a predicate is the empty set.
+/// operation, whose error the walk reads as a non-match, so the base is read
+/// outside the kinds no constraint of these can be asked of ([`unanswered`]):
+/// `Annotated[int | str, Ge(0)]` holds no string, and a `str` met with
+/// `Annotated[object, Ge(0)]` holds nothing.
 ///
 /// `within` is a set the base is met with before a constraint is read, where a
 /// meet reads the refinement within its other members
@@ -1663,16 +1663,19 @@ fn refine(
             whole.union(&refine(branch, constraints, within, pool, budget, depth)?)
         });
     }
-    if matches!(base, Schema::NoneType)
-        && constraints
-            .iter()
-            .any(|constraint| holds_of_no_none(constraint, pool))
-    {
-        return Some(Descr::nothing());
-    }
     let mut narrowed = descend(base, pool, budget, depth)?;
     if let Some(within) = within {
         narrowed = narrowed.intersect(within)?;
+    }
+    narrowed.leave_out(
+        constraints
+            .iter()
+            .fold(0, |parts, constraint| parts | unanswered(constraint, pool)),
+    );
+    // A base of kinds the constraints leave out holds no line, and a predicate
+    // beside them is asked of nothing.
+    if narrowed.holds_no_line() {
+        return Some(narrowed);
     }
     for constraint in constraints {
         // A length bound the refinement's patterns keep to changes no value of it,
@@ -1719,28 +1722,48 @@ pub(crate) fn a_pattern_keeps_to(constraints: &[Constraint], bound: &Constraint)
     })
 }
 
-/// Whether `constraint` holds of no `None`: it raises against `None`, and the
-/// walk reads its error as a non-match. Every constraint but a predicate does,
-/// whose operand is a builtin value -- a comparison is asked of the operand's
-/// own type too, reflected, and a class may answer `None` there.
-fn holds_of_no_none(constraint: &Constraint, pool: &dyn Constants) -> bool {
+/// Every kind, and no value outside them.
+const EVERY_KIND: Parts = KINDLESS_PART - 1;
+
+/// The kinds Python orders and divides with one another, the sum of their parts
+/// being their union.
+const NUMBERS: Parts = part(Kind::Bool) + part(Kind::Int) + part(Kind::Float);
+
+/// The kinds `constraint` holds of no value of, whatever the value.
+///
+/// Python orders a number with numbers, a `str` with strings and a `bytes` with
+/// `bytes`, takes a remainder of a number alone, and raises across the kinds,
+/// which the walk reads as a non-match. It reads a value of a builtin kind at
+/// the builtin, whatever a subclass writes ([`Constraint`]), so the kinds the
+/// operand's own type does not order hold no value under the bound. The
+/// operand's type is asked too, reflected, so the claim is made for a builtin's
+/// exact value, a `Fraction` and a `Decimal`, the ones an [`Operand`] carries,
+/// and for no other. A value of no kind answers for itself, and is never
+/// claimed.
+///
+/// A length is claimed of `None` and the two `bool`s alone, whose types no class
+/// derives from: an `int` and a `float` have none, and a class deriving from one
+/// may write a `__len__`, which is the length of its values. A pattern is read
+/// by [`words`], and a predicate may hold of anything.
+fn unanswered(constraint: &Constraint, pool: &dyn Constants) -> Parts {
     match constraint {
         Constraint::Ge(index)
         | Constraint::Gt(index)
         | Constraint::Le(index)
         | Constraint::Lt(index)
-        | Constraint::MultipleOf(index) => matches!(
-            pool.operand(*index),
+        | Constraint::MultipleOf(index) => match pool.operand(*index) {
             Some(
                 Operand::Boolean(_)
-                    | Operand::Integer(_)
-                    | Operand::Float(_)
-                    | Operand::Word(..)
-                    | Operand::NoneType
-            )
-        ),
-        Constraint::MinLen(_) | Constraint::MaxLen(_) | Constraint::Regex(_) => true,
-        Constraint::Predicate(_) => false,
+                | Operand::Integer(_)
+                | Operand::Float(_)
+                | Operand::Rational { .. },
+            ) => EVERY_KIND & !NUMBERS,
+            Some(Operand::Word(_, kind)) => EVERY_KIND & !part(kind),
+            Some(Operand::NoneType) => EVERY_KIND,
+            Some(Operand::Instance(_)) | None => 0,
+        },
+        Constraint::MinLen(_) | Constraint::MaxLen(_) => part(Kind::NoneType) + part(Kind::Bool),
+        Constraint::Regex(_) | Constraint::Predicate(_) => 0,
     }
 }
 

@@ -7661,7 +7661,10 @@ fn a_meet_supertypes_members_are_asked_once_a_query() {
         let members: Vec<Schema> = [first.clone()]
             .into_iter()
             .chain(
-                (1..width - 1).map(|at| refine(Schema::Str, Constraint::Regex(format!("a+{at}")))),
+                // Each holds `a`, so the members beside the opaque one meet in a
+                // set, and no reading settles the meet before it asks them.
+                (1..width - 1)
+                    .map(|at| refine(Schema::Str, Constraint::Regex(format!("a+|b{{{at}}}")))),
             )
             .chain([opaque.clone()])
             .collect();
@@ -12337,9 +12340,9 @@ fn a_respelled_pair_stops_at_its_allowance() {
 /// is `s`, so the respelled pair asks `s` below `nothing`, and where the rules
 /// decline that, it reads `s` empty as `is_empty` does: a union a member at a
 /// time. One member is two patterns no word matches both of, which only the
-/// set representation empties. The other is a list and a set met beside a
-/// predicate, which the rules empty by their kinds and the set representation
-/// cannot lower, so neither reading empties the union whole.
+/// set representation empties. The other is a list and a set met beside a class
+/// nothing reads, which the rules empty by their kinds and the set
+/// representation cannot lower, so neither reading empties the union whole.
 #[test]
 fn the_universe_is_below_the_complement_of_a_set_read_empty() {
     let pattern = |words: &str| Schema::Refine {
@@ -12347,12 +12350,9 @@ fn the_universe_is_below_the_complement_of_a_set_read_empty() {
         constraints: vec![Constraint::Regex(words.into())].into(),
     };
     let list = Schema::list(SeqShape::homogeneous(Schema::Int));
-    let called = Schema::Refine {
-        base: Arc::new(list.clone()),
-        constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
-    };
+    let unread = Schema::Instance(ClassIx::new(0));
     let no_word = Schema::Intersection(vec![pattern("x.*"), pattern("[^x]*")].into());
-    let no_list = Schema::Intersection(vec![list, Schema::set(Schema::Int), called].into());
+    let no_list = Schema::Intersection(vec![list, Schema::set(Schema::Int), unread].into());
     let both = Schema::Union(vec![no_word, no_list].into());
     let outside = both.clone().complement();
     assert_eq!(

@@ -26,6 +26,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: refute a bound on sets by the set it names
 - perf: keep nothing for a meet no walk comes back to
 - fix: read a bound and a step off what a value holds
+- feat: decide a kind no bound of a schema is asked of
 -->
 
 ### Added
@@ -67,6 +68,11 @@ answer of its own, or a repair to a change not yet released.
 - **Two `Ge` bounds on sets, and two `Le`, are decided both ways.** `Annotated[set[int], Ge({2})]` is
   `"not_subset"` of the same under `Ge({1})`, by the set `{2}`, where 0.0.42 proved an inclusion and
   left every other pair `"undecided"`.
+- **A bound decides the kinds it cannot be asked of.** Python orders a number with numbers and a `str`
+  with strings, so `Annotated[int | str, Ge(0)]` is `Annotated[int, Ge(0)]`, `Annotated[object,
+  Ge(0)]` meets `str` in the empty set, and a `MultipleOf` holds numbers alone. No `bool` has a length,
+  so `Annotated[bool | str, MinLen(1)]` is `Annotated[str, MinLen(1)]`. `None` was the one kind so
+  read, and each of those relations is `"undecided"` on 0.0.42.
 - **A meet of two schemas that reach one recursion is walked as each is alone.**
   `intersection(dict[str, J], J)`, for `J` the recursive JSON values, checks a document of five
   thousand short lists in 177 µs against 840, and reports a refusal of it in 368 µs against 957.

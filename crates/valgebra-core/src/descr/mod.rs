@@ -1077,6 +1077,23 @@ impl Descr {
             && self.other.emptiness(Whole::Kindless) == Verdict::Inhabited)
     }
 
+    /// Leave the values of this set outside the kinds in `parts`: each of those
+    /// emptied, the rest as they stand, since the kinds share no value
+    /// [FCB08, §6.2, (4)]. In place, a descriptor being twelve slots to move.
+    pub(crate) fn leave_out(&mut self, parts: Parts) {
+        for (lines, kind) in self.kinds.iter_mut().zip(Kind::ALL) {
+            if parts & part(kind) != 0 && !lines.is_bottom() {
+                *lines = Lines::bottom();
+            }
+        }
+    }
+
+    /// Whether no part of the universe holds a line here, so the set is empty as
+    /// it is written, with no component asked.
+    pub(crate) fn holds_no_line(&self) -> bool {
+        self.kinds.iter().chain([&self.other]).all(Lines::is_bottom)
+    }
+
     /// Whether some part of the universe holds no line here.
     fn misses_a_part(&self) -> bool {
         self.kinds.iter().chain([&self.other]).any(Lines::is_bottom)

@@ -2481,6 +2481,45 @@ _TRANSLATED: list[object] = [
         union(Annotated[int, at.Le(1)], Annotated[float, at.Le(1)]),
         id="refine:(int|float)<=1==int<=1|float<=1",
     ),
+    # Of a kind the operand's type does not order, a bound holds no value, and a
+    # step holds none but numbers.
+    pytest.param(
+        "equivalent",
+        Annotated[int | str | None, at.Ge(0)],
+        Annotated[int, at.Ge(0)],
+        id="refine:(int|str|None)>=0==int>=0",
+    ),
+    pytest.param(
+        "equivalent",
+        Annotated[int | str | list[int], at.Ge("a")],
+        Annotated[str, at.Ge("a")],
+        id="refine:(int|str|list)>='a'==str>='a'",
+    ),
+    pytest.param(
+        "empty",
+        intersection(Annotated[object, at.Ge(0)], str),
+        None,
+        id="refine:object>=0&str-is-empty",
+    ),
+    pytest.param(
+        "subtype",
+        str,
+        complement(Annotated[object, at.MultipleOf(2)]),
+        id="refine:str<=~(object-step-2)",
+    ),
+    pytest.param(
+        "subtype",
+        Annotated[float | bytes | dict[str, int], at.MultipleOf(2)],
+        float,
+        id="refine:(float|bytes|dict)-step-2<=float",
+    ),
+    # No class derives from `bool`, so no value of it has a length.
+    pytest.param(
+        "equivalent",
+        Annotated[bool | str | None, at.MinLen(1)],
+        Annotated[str, at.MinLen(1)],
+        id="refine:(bool|str|None)-MinLen(1)==str-MinLen(1)",
+    ),
     # A list bounded to length zero is the empty list, which every list holds,
     # and a list of an inhabited element is refuted past a maximum length.
     pytest.param(

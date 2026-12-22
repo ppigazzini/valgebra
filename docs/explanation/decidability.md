@@ -306,13 +306,20 @@ answers `"undecided"`.
   the union of its refined branches: `Annotated[int | float, Ge(0)]` is the
   non-negative ints and the non-negative floats, decided as each is, and a
   value of another kind beside them is refuted below it. A constraint is
-  Python's own operation and a value it raises against is refused, so `None`
-  under any constraint but a predicate is empty: `Annotated[int | None, Ge(0)]`
-  is `Annotated[int, Ge(0)]`. A branch of strings or of another kind the bound
-  orders nothing of stays undecided under it, though it admits no value: the
-  kinds' refusal is not built, `None`'s alone is. A base that is neither the whole
-  numbers nor the floats alone stays undecided too, because narrowing it to one
-  component would give a smaller set than the schema denotes.
+  Python's own operation and a value it raises against is refused, so a kind the
+  operand is not ordered with is empty under a bound: `Annotated[int | str |
+  None, Ge(0)]` is `Annotated[int, Ge(0)]`, `Annotated[int | str, Ge("a")]` is
+  `Annotated[str, Ge("a")]`, and `str` shares no value with
+  `Annotated[object, Ge(0)]`. A step divides numbers alone, and empties every
+  other kind. The operand is a number, a `str`, a `bytes` or `None`; a bound
+  written with a `date`, a container or an instance of a class of the caller's
+  leaves the kinds beside it undecided, since the operand's type is asked too. A
+  length empties `None` and `bool`, which no class derives from: `Annotated[bool |
+  str, MinLen(1)]` is `Annotated[str, MinLen(1)]`, and a class deriving from `int`
+  may write a `__len__`. A base that is neither the whole numbers nor the floats
+  alone, once those kinds are left out, stays undecided, because narrowing it to
+  one component would give a smaller set than the schema denotes:
+  `Annotated[object, Ge(0)]` holds a `Fraction` too.
 - **Sequences.** Homogeneous, fixed-length, and prefix-plus-tail lists and tuples,
   with the container as part of the type (a list is never a tuple). Every sequence
   schema valgebra builds takes this linear shape, so inclusion *between two
