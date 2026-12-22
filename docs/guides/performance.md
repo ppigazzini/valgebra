@@ -1674,6 +1674,11 @@ as a list against a length-bounded list of the same element.
   answer, and 6,312 relations between real JSON Schemas and edits of them take 0.72
   seconds, where the values asked after every other reading take 1.28. A pair proved
   past the rules pays a search that finds nothing first, up to 3 ms.
+- **A choice is narrowed by what is known before a way of it is tried.** The search
+  for a value outside drops what every value of the kinds left meets, and holds a
+  record's tag to the constants every record leaves it. Two unions of 1,500 tagged
+  records that share one are refuted below `nothing` in 4 ms, where a record of one
+  tried against each of the other is 2.25 million pairs.
 - **A leaf is read by the sets in an asking of its own.** A goal the rules decline, with
   no reference on either side, is the sets' to answer where the pair's own reading
   stopped at a reference beside it. Asked of every such goal, it costs the relation

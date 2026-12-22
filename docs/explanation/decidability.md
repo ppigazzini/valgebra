@@ -74,7 +74,8 @@ answers `"undecided"`.
   the relation searches for a value the subject admits and the other schema refuses,
   before it reads the two as sets, reading the two spellings together: a part that
   stands alike in both leaves none, so the search goes to the part where they
-  differ. It builds a scalar at or beside the constants, bounds, steps, lengths and
+  differ, and two unions of records told apart by a constant are read down to the
+  records they share. It builds a scalar at or beside the constants, bounds, steps, lengths and
   patterns the schemas name, a sequence or a set with one part outside or of a size
   the other refuses, and a dict that leaves out a key the other requires or holds an
   entry it refuses, through twenty-four containers, one inside another, and within a

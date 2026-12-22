@@ -1825,7 +1825,7 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
 
 /// The pool positions of the constants a field is pinned to: one literal, or
 /// a union of nothing but literals.
-fn pinned_constants(schema: &Schema) -> Option<Vec<usize>> {
+pub(crate) fn pinned_constants(schema: &Schema) -> Option<Vec<usize>> {
     match schema {
         Schema::Literal(index) => Some(vec![index.get()]),
         Schema::Union(members) => members

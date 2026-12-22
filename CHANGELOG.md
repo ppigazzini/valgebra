@@ -13,7 +13,19 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- fix: read a choice by the kinds and the constants left to it
 -->
+
+### Fixed
+
+- **A value two unions of tagged records share is found at any width.** Two unions of 39 records or
+  more, told apart by a constant and sharing one record, could read `"undecided"` below `nothing` on
+  0.0.42 where they are met, though the shared record's values refute it, and so did `str` met with
+  the complements of 20 patterns and of 200 ranges of numbers. 0.0.41 answered `"not_subset"` to
+  both, the first only where the order the constants were named in put the shared record early. The
+  search for a value now drops what every value of the kinds left meets, and holds a required key to
+  the constants every record leaves it, so each is `"not_subset"` whatever the order: two unions of
+  1,500 records in 4 ms, and the string in 6 ms where 0.0.42 takes 9.5 seconds.
 
 ## [0.0.42] - 2026-12-19
 

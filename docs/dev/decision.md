@@ -805,7 +805,18 @@ a meet inside and a union outside are goals held together; a union inside and a
 meet outside are a choice, as not-rewriting pushes a negation through each
 operator [ABC+22, §5.2]. Equal schemas are one goal wherever they are written, so
 a part inside and outside at once leaves no value at the step that meets it, and
-the search is led to the part where the two spellings differ. What is left is a
+the search is led to the part where the two spellings differ. Two more readings
+settle goals before any way of a choice is taken (`Search::read`). A goal every
+value of the kinds left meets is dropped with the choice it is a way of, since an
+operator of one type is met by every value of another [ABC+22, §3.3], so two
+hundred sets of numbers ask nothing of a string
+(`a_goal_the_kinds_left_settle_asks_nothing`). And the value under one key meets
+every record's schema for it [ABC+22, §6.3], so a key a record requires under
+constants keeps the ones every record leaves it, and a way pinning it to none of
+those is no way: two unions of 200 records told apart by a constant are read down
+to the record they share in about a thousand steps, where a pair at a time is
+40,000 pairs, past the bound at 39 records
+(`the_records_two_unions_share_are_found_in_a_look_at_each`). What is left is a
 set of goals over one kind, and a value is built of it:
 
 - a scalar from what the goals name: the constants, the numbers at and beside

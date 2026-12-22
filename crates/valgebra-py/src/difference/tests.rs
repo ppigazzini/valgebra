@@ -708,6 +708,109 @@ fn a_part_on_both_sides_leaves_no_value_at_once() {
     });
 }
 
+// THEORY: semantic-subtyping
+/// Records told apart by a constant are read down to the ones two unions of them share in a
+/// few steps a record, wherever the shared one stands: the constants of one union are named
+/// before the shared one's and the other's before both, so the order of the pool puts it
+/// last in each. A pair at a time the two hundred cost forty thousand.
+#[test]
+fn the_records_two_unions_share_are_found_in_a_look_at_each() {
+    Python::attach(|py| {
+        let of = |tags: std::ops::Range<i32>, value: &str| {
+            let each = tags.map(|tag| format!("{{'t': Literal[{tag}], 'v': {value}}}"));
+            each.collect::<Vec<_>>().join(" or ")
+        };
+        let shared = "{'t': Literal[0], 'v': int}";
+        let left = format!("{} or {shared}", of(1..200, "str"));
+        let right = format!("{} or {shared}", of(-199..0, "int"));
+        let named = format!("{} or {}", of(1..200, "str"), of(-199..0, "int"));
+        let (schemas, literals) = built(py, &[&named, &left, &right]);
+        let meet = Schema::Intersection(schemas[1..].to_vec().into());
+        let found = read(py, &meet, &Schema::Nothing, &literals, &[]);
+        assert_eq!(found.as_deref(), Some("{'t': 0, 'v': 0}"));
+        let spent = steps(py, &meet, &Schema::Nothing, &literals, &[]);
+        assert!(spent < 6 * 200, "{spent} steps");
+    });
+}
+
+// THEORY: semantic-subtyping
+/// A key is pinned by a required field alone, to the constants every record of a meet, a
+/// refinement or a definition leaves it, and a choice pins the keys each way of it does.
+#[test]
+fn a_key_is_pinned_to_the_constants_every_record_leaves_it() {
+    Python::attach(|py| {
+        let (schemas, literals) = built(
+            py,
+            &[
+                "Literal['a', 'b', 'c']",
+                "{'t': Literal['b', 'a'], 'u?': Literal['a'], 'v': int}",
+                "{'t': Literal['c', 'b'], 's': Literal['c']}",
+                "int",
+            ],
+        );
+        let definitions = [schemas[1].clone()];
+        let oracle = PoolRelations::new(py, &literals, &definitions);
+        let search = Search::new(py, &oracle, &literals, &definitions, DIFFERENCE_STEPS);
+        let named = Schema::Ref(DefIx::new(0));
+        let longer = Schema::refine(schemas[2].clone(), vec![Constraint::MinLen(1)]);
+        let meet = Schema::Intersection(vec![named.clone(), longer.clone()].into());
+        let pins = |schema| -> Vec<(String, Vec<usize>)> {
+            let pins = search.pins(&search.inside(schema));
+            let shown = pins.iter().map(|(key, at)| ((*key).into(), at.to_vec()));
+            shown.collect()
+        };
+        assert_eq!(pins(&named), [("t".into(), vec![0, 1])]);
+        let both = [("s".into(), vec![2]), ("t".into(), vec![1, 2])];
+        assert_eq!(pins(&longer), both);
+        let both = [("s".into(), vec![2]), ("t".into(), vec![1])];
+        assert_eq!(pins(&meet), both);
+        assert_eq!(pins(&schemas[3]), []);
+        assert!(search.pins(&search.outside(&named)).is_empty());
+        let way = |schema| search.way(vec![search.inside(schema)]);
+        let each = pinned_by_each(&[way(&named), way(&longer)]);
+        assert_eq!(each, [("t", Rc::from([0, 1, 2]))]);
+        assert_eq!(pinned_by_each(&[way(&named), way(&schemas[3])]), []);
+        assert!(admits(&each, &way(&named).pins));
+        assert!(!admits(&[("t", Rc::from([2]))], &way(&named).pins));
+        assert!(admits(&[("s", Rc::from([0]))], &way(&named).pins));
+    });
+}
+
+// THEORY: semantic-subtyping
+/// A goal every value of the kinds left meets is dropped with the choice it is a way of, so
+/// a string is found outside two hundred sets of numbers for a few steps each, whatever
+/// order the choices stand in.
+#[test]
+fn a_goal_the_kinds_left_settle_asks_nothing() {
+    Python::attach(|py| {
+        let numbers: Vec<String> = (0..200)
+            .map(|at| format!("of(int, ge={at}, le={at}) | of(float, ge={at}, le={at})"))
+            .collect();
+        let mut named = vec![
+            "int | float",
+            "typing.Annotated[str, re.compile('^b')]",
+            "str",
+        ];
+        named.extend(numbers.iter().map(String::as_str));
+        let (schemas, literals) = built(py, &named);
+        let [whole, pattern, text, numbers @ ..] = schemas.as_slice() else {
+            unreachable!("three schemas stand before the numbers");
+        };
+        let less = |set: &Schema, beside: &Schema| {
+            let both = Schema::Intersection(vec![set.clone(), beside.clone()].into());
+            Schema::Complement(both.into())
+        };
+        let mut members = vec![text.clone()];
+        members.extend(numbers.iter().map(|set| less(set, whole)));
+        members.push(less(pattern, text));
+        let meet = Schema::Intersection(members.into());
+        let found = read(py, &meet, &Schema::Nothing, &literals, &[]);
+        assert_eq!(found.as_deref(), Some("''"));
+        let spent = steps(py, &meet, &Schema::Nothing, &literals, &[]);
+        assert!(spent < 8 * 200, "{spent} steps");
+    });
+}
+
 /// Whether a way of a turn fits the turns and ways taken before it.
 type Fits<'t> = &'t dyn Fn(&[(usize, usize)], usize, usize) -> bool;
 
@@ -832,7 +935,7 @@ fn a_search_pays_a_step_for_each_part_it_reads() {
             (
                 "int | str | None | bytes".into(),
                 "int | str | None".into(),
-                15,
+                14,
             ),
             (tagged(&["p", "q"]), tagged(&["p"]), 25),
         ];
@@ -847,7 +950,7 @@ fn a_search_pays_a_step_for_each_part_it_reads() {
         let either = Schema::Union(vec![list(Schema::Int), list(Schema::Str)].into());
         let meet = Schema::Intersection(vec![schemas[0].clone(), either].into());
         let paid = steps(py, &meet, &Schema::NoneType, &literals, &[]);
-        figures.push(("a class met with a union".into(), paid, 5));
+        figures.push(("a class met with a union".into(), paid, 4));
         // Two choices no kind settles, so a way of one is taken beside the other.
         let (words, literals) = built(py, &["Literal['a']", "Literal['b']", "Literal['c']"]);
         let either = |first: usize, second: usize| {
@@ -855,7 +958,7 @@ fn a_search_pays_a_step_for_each_part_it_reads() {
         };
         let meet = Schema::Intersection(vec![either(0, 1), either(2, 0)].into());
         let paid = steps(py, &meet, &Schema::NoneType, &literals, &[]);
-        figures.push(("two choices of constants".into(), paid, 22));
+        figures.push(("two choices of constants".into(), paid, 21));
         for (subject, paid, spent) in &figures {
             assert_eq!(paid, spent, "{subject}: {figures:?}");
         }

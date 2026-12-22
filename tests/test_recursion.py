@@ -590,6 +590,58 @@ def test_a_pair_the_deciders_decline_is_refuted_on_a_value_found() -> None:
     assert Validator(dict[float, int]).relation_to(keyed_by_a_float) == "not_subset"
 
 
+@pytest.mark.parametrize("width", [2, 40, 200])
+def test_a_record_two_unions_share_is_found_wherever_it_stands(width: int) -> None:
+    """Two unions of records told apart by a constant share the one record both hold.
+
+    The set naming every other constant first gives the shared one the last place of
+    either union, where a pair of records at a time is `width` times `width` pairs.
+    """
+    literal: Any = Literal
+
+    def tagged(tags: range, value: type) -> list[Validator]:
+        return [Validator({"k": literal[tag], "v": value}) for tag in tags]
+
+    others = [*range(1, width), *range(-width + 1, 0)]
+    shared = Validator({"k": Literal[0], "v": int})
+    meet = intersection(
+        union(dict, {"k": literal[tuple(others)]}),
+        union(*tagged(range(1, width), str), shared),
+        union(*tagged(range(-width + 1, 0), int), shared),
+    )
+    assert meet.is_valid({"k": 0, "v": 0})
+    assert meet.relation_to(nothing) == "not_subset"
+
+
+def test_a_string_is_found_outside_patterns_and_two_hundred_ranges() -> None:
+    """A set of numbers a string is left out of holds no string, whatever it is.
+
+    Each part is written as a translation from JSON Schema writes one, a pattern met
+    with `str` and a range as an `int` or a whole `float` and no `bool`, so each
+    complement is a choice to a search that does not read the kinds left to it.
+    """
+    integer = intersection(
+        union(int, Annotated[float, at.MultipleOf(1)]), complement(bool)
+    )
+    words = [
+        intersection(str, Annotated[str, Regex(f"^e{number}_[a-z0-9]{{6}}$")])
+        for number in range(20)
+    ]
+    ranges = [
+        intersection(
+            union(
+                Annotated[float, at.Ge(10 * low), at.Le(10 * low + 5)],
+                Annotated[int, at.Ge(10 * low), at.Le(10 * low + 5)],
+            ),
+            integer,
+        )
+        for low in range(200)
+    ]
+    meet = intersection(str, *map(complement, words), *map(complement, ranges))
+    assert meet.is_valid("")
+    assert meet.relation_to(nothing) == "not_subset"
+
+
 def test_a_json_value_is_found_outside_a_dependency() -> None:
     """A value is built for what the supertype refuses, not for the subject alone.
 
