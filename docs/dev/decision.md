@@ -517,7 +517,14 @@ a meet the emptiness's clauses prove empty is below `nothing` too, as
 each branch of its narrowest union in turn (`empty_a_branch_at_a_time`), a clause a set
 of its own under every reading `is_empty` asks, where the distribution asks it the rules
 alone: `((x ∧ ¬y) ∨ (¬x ∧ ¬z)) ∧ ((x ∧ y) ∨ (¬x ∧ z))` is empty for any three sets, and
-is left open for 55 of the 504 ways to choose them from nine schemas without it. A union
+is left open for 55 of the 504 ways to choose them from nine schemas without it. The
+normal form is distributed over every union the meet holds [FCB08, Lem. 6.2], so a clause
+left open is read by the branches of a union of its own (`UNIONS_BRANCHED`), and a union a
+complement hides is one of them: `a ∧ ¬(¬(b ∪ c) ∪ d)` is asked as `a ∧ (b ∪ c) ∧ ¬d`. So
+the spelling does not decide: that set, its pushed form and `¬(¬a ∪ ¬(b ∪ c) ∪ d)` are read
+empty for the same number of 7,500 draws, where without the two 6, 6 and 72 of them are
+left open. The first clause not read empty ends the reading, so a set with a value costs
+one clause a union, as a lazy normalization does [BBC+26, §6.2, p. 9]. A union
 of such meets is read a member at a time and asked none, so the cost falls on a meet's
 question. The asking's flag is restored, not cleared, when one opened inside another
 closes.

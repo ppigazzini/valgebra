@@ -104,7 +104,7 @@ complement whose every member is a complement as what those are of, and a member
 meet or a union beside the others, which hold or fail where it is asked
 (`complements_canceled`), each reading taking nodes away. One still open is read with
 its complements pushed to the atoms they stand on (`complements_pushed_to_atoms`), and
-a meet still open a branch of one of its unions at a time
+a meet still open a branch of one of its unions at a time and then of another
 (`empty_a_branch_at_a_time`), as meets distribute over unions, a pair whose
 subject is such a meet a clause at a time (`asked_by_its_clauses`), and a pair still
 open as the emptiness of its difference (`below_by_its_difference`). Two branches of a union

@@ -30,6 +30,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: retire open and close
 - feat: retire fail_fast
 - fix: refuse a length of int for the length it has not
+- feat: read a meet empty by the branches of two of its unions
 -->
 
 ### Added
@@ -55,6 +56,12 @@ answer of its own, or a repair to a change not yet released.
   `{"type?": Literal["a", "z"], str: J}` that is under `{"type?": Literal["a"], str: J}` wherever it
   has the key, as `dependentSchemas` says it in JSON Schema, is `"subset"` of the latter. Of 100,000
   pairs drawn over such values 126 were `"undecided"`, and 15 are.
+- **A meet is read empty through two of its unions, and through one a complement hides.** For `J` the
+  recursive JSON values and `R` the dicts `{"t?": int, object: object}`,
+  `intersection(union(int, list[int]), union(R, complement(J)))` holds no value, and its `is_empty()`
+  is `True` where 0.0.42 answers `False`. So is that of `intersection(R, complement(union(complement(
+  union(int, S)), J)))`, for `S` the dicts `{"t?": object, str: J}`, as of `intersection(R, union(int,
+  S), complement(J))`, the same set, which 0.0.42 reads empty.
 - **A relation finds a text by every pattern it has to match or miss, read together.** Where a part
   beside the pattern is past every table, the search for a value outside tried a text written for
   each pattern alone. It reads a shortest text of them all, so beside such a part

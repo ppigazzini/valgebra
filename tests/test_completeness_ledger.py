@@ -129,6 +129,11 @@ def _one_of_two_names() -> Validator[object]:
     return intersection({str: _JSON}, alternatives)
 
 
+#: Two records of a key one names a type for and one does not, whose meet is JSON.
+_TAGGED = Validator({"t?": int, object: object})
+_OF_JSON = Validator({"t?": object, str: _JSON})
+
+
 def _properties(fields: dict[str, object]) -> Validator[object]:
     """Return what a translation writes for ``properties`` with no ``type``."""
     return intersection(union({**fields, str: _JSON}, complement(dict)), _JSON)
@@ -2517,6 +2522,23 @@ _TRANSLATED: list[object] = [
         Annotated[float | bytes | dict[str, int], at.MultipleOf(2)],
         float,
         id="refine:(float|bytes|dict)-step-2<=float",
+    ),
+    # A meet is read by the branches of two of its unions, and a union a complement
+    # hides is one of them.
+    pytest.param(
+        "empty",
+        intersection(union(int, list[int]), union(_TAGGED, complement(_JSON))),
+        None,
+        id="empty:(int|list[int])&(R|~json)",
+    ),
+    pytest.param(
+        "empty",
+        intersection(
+            _TAGGED,
+            complement(union(complement(union(int, _OF_JSON)), _JSON)),
+        ),
+        None,
+        id="empty:R&~(~(int|S)|json)",
     ),
     # No class derives from `bool`, so no value of it has a length.
     pytest.param(

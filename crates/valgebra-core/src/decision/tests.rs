@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::emptiness::UNIONS_BRANCHED;
 use super::held::{HELD_AFTER, goal_held_by};
 use super::records::{keyed_map_meet_verdict, maps_meeting_in_nothing_beside_a_member};
 use super::*;
@@ -20539,6 +20540,101 @@ fn a_meet_whose_union_s_branches_hold_a_union_is_read_empty_by_its_clauses() {
         Relation::Holds
     );
     assert!(!DISTRIBUTING.with(Cell::get));
+}
+
+/// The values of a definition and the dicts the two tests below meet: `J`, the integers, the
+/// texts and the lists and dicts of them, then `{"t?": int, str: anything}` and
+/// `{"t?": anything, str: J}`, whose meet is below `J`.
+fn values_and_two_records() -> (Vec<Schema>, Schema, Schema) {
+    let values = Schema::Ref(DefIx::new(0));
+    let clause = MapClause {
+        key: Schema::Str,
+        value: values.clone(),
+    };
+    let body = Schema::union([
+        Schema::Int,
+        Schema::Str,
+        Schema::list(SeqShape::homogeneous(values)),
+        Schema::mapping(clause.clone()),
+    ]);
+    let any_tag = vec![field("t", Schema::ANYTHING, false)];
+    let of_values = Schema::keyed_map(any_tag, vec![clause]);
+    (
+        vec![body],
+        open(vec![field("t", Schema::Int, false)]),
+        of_values,
+    )
+}
+
+/// A meet holding a union only once its complements are pushed to their atoms is asked
+/// further as one that spells the union: `R ∧ ¬(¬(int ∪ S) ∪ J)` is
+/// `R ∧ (int ∪ S) ∧ ¬J` [FCB08, Lem. 6.2], empty where `R ∧ S` is below `J`, and so is the
+/// complement of a union that is the same set. With `list[J]` for `J` it holds a dict.
+#[test]
+fn a_union_a_complement_hides_is_asked_further() {
+    let (defs, tagged, of_values) = values_and_two_records();
+    let values = Schema::Ref(DefIx::new(0));
+    let not = |schema: &Schema| Schema::Complement(Arc::new(schema.clone()));
+    let either = Schema::union([Schema::Int, of_values]);
+    let beside = |outside: &Schema| {
+        let hidden = not(&Schema::union([not(&either), outside.clone()]));
+        [
+            Schema::Intersection(vec![tagged.clone(), hidden].into()),
+            not(&Schema::union([
+                not(&tagged),
+                not(&either),
+                outside.clone(),
+            ])),
+        ]
+    };
+    for spelled in beside(&values) {
+        assert!(!a_meet_holding_a_union(&spelled), "{spelled:?}");
+        assert!(
+            spelled.empty_asked_further(&NoLeafRelations, &defs),
+            "{spelled:?}"
+        );
+        assert!(
+            spelled.is_empty_with(&NoLeafRelations, &defs),
+            "{spelled:?}"
+        );
+    }
+    for spelled in beside(&Schema::list(SeqShape::homogeneous(values))) {
+        assert!(
+            !spelled.is_empty_with(&NoLeafRelations, &defs),
+            "{spelled:?}"
+        );
+    }
+}
+
+/// A meet is read by the branches of [`UNIONS_BRANCHED`] of its unions, one inside a clause
+/// of the other: `(int ∪ list[int]) ∧ (dict ∪ ¬J) ∧ list[int]` is empty by two, of `list[int]`
+/// below `J`. A set that is empty by a third is left open, and one is read by none with no
+/// step left.
+#[test]
+fn a_meet_is_read_by_the_branches_of_two_of_its_unions() {
+    let (defs, tagged, _) = values_and_two_records();
+    let ints = Schema::list(SeqShape::homogeneous(Schema::Int));
+    let values = Schema::Ref(DefIx::new(0));
+    let past_values = Schema::Union(vec![tagged, values.complement()].into());
+    let or_ints = |other: Schema| Schema::Union(vec![other, ints.clone()].into());
+    let two =
+        Schema::Intersection(vec![or_ints(Schema::Int), past_values.clone(), ints.clone()].into());
+    let by = |set: &Schema, unions: usize, steps: u32| {
+        set.empty_a_branch_at_a_time(unions, &NoLeafRelations, &defs, &Budget::new(steps))
+    };
+    let three =
+        Schema::Intersection(vec![or_ints(Schema::Int), or_ints(Schema::Str), past_values].into());
+    assert_eq!(UNIONS_BRANCHED, 2);
+    assert_eq!(
+        [1, 2].map(|unions| by(&two, unions, FURTHER_ASKING)),
+        [false, true]
+    );
+    assert_eq!(
+        [2, 3].map(|unions| by(&three, unions, FURTHER_ASKING)),
+        [false, true]
+    );
+    assert!(!by(&two, 2, 0));
+    assert!(two.is_empty_with(&NoLeafRelations, &defs));
 }
 
 /// The further asking is a meet's alone, as the relation's is of a meet subject, so its

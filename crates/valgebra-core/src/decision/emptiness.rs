@@ -116,17 +116,27 @@ impl Schema {
 
     /// Whether a set every asking left undecided is empty, asked once more
     /// ([`asked_distributed`]) where it is a meet holding a union; `false` for any
-    /// other set. Out of line and cold, as the relation's own further asking is,
-    /// so `is_empty` holds one test for it.
+    /// other set. A union a complement hides is one the meet holds:
+    /// `R ∧ ¬(¬(A ∪ B) ∪ C)` is read as `R ∧ (A ∪ B) ∧ ¬C`
+    /// ([`Schema::complements_pushed_to_ask`]). Out of line and cold, as the relation's
+    /// own further asking is, so `is_empty` holds one test for it.
     #[cold]
     #[inline(never)]
     pub(super) fn empty_asked_further(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
-        if !a_meet_holding_a_union(self) {
+        let pushed = if a_meet_holding_a_union(self) {
+            None
+        } else {
+            self.complements_pushed_to_ask()
+        };
+        let read = pushed.as_ref().unwrap_or(self);
+        if !a_meet_holding_a_union(read) {
             return false;
         }
-        asked_distributed(|budget| self.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)))
+        asked_distributed(|budget| read.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)))
             == Verdict::Empty
-            || self.empty_a_branch_at_a_time(oracle, defs)
+            || asked_distributed(|budget| {
+                read.empty_a_branch_at_a_time(UNIONS_BRANCHED, oracle, defs, budget)
+            })
     }
 
     /// Whether this meet is empty with each branch of one of its unions, the one of the
@@ -139,7 +149,20 @@ impl Schema {
     /// empty so: `(x & ~y | ~x & ~z) & (x & y | ~x & z)` for the 504 ways to choose three
     /// of nine schemas, where 55 are open without it. The clauses share one budget, and
     /// the first not read empty ends the reading.
-    fn empty_a_branch_at_a_time(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
+    ///
+    /// A clause left open is read by the branches of a union of its own, the normal form
+    /// being distributed over every one [FCB08, Lem. 6.2], for `unions` of them and while
+    /// steps are left.
+    pub(super) fn empty_a_branch_at_a_time(
+        &self,
+        unions: usize,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+        budget: &Budget,
+    ) -> bool {
+        if unions == 0 || budget.left() == 0 {
+            return false;
+        }
         let Schema::Intersection(members) = self else {
             return false;
         };
@@ -154,16 +177,14 @@ impl Schema {
         else {
             return false;
         };
-        asked_distributed(|budget| {
-            branches.iter().all(|branch| {
-                let clause = members
-                    .iter()
-                    .enumerate()
-                    .map(|(other, member)| if other == at { branch } else { member }.clone());
-                Schema::meet_within(clause, defs)
-                    .emptiness_on(&mut Cx::asked_further(oracle, defs, budget))
-                    == Verdict::Empty
-            })
+        branches.iter().all(|branch| {
+            let clause = members
+                .iter()
+                .enumerate()
+                .map(|(other, member)| if other == at { branch } else { member }.clone());
+            let clause = Schema::meet_within(clause, defs);
+            clause.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)) == Verdict::Empty
+                || clause.empty_a_branch_at_a_time(unions - 1, oracle, defs, budget)
         })
     }
 
@@ -1957,6 +1978,15 @@ pub(super) const COMPLEMENTS_READ_DEARLY: usize = 3;
 pub(super) fn complements_allowance(left: u32, taken: usize, each: u32) -> u32 {
     left.min(each.saturating_mul(u32::try_from(taken).unwrap_or(u32::MAX)))
 }
+
+/// The unions of a meet read a branch at a time, one inside a clause of the other
+/// ([`Schema::empty_a_branch_at_a_time`]).
+///
+/// **This bound is cost.** A clause left open rebuilds the meet for each union it is
+/// read by, which no step pays for. Of 7,500 drawn `a ∧ (b ∪ c) ∧ ¬d` a second union
+/// finds 6 more empty and a third one more, and an open meet of 150 unions of two
+/// records takes 63 ms with one, 96 with two and 127 with three.
+pub(super) const UNIONS_BRANCHED: usize = 2;
 
 /// The clauses a meet with no reference may be read as before it is distributed.
 ///
