@@ -322,6 +322,29 @@ fn a_collection_is_found_by_one_part_or_by_its_size() {
 }
 
 // THEORY: semantic-subtyping
+/// A set a bound names is a value outside: the least of the sets holding it, and the
+/// greatest of its own subsets. It is built of the kind asked, and one whose elements the
+/// subject refuses gives way to a set built of its parts.
+#[test]
+fn a_set_a_bound_names_is_tried_as_the_value() {
+    holds(&[
+        ("of(set[int], ge={2})", "of(set[int], ge={1})", Some("{2}")),
+        ("of(set[int], le={2})", "of(set[int], le={1})", Some("{2}")),
+        (
+            "of(frozenset[int], ge={2})",
+            "of(frozenset[int], ge=frozenset({1}))",
+            Some("frozenset({2})"),
+        ),
+        ("of(set[int], ge={1})", "of(set[int], gt={1})", Some("{1}")),
+        (
+            "of(set[str], le={1})",
+            "of(set[str], min_length=1)",
+            Some("set()"),
+        ),
+    ]);
+}
+
+// THEORY: semantic-subtyping
 /// A dict is found by a key left out, an entry the record refuses, or its size; a key one
 /// record needs left out is not given back as an entry another refuses.
 #[test]

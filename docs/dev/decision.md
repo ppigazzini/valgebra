@@ -882,7 +882,10 @@ set of goals over one kind, and a value is built of it:
   missed together by `an` alone, which none of the three writes; or, where a pattern lists its words, those
   words, which every text of the value is among;
 - a sequence or a set whose parts meet the goals of every container held, one of
-  them outside for each container missed, or of a size it refuses;
+  them outside for each container missed, or of a size it refuses, and first the sets
+  the bounds name: `a` is the least set holding `a` and the greatest within it, so where
+  `Ge(a)` or `Le(a)` reaches outside a bound of its own direction, `a` is outside it
+  (`a_set_a_bound_names_is_tried_as_the_value`);
 - a dict that, for each record missed, leaves out a key the record requires or
   holds an entry it refuses, under a name either writes or a key a clause takes.
 

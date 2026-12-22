@@ -8,6 +8,7 @@ admits invalid values, so every constraint is checked in both directions.
 from __future__ import annotations
 
 import datetime as dt
+import itertools
 import math
 import numbers
 import operator
@@ -1195,6 +1196,47 @@ def test_two_list_or_tuple_bounds_are_not_compared() -> None:
     assert pairs.relation_to(Annotated[tuple[object, ...], at.Ge((1,))]) != "subset"
     supersets = Validator(Annotated[set[int], at.Ge({1, 2})])
     assert supersets.relation_to(Annotated[set[int], at.Ge({1})]) == "subset"
+
+
+_SETS = st.frozensets(st.integers(1, 4), max_size=3)
+_ORDERS: dict[Any, Callable[[Any, Any], bool]] = {
+    at.Ge: operator.ge,
+    at.Gt: operator.gt,
+    at.Le: operator.le,
+    at.Lt: operator.lt,
+}
+
+
+# THEORY: a-refinement-narrows-its-base
+@given(
+    left=st.sampled_from(list(_ORDERS)),
+    right=st.sampled_from(list(_ORDERS)),
+    low=_SETS,
+    high=_SETS,
+)
+def test_two_set_bounds_are_related_as_the_sets_they_admit(
+    left: Any, right: Any, low: frozenset[int], high: frozenset[int]
+) -> None:
+    """A set's bound is related to another by the sets each admits, never wrongly.
+
+    The sets of the integers up to six hold a value of one bound outside the other
+    wherever there is one, two integers standing past every bound drawn. Two bounds
+    that are both `Ge` or both `Le` are decided whichever holds the other: of the
+    sets holding `a` the least is `a`, and of the sets within it the greatest.
+    """
+    values = [
+        set(each)
+        for size in range(7)
+        for each in itertools.combinations(range(1, 7), size)
+    ]
+    admits, holds = _ORDERS[left], _ORDERS[right]
+    inside = [value for value in values if admits(value, low)]
+    truth = "subset" if all(holds(value, high) for value in inside) else "not_subset"
+    relation = Validator(Annotated[set[int], left(set(low))]).relation_to(
+        Annotated[set[int], right(set(high))]
+    )
+    decided = left is right and left in {at.Ge, at.Le}
+    assert relation == truth or (relation == "undecided" and not decided)
 
 
 # THEORY: a-refinement-narrows-its-base

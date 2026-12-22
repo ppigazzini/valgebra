@@ -28,6 +28,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
+use pyo3::PyTypeInfo as _;
 use pyo3::prelude::*;
 use pyo3::types::{
     PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTuple,
@@ -1089,7 +1090,29 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
 
     /// A set built of its elements' values [ABC+22, §6.2], one outside each set it has to
     /// miss or one alone where it has to hold some.
+    ///
+    /// A set a bound names is tried first. Sets order by inclusion, so of the sets holding
+    /// `{1, 2}` the one outside those holding `b` is `{1, 2}` itself wherever one is, and it
+    /// is the one of its subsets outside those of `b` as well.
     fn collection(&self, goals: &[Goal<'s>], kind: CollKind, depth: usize) -> Built<'py> {
+        let (named, _) = self.marks(goals, |operand| {
+            let holds = operand.is_exact_instance_of::<PySet>()
+                || operand.is_exact_instance_of::<PyFrozenSet>();
+            holds.then(|| operand.clone())
+        });
+        for named in named {
+            let value = match kind {
+                CollKind::Set => PySet::type_object(self.py),
+                CollKind::FrozenSet => PyFrozenSet::type_object(self.py),
+            }
+            .call1((named,))?;
+            let is_met = |goal: &Goal<'s>| {
+                self.oracle.is_member(goal.schema, &value) == Some(goal.side == Side::Inside)
+            };
+            if self.pays(1) && goals.iter().all(is_met) {
+                return Ok(Some(value));
+            }
+        }
         let (least, most) = sizes(goals);
         let elements = |side: Side| -> Vec<Goal<'s>> {
             let of_kind = goals.iter().filter_map(|goal| match goal.schema {

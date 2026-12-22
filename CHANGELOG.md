@@ -23,6 +23,7 @@ answer of its own, or a repair to a change not yet released.
 - perf: read a held pattern's program in a relation
 - feat: refute a pair at the bounds of its opaque parts
 - feat: say in a summary where a limit stopped the walk
+- feat: refute a bound on sets by the set it names
 -->
 
 ### Added
@@ -61,6 +62,9 @@ answer of its own, or a repair to a change not yet released.
   `Annotated[str, Predicate(f)]`, and `anything` of `Annotated[date, Predicate(f)]`, where 0.0.42
   reads `"undecided"`. No predicate is called for it, and none is assumed: a pair whose values lie
   outside only if `f` says so stays `"undecided"`.
+- **Two `Ge` bounds on sets, and two `Le`, are decided both ways.** `Annotated[set[int], Ge({2})]` is
+  `"not_subset"` of the same under `Ge({1})`, by the set `{2}`, where 0.0.42 proved an inclusion and
+  left every other pair `"undecided"`.
 - **A relation compiles no pattern its schemas hold.** A value it tries is read by the programs the
   two validators compiled, where each question compiled its patterns again. The sixteen sets `str`
   met with four patterns makes, each pattern in or complemented, are asked below `nothing` in 5.6

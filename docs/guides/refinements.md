@@ -228,9 +228,12 @@ step is refused with a `ValueError` when the validator is built: no value
 orders against a complex number or is a multiple of one. Two bounds over lists
 or tuples are not compared by the relations: a sequence orders item by item,
 so `[2 + 0j]` is at least `[2]` and orders against `[1]` not at all, which
-puts it in `Ge([2])` and out of `Ge([1])`. Two sets compare by inclusion and
-are decided, and so is a bound over `str` or `bytes`, the words on one side
-of a word being a regular set.
+puts it in `Ge([2])` and out of `Ge([1])`. Two sets compare by inclusion, so of
+two `Ge` bounds, or two `Le`, the relation decides which holds the other:
+`Ge({1, 2})` is `"subset"` of `Ge({1})` and `Ge({2})` is `"not_subset"` of it. A
+strict bound beside another, and two bounds of opposite directions, may stay
+`"undecided"`. A bound over `str` or `bytes` is decided, the words on one side of a
+word being a regular set.
 
 A marker put to a base outside its row is refused when the validator is built,
 for the reason above: the check would raise at every value, the walk reads a
