@@ -1222,7 +1222,12 @@ program that builds validators per request, and to no validation call.
   one parsed from JSON text is turned away by the mask: `is_valid` on
   sixty-four values of a union of three `TypedDict`s costs 14% fewer
   instructions (`--binding-tagged`) and `validate` 13% fewer, and on the
-  profile-guided build, over values `json.loads` parsed, 0.26% more.
+  profile-guided build, over values `json.loads` parsed, 0.26% more. A branch may
+  be a rule or a meet over its record, and a tag met with its type, as
+  `intersection(str, Literal["circle"])` is: the tag names the branch all the same,
+  so a tag none of twenty records takes is refused in 96 ns with a rule over one of
+  them, where reading the records in turn takes 2.7 us, and the rules over the
+  others never run.
 - **A document's array of a tagged union is read by the tag, too.** In a
   parsed array whose element is a tagged union, each object's value at the key
   -- the last of a repeated key's, as `json.loads` keeps it -- names its record

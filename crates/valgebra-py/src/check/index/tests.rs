@@ -395,6 +395,60 @@ mod interpreter {
         }
     }
 
+    /// A meet or a rule over a record is read at the record's tag, and a tag met with
+    /// its type, or under a rule, at its constants, as every value of either is one of
+    /// what it narrows. A meet of no record, a tag narrowing no constant, and one a
+    /// record leaves optional leave the union a scan.
+    #[test]
+    fn a_narrowed_record_and_a_narrowed_tag_fill_the_table() {
+        Python::attach(|py| {
+            let pool: Vec<Py<PyAny>> = ["a", "b", "c", "d"]
+                .map(|text| PyString::new(py, text).into_any().unbind())
+                .into();
+            let literal = |at: usize| Schema::Literal(ConstIx::new(at));
+            let meet = |members: Vec<Schema>| Schema::Intersection(members.into());
+            let ruled = |base: Schema| Schema::Refine {
+                base: base.into(),
+                constraints: vec![Constraint::MinLen(1)].into(),
+            };
+            let either = Schema::Union(vec![literal(2), literal(3)].into());
+            let members = |last: Schema| {
+                [
+                    ruled(kind_record(meet(vec![Schema::Str, literal(0)]))),
+                    meet(vec![Schema::Int, ruled(kind_record(ruled(literal(1))))]),
+                    last,
+                ]
+            };
+            let typed = kind_record(meet(vec![Schema::Str, either]));
+            let plan = tagged_union_plan(py, &members(typed), &pool).expect("one key pins each");
+            for (tag, named) in [
+                ("a", Tagged::Branch(0)),
+                ("b", Tagged::Branch(1)),
+                ("c", Tagged::Branch(2)),
+                ("d", Tagged::Branch(2)),
+                ("e", Tagged::Nothing),
+            ] {
+                let tag = PyString::new(py, tag).into_any();
+                assert_eq!(plan.branch(&tag), Some(named), "{tag}");
+            }
+            for other in [
+                meet(vec![Schema::Str, Schema::Int]),
+                kind_record(meet(vec![Schema::Str, ruled(Schema::Str)])),
+                kind_record(meet(vec![Schema::Str, literal(1)])),
+                ruled(Schema::Str),
+            ] {
+                assert!(tagged_union_plan(py, &members(other), &pool).is_none());
+            }
+            let positions = |schema: &Schema| pinned_constants(schema);
+            assert_eq!(
+                positions(&meet(vec![Schema::Str, literal(3)])),
+                Some(vec![3])
+            );
+            assert_eq!(positions(&ruled(literal(2))), Some(vec![2]));
+            assert_eq!(positions(&meet(vec![Schema::Str, patterned("a")])), None);
+        });
+    }
+
     /// A pattern that lists its words puts them in the tables beside the constants: a
     /// union's, where a text is a member exactly where a member lists it, and a tag's,
     /// which names the record whose pattern lists it. A pattern listing none, one beside

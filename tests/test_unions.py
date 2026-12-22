@@ -1,9 +1,11 @@
 import copy
 import json
 import re
+from collections.abc import Callable
 from typing import Annotated, Any, Literal, Optional, Union, get_args
 
 import pytest
+from annotated_types import MinLen, Predicate
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -194,6 +196,20 @@ _WORDS = st.sampled_from(
 )
 
 
+def _ruled(schema: object, rule: Callable[..., bool]) -> object:
+    """Spell `schema` under `rule`, as `Annotated[schema, Predicate(rule)]` does."""
+    annotated: Any = Annotated
+    return annotated[Validator(schema), Predicate(rule)]
+
+
+def _is_small(value: dict) -> bool:
+    return len(value) < 3
+
+
+def _is_low(tag: object) -> bool:
+    return tag in {"a", "b", 0, 1}
+
+
 def _listing(words: list[str]) -> object:
     """Spell the `str`s whose text is one of `words`, as a pattern listing them."""
     return Annotated[str, Regex("^(?:" + "|".join(map(re.escape, words)) + ")$")]
@@ -249,6 +265,82 @@ def test_a_tag_spelled_as_a_pattern_names_the_record_that_lists_it(
     assert Validator([schema, ...]).is_valid([value, value]) == expected
     if not isinstance(value.get("kind"), _Tag):
         assert schema.is_valid_json(json.dumps(value)) == expected
+
+
+_Written = Callable[[object], object]
+
+
+@given(
+    _tagged_union(),
+    _VALUES,
+    st.lists(
+        st.sampled_from(
+            [
+                lambda record: record,
+                lambda record: intersection(record, dict[str, Any]),
+                lambda record: _ruled(record, _is_small),
+                lambda record: intersection(Annotated[dict, MinLen(2)], record),
+            ]
+        ),
+        min_size=4,
+        max_size=4,
+    ),
+    st.sampled_from(
+        [
+            lambda tag: tag,
+            lambda tag: intersection(union(int, str), tag),
+            lambda tag: _ruled(tag, _is_low),
+        ]
+    ),
+)
+def test_a_tag_behind_a_meet_or_a_rule_names_its_record(
+    records: list[dict[str, object]],
+    value: dict[str, object],
+    written: list[_Written],
+    narrowed: _Written,
+) -> None:
+    """A tagged union admits what some branch does, each a record or one narrowed.
+
+    A branch is a record, or a meet or a rule over one, and the tag a constant, or
+    one met with its type or under a rule. Every value of a narrowed one is a value
+    of what it narrows, so the tag names the one branch that may hold it.
+    """
+    branches = [
+        write(record | {"kind": narrowed(record["kind"])})
+        for write, record in zip(written, records, strict=False)
+    ]
+    schema = Validator(union(*branches))
+    expected = any(Validator(branch).is_valid(value) for branch in branches)
+    assert schema.is_valid(value) == expected
+    assert Validator([schema, ...]).is_valid([value, value]) == expected
+    if expected:
+        schema.validate(value)
+    else:
+        with pytest.raises(ValidationError):
+            schema.validate(value)
+    if not isinstance(value.get("kind"), _Tag):
+        assert schema.is_valid_json(json.dumps(value)) == expected
+
+
+def test_a_rule_runs_on_the_branch_a_tag_names_and_no_other() -> None:
+    """The tag names one branch, and the rules over the others never run."""
+    ran: list[str] = []
+
+    def ruled(tag: str) -> object:
+        def rule(_value: object) -> bool:
+            ran.append(tag)
+            return True
+
+        record = {"kind": intersection(str, Literal[tag]), "v": int}  # ty: ignore[invalid-type-form]
+        return _ruled(record, rule)
+
+    schema = Validator(union(*map(ruled, "abcd")))
+    assert schema.is_valid({"kind": "c", "v": 1})
+    assert Validator([schema]).is_valid([{"kind": "c", "v": 1}])
+    assert schema.is_valid_json('{"kind": "c", "v": 1}')
+    assert ran == ["c", "c", "c"]
+    assert not schema.is_valid({"kind": "z", "v": 1})
+    assert ran == ["c", "c", "c"]
 
 
 def test_a_recursive_tagged_union_is_read_at_its_tag() -> None:

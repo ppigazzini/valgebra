@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
-use valgebra_core::{Constraint, DefIx, MapClause, OperandIx, Schema, SeqKind};
+use valgebra_core::{Constraint, DefIx, Field, MapClause, OperandIx, Schema, SeqKind};
 
 use super::memo::{self, MemoPlan, for_each_child};
 use super::pattern::{Regex, compile_pattern};
@@ -1205,6 +1205,12 @@ pub(crate) struct ValidatorIndex {
     /// no two share ([`TaggedPlan`]), keyed as `unions` is. The deciding walk
     /// reads it and the explaining walk scans, so a report is the scan's.
     pub(crate) tagged: TaggedIndex,
+    /// Whether a union that begins with no literal holds a table: a plan of
+    /// [`Self::tagged`], or one of [`Self::unions`] for patterns that list their
+    /// words. A union's scan asks it once for both, so a union of scalars in a
+    /// validator with neither pays one test, where a test of its first member for
+    /// each kind that may begin a table reads five instructions more a union.
+    pub(crate) tables_past_literals: bool,
     /// Compiled string patterns, keyed by the address of the pattern's own
     /// text in the schema; the refinement walk reads it for a `Regex(...)`
     /// constraint instead of recompiling.
@@ -1540,11 +1546,15 @@ fn collect(py: Python<'_>, schema: &Schema, pool: &[Py<PyAny>], index: &mut Vali
         }
         Schema::Union(members) => {
             if let Some(plan) = literal_union_plan(py, members, pool) {
+                if !matches!(members.first(), Some(Schema::Literal(_))) {
+                    index.tables_past_literals = true;
+                }
                 index
                     .unions
                     .entry(members.as_ptr() as usize)
                     .or_insert(plan);
             } else if let Some(plan) = tagged_union_plan(py, members, pool) {
+                index.tables_past_literals = true;
                 index
                     .tagged
                     .entry(members.as_ptr() as usize)
@@ -1788,90 +1798,121 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
 pub(crate) const TAGGED_MIN_RECORDS: usize = 3;
 
 /// Build a [`TaggedPlan`] where at least [`TAGGED_MIN_RECORDS`] members are
-/// records requiring a key the first record requires, each pinning it to exact
-/// `int` or `str` constants, or to the words of a pattern ([`words_of`]), and no
-/// two sharing one: the first such key of the first record. `None` where no key
-/// is, and the union stays a scan.
+/// records, or rules over one ([`in_its_records`]), requiring a key the first
+/// requires, each pinning it to exact `int` or `str` constants, or to the words
+/// of a pattern ([`words_of`]), and no two sharing one: the first such key of
+/// the first member. `None` where no key is, and the union stays a scan.
 fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> Option<TaggedPlan> {
-    let Some(Schema::KeyedMap { fields: first, .. }) = members.first() else {
-        return None;
-    };
     if members.len() < TAGGED_MIN_RECORDS {
         return None;
     }
-    first
-        .iter()
-        .filter(|candidate| candidate.required)
-        .find_map(|candidate| {
-            let mut ints = FxHashMap::default();
-            let mut strs = FxHashMap::default();
-            let mut pooled = Vec::new();
-            for (position, member) in members.iter().enumerate() {
-                let Schema::KeyedMap { fields, .. } = member else {
-                    return None;
-                };
-                let field = fields
-                    .iter()
-                    .find(|field| field.required && field.name == candidate.name)?;
-                let tags = match &field.schema {
-                    Schema::Union(tags) => &tags[..],
-                    tag => std::slice::from_ref(tag),
-                };
-                for tag in tags {
-                    let is_shared = |other: Option<usize>| other.is_some_and(|at| at != position);
-                    let Schema::Literal(constant) = tag else {
-                        for word in words_of(tag)? {
-                            if is_shared(strs.insert(word, position)) {
-                                return None;
+    let is_tag = |tag: &Schema| matches!(tag, Schema::Literal(_)) || words_of(tag).is_some();
+    in_its_records(members.first()?, &mut |first| {
+        first
+            .iter()
+            .filter(|candidate| candidate.required)
+            .find_map(|candidate| {
+                let mut ints = FxHashMap::default();
+                let mut strs = FxHashMap::default();
+                let mut pooled = Vec::new();
+                for (position, member) in members.iter().enumerate() {
+                    let tags = in_its_records(member, &mut |fields| {
+                        fields
+                            .iter()
+                            .filter(|field| field.required && field.name == candidate.name)
+                            .find_map(|field| pinned_to(&field.schema, &is_tag))
+                    })?;
+                    for tag in tags {
+                        let is_shared =
+                            |other: Option<usize>| other.is_some_and(|at| at != position);
+                        let Schema::Literal(constant) = tag else {
+                            for word in words_of(tag)? {
+                                if is_shared(strs.insert(word, position)) {
+                                    return None;
+                                }
                             }
+                            continue;
+                        };
+                        let constant = pool.get(constant.get())?.bind(py);
+                        let other = if constant.is_exact_instance_of::<PyInt>() {
+                            ints.insert(constant.extract::<i64>().ok()?, position)
+                        } else if constant.is_exact_instance_of::<PyString>() {
+                            let text = constant.cast::<PyString>().ok()?.to_str().ok()?;
+                            pooled.push((constant.as_ptr() as usize, position));
+                            strs.insert(text.into(), position)
+                        } else {
+                            return None;
+                        };
+                        if is_shared(other) {
+                            return None;
                         }
-                        continue;
-                    };
-                    let constant = pool.get(constant.get())?.bind(py);
-                    let other = if constant.is_exact_instance_of::<PyInt>() {
-                        ints.insert(constant.extract::<i64>().ok()?, position)
-                    } else if constant.is_exact_instance_of::<PyString>() {
-                        let text = constant.cast::<PyString>().ok()?.to_str().ok()?;
-                        pooled.push((constant.as_ptr() as usize, position));
-                        strs.insert(text.into(), position)
-                    } else {
-                        return None;
-                    };
-                    if is_shared(other) {
-                        return None;
                     }
                 }
-            }
-            if pooled.len() > TAGGED_POOLED_MAX {
-                pooled.clear();
-            }
-            Some(TaggedPlan {
-                key: PyString::intern(py, &candidate.name).unbind(),
-                name: Arc::clone(&candidate.name),
-                ints,
-                strs,
-                pooled_bits: pooled
-                    .iter()
-                    .fold(0, |bits, (address, _)| bits | address_bit(*address)),
-                pooled: pooled.into_boxed_slice(),
+                if pooled.len() > TAGGED_POOLED_MAX {
+                    pooled.clear();
+                }
+                Some(TaggedPlan {
+                    key: PyString::intern(py, &candidate.name).unbind(),
+                    name: Arc::clone(&candidate.name),
+                    ints,
+                    strs,
+                    pooled_bits: pooled
+                        .iter()
+                        .fold(0, |bits, (address, _)| bits | address_bit(*address)),
+                    pooled: pooled.into_boxed_slice(),
+                })
             })
-        })
+    })
 }
 
-/// The pool positions of the constants a field is pinned to: one literal, or
-/// a union of nothing but literals.
-pub(crate) fn pinned_constants(schema: &Schema) -> Option<Vec<usize>> {
-    match schema {
-        Schema::Literal(index) => Some(vec![index.get()]),
-        Schema::Union(members) => members
+/// The first answer `read` gives for the fields of a record every value of
+/// `branch` belongs to: its own where it is a record, those of the record a
+/// refinement narrows, and those of each record among a meet's members.
+///
+/// `R & P` is inside `R` for any `P`, a meet being the intersection of its
+/// members' sets [FCB08, Def. 4.1], so a key `R` requires and pins, the branch
+/// does. pydantic reads a tag through a branch a validator wraps the same way.
+pub(crate) fn in_its_records<'s, T>(
+    branch: &'s Schema,
+    read: &mut impl FnMut(&'s [Field]) -> Option<T>,
+) -> Option<T> {
+    match branch {
+        Schema::KeyedMap { fields, .. } => read(fields),
+        Schema::Refine { base, .. } => in_its_records(base, read),
+        Schema::Intersection(members) => members
             .iter()
-            .map(|member| match member {
-                Schema::Literal(index) => Some(index.get()),
-                _ => None,
-            })
-            .collect(),
+            .find_map(|member| in_its_records(member, read)),
         _ => None,
     }
+}
+
+/// The constants every value of `schema` is one of, each a schema `is_constant`
+/// says is one: itself, a union of nothing else, or what a refinement or a meet
+/// narrows one of the two to, as `intersection(str, Literal["a"])` does. A
+/// narrowed one may hold fewer of them.
+pub(crate) fn pinned_to<'s>(
+    schema: &'s Schema,
+    is_constant: &impl Fn(&Schema) -> bool,
+) -> Option<&'s [Schema]> {
+    match schema {
+        one if is_constant(one) => Some(std::slice::from_ref(one)),
+        Schema::Union(members) => members.iter().all(is_constant).then_some(members),
+        Schema::Refine { base, .. } => pinned_to(base, is_constant),
+        Schema::Intersection(members) => members
+            .iter()
+            .find_map(|member| pinned_to(member, is_constant)),
+        _ => None,
+    }
+}
+
+/// The pool positions of the literals a field is pinned to ([`pinned_to`]).
+pub(crate) fn pinned_constants(schema: &Schema) -> Option<Vec<usize>> {
+    let literals = pinned_to(schema, &|one| matches!(one, Schema::Literal(_)))?;
+    let positions = literals.iter().filter_map(|literal| match literal {
+        Schema::Literal(index) => Some(index.get()),
+        _ => None,
+    });
+    Some(positions.collect())
 }
 
 #[cfg(test)]

@@ -591,21 +591,30 @@ def test_a_pair_the_deciders_decline_is_refuted_on_a_value_found() -> None:
 
 
 @pytest.mark.parametrize("width", [2, 40, 200])
-def test_a_record_two_unions_share_is_found_wherever_it_stands(width: int) -> None:
+@pytest.mark.parametrize("is_typed", [False, True])
+def test_a_record_two_unions_share_is_found_wherever_it_stands(
+    width: int,
+    is_typed: bool,  # noqa: FBT001
+) -> None:
     """Two unions of records told apart by a constant share the one record both hold.
 
     The set naming every other constant first gives the shared one the last place of
     either union, where a pair of records at a time is `width` times `width` pairs.
+    A constant met with its type tells a record apart as the constant does.
     """
     literal: Any = Literal
 
+    def tag(*constants: int) -> object:
+        pinned = literal[constants]
+        return intersection(int, pinned) if is_typed else pinned
+
     def tagged(tags: range, value: type) -> list[Validator]:
-        return [Validator({"k": literal[tag], "v": value}) for tag in tags]
+        return [Validator({"k": tag(number), "v": value}) for number in tags]
 
     others = [*range(1, width), *range(-width + 1, 0)]
-    shared = Validator({"k": Literal[0], "v": int})
+    shared = Validator({"k": tag(0), "v": int})
     meet = intersection(
-        union(dict, {"k": literal[tuple(others)]}),
+        union(dict, {"k": tag(*others)}),
         union(*tagged(range(1, width), str), shared),
         union(*tagged(range(-width + 1, 0), int), shared),
     )

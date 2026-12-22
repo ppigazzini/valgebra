@@ -297,9 +297,45 @@ holds it, or a record leaves the key free — it is the record that admitted the
 most of the value before refusing it: the most fields, read with the fields
 decided by their own value first, or the most entries where a record is read by
 its entries. Then one refused inside a field's nested value comes before one
-refused at a field, and the earliest wins a tie. A branch that is an
-`intersection` is no record, so its tag names nothing: write a rule over one
-record beside the union, and each branch as a plain record.
+refused at a field, and the earliest wins a tie.
+
+A record under a rule or inside an `intersection` is a record branch too, read at
+the record's own tag, and the tag may be a constant met with its type. The rule
+runs on the one branch the tag names, and where it refuses, its failure is the
+report, at the union's own location:
+
+```python
+from typing import Annotated, Literal, TypedDict
+
+from annotated_types import Predicate
+
+from valgebra import ValidationError, Validator
+
+
+class Circle(TypedDict):
+    kind: Literal["circle"]
+    r: int
+
+
+class Square(TypedDict):
+    kind: Literal["square"]
+    side: int
+
+
+def has_an_even_side(shape: Square) -> bool:
+    return shape["side"] % 2 == 0
+
+
+shapes = Validator(Circle | Annotated[Square, Predicate(has_an_even_side)])
+
+raised = False
+try:
+    shapes.validate({"kind": "square", "side": 3})
+except ValidationError as err:
+    raised = True
+    assert [(e["path"], e["code"]) for e in err.errors] == [((), "predicate_failed")]
+assert raised
+```
 
 A value the union admits builds no report at all: the union is decided before
 any branch is explained, so explaining a branch never runs the `__repr__` of a

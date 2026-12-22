@@ -15,7 +15,7 @@ itself, as "this union matched nothing" with the reason dropped.
 from __future__ import annotations
 
 import json
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import annotated_types as at
 import pytest
@@ -31,6 +31,9 @@ from valgebra import (
     recursive,
     union,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _errors(schema: object, value: object) -> list[dict]:
@@ -180,13 +183,48 @@ def test_the_record_branch_that_admitted_the_most_is_reported() -> None:
     assert [(e["code"], e["path"]) for e in errors] == [("string_type", ("z",))]
 
 
+def _ruled(schema: object, rule: at.Predicate) -> object:
+    """Spell `schema` under `rule`, as `Annotated[schema, rule]` does."""
+    annotated: Any = Annotated
+    return annotated[Validator(schema), rule]
+
+
+def _is_empty(value: dict) -> bool:
+    return not value
+
+
+def _is_even_sized(value: dict) -> bool:
+    return len(value) % 2 == 0
+
+
+#: What a record's tag is written as, given the one constant it takes.
+_TAGS: tuple[Callable[[str], object], ...] = (
+    lambda tag: tag,
+    lambda tag: Annotated[str, Regex(f"^(?:{tag}|{tag.upper()})$")],
+    lambda tag: intersection(str, Validator(tag)),
+    lambda tag: _ruled(tag, at.Predicate(_is_slug)),
+)
+
+#: What a branch is written as over its record: itself, a meet and a rule.
+_BRANCHES: tuple[Callable[[dict], object], ...] = (
+    lambda record: record,
+    lambda record: intersection(record, dict[str, Any]),
+    lambda record: _ruled(record, at.Predicate(_is_even_sized)),
+    lambda record: intersection(
+        record, Annotated[dict, at.Predicate(_is_even_sized), at.MinLen(3)]
+    ),
+)
+
 _FIELD_TYPES = (int, str, bytes, list[int], Annotated[str, at.MaxLen(2)], None)
 
 
 @given(
     shapes=st.lists(
-        st.dictionaries(
-            st.sampled_from(("a", "b", "y", "z")), st.sampled_from(_FIELD_TYPES)
+        st.tuples(
+            st.sampled_from(_BRANCHES),
+            st.dictionaries(
+                st.sampled_from(("a", "b", "y", "z")), st.sampled_from(_FIELD_TYPES)
+            ),
         ),
         min_size=2,
         max_size=5,
@@ -196,14 +234,16 @@ _FIELD_TYPES = (int, str, bytes, list[int], Annotated[str, at.MaxLen(2)], None)
         st.sampled_from(("a", "b", "y", "z")),
         st.sampled_from((1, "x", "xxx", 1.5, [1], ["x"], None)),
     ),
-    tag=st.tuples(st.sampled_from(("a_kind", "kind", "zz_kind")), st.booleans()),
+    tag=st.tuples(
+        st.sampled_from(("a_kind", "kind", "zz_kind")), st.sampled_from(_TAGS)
+    ),
     beside=st.booleans(),
 )
 def test_a_tagged_value_is_reported_by_the_record_its_tag_names(
-    shapes: list[dict],
+    shapes: list[tuple[Callable[[dict], object], dict]],
     named: int,
     fields: dict,
-    tag: tuple[str, bool],
+    tag: tuple[str, Callable[[str], object]],
     beside: bool,  # noqa: FBT001
 ) -> None:
     """The union reports what the named record reports alone.
@@ -212,13 +252,13 @@ def test_a_tagged_value_is_reported_by_the_record_its_tag_names(
     own failures says what to change. The tag may sort before or after the field
     that fails, another record may admit more of the value, and a branch that is
     no record may stand beside them; `load` reports as `validate` does. A tag is a
-    constant, or a pattern that lists its words.
+    constant, a pattern that lists its words, or a constant met with its type or
+    under a rule, and a branch is a record, or a meet or a rule over one.
     """
-    key, listed = tag
+    key, spelled = tag
     records = [
-        {key: Annotated[str, Regex(f"^(?:k{at}|K{at})$")] if listed else f"k{at}"}
-        | shape
-        for at, shape in enumerate(shapes)
+        write({key: spelled(f"k{number}")} | shape)
+        for number, (write, shape) in enumerate(shapes)
     ]
     named %= len(records)
     value = {key: f"k{named}", **fields}
@@ -242,6 +282,66 @@ def test_a_tag_past_the_probe_names_its_record() -> None:
     for number in (0, 63, 64, 65, 99):
         errors = _errors(union(*records), {"kind": f"k{number}", "a": "x"})
         assert [(e["code"], e["path"]) for e in errors] == [("int_type", ("a",))]
+
+
+@pytest.mark.parametrize("number", [0, 63, 64, 99])
+def test_a_rule_over_the_record_a_tag_names_reports_where_it_refuses(
+    number: int,
+) -> None:
+    """A rule over a record refuses at the union's own location, past its tag.
+
+    So its failure is reported as one at a field is, where a branch no tag names is
+    folded into the union's summary.
+    """
+    records = [
+        _ruled({"kind": f"k{tag}", "a": int}, at.Predicate(_is_empty))
+        for tag in range(100)
+    ]
+    errors = _errors(union(*records), {"kind": f"k{number}", "a": 1})
+    assert [(e["code"], e["path"]) for e in errors] == [("predicate_failed", ())]
+    errors = _errors(union(*records), {"kind": "k100", "a": 1})
+    assert [(e["code"], e["path"]) for e in errors] == [("literal_error", ("kind",))]
+
+
+@pytest.mark.parametrize("is_ruled", [False, True])
+def test_a_branch_that_is_no_record_is_reported_where_it_goes_further(
+    is_ruled: bool,  # noqa: FBT001
+) -> None:
+    """The branch a tag names stands among the branches that are no record by depth."""
+    named: object = {"kind": "x", "n": {"m": str}}
+    if is_ruled:
+        named = _ruled(named, at.Predicate(_is_empty))
+    tree = recursive(lambda t: union(int, dict[str, t]))  # ty: ignore[invalid-type-form]
+    schema = union(named, {"kind": "y", "n": int}, tree)
+    errors = _errors(schema, {"n": {"m": {"o": "s"}}, "kind": "x"})
+    assert errors[0]["path"] == ("n", "m", "o")
+    errors = _errors(schema, {"kind": "x", "n": 1})
+    assert errors[0]["path"] == ("n",)
+
+
+def test_a_class_beside_the_record_a_tag_names_is_reported() -> None:
+    """A branch refused by its class before its record is read is named all the same."""
+
+    class Ordered(dict):
+        pass
+
+    schema = union(
+        intersection(Ordered, {"kind": "a", "v": int}), {"kind": "b", "v": int}
+    )
+    errors = _errors(schema, {"kind": "a", "v": 1})
+    assert [(e["code"], e["path"]) for e in errors] == [("instance_type", ())]
+
+
+def test_a_rule_over_a_record_free_of_the_key_leaves_the_tag_naming_none() -> None:
+    """A branch that reads the key as anything may be the one the value is meant for."""
+    free = _ruled({"kind": str, "n": {"m": int}}, at.Predicate(_is_even_sized))
+    tagged = ({"kind": "x", "a": int}, {"kind": "y", "a": int})
+    value = {"kind": "x", "n": {"m": "s"}}
+    errors = _errors(union(*tagged, free), value)
+    assert [(e["code"], e["path"]) for e in errors] == [("int_type", ("n", "m"))]
+    pinned = _ruled({"kind": "z", "n": {"m": int}}, at.Predicate(_is_even_sized))
+    errors = _errors(union(*tagged, pinned), value)
+    assert errors[0]["path"] == ("a",)
 
 
 def test_a_tag_read_first_counts_toward_how_far_its_branch_got() -> None:

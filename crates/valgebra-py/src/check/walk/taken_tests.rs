@@ -704,6 +704,115 @@ fn an_explained_tagged_union_decides_the_named_record_first() {
     });
 }
 
+/// A tag, a constant or a word of a pattern, names a branch that narrows its record,
+/// a rule over it or a meet with it, and the union reports what that branch alone does, the rule's refusal at
+/// the union's own location among it. The rule runs once to decide the value
+/// and once to explain it, whether the union is read at its tag or in turn, and
+/// never for a value another branch is named for. A branch the tag refuses is not
+/// reported however far into the value it fails, and one that is no record, a
+/// reference here, is not where it goes no further than the one named.
+#[test]
+fn a_tag_names_the_branch_that_narrows_its_record() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "narrowed_records",
+            "calls = 0\n\
+             def ruled(value):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   return 1 // value['x'] == 1\n",
+        );
+        let field = |name: &str, schema: Schema| valgebra_core::Field {
+            name: name.into(),
+            schema,
+            required: true,
+        };
+        let record = |tag: Schema, x: Schema| {
+            Schema::record(
+                vec![field("t", tag), field("x", x)],
+                valgebra_core::Openness::Closed,
+            )
+        };
+        let literal = |at: usize| Schema::Literal(ConstIx::new(at));
+        let ruled = Schema::Refine {
+            base: record(literal(0), Schema::Int).into(),
+            constraints: vec![Constraint::Predicate(PredIx::new(3))].into(),
+        };
+        let typed = Schema::Intersection(vec![Schema::Str, literal(1)].into());
+        let mut inner = field("y", Schema::list(SeqShape::homogeneous(Schema::Int)));
+        inner.required = false;
+        let open = Schema::record(
+            vec![field("x", Schema::Int), inner],
+            valgebra_core::Openness::Open,
+        );
+        let meet = Schema::Intersection(vec![open, record(typed, Schema::Int)].into());
+        let listed = Schema::Refine {
+            base: Schema::Str.into(),
+            constraints: vec![Constraint::Regex("c|k".into())].into(),
+        };
+        let members = [ruled, meet, record(listed, Schema::Str)];
+        let mut pool: Vec<Py<PyAny>> = ["a", "b", "c"]
+            .map(|text| pyo3::types::PyString::new(py, text).into_any().unbind())
+            .into();
+        pool.push(module.getattr("ruled").expect("the rule").unbind());
+        let calls = || {
+            module
+                .getattr("calls")
+                .and_then(|calls| calls.extract::<usize>())
+                .expect("the count reads")
+        };
+        let defs = [Schema::keyed_map(
+            Vec::new(),
+            vec![valgebra_core::MapClause {
+                key: Schema::Str,
+                value: Schema::Int,
+            }],
+        )];
+        let reported = |schema: &Schema, source: &str, is_scanned: bool| {
+            let value = evaluated(py, None, source);
+            let mut index = build_index(py, schema, &defs, &pool);
+            if is_scanned {
+                index.forget_tags();
+            }
+            let state = WalkState::new();
+            let ctx = Ctx {
+                pool: &pool,
+                defs: &defs,
+                index: &index,
+                state: &state,
+                mode: WalkMode::Explain,
+            };
+            let (mut path, mut out) = (Vec::new(), Vec::new());
+            let before = calls();
+            let mut frame = Frame::new(&mut path, &mut out, ctx);
+            let admitted = member(schema, &Value::Py(&value), &mut frame);
+            (admitted, format!("{out:?}"), calls() - before)
+        };
+        let [first, second, third] = members.clone();
+        let reference = Schema::Ref(valgebra_core::DefIx::new(0));
+        let beside = Schema::Union(vec![first, second, reference, third].into());
+        let union = Schema::Union(members.to_vec().into());
+        for (source, named, ran) in [
+            ("{'t': 'a', 'x': 1}", 0, 1),
+            ("{'t': 'a', 'x': 2}", 0, 2),
+            ("{'t': 'a', 'x': 0}", 0, 2),
+            ("{'t': 'a', 'x': 's'}", 0, 0),
+            ("{'t': 'b', 'x': 1}", 1, 0),
+            ("{'t': 'b', 'x': 's'}", 1, 0),
+            ("{'t': 'b', 'x': 0, 'z': 0}", 1, 0),
+            ("{'t': 'c', 'x': 1}", 2, 0),
+            ("{'x': 1, 'y': ['s'], 't': 'c'}", 2, 0),
+        ] {
+            let (admitted, report, _) = reported(&members[named], source, false);
+            for (schema, is_scanned) in [(&union, false), (&union, true), (&beside, false)] {
+                let read = reported(schema, source, is_scanned);
+                assert_eq!(read, (admitted, report.clone(), ran), "{source}");
+            }
+        }
+    });
+}
+
 /// A tagged union wider than the closest-branch probe decides the record its
 /// tag names once, past the probe as within it, and answers and reports as the
 /// scan does with the plan forgotten: seventy records pinning `t` to the
@@ -762,11 +871,14 @@ fn a_wide_tagged_union_decides_its_named_record_once() {
         let read = build_index(py, &union, &[], &pool);
         let mut scanned = build_index(py, &union, &[], &pool);
         scanned.forget_tags();
-        for (source, admits) in [
-            ("{'a': 1, 't': 66, 'x': [1]}", true),
-            ("{'a': 1, 't': 66, 'x': 's'}", false),
-            ("{'a': 0, 't': 66, 'x': [1]}", false),
-            ("{'a': 1, 't': 3, 'x': 's'}", false),
+        // The last figure is the predicate's runs: one as the record is decided, where that
+        // reads as far as `a`, and one as it is explained, from its first field past the
+        // probe and from where its pass stopped within it.
+        for (source, admits, runs) in [
+            ("{'a': 1, 't': 66, 'x': [1]}", true, 1),
+            ("{'a': 1, 't': 66, 'x': 's'}", false, 1),
+            ("{'a': 0, 't': 66, 'x': [1]}", false, 2),
+            ("{'a': 1, 't': 3, 'x': 's'}", false, 1),
         ] {
             let value = evaluated(py, Some(&module), source);
             for mode in [WalkMode::Explain, WalkMode::ExplainFailFast] {
@@ -799,7 +911,7 @@ fn a_wide_tagged_union_decides_its_named_record_once() {
                     "{source}"
                 );
                 assert_eq!(taken, 1, "{source} in {mode:?}");
-                assert_eq!(ran, scan_ran, "{source} in {mode:?}: the predicate's runs");
+                assert_eq!((ran, scan_ran), (runs, runs), "{source} in {mode:?}");
             }
         }
     });

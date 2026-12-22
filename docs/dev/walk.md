@@ -307,13 +307,17 @@ failure lies inside the value, where a report does read it. `explain_union`
 asks each record branch's deciding pass beside the other branches, and explains
 one of them. Where the value's tag names a record it is that one
 (`named_record`): a key every record branch pins to constants or to the words of
-a pattern, whose entry in the value one record alone holds. Every other record refuses that entry whatever
+a pattern, whose entry in the value one record alone holds. A rule or a meet over
+a record is such a branch, since every value of `R & P` is one of `R`
+(`in_its_records`), and so is a tag met with its type (`pinned_to`). Every other record refuses that entry whatever
 the rest of the value is, so no change that keeps the tag makes the value a
 member of it. It is read off the members once the union has refused, since a
 `TaggedPlan` stands only for three records or more with no other branch beside
 them, and a member pays nothing for it. A key one record leaves free names none:
-the value may be meant for the record that reads it as anything. A meet holding
-a record is no record branch and is explained as any other branch is.
+the value may be meant for the record that reads it as anything. A rule over the
+record named refuses at the union's own location, and counts as having got to its
+tag, so it is reported as a refusal at a field is, where a branch no tag names is
+folded into the union's summary.
 `a_union_reports_the_record_the_tag_names` and
 `a_key_that_tells_no_record_apart_names_none` hold the two sides.
 
@@ -421,9 +425,10 @@ its table:
 - value sets for unions whose members are all literals or patterns that list
   their words, with the addresses of the pooled constants behind them;
 - the record each constant names, for unions of at least three records that
-  each require one key pinned to `int` or `str` constants, or to the words a
-  pattern lists, no two records sharing one, with the addresses of the pooled `str` constants (`TaggedPlan`; two records
-  read in turn cost less than the tag read twice);
+  each, or the record each narrows, require one key pinned to `int` or `str`
+  constants, or to the words a pattern lists, no two records sharing one, with
+  the addresses of the pooled `str` constants (`TaggedPlan`; two records read in
+  turn cost less than the tag read twice);
 - compiled patterns per pattern constraint;
 - the memo's plan: which definitions the walk may remember, and the unions,
   meets and clause lists two of whose members reach one in common (`MemoPlan`

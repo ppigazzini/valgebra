@@ -16,6 +16,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a choice by the kinds and the constants left to it
 - fix: answer is_empty as the relation below nothing
 - feat: read a pattern that lists words by a table of its words
+- feat: read a tag through a rule or a meet over its record
 -->
 
 ### Added
@@ -32,6 +33,16 @@ answer of its own, or a repair to a change not yet released.
 - **A refused record of such a union is reported against the record its tag names**, as one whose
   tags are constants is: `{"kind": "hexagon", "v": "x"}` reports `v` alone, where 0.0.42 reported the
   tag and `v` against the first record of the union.
+- **A tagged union is read at its tag where a branch is a rule or a meet over a record**, as
+  `Annotated[Circle, Predicate(f)]` and `intersection(Circle, Annotated[dict, MinLen(2)])` are, and
+  where the tag is met with its type, `intersection(str, Literal["circle"])`. One such branch had
+  the union read its records in turn. On a release build, a tag none of twenty records takes is refused in 96 ns
+  with a rule over one of them, against 2.7 µs, and in 135 ns against 2.3 µs with each tag met with
+  `str`. The rule runs on the branch the tag names and on no other, and a refused value is reported
+  against that branch: the rule's own failure, at the union's location, where the union reported
+  another record's tag or a `union_error`. A relation reads such a tag too: whether two unions of
+  forty records whose tags are met with their type share one was `"undecided"`, and is decided in
+  0.4 ms.
 
 ### Fixed
 

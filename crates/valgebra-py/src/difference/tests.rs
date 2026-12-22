@@ -1,7 +1,7 @@
 use std::ffi::CString;
 
 use pyo3::types::PyDict;
-use valgebra_core::DefIx;
+use valgebra_core::{DefIx, Field, Openness};
 
 use super::*;
 use crate::build::Pool;
@@ -735,7 +735,8 @@ fn the_records_two_unions_share_are_found_in_a_look_at_each() {
 
 // THEORY: semantic-subtyping
 /// A key is pinned by a required field alone, to the constants every record of a meet, a
-/// refinement or a definition leaves it, and a choice pins the keys each way of it does.
+/// refinement or a definition leaves it, constants met with their type among them, and a
+/// choice pins the keys each way of it does.
 #[test]
 fn a_key_is_pinned_to_the_constants_every_record_leaves_it() {
     Python::attach(|py| {
@@ -744,15 +745,26 @@ fn a_key_is_pinned_to_the_constants_every_record_leaves_it() {
             &[
                 "Literal['a', 'b', 'c']",
                 "{'t': Literal['b', 'a'], 'u?': Literal['a'], 'v': int}",
-                "{'t': Literal['c', 'b'], 's': Literal['c']}",
+                "Literal['c', 'b']",
                 "int",
+                "Literal['c']",
             ],
+        );
+        let field = |name: &str, schema: Schema| Field {
+            name: name.into(),
+            schema,
+            required: true,
+        };
+        let typed = Schema::Intersection(vec![Schema::Str, schemas[2].clone()].into());
+        let typed = Schema::record(
+            vec![field("t", typed), field("s", schemas[4].clone())],
+            Openness::Closed,
         );
         let definitions = [schemas[1].clone()];
         let oracle = PoolRelations::new(py, &literals, &definitions);
         let search = Search::new(py, &oracle, &literals, &definitions, DIFFERENCE_STEPS);
         let named = Schema::Ref(DefIx::new(0));
-        let longer = Schema::refine(schemas[2].clone(), vec![Constraint::MinLen(1)]);
+        let longer = Schema::refine(typed, vec![Constraint::MinLen(1)]);
         let meet = Schema::Intersection(vec![named.clone(), longer.clone()].into());
         let pins = |schema| -> Vec<(String, Vec<usize>)> {
             let pins = search.pins(&search.inside(schema));
