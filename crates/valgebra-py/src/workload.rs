@@ -183,6 +183,16 @@ pub enum BindingShape {
     /// reading is most of what such a relation costs, and no other shape reads
     /// a class's namespace.
     Relation,
+    /// `str` met with four **patterns**, each in or complemented, every one of the
+    /// sixteen sets asked below `nothing`: none is empty, and a text of each is what
+    /// answers it.
+    ///
+    /// The search writes a text and the oracle walks it through every pattern of the
+    /// meet, over a schema no index was built for. Read by the programs the validators
+    /// hold, a pattern costs a lookup; compiled for the query, it costs half a million
+    /// instructions, and a question asks one more of them for each pattern its text
+    /// passes. No answer says so, and no other shape relates a pattern.
+    RelationPatterns,
     /// Walking a `tuple` **subclass** that overrides nothing: a `NamedTuple`,
     /// against `tuple[int, ...]`.
     ///
@@ -389,6 +399,7 @@ impl BindingShape {
             "object-walk" => BindingShape::ObjectWalk,
             "protocol" => BindingShape::Protocol,
             "relation" => BindingShape::Relation,
+            "relation-patterns" => BindingShape::RelationPatterns,
             "subclass" => BindingShape::Subclass,
             "json" => BindingShape::Json,
             "pattern" => BindingShape::Pattern,
@@ -656,6 +667,53 @@ fn relation_walk(py: Python<'_>, iters: usize) -> u64 {
     checksum
 }
 
+/// Every meet of `str` with four patterns, each in or complemented, related to `nothing`
+/// once per iteration: sixteen validators, and sixteen questions refuted by a text.
+#[inline(never)]
+fn pattern_relations(py: Python<'_>, iters: usize) -> u64 {
+    const PATTERNS: u32 = 4;
+    let has_an_a_at = |at: u32| {
+        Schema::refine(
+            Schema::Str,
+            vec![Constraint::Regex(format!("[a-z]{{{at}}}a[a-z]*"))],
+        )
+    };
+    let meet = |signs: u32| {
+        let signed = (0..PATTERNS).map(|at| {
+            if signs & (1 << at) == 0 {
+                has_an_a_at(at).complement()
+            } else {
+                has_an_a_at(at)
+            }
+        });
+        Schema::meet([Schema::Str].into_iter().chain(signed))
+    };
+    let held = |schema: Schema| {
+        let validator = Validator::checked(schema, Vec::new(), Vec::new())
+            .expect("a meet of four patterns is within every limit");
+        let nodes = validator.schema.node_count();
+        let held = Bound::new(py, validator).expect("a validator always wraps");
+        (held, nodes)
+    };
+    let meets: Vec<_> = (0..1 << PATTERNS).map(|signs| held(meet(signs))).collect();
+    let (nothing, _) = held(Schema::Nothing);
+    let name = PyString::new(py, "relation_to");
+    settle_the_heap(py);
+    let mut checksum: u64 = 0;
+    for _ in 0..iters {
+        for (meet, nodes) in &meets {
+            let relation = meet
+                .call_method1(&name, (std::hint::black_box(&nothing),))
+                .expect("relating a meet of patterns raises nothing");
+            let refuted = relation
+                .cast::<PyString>()
+                .is_ok_and(|relation| relation == "not_subset");
+            checksum = checksum.wrapping_add(digest(*nodes, usize::from(refuted)));
+        }
+    }
+    checksum
+}
+
 /// The three-field `NamedTuple` the subclass walk reads, built once.
 ///
 /// A `NamedTuple` rather than a bare `tuple` subclass because it is the one a
@@ -873,6 +931,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::Memo => memo_walk(py, iters),
         BindingShape::Compose => compose_walk(py, iters),
         BindingShape::Relation => relation_walk(py, iters),
+        BindingShape::RelationPatterns => pattern_relations(py, iters),
         BindingShape::Json => json_walk(py, iters, JSON_DOCUMENT, Expect::Member),
         BindingShape::JsonReject => json_walk(py, iters, JSON_REJECT, Expect::NonMember),
         BindingShape::JsonUnion => json_walk(py, iters, JSON_UNION, Expect::Member),

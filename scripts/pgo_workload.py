@@ -139,6 +139,12 @@ UNTRAINED: dict[str, str] = {
         "keys a parsed object holds: no call here validates a JSON document "
         "against a bounded mapping. " + _JSON_UNTRAINED
     ),
+    "binding-relation-patterns": (
+        "Meets of `str` with four patterns, each in or complemented, related to "
+        "`nothing`: `_relations` relates no pattern. Training a reading "
+        "re-weights the profile every timed shape is laid out by, so it is read "
+        "on the comparison gate before and after rather than added here."
+    ),
     "binding-text-meet-explain": (
         "A list of the meet of `str` and its length refinements a JSON Schema "
         "translation writes, explained as `validate` explains a list that "

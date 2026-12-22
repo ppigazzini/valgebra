@@ -996,6 +996,7 @@ jobs:
               --binding --binding-boundary --binding-record --binding-keys \
               --binding-build --binding-annotated --binding-object \
               --binding-object-walk --binding-protocol --binding-relation \
+              --binding-relation-patterns \
               --binding-subclass --binding-explain --binding-explain-accept \
               --binding-explain-list \
               --binding-open --binding-json --binding-pattern \

@@ -453,14 +453,15 @@ The words are read off the parsed tree (`words_listed` in the core's
 `descr/regular.rs`), where they are written in eight bytes for each byte of the
 pattern's text (`LISTED_PER_BYTE`): every alternation of words is, and
 `[a-z]{4}` is not. A search for an anchored list, `(?s:.*)(?:^(red|green)$)(?s:.*)`,
-lists the same words, since what may be empty ahead of a `^` is empty there. `regex-syntax`'s own literal extractor would give them too,
-looking through its whole sequence again for each branch, so ten thousand words
-take it 155 ms against 0.6. `a_program_matches_the_language_its_pattern_is_written_as`
-holds every program to the anchored pattern `regex` compiles, over 6,859
-patterns. Every program reads a text in time linear in its length: `regex`
-guarantees it of the engine's every search, and the table reads a byte at most
-once. So a text a pattern refuses at its last character costs what one it admits
-does, where `re` backtracks
+lists the same words, since what may be empty ahead of a `^` is empty there.
+`regex-syntax`'s own literal extractor would give them too, looking through its
+whole sequence again for each branch, so ten thousand words take it 155 ms
+against 0.6. `a_program_matches_the_language_its_pattern_is_written_as` holds
+every program to the anchored pattern `regex` compiles, over 6,859 patterns.
+Every program reads a text in time linear in its length: `regex` guarantees it
+of the engine's every search, and the table reads a byte at most once. So a text
+a pattern refuses at its last character costs what one it admits does, where
+`re` backtracks
 (`test_a_pattern_re_backtracks_on_is_matched_in_time_linear_in_the_text`). On
 the profiled CPython 3.15 wheel the instruction gate's `pattern` shape, a list
 of strings under `[0-9a-f]{8}`, reads 45.65% fewer instructions than through the
@@ -472,48 +473,51 @@ can wait on a lock and let a stop-the-world pause begin, which a waiter still
 attached would never reach. Once built, the read is the same load either way.
 
 **A verdict never depends on one being present.** A node absent from an index
-falls back to building the map, scanning the branches, or compiling the
-pattern -- which only the relation oracle's walk meets, over schemas no
-validator built an index for, and which it compiles once a query under the
-pattern's text (`matches_unindexed`). An oracle that walked nothing touches no
-thread-local when it goes (`walked`). The literal-union plan answers only for
-an exact int or str: a `str` subclass equals no literal and is in a pattern's
-language by its text, so its members are read in turn
-(`test_a_pattern_listing_its_words_holds_each_and_no_other`). The tagged plan answers only for an exact dict whose tag
-is an exact int or str: the tag names the one record the dict can belong to,
-or none, and the deciding walk walks that record alone where the scan reads the
-tag once a record -- a lookup and then one branch, the shape of
-`pydantic-core`'s tagged union. The
-explaining walk takes only its *yes*: the record the tag names is decided
-first, and one that admits the dict answers for the union with no other branch
-decided; one that refuses it keeps its refusal in that record's place, and the
-scan decides and reports the rest, so every report is the scan's. The literal plan's
-deciding walk takes its answer either way; the explaining walk takes only its
-*yes*, for the elements of a list of the union (`literal_list_matches`), and
-walks every other element. A parsed JSON string, or integer that fits a
-machine word, is the exact `str` or `int` `json.loads` builds of it, so the
-deciding walk asks the literal plan's sets of it as of that object
-(`UnionPlan::decide_parsed`), and the explaining walk scans it; in a parsed
-array of the union the deciding walk finds the plan once for the array and
-asks it of each item (`literal_array_matches`), where the union's level and
-its branch's are free, and walks an item it does not decide. A non-literal
-union, another value type, any other parsed value and a parsed object under a
-tagged union all fall through to the linear scan, which stays the one source of
-truth for behavior, but for an element of a parsed array or a list of a tagged
-union: the deciding walk reads the array's objects at the key, the last of a
-repeated key's values winning as `json.loads` keeps it, and walks the one record
-each names (`tagged_array_matches`), reads a list's exact dicts at it as the
-union reads them (`tagged_list_matches`), and walks to the union any item the
-plan cannot say for. The list's reader is found among the leaves' readings, a
-mark the index holds for the list's element (`ListPlan::Tagged`), so a list of
+falls back to building the map, scanning the branches, or reading the pattern's
+program by its text -- which only the relation oracle's walk meets, over schemas
+no validator built an index for (`matches_unindexed`). A query looks a text up
+once, among the programs the live validators hold (`program`), and compiles it
+where none does. A schema a query builds is made of its validators' own
+patterns, so it compiles none of them: `str` met with eleven patterns, each in
+or complemented, is 2,048 schemas over eleven programs. An oracle that walked
+nothing touches no thread-local when it goes (`walked`). The literal-union plan
+answers only for an exact int or str: a `str` subclass equals no literal and is
+in a pattern's language by its text, so its members are read in turn
+(`test_a_pattern_listing_its_words_holds_each_and_no_other`). The tagged plan
+answers only for an exact dict whose tag is an exact int or str: the tag names
+the one record the dict can belong to, or none, and the deciding walk walks that
+record alone where the scan reads the tag once a record -- a lookup and then one
+branch, the shape of `pydantic-core`'s tagged union. The explaining walk takes
+only its *yes*: the record the tag names is decided first, and one that admits
+the dict answers for the union with no other branch decided; one that refuses it
+keeps its refusal in that record's place, and the scan decides and reports the
+rest, so every report is the scan's. The literal plan's deciding walk takes its
+answer either way; the explaining walk takes only its *yes*, for the elements of
+a list of the union (`literal_list_matches`), and walks every other element. A
+parsed JSON string, or integer that fits a machine word, is the exact `str` or
+`int` `json.loads` builds of it, so the deciding walk asks the literal plan's
+sets of it as of that object (`UnionPlan::decide_parsed`), and the explaining
+walk scans it; in a parsed array of the union the deciding walk finds the plan
+once for the array and asks it of each item (`literal_array_matches`), where the
+union's level and its branch's are free, and walks an item it does not decide. A
+non-literal union, another value type, any other parsed value and a parsed
+object under a tagged union all fall through to the linear scan, which stays the
+one source of truth for behavior, but for an element of a parsed array or a list
+of a tagged union: the deciding walk reads the array's objects at the key, the
+last of a repeated key's values winning as `json.loads` keeps it, and walks the
+one record each names (`tagged_array_matches`), reads a list's exact dicts at it
+as the union reads them (`tagged_list_matches`), and walks to the union any item
+the plan cannot say for. The list's reader is found among the leaves' readings,
+a mark the index holds for the list's element (`ListPlan::Tagged`), so a list of
 any other union asks the one lookup it asked; the explaining walk declines it
 after that lookup, since the union's own explaining walk keeps the named
-record's decision for its report, and a record that refuses would be decided
-a second time, its predicates run a third. A **report** does depend on one: a record the index holds a
-plan for is read by its keys, and one it holds none for by its entries, which
-decides how far a deciding pass gets and so which branch of a union of records
-is explained ([the error model page](../guides/error-model.md)). So the traversal that
-builds the index descends into every node a record can sit under.
+record's decision for its report, and a record that refuses would be decided a
+second time, its predicates run a third. A **report** does depend on one: a
+record the index holds a plan for is read by its keys, and one it holds none for
+by its entries, which decides how far a deciding pass gets and so which branch
+of a union of records is explained ([the error model
+page](../guides/error-model.md)). So the traversal that builds the index
+descends into every node a record can sit under.
 
 **The constant itself is found by its address.** A literal a program spells in
 its own source is usually the object it validates: a string constant is

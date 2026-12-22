@@ -46,7 +46,7 @@ Three workloads, and the shapes each is read in:
   question by its two procedures, whose two counts are what each route costs.
 * The **binding** workload measures live Python values through the shipped
   entry points -- the hot path the pure-Rust workloads do not reach -- in
-  forty-three shapes: the membership walk (`--binding`), the call boundary
+  forty-four shapes: the membership walk (`--binding`), the call boundary
   alone (`--binding-boundary`), the walk over a wide record
   (`--binding-record`), the same walk over a value whose keys are interned
   (`--binding-keys`), the same fields declared by an open record
@@ -83,7 +83,8 @@ Three workloads, and the shapes each is read in:
   of refined integers (`--binding-annotated`), compiling a fifty-field
   dataclass (`--binding-object`), walking an instance of it
   (`--binding-object-walk`), compiling a fifty-member protocol
-  (`--binding-protocol`), relating two dataclasses (`--binding-relation`),
+  (`--binding-protocol`), relating two dataclasses (`--binding-relation`) and
+  meets of patterns (`--binding-relation-patterns`),
   explaining a failure in a record (`--binding-explain`) or accepting one in
   the same mode (`--binding-explain-accept`), and explaining a refused list
   (`--binding-explain-list`). Most are the deterministic twin
@@ -573,6 +574,10 @@ MODES = {
     "binding-object-walk": ("binding_workload", "binding dataclass walk"),
     "binding-protocol": ("binding_workload", "binding protocol build"),
     "binding-relation": ("binding_workload", "binding relation between dataclasses"),
+    "binding-relation-patterns": (
+        "binding_workload",
+        "binding relation of meets of patterns",
+    ),
     "binding-subclass": ("binding_workload", "binding tuple subclass walk"),
     "binding-keys": ("binding_workload", "binding record walk by interned keys"),
     "binding-json": ("binding_workload", "binding JSON document parse and walk"),
@@ -656,6 +661,7 @@ BINDING_ITERATIONS = {
     "binding-object-walk": (20_000, 5_000),
     "binding-protocol": (2_000, 500),
     "binding-relation": (20_000, 5_000),
+    "binding-relation-patterns": (400, 100),
     "binding-subclass": (150_000, 50_000),
     "binding-keys": (20_000, 5_000),
     "binding-json": (500, 150),
@@ -734,6 +740,7 @@ BINDING_SHAPES = {
     "binding-object-walk": "object-walk",
     "binding-protocol": "protocol",
     "binding-relation": "relation",
+    "binding-relation-patterns": "relation-patterns",
     "binding-subclass": "subclass",
     "binding-keys": "keys",
     "binding-json": "json",

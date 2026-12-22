@@ -161,5 +161,8 @@
   "binding_json_tagged_workload_checksum": 34012461,
   "binding_json_tagged_workload_irefs": 190681297,
   "binding_json_literal_workload_checksum": 12003201,
-  "binding_json_literal_workload_irefs": 22960950
+  "binding_json_literal_workload_irefs": 22960950,
+  "_binding_relation_patterns_comment": "`str` met with four patterns, each in or complemented, sixteen sets asked below `nothing`, per iteration: a text found for each set refutes it, walked through every pattern of it, which a query reads by the programs its validators hold (`matches_unindexed`). No other shape relates a pattern.",
+  "binding_relation_patterns_workload_checksum": 512000032,
+  "binding_relation_patterns_workload_irefs": 750528748
 }

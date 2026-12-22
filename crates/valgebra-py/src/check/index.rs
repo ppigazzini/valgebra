@@ -1121,9 +1121,9 @@ pub(crate) fn compile_patterns_within(
 }
 
 thread_local! {
-    /// The patterns a walk met outside any index, each compiled under its text,
-    /// a refusal among them, for the query that walked it.
-    static UNINDEXED: RefCell<FxHashMap<Box<str>, Option<Regex>>> = RefCell::default();
+    /// The patterns a walk met outside any index, each under its text with its program
+    /// ([`program`]), a refusal among them, for the query that walked it.
+    static UNINDEXED: RefCell<FxHashMap<Box<str>, Option<Arc<Regex>>>> = RefCell::default();
 }
 
 /// Whether `text` is in the language of `pattern`, a pattern no index holds.
@@ -1131,10 +1131,12 @@ thread_local! {
 /// Only the relation oracle walks a schema no validator built an index for,
 /// and it walks every constant of a table through one supertype: compiled per
 /// value, a table against the alternation of its own words compiles the
-/// pattern once a constant, quadratic in the table. So a pattern compiles once
+/// pattern once a constant, quadratic in the table. So a pattern is read once
 /// a query, under its text -- a schema the query builds holds a copy of the
 /// text at an address of its own, which no address key would find again -- and
-/// [`forget_unindexed`] drops what the query compiled when its oracle goes.
+/// [`forget_unindexed`] drops what the query read when its oracle goes. It is
+/// read through [`program`], so a text a validator holds, as those a query is
+/// asked of do, is compiled by none of the queries over it.
 ///
 /// Out of line and cold: a validator's own walk never reaches it, and inlined
 /// into the pattern check every refined value reads, the table and the
@@ -1146,14 +1148,14 @@ pub(crate) fn matches_unindexed(pattern: &str, text: &str) -> bool {
         if let Some(regex) = compiled.get(pattern) {
             return regex.as_ref().is_some_and(|regex| regex.is_match(text));
         }
-        let regex = compile_pattern(pattern).ok();
+        let regex = program(pattern).ok();
         let matched = regex.as_ref().is_some_and(|regex| regex.is_match(text));
         compiled.insert(pattern.into(), regex);
         matched
     })
 }
 
-/// Drop the patterns [`matches_unindexed`] compiled on this thread: the query
+/// Drop the programs [`matches_unindexed`] holds for this thread: the query
 /// that walked them is over, and nothing outside one misses an index.
 pub(crate) fn forget_unindexed() {
     UNINDEXED.take();

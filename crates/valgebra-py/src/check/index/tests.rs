@@ -26,6 +26,19 @@ fn a_pattern_no_index_holds_compiles_once_until_forgotten() {
     assert!(matches_unindexed("a.*", "a"));
 }
 
+/// A pattern no index holds is read by the program of a validator holding its text, with
+/// none compiled for the query, and the query lets go of it as it ends.
+#[test]
+fn a_pattern_a_validator_holds_is_read_by_its_program() {
+    let text = r"^\w{1,40}shared$";
+    let held = program(text).expect("a pattern that builds");
+    assert!(matches_unindexed(text, "éshared"));
+    let read = UNINDEXED.with_borrow(|read| read.get(text).cloned().flatten());
+    assert!(read.is_some_and(|read| Arc::ptr_eq(&read, &held)));
+    forget_unindexed();
+    assert_eq!(Arc::strong_count(&held), 1);
+}
+
 /// A validator's patterns are bounded together by what each keeps: within an
 /// allowance of one program's bound two counted Unicode classes fit, and a
 /// third is refused with the pattern that takes them past it named. A text met

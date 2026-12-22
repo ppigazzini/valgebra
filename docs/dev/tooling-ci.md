@@ -337,7 +337,8 @@ gate only catches what it exercises, and the wheel a release ships:
   `--binding-pattern`,
   `--binding-build`, `--binding-compose`, `--binding-annotated`,
   `--binding-object`, `--binding-object-walk`, `--binding-protocol`,
-  `--binding-relation`, `--binding-explain`, `--binding-explain-accept`,
+  `--binding-relation`, `--binding-relation-patterns`, `--binding-explain`,
+  `--binding-explain-accept`,
   `--binding-explain-list`) —
   membership over a live Python value, the call boundary alone, a wide record
   closed, the same record walked over a value whose keys are interned, the
@@ -359,7 +360,7 @@ gate only catches what it exercises, and the wheel a release ships:
   nested sixteen deep with the JSON values met at each level, compiling one written
   as a `TypedDict` of refined integers, compiling a fifty-field dataclass and
   walking an instance of it, compiling a fifty-member protocol, relating two
-  dataclasses, explaining a failure in a
+  dataclasses, relating meets of four patterns to `nothing`, explaining a failure in a
   record or accepting one in the same mode, and explaining a refused list. The
   walk is the shipped hot path neither pure-Rust workload reaches; a count of
   the walk does not see schema construction, and a count of a closed record
@@ -424,6 +425,11 @@ gate only catches what it exercises, and the wheel a release ships:
   `hasattr` per value, it would make one relation between two dataclasses six
   times dearer on 3.14 and twenty-two times on 3.12, with every other gate
   green. `--binding-relation` relates two of them through `relation_to`.
+  `--binding-relation-patterns` relates meets of `str` with four patterns, each in or
+  complemented, to `nothing`: a text answers each, walked through every pattern, which
+  a query reads by the programs its validators hold (`matches_unindexed`). Compiled for
+  the query instead, the shape reads 6.69 times the instructions with every answer
+  the same.
 
   **And a compiled pattern is not a comparison.** Every other refinement costs
   an operator; a pattern costs a compiled object, built once when the

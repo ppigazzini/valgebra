@@ -1742,6 +1742,14 @@ read, so each body is read once (`schemas_equal` in
 `crates/valgebra-py/src/equality.rs`). A validator keeps its hash once
 computed, as a `frozenset` does.
 
+**A value tried is walked by the programs the validators hold.** A relation that walks a
+value through a pattern looks the pattern's text up once among the live validators'
+programs (`matches_unindexed` over `program` in `check/index.rs`), and the schemas a
+query builds are made of its validators' own patterns, so it compiles none. The sixteen
+sets `str` met with four patterns makes, each in or complemented, read 750.5 million
+instructions below `nothing`, where a compile a query reads 5,020.9
+(`--binding-relation-patterns`).
+
 **A refutation about a class reads the class.** It stands on a direct instance
 of the class, and what that instance can carry is read off the namespaces of
 the class's `__mro__`: which names each defines, whether each is a slot or a

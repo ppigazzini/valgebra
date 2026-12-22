@@ -156,8 +156,8 @@ impl<'py, 'pool> PoolRelations<'py, 'pool> {
 }
 
 impl Drop for PoolRelations<'_, '_> {
-    /// The patterns this query's walks compiled outside an index are its own,
-    /// and go with it.
+    /// The programs this query's walks read outside an index are held for it, and go
+    /// with it.
     fn drop(&mut self) {
         if self.walked.get() {
             forget_unindexed();
