@@ -15,10 +15,11 @@ node by node.
 
 ## Schemas denote sets; validation is membership
 
-A schema denotes a **set of Python values**. Validating a value is deciding
-whether it is a member of that set — nothing is copied or coerced. This is the
-*denotational* view: the meaning of a schema is its value-set `[[s]]`, and every
-other relationship is defined from it.
+A schema denotes a **set of values**. Python's objects are the universe it reads,
+and JSON's, TOML's and an array's are [sets inside it](universes.md). Validating
+a value is deciding whether it is a member of the set — nothing is copied or
+coerced. This is the *denotational* view: the meaning of a schema is its
+value-set `[[s]]`, and every other relationship is defined from it.
 
 - **Subtyping is set inclusion.** `s` is a subtype of `t` exactly when
   `[[s]] ⊆ [[t]]`.
@@ -75,7 +76,7 @@ The same line of work models the structural forms valgebra uses:
 
 ## `Any` is the top, spelled
 
-`Any` and `anything` are the same set — every Python value — and the same
+`Any` and `anything` are the same set — every value — and the same
 variant, carrying the spelling it was written with, which `==` does not read and
 the render keeps.
 The algebra reads the top for both, and every law that holds of one holds of the

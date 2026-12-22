@@ -16,7 +16,7 @@ this page is the path, not the catalog.
 
 ## 1. Your first validator
 
-A schema denotes a *set of Python values*, and validating asks whether a value
+A schema denotes a *set of values*, and validating asks whether a value
 is in that set. Compile one with `Validator`, then ask with `is_valid`:
 
 ```python

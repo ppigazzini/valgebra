@@ -293,10 +293,10 @@ JSON is in the core. A decider change shows who asks, since every gate after it 
 A dyadic step asks for a table and 3 of the 243 `multipleOf` in JSONSchemaBench write one, so it
 [stays out](decision.md); `0.01`, which no table holds, is 147 of them.
 
-**A value universe is a recipe.** What a format holds is a set of Python values, so it is a set to
-write and a meet to ask inside, with no crate, trait or package
-([the universes page](../explanation/universes.md)). So there is no `valgebra-json`: its universe is a recipe
-and its reader is `input.rs`. There is no `valgebra-numpy` either, since numpy's generic is a typing
+**A value universe is a recipe.** Python's objects are the universe the core reads, and what a
+format holds is a set inside it: a set to write and a meet to ask inside, with no crate, trait or
+package ([the universes page](../explanation/universes.md)). So there is no `valgebra-json`: its
+universe is a recipe and its reader is `input.rs`. There is no `valgebra-numpy` either, since numpy's generic is a typing
 form and an array's other readings are a `Protocol`.
 
 **A schema language is a companion, on three tests.** It has no annotation form for an example to

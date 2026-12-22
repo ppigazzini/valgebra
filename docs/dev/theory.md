@@ -71,8 +71,8 @@ preprint and the published version can number a result apart.
 ## The frame: a schema denotes a set
 
 **Scott and Strachey, denotational semantics.** A schema's meaning is the set of
-Python values it admits; validation is membership in that set; subtyping is
-subset inclusion. **[LOAD-BEARING: denotational-semantics]** — every variant's doc comment in
+values it admits; validation is membership in that set; subtyping is subset
+inclusion. **[LOAD-BEARING: denotational-semantics]** — every variant's doc comment in
 `crates/valgebra-core/src/ir.rs` states a set, and
 [the schema IR page](schema-ir.md) is that frame written out.
 

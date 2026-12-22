@@ -4,7 +4,7 @@ description: What an annotation becomes here, the two questions its set answers,
 
 # How it works
 
-A type annotation becomes a set of Python values, compiled once into a Rust validator tree,
+A type annotation becomes a set of values, compiled once into a Rust validator tree,
 and the set answers two questions: whether a value you hold belongs to it, and whether every
 value of one set belongs to another. This page follows one schema from its annotation to both
 answers. [The foundations](foundations.md) state the model, and

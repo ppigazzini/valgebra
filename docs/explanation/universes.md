@@ -4,10 +4,10 @@ description: JSON's and TOML's values, and arrays, as sets below the top, in one
 
 # Several value universes
 
-A schema denotes a set of Python values. What another format holds is a set of Python
-values too, since it parses to them: JSON's values are what `json.loads` returns,
-TOML's are what `tomllib` returns. So a format is a set you can write, and asking
-about its values is a meet with that set. The algebra takes no parameter for a format,
+A schema denotes a set of values. Python's objects are the universe it reads, and what
+another format holds is a set inside it, since a document parses to them: JSON's values
+are what `json.loads` returns, TOML's are what `tomllib` returns. So a format is a set
+you can write, and asking about its values is a meet with that set. The algebra takes no parameter for a format,
 and there is no node, keyword or mode for one.
 
 Below any set `u`, the sets are a Boolean algebra again, with `u` for its top and
@@ -79,8 +79,8 @@ A JSON number is one number however it is written, and Python holds `1` and `1.0
 as two values. A set of JSON values admits both or neither, so a constant is a union
 of its spellings, and a `bool` is no spelling of a number. Every set you build from
 such pieces keeps that, through a union, a meet or a complement, and that is what makes
-a relation between two of them an answer about JSON; `Literal[1]` alone is a set of
-Python values.
+a relation between two of them an answer about JSON; `Literal[1]` alone tells `1` from
+`1.0`, as Python does and JSON does not.
 
 A bound written with an exponent is the integer it names where it names one: `1e23`
 parses to the double below `10**23`, and reading it as a double would refuse the

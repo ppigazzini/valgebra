@@ -1,9 +1,11 @@
 # AGENTS
 
-valgebra is a Rust-core Python library for runtime validation. A schema denotes
-a set of Python values; validation is membership testing on the object the
-caller already holds — zero-copy, zero-coercion. Schemas compile once into a
-Rust validator tree that the hot path crosses into exactly once per call.
+valgebra is a Rust-core Python library for runtime validation, and an algebra of
+sets. A schema denotes a set of values: Python's objects are the universe it
+reads, and JSON's, TOML's and an array's are sets inside it. Validation is
+membership testing on the object the caller already holds — zero-copy,
+zero-coercion. Schemas compile once into a Rust validator tree that the hot path
+crosses into exactly once per call.
 
 It is not a faster pydantic. pydantic and msgspec own parse-and-ingest; valgebra
 owns check-and-contract. Keep that framing in code, docs, and commits.
@@ -191,7 +193,7 @@ what to do instead.
   edits as progress is measuring itself.
 
 - **Write the denotation before the combinator.** A new schema construct must
-  state, in the same change, which set of Python values it accepts. Do not land
+  state, in the same change, which set of values it accepts. Do not land
   a combinator described only as "works like some other tool".
 
 - **Check a claim about meaning where meaning is written.** What a node denotes

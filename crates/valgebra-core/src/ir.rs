@@ -118,7 +118,7 @@ macro_rules! pool_index {
 
 /// How the top was written, kept so `repr` can give it back.
 ///
-/// `typing.Any` and `anything` denote the same set — every Python value — and
+/// `typing.Any` and `anything` denote the same set — every value — and
 /// one node holds both. A gradual type is an atom apart from the top for a
 /// *second* question, consistency, which a static checker asks at every site
 /// where a value crosses between typed and untyped code; a validator has no
@@ -509,7 +509,7 @@ pub type Constraints = Arc<[Constraint]>;
 
 /// The schema intermediate representation.
 ///
-/// Each variant documents its denotation: the set of Python values it accepts,
+/// Each variant documents its denotation: the set of values it accepts,
 /// a union, a meet and a complement denoting the union, the intersection and
 /// the complement of their operands' sets [FCB08, Def. 4.1].
 /// The values are those of every interpreter the package supports, one domain
@@ -545,7 +545,7 @@ pub type Constraints = Arc<[Constraint]>;
 /// the two to one set.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Schema {
-    /// Top. Denotes every Python value [FCB08, Def. 4.1]; membership always
+    /// Top. Denotes every value [FCB08, Def. 4.1]; membership always
     /// holds. The payload records how the top was written, and is read by
     /// `repr` to print it and by the sharing table to keep the two apart
     /// ([`Spelling`]).

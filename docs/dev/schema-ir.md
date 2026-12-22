@@ -30,9 +30,11 @@ only its cost tells it apart. `pruning_stops_once_every_definition_is_reached`
 in `schema_tests.rs` holds the bound: a reference beside a tree of `2^64` nodes
 held in sixty-four is pruned under a deadline.
 
-## A node denotes a set of Python values
+## A node denotes a set of values
 
-That is the whole frame, and every variant's doc comment states its set.
+That is the whole frame, and every variant's doc comment states its set. The
+values are Python's objects, and what JSON, TOML or an array holds is a set of
+them.
 `Schema::Int` denotes every value whose real type is `int` or a subclass of it;
 `Schema::Union` denotes the union of its members' sets; validation is membership
 in the set the root node denotes.
@@ -264,7 +266,7 @@ subtype rule could disagree over it without any caller seeing.
 
 **A node, a kind or a parameter for another value universe.** Refused where its
 values embed in Python's. JSON's are what `json.loads` returns, so every JSON set
-is a set of Python values below the JSON values' own top
+is a set below the JSON values' own top
 ([the universes page](../explanation/universes.md)), reached by the nodes as they stand, and case 1
 of the admission test is what it fails: write it as a combination and add
 nothing. `1` and `1.0` being one JSON number is no node either: every set a JSON

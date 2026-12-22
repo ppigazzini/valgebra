@@ -1,6 +1,6 @@
 //! valgebra's schema algebra: the IR, the two deciders, and the frame they share.
 //!
-//! A schema denotes a set of Python values; validation is membership, inclusion
+//! A schema denotes a set of values; validation is membership, inclusion
 //! is `a ∧ ¬b = ∅`, and this crate is where both are defined. It holds four
 //! things, in the order a reader meets them:
 //!

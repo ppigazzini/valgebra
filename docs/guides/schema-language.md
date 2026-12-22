@@ -1,10 +1,10 @@
 ---
-description: Every schema form with its denotation as a set of Python values.
+description: Every schema form with its denotation as a set of values.
 ---
 
 # Schema language
 
-A schema denotes a **set of Python values**. This page lists every form valgebra
+A schema denotes a **set of values**. This page lists every form valgebra
 reads and the set it denotes. The primary notation is standard typing; compact
 native forms and the combinators are alternatives for the same sets. A form
 spelled from `typing_extensions` reads as its `typing` spelling does, on every

@@ -11,7 +11,7 @@ a written argument backed by adversarial tests, not a machine-checked proof; the
 
 ## The claim
 
-Write `⟦S⟧` for the set of Python values a schema `S` denotes (its
+Write `⟦S⟧` for the set of values a schema `S` denotes (its
 [denotation](foundations.md)). valgebra rests on three soundness statements:
 
 1. **Membership is exact.** For every schema `S` and value `x`, the walk accepts

@@ -8,7 +8,7 @@ that defines it -- so a rename dates the entry.
 
 | Term | Means |
 |---|---|
-| **denotation** | the set of Python values a schema admits. Every node in `crates/valgebra-core/src/ir.rs` has one written down, and validation is membership in the root node's set |
+| **denotation** | the set of values a schema admits. Every node in `crates/valgebra-core/src/ir.rs` has one written down, and validation is membership in the root node's set |
 | **membership** | the question the walk answers: is this value in that set. Never a conversion — the value is not copied or coerced. `member` in `crates/valgebra-py/src/check/walk.rs` answers it |
 | **check-only** | valgebra's semantics: it decides membership on the object the caller already holds. A validator that returns a *new* value is doing something else ([the walk page](walk.md)) |
 | **recipe** | a pattern written from the forms that exist: a section of a page, with no code of its own. What new work is by default ([where new work goes](architecture.md#where-new-work-goes)) |

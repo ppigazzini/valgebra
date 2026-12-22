@@ -124,7 +124,7 @@ schema questions instead.
 `anything` and `nothing` are the two bounds of the lattice, and both are
 `Validator` instances rather than schema forms you construct.
 
-- `anything` — the top: every Python value is a member, so `anything.is_valid(x)`
+- `anything` — the top: every value is a member, so `anything.is_valid(x)`
   is `True` for every `x`. It is the identity of `intersection` and the
   absorbing element of `union`.
 - `nothing` — the bottom: no value is a member, and `nothing.is_empty()` is

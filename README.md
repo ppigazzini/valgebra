@@ -3,8 +3,8 @@
 MIT or Apache-2.0, at your option.
 
 **A closed, minimal Boolean algebra of schemas for Python.** A schema denotes
-a *set of Python values*, and validating asks whether a value you already hold is
-a member — no copy, no coercion. `union`, `intersection`, `complement`,
+a *set of values*, and validating asks whether a value you already hold is a
+member — no copy, no coercion. `union`, `intersection`, `complement`,
 refinement, and fixpoints are the combinators; they **close** into a lattice
 whose laws are property-tested, and every other pattern is **derived** from them
 by composition rather than bundled as a special combinator. The schema compiles
@@ -183,10 +183,10 @@ by `json.loads` and again by the check.
 
 ## One algebra, several value universes
 
-What a format holds is a set of Python values, so it is a set you can write, and
-asking about its values is a meet with it. JSON's values, TOML's, and arrays by their
-`shape` and `dtype` take no node, mode or keyword, and the relations hold inside them
-as they do outside ([Several value universes](https://ppigazzini.github.io/valgebra/explanation/universes/)):
+Python's objects are the universe a schema reads, and what a format holds is a set
+inside it: a set you can write, and asking about its values is a meet with it.
+JSON's values, TOML's, and arrays by their `shape` and `dtype` take no node, mode
+or keyword, and the relations hold inside them as they do outside ([Several value universes](https://ppigazzini.github.io/valgebra/explanation/universes/)):
 
 ```python
 from valgebra import complement, intersection, recursive, union

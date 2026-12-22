@@ -1,9 +1,10 @@
 # Architecture
 
-valgebra is a Rust-core Python library. A schema denotes a *set of Python
-values*; validation is membership testing on the object the caller already holds
-— zero-copy, zero-coercion. A schema compiles once into a validator tree, and
-the hot path crosses into Rust exactly once per call.
+valgebra is a Rust-core Python library. A schema denotes a *set of values*:
+Python's objects are the universe it reads, and JSON's, TOML's and an array's
+are sets inside it. Validation is membership testing on the object the caller
+already holds — zero-copy, zero-coercion. A schema compiles once into a
+validator tree, and the hot path crosses into Rust exactly once per call.
 
 This page is a map. Every claim it would carry lives on the page that owns its
 zone, in the [developer documentation set](docs/dev/README.md), and the public

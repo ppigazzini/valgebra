@@ -6,10 +6,11 @@ description: What valgebra is, how it is positioned, and where to start.
 
 **Fast runtime validation through a closed Boolean algebra of schemas.**
 
-A schema denotes a *set of Python values*. Validation is membership: you ask
-whether the object you already hold belongs to the set — no copy, no coercion.
-Schemas compile once into a Rust validator tree, and the hot path crosses into
-Rust exactly once per call.
+A schema denotes a *set of values*: Python's objects are the universe it reads, and
+JSON's, TOML's and an array's are [sets inside it](explanation/universes.md).
+Validation is membership: you ask whether the object you already hold belongs to
+the set — no copy, no coercion. Schemas compile once into a Rust validator tree,
+and the hot path crosses into Rust exactly once per call.
 
 ```python
 from typing import Annotated, TypedDict

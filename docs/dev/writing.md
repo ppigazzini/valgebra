@@ -201,7 +201,7 @@ nothing; "keyed by the address of each record's own buffer, so a copied validato
 never inherits another's index" survives a refactor.
 
 **Give a denotation where a node has one.** A `Schema` variant's comment says
-which set of Python values it admits. That is the comment the whole design rests
+which set of values it admits. That is the comment the whole design rests
 on and it is not optional.
 
 **Keep the integer-semantics comments.** Where a line relies on saturation or on
