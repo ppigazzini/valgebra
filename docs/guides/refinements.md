@@ -280,6 +280,33 @@ the shape `[int, int, int, int, int]` narrow by the same count. A length two
 parts of one schema disagreed about would not be a property of the value, and a
 set defined by one would not be a set.
 
+**It has one order and one remainder too.** An order bound and `MultipleOf` read
+a value of a builtin's subclass as the builtin value it holds, whatever `>=` or
+`%` the subclass writes: an `IntEnum` member is the integer it is, and an
+`np.float64` the `float`. A value of any other class answers with its own
+operators, as a `Decimal`, a `date` or a `Fraction` does:
+
+```python
+from typing import Annotated
+
+import annotated_types as at
+
+from valgebra import Validator
+
+
+class Agreeable(int):
+    def __ge__(self, other: object) -> bool:
+        return True
+
+
+assert Agreeable(3) >= 10
+assert not Validator(Annotated[int, at.Ge(10)]).is_valid(Agreeable(3))
+```
+
+A class whose order is its own is bounded by a predicate that asks for it:
+`Annotated[Version, lambda v: v >= Version("1.10")]` for a `Version` deriving
+from `str`.
+
 A constraint must also be one the base can answer. Asking an `int` for its length
 raises, and a raise reads as a non-member, so `Annotated[int, MinLen(1)]` would
 denote *nothing at all* while looking like a narrowing. A constraint no value of
@@ -619,8 +646,7 @@ exactly too, but through the thread's `decimal` context, and a `FloatOperation`
 trap there makes the comparison raise: read through it, `0.75` would be outside
 `Ge(Decimal("0.25"))` in a thread that sets the trap and inside it in one that
 does not. The set is the one the bound writes, whatever the context. A subclass
-of `float` keeps its own comparison, which may be code of its own, so it meets
-the bound as Python compares it, context included:
+of `float` is compared as the `float` it holds:
 
 ```python
 from decimal import Decimal, FloatOperation, localcontext

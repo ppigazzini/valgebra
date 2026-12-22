@@ -337,24 +337,16 @@ The soundness is relative to a small, explicit trust base:
   **A bound conjunction rests on the order besides.** A contradiction between
   two bounds is decided by comparing the *bounds*, which holds only because a
   value ordered against one is ordered the same way against the other -- the
-  consistency Python's rules ask of comparisons, which a subclass can break
-  while answering every call alike. `Annotated[int, Gt(0), Lt(1)]` is decided
-  empty, and an `int` subclass whose comparisons answer `True` satisfies both
-  -- a `True` no value supports. Deciding it soundly means reading
-  the bounds over the *exact* builtin, which needs a schema to distinguish
-  "exactly `int`" from "an `int` or a subclass". The set representation has that
-  class for a literal, which is the constant at its exact type, and a bound is
-  not read through it: a bound holds of the subclasses too. The case is pinned
-  as a known-unsound test rather than left unwritten. A step rests on the value's
-  `%` the same way: `Annotated[float, MultipleOf(1), Gt(0.0), Lt(1.0)]` is decided
-  empty, and a `float` subclass whose `__mod__` answers `0.0` is admitted by it, a
-  method answering one thing every call. A class need not set out to do this:
-  `np.float64(2.0**53) >= 2**53 + 1` is `True` where the `float` of that value
-  answers `False`, since numpy converts the `int` to a float first, and
-  `np.float64(2.0) > -(10**400)` raises where the `float` answers `True`. So over
-  an integer bound past `2**53` or past a float's range, a relation over `float`
-  holds of the `float`s that compare as `float` does; JSON's `maximum` can be such
-  a bound. The bound's own operand
+  consistency Python's rules ask of comparisons. Over a builtin kind nothing is
+  assumed of a subclass: a bound and a step read its value as what the value
+  *holds*, whatever `>=` or `%` the class writes, as a length does. So
+  `Annotated[int, Gt(0), Lt(1)]` is decided empty and admits no `int` subclass
+  whose comparisons answer `True`, and numpy, which rounds an `int` to a float
+  before comparing it, puts no `np.float64(2.0**53)` in `Ge(2**53 + 1)`. A value
+  of no builtin kind has nothing to read past its comparisons, which answer for
+  it: `Annotated[object, Gt(1), Lt(0)]` is decided empty, and an object
+  answering `True` to both is admitted by it. The case is pinned as a
+  known-unsound test rather than left unwritten. The bound's own operand
   is another matter, and is not trusted: a builtin subclass whose `__eq__` or
   order is its own is read by the walk through the builtin's storage or its
   reflected method, so two bounds are compared only where each operand keeps

@@ -1625,14 +1625,15 @@ fn length_range_list(
 
 /// [`refined_list_loop`] over integers under bounds a machine word holds.
 ///
-/// An exact `int` that fits a word is in the set exactly when it lies in the
-/// range, read without a call into the interpreter, where a comparison takes 121
+/// An `int` that fits a word is in the set exactly when it lies in the range,
+/// read without a call into the interpreter, where a comparison takes 121
 /// instructions on `CPython` 3.15: a thousand integers under one bound read 74%
 /// fewer instructions on the profiled wheel. Any other element is
-/// [`check_refine`]'s, which asks the comparisons. A value past the word raises
-/// where it is read, so the first ends the reading for the list, and a list of
-/// them pays one raise. A fatal signal only that check can record refuses its
-/// element, which ends the scan, so a word is read with none recorded.
+/// [`check_refine`]'s: an `int` past the word, compared as the number it holds,
+/// and a value of another kind, refused at its base. A value past the word
+/// raises where it is read, so the first ends the reading for the list, and a
+/// list of them pays one raise. No element runs Python, so no fatal signal is
+/// recorded while the list is read.
 #[inline(never)]
 fn machine_range_list(
     list: &Bound<'_, PyList>,
@@ -1690,7 +1691,7 @@ fn float_range_list(
     let scan = scan_list(list, |_, item| {
         ok &= match item.cast_exact::<PyFloat>() {
             Ok(float) => range.holds(float.value()),
-            Err(_) => check_refine(base, constraints, &Value::Py(item), frame),
+            Err(_) => float_range_apart(item, range, base, constraints, frame),
         };
         if ok {
             ControlFlow::Continue(())
@@ -1702,6 +1703,23 @@ fn float_range_list(
         Scan::Complete => ok,
         Scan::Stopped => false,
         Scan::Unreadable => mutated(value, frame),
+    }
+}
+
+/// [`float_range_list`]'s answer for an element of any other type: the float a
+/// subclass's instance holds, lying in the range, and the element's own check
+/// for the rest. Out of line, so the loop holds one comparison of the range.
+#[inline(never)]
+fn float_range_apart(
+    item: &Bound<'_, PyAny>,
+    range: FloatRange,
+    base: &Schema,
+    constraints: &[Constraint],
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    match item.cast::<PyFloat>() {
+        Ok(float) => range.holds(float.value()),
+        Err(_) => check_refine(base, constraints, &Value::Py(item), frame),
     }
 }
 

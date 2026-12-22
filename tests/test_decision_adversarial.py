@@ -1194,8 +1194,8 @@ def test_a_meet_read_for_its_emptiness_is_narrowed_as_written() -> None:
         assert Validator(json).relation_to(either) == "subset"
 
 
-class _WeirdInt(int):
-    """An `int` subclass whose comparisons answer `True` whatever they are asked."""
+class _OrderedBothWays:
+    """A value of no builtin kind, past every bound it is compared with."""
 
     def __gt__(self, other: object) -> bool:
         return True
@@ -1204,72 +1204,24 @@ class _WeirdInt(int):
         return True
 
 
-class _OwnStepFloat(float):
-    """A `float` whose `%` answers zero, one thing on every call."""
-
-    def __mod__(self, other: object) -> float:
-        return 0.0
-
-
-class _OwnStepInt(int):
-    """An `int` whose `%` answers zero, one thing on every call."""
-
-    def __mod__(self, other: object) -> int:
-        return 0
-
-
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "a step's meet with bounds is read off the builtin's residues, and the walk "
-        "asks the value's own `%`, which a subclass can answer alike on every call"
-    ),
-)
-@pytest.mark.parametrize(
-    ("schema", "value"),
-    [
-        pytest.param(
-            Annotated[float, at.MultipleOf(1), at.Gt(0.0), at.Lt(1.0)],
-            _OwnStepFloat(0.5),
-            id="float",
-        ),
-        pytest.param(
-            Annotated[int, at.MultipleOf(2), at.Ge(1), at.Le(1)],
-            _OwnStepInt(1),
-            id="int",
-        ),
-    ],
-)
-def test_a_step_met_with_bounds_rests_on_the_values_own_remainder(
-    schema: object, value: object
-) -> None:
-    """The known-unsound case of a value with a `%` of its own."""
-    assert Validator(schema).is_valid(value), "the walk asks the value's `%`"
-    assert Validator(schema).relation_to(nothing) != "subset"
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "a bound is read as Python's operator, and an int subclass may answer it "
-        "any way it likes, so a contradiction between two bounds is not a proof "
-        "that no value satisfies both"
+        "two bounds contradict where no value ordered as Python's rules ask lies "
+        "between them, and a class of no builtin kind may order both ways"
     ),
 )
 # TRUST: What a value answers is a function of the value.
-def test_a_bound_contradiction_is_not_reported_empty_over_a_lying_subclass() -> None:
-    """The third atom that is not a set, and the one still open.
+def test_a_bound_contradiction_rests_on_the_order_of_a_value_of_no_kind() -> None:
+    """The known-unsound case of a value whose comparisons keep no order.
 
-    ``Annotated[int, Gt(0), Lt(1)]`` is decided empty because no integer lies
-    between, and ``int`` admits its subclasses -- one of which answers both
-    bounds. Deciding this soundly means reading the bounds over the *exact*
-    builtin, which needs a schema to say "exactly `int`" apart from "an `int` or
-    a subclass of one". That distinction is a class constraint sitting beside a
-    builtin kind, which the descriptor cannot yet hold.
+    A value of a builtin's subclass is ordered as the builtin orders what it
+    holds, so no subclass is one. An object of any other class has nothing to
+    read past its comparisons, which answer for it.
     """
-    bounded = Validator(Annotated[int, at.Gt(0), at.Lt(1)])
+    bounded = Validator(Annotated[object, at.Gt(1), at.Lt(0)])
 
-    assert bounded.is_valid(_WeirdInt(5)), "the subclass answers both bounds"
+    assert bounded.is_valid(_OrderedBothWays()), "the value answers both bounds"
     assert not bounded.is_empty(), "so the set is not empty"
 
 
@@ -1315,20 +1267,20 @@ class _Token:
 _TOKEN = _Token()
 
 
-class _AlternatingOrder(int):
-    """An `int` at least zero on one comparison and not on the next."""
+class _AlternatingOrder:
+    """A value at least zero on one comparison and not on the next."""
 
-    def __init__(self, _: int) -> None:
+    def __init__(self) -> None:
         self._answers = _TwoAnswers()
 
     def __ge__(self, other: object) -> bool:
         return self._answers.next()
 
 
-class _AlternatingRemainder(int):
-    """An `int` divisible by two on one remainder and not on the next."""
+class _AlternatingRemainder:
+    """A value divisible by two on one remainder and not on the next."""
 
-    def __init__(self, _: int) -> None:
+    def __init__(self) -> None:
         self._answers = _TwoAnswers()
 
     def __mod__(self, other: object) -> int:
@@ -1350,9 +1302,9 @@ class _AlternatingLength:
 _ALTERNATING: dict[str, tuple[object, Callable[[], object]]] = {
     "attribute": (_HasX, _AlternatingAttribute),
     "constant": (_TOKEN, lambda: _Token(_TwoAnswers())),
-    "bound": (Annotated[int, at.Ge(0)], lambda: _AlternatingOrder(5)),
+    "bound": (Annotated[Any, at.Ge(0)], _AlternatingOrder),
     "length": (Annotated[Any, at.MinLen(1)], _AlternatingLength),
-    "step": (Annotated[int, at.MultipleOf(2)], lambda: _AlternatingRemainder(4)),
+    "step": (Annotated[Any, at.MultipleOf(2)], _AlternatingRemainder),
 }
 
 

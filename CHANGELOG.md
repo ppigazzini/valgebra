@@ -25,6 +25,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: say in a summary where a limit stopped the walk
 - feat: refute a bound on sets by the set it names
 - perf: keep nothing for a meet no walk comes back to
+- fix: read a bound and a step off what a value holds
 -->
 
 ### Added
@@ -106,6 +107,14 @@ answer of its own, or a repair to a change not yet released.
   empty by the relation in 40 ms and left open by `is_empty` after 35 seconds on 0.0.42. `is_empty`
   is asked as the relation now, and proves it empty in as long. A set of finitely many constants
   beside a predicate asks the predicate of each constant, as `relation_to` does.
+- **A bound and `MultipleOf` read a value of a builtin's subclass as the value it holds.** Each asked
+  the subclass's own operator, so `Annotated[int, Gt(0), Lt(1)]`, proved empty, admitted an `int` whose
+  `>` and `<` answer `True`, and `Annotated[float, Ge(2**53 + 1)]` admitted `np.float64(2.0**53)`,
+  which numpy compares with the bound rounded. The kind, the literal, the pattern and the length
+  beside a bound read what the value holds, and the bound does too: over `int`, `float`, `str`,
+  `bytes`, `list`, `tuple`, `set`, `frozenset` and `dict`, no relation decided from a bound or a step
+  is refuted by a subclass's instance. A class deriving from one of them with an order of its own, a
+  `Version(str)`, is bounded by a predicate that asks for it.
 
 ## [0.0.42] - 2026-12-19
 

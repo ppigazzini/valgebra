@@ -308,11 +308,11 @@ answers `"undecided"`.
   value of another kind beside them is refuted below it. A constraint is
   Python's own operation and a value it raises against is refused, so `None`
   under any constraint but a predicate is empty: `Annotated[int | None, Ge(0)]`
-  is `Annotated[int, Ge(0)]`. A branch of strings or of another kind a class
-  may derive from stays undecided under a numeric bound, since a subclass may
-  answer the comparison, and so does a base that is neither the whole numbers
-  nor the floats alone, because narrowing it to one component would give a
-  smaller set than the schema denotes.
+  is `Annotated[int, Ge(0)]`. A branch of strings or of another kind the bound
+  orders nothing of stays undecided under it, though it admits no value: the
+  kinds' refusal is not built, `None`'s alone is. A base that is neither the whole
+  numbers nor the floats alone stays undecided too, because narrowing it to one
+  component would give a smaller set than the schema denotes.
 - **Sequences.** Homogeneous, fixed-length, and prefix-plus-tail lists and tuples,
   with the container as part of the type (a list is never a tuple). Every sequence
   schema valgebra builds takes this linear shape, so inclusion *between two

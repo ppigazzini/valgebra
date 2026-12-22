@@ -23,16 +23,16 @@ use pyo3::types::{
     PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTuple,
 };
 use valgebra_core::{
-    CollKind, ConstIx, Constraint, OperandIx, PredIx, Schema, SeqKind, Violation, quoted,
+    CollKind, ConstIx, Constraint, Kind, OperandIx, PredIx, Schema, SeqKind, Violation, quoted,
 };
 
 use super::record::distinct_keys;
 use super::{
-    Base, Frame, child_stops, const_at, fold, held_len, is_fatal, member, operand_at, predicate_at,
-    reads_its_length, record_fatal, record_if_fatal, record_stop, stop, stopped,
+    Base, Frame, child_stops, const_at, fold, held_iter, held_len, is_fatal, member, operand_at,
+    predicate_at, reads_its_length, record_fatal, record_if_fatal, record_stop, stop, stopped,
 };
 use crate::check::ctx::{Ctx, MAX_RECURSION_DEPTH, WalkState};
-use crate::check::index::{Exact, LeafPlan, Number, matches_unindexed, ordered};
+use crate::check::index::{BoundOperand, Exact, LeafPlan, Number, matches_unindexed, ordered};
 use crate::check::pattern::Regex;
 use crate::check::violation::{mismatch, summarize_in, summarize_value};
 use crate::codes::{
@@ -41,7 +41,7 @@ use crate::codes::{
 };
 use crate::errors::stored;
 use crate::input::Value;
-use crate::oracle::is_stdlib_class;
+use crate::oracle::{is_stdlib_class, kind_beneath, writes};
 
 /// A schema whose membership is decided by the value alone.
 ///
@@ -547,7 +547,17 @@ fn is_multiple_of(value: &Bound<'_, PyAny>, operand: &Bound<'_, PyAny>) -> PyRes
     // different question of any type whose `__bool__` and `__eq__` disagree --
     // `timedelta(0)` is falsy and does not equal `0` -- and the denotation is
     // the one a caller reads.
-    value.rem(operand)?.eq(0)
+    if reads_as_itself(value) {
+        return value.rem(operand)?.eq(0);
+    }
+    multiple_as_held(value, operand)
+}
+
+/// [`is_multiple_of`] of what a value of any other type holds ([`held`]).
+#[inline(never)]
+fn multiple_as_held(value: &Bound<'_, PyAny>, operand: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let held = held(value, intern!(value.py(), "__mod__"))?;
+    held.as_ref().unwrap_or(value).rem(operand)?.eq(0)
 }
 
 /// Run a user predicate and report whether it returned a truthy result,
@@ -701,7 +711,7 @@ pub(super) fn machine_range(
 /// whose operand the index holds as a float ([`float_operand`]), and `None`
 /// elsewhere: a bound the rich comparison must read.
 ///
-/// An exact `float` under such a bound is the two floats compared
+/// A `float` under such a bound is the two floats compared
 /// ([`floats_compared`]), so the bounds together are an interval of floats,
 /// each end open or closed. Read once for a list ([`float_range_list`]), as
 /// [`machine_range`] is for integers: an element is then its two comparisons,
@@ -849,14 +859,16 @@ pub(super) fn exact_text_length(value: &Bound<'_, PyAny>) -> Option<usize> {
     value.len().map_err(set_aside).ok()
 }
 
-/// `value` as a machine word, where it is an exact `int` that fits one.
+/// `value` as a machine word, where it is an `int` that fits one, a subclass's
+/// read as the number it holds ([`held`]).
 ///
-/// `Ok(None)` for a value that is no exact `int`, and `Err` for one past the
-/// word, whose read raises and is dropped here: a caller reading a list stops
-/// asking, so a list of such values pays that once.
+/// `Ok(None)` for a value that is no `int`, and `Err` for one past the word,
+/// whose read raises and is dropped here: a caller reading a list stops asking,
+/// so a list of such values pays that once. The exact type is asked first, a
+/// comparison of two pointers where the subclass test reads the type's flags.
 #[inline]
 pub(super) fn machine_word(value: &Bound<'_, PyAny>) -> Result<Option<i64>, ()> {
-    if !value.is_exact_instance_of::<PyInt>() {
+    if !(value.is_exact_instance_of::<PyInt>() || value.is_instance_of::<PyInt>()) {
         return Ok(None);
     }
     value.extract::<i64>().map(Some).map_err(set_aside)
@@ -1172,8 +1184,9 @@ fn order_bound(
 }
 
 /// What the order bound `op` with `bound` makes of `value`, by Python's rich
-/// comparison: of the value itself, or, for an exact `float` under the
-/// standard library's `Decimal`, of the `Decimal` it equals.
+/// comparison: of the value a builtin's subclass holds ([`held`]), of the value
+/// itself otherwise, or, for a `float` under the standard library's `Decimal`,
+/// of the `Decimal` it equals.
 ///
 /// Python compares a float with a `Decimal` exactly, and through the thread's
 /// `Decimal` context: a `FloatOperation` trap there makes the comparison raise,
@@ -1182,15 +1195,13 @@ fn order_bound(
 /// would name `0.75` below `0.25`. `Decimal.from_float` is exact and silent
 /// under the trap, and the two `Decimal`s compare as the float and the
 /// `Decimal` do outside it, so the set is the one the bound writes whatever the
-/// context. The index marks such an operand ([`decimal_operand`]), and a slot
+/// context. The index marks such an operand ([`BoundOperand::Decimal`]), and a slot
 /// it does not hold asks the operand's class.
 ///
-/// Out of line, with the index's `Decimal` marks in a table beside its floats:
+/// Out of line, with the index's marks in a table beside its floats:
 /// inlined into [`order_bound`] over one table of both, the question reads the
 /// refined-float shape 3.19% over its base, and out of line beside a table of
 /// its own 0.80% under (`scripts/perf_gate.py --binding-refined-float`).
-///
-/// [`decimal_operand`]: crate::check::index::ValidatorIndex::decimal_operand
 #[inline(never)]
 fn compared(
     value: &Bound<'_, PyAny>,
@@ -1199,9 +1210,10 @@ fn compared(
     op: CompareOp,
     ctx: &Ctx<'_>,
 ) -> PyResult<bool> {
+    let operand = ctx.index.operand(index.get());
     let decimal = value.is_exact_instance_of::<PyFloat>()
-        && match ctx.index.decimal_operand(index.get()) {
-            Some(held) => held,
+        && match operand {
+            Some(held) => held == BoundOperand::Decimal,
             None => is_stdlib_class(&bound.get_type(), "decimal", "Decimal")?,
         };
     if decimal {
@@ -1210,7 +1222,134 @@ fn compared(
             .call_method1(intern!(value.py(), "from_float"), (value,))?;
         return exact.rich_compare(bound, op)?.is_truthy();
     }
-    value.rich_compare(bound, op)?.is_truthy()
+    if is_compared_as_it_stands(value, bound, operand) {
+        return value.rich_compare(bound, op)?.is_truthy();
+    }
+    compared_as_held(value, bound, index, op, ctx)
+}
+
+/// Whether `value` is known to hold nothing but itself with no question of its class: one
+/// of the builtin types a bound is asked of most, or of the type of the operand, which the
+/// index marks as deriving from no builtin, a date under a date or a `Decimal` under a
+/// `Decimal`.
+#[inline]
+pub(super) fn is_compared_as_it_stands(
+    value: &Bound<'_, PyAny>,
+    bound: &Bound<'_, PyAny>,
+    operand: Option<BoundOperand>,
+) -> bool {
+    let of_its_type = || value.get_type_ptr() == bound.get_type_ptr();
+    reads_as_itself(value)
+        || (of_its_type() && matches!(operand, Some(BoundOperand::Plain | BoundOperand::Decimal)))
+}
+
+/// [`compared`] of what a value of any other type holds ([`held`]).
+#[inline(never)]
+fn compared_as_held(
+    value: &Bound<'_, PyAny>,
+    bound: &Bound<'_, PyAny>,
+    index: OperandIx,
+    op: CompareOp,
+    ctx: &Ctx<'_>,
+) -> PyResult<bool> {
+    match held(value, order_method(value.py(), op))? {
+        // Of a builtin's own type, so read no further.
+        Some(held) => compared(&held, bound, index, op, ctx),
+        None => value.rich_compare(bound, op)?.is_truthy(),
+    }
+}
+
+/// Whether `value` is of one of the builtin types a bound or a step is asked of
+/// most, which hold nothing but themselves.
+#[inline]
+fn reads_as_itself(value: &Bound<'_, PyAny>) -> bool {
+    value.is_exact_instance_of::<PyInt>()
+        || value.is_exact_instance_of::<PyFloat>()
+        || value.is_exact_instance_of::<PyString>()
+        || value.is_exact_instance_of::<PyBool>()
+}
+
+/// The method Python asks a value for the comparison `op`.
+fn order_method(py: Python<'_>, op: CompareOp) -> &Bound<'_, PyString> {
+    match op {
+        CompareOp::Lt => intern!(py, "__lt__"),
+        CompareOp::Le => intern!(py, "__le__"),
+        CompareOp::Gt => intern!(py, "__gt__"),
+        CompareOp::Ge => intern!(py, "__ge__"),
+        CompareOp::Eq => intern!(py, "__eq__"),
+        CompareOp::Ne => intern!(py, "__ne__"),
+    }
+}
+
+/// What `value` holds, at the builtin it derives from, where an operator would
+/// read it otherwise, and nothing where it is compared as it stands.
+///
+/// **One value has one order and one remainder**, as it has one length
+/// ([`stored_len`]). A subclass may write any `>=` or `%`, and a bound that
+/// believed it would hold of a value the kind, the literal, the pattern and the
+/// length beside it read as another: `Annotated[int, Gt(0), Lt(1)]` holds no
+/// integer, and would hold a subclass answering `True` to both.
+///
+/// A number or a text is read at its builtin whether or not its class writes
+/// `method`, since the operand's reflected method reads the value through what
+/// its class overrides: `Fraction` asks an `int` for its `numerator`. A
+/// container is copied only where its class writes `method`, a copy costing what
+/// it holds. A value of no builtin kind has nothing to read past its operator,
+/// and answers for itself.
+fn held<'py>(
+    value: &Bound<'py, PyAny>,
+    method: &Bound<'py, PyString>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = value.py();
+    let base = match kind_beneath(value) {
+        Some(Kind::Int) => return held_int(value).map(Some),
+        Some(Kind::Float) => {
+            let number = value.cast::<PyFloat>()?.value();
+            return Ok(Some(PyFloat::new(py, number).into_any()));
+        }
+        Some(Kind::Str) => return held_text(value.cast()?).map(Some),
+        Some(Kind::Bytes) => {
+            let bytes = value.cast::<PyBytes>()?.as_bytes();
+            return Ok(Some(PyBytes::new(py, bytes).into_any()));
+        }
+        Some(Kind::List) => Base::List,
+        Some(Kind::Tuple) => Base::Tuple,
+        Some(Kind::Set) => Base::Set,
+        Some(Kind::FrozenSet) => Base::FrozenSet,
+        Some(Kind::Dict) => Base::Dict,
+        _ => return Ok(None),
+    };
+    let builtin = base.type_object(py);
+    if !writes(&value.get_type(), &builtin, method)? {
+        return Ok(None);
+    }
+    match base {
+        Base::Dict => builtin.call_method1(intern!(py, "copy"), (value,)),
+        _ => builtin.call1((held_iter(value, base)?,)),
+    }
+    .map(Some)
+}
+
+/// The `int` a subclass's instance holds: a machine word written again, and
+/// past one `int`'s own `__int__`, which copies.
+fn held_int<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    if let Ok(word) = value.extract::<i64>().map_err(set_aside) {
+        return Ok(PyInt::new(py, word).into_any());
+    }
+    py.get_type::<PyInt>()
+        .call_method1(intern!(py, "__int__"), (value,))
+}
+
+/// The `str` a subclass's instance holds: its text written again, and past a
+/// lone surrogate, which no text holds, `str`'s own `__str__`, which copies.
+fn held_text<'py>(value: &Bound<'py, PyString>) -> PyResult<Bound<'py, PyAny>> {
+    let py = value.py();
+    if let Ok(text) = value.to_str().map_err(set_aside) {
+        return Ok(PyString::new(py, text).into_any());
+    }
+    py.get_type::<PyString>()
+        .call_method1(intern!(py, "__str__"), (value,))
 }
 
 /// What the order bound `op` makes of `value` as two floats compared, where

@@ -15,7 +15,7 @@ use valgebra_core::{Constraint, DefIx, Field, MapClause, OperandIx, Schema, SeqK
 use super::memo::{self, MemoPlan, for_each_child};
 use super::pattern::{Regex, compile_pattern};
 use crate::input::Value;
-use crate::oracle::is_stdlib_class;
+use crate::oracle::{is_stdlib_class, kind_beneath};
 
 pub(crate) struct RecordPlan {
     pub(crate) by_name: FxHashMap<Arc<str>, usize>,
@@ -1225,12 +1225,11 @@ pub(crate) struct ValidatorIndex {
     /// holds none, and a schema with no order bound has no table, so no answer
     /// depends on it: the rich comparison reads what it does not hold.
     float_operands: Vec<Option<f64>>,
-    /// Whether each order bound's operand is the standard library's `Decimal`,
-    /// at its place in the pool, which a float is compared with as the
-    /// `Decimal` it equals. Beside [`Self::float_operands`] rather than one
-    /// table of both, so the float reading reads the floats' table alone; the
-    /// measurement is at `compared` in `walk/scalar.rs`.
-    decimal_operands: Vec<bool>,
+    /// What each order bound's operand is to a value compared with it, at its
+    /// place in the pool ([`BoundOperand`]). Beside [`Self::float_operands`] rather
+    /// than one table of both, so the float reading reads the floats' table
+    /// alone; the measurement is at `compared` in `walk/scalar.rs`.
+    operands: Vec<BoundOperand>,
     /// The readings of leaves and of trees of scalars ([`Readings`]), none
     /// where the validator holds neither, so the reference's arm asks one word
     /// of a validator with no tree. One word, which the table's alignment
@@ -1338,18 +1337,17 @@ impl ValidatorIndex {
         self.float_operands.get(slot).copied().flatten()
     }
 
-    /// Whether the order bound's operand at `slot` is the standard library's
-    /// `Decimal`, which a float is compared with as the `Decimal` it equals;
-    /// `None` past the table, as every slot of the empty index a transient
-    /// probe walks with is, where the caller asks the operand.
+    /// What the order bound's operand at `slot` is, and `None` past the table, as
+    /// every slot of the empty index a transient probe walks with is, where the
+    /// caller asks the operand.
     #[inline]
-    pub(crate) fn decimal_operand(&self, slot: usize) -> Option<bool> {
-        self.decimal_operands.get(slot).copied()
+    pub(crate) fn operand(&self, slot: usize) -> Option<BoundOperand> {
+        self.operands.get(slot).copied()
     }
 
     /// Hold what the operand of the order bound `constraint` is, read out of the
-    /// pool: the float it is exactly, or the standard library's `Decimal`. Any
-    /// other constraint holds none.
+    /// pool: the float it is exactly, and its [`BoundOperand`]. Any other constraint
+    /// holds none.
     fn hold_operand(&mut self, constraint: &Constraint, pool: &[Py<PyAny>], py: Python<'_>) {
         let (Constraint::Ge(index)
         | Constraint::Gt(index)
@@ -1363,17 +1361,24 @@ impl ValidatorIndex {
             return;
         };
         let float = float_operand(operand);
-        let decimal = float.is_none()
-            && is_stdlib_class(&operand.get_type(), "decimal", "Decimal").unwrap_or(false);
+        let held_as = if kind_beneath(operand).is_some() {
+            BoundOperand::Derived
+        } else if float.is_none()
+            && is_stdlib_class(&operand.get_type(), "decimal", "Decimal").unwrap_or(false)
+        {
+            BoundOperand::Decimal
+        } else {
+            BoundOperand::Plain
+        };
         if self.float_operands.len() <= slot {
             self.float_operands.resize(slot + 1, None);
-            self.decimal_operands.resize(slot + 1, false);
+            self.operands.resize(slot + 1, BoundOperand::Derived);
         }
         if let Some(held) = self.float_operands.get_mut(slot) {
             *held = float;
         }
-        if let Some(held) = self.decimal_operands.get_mut(slot) {
-            *held = decimal;
+        if let Some(held) = self.operands.get_mut(slot) {
+            *held = held_as;
         }
     }
 
@@ -1686,6 +1691,21 @@ fn order_alternatives(schema: &Schema, defs: &[Schema], index: &mut ValidatorInd
             _ => {}
         }
     }
+}
+
+/// What an order bound's operand is to a value compared with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BoundOperand {
+    /// The standard library's `Decimal`, which a float is compared with as the
+    /// `Decimal` it equals.
+    Decimal,
+    /// Any other value of a builtin, or of a class deriving from none: a value of
+    /// the operand's own type is compared as it stands.
+    Plain,
+    /// An instance of a builtin's subclass: a value of the operand's own type is
+    /// read as the builtin value it holds, as any subclass's instance is. What a
+    /// slot no order bound names reads as, which asks the most of a value.
+    Derived,
 }
 
 /// The float `operand` is exactly: an exact `float`, or an exact `int` a float

@@ -417,6 +417,191 @@ def test_a_tuple_shape_walks_the_storage_and_not_the_dunder() -> None:
     assert raised.value.code == "string_type"
 
 
+#: A value of each builtin that Python orders or divides, with bounds of its own
+#: order group: what a subclass's instance is read as, and what it is asked.
+_HELD: dict[type, st.SearchStrategy[Any]] = {
+    int: st.integers(-3, 3) | st.sampled_from([2**53 + 1, 2**63, -(2**64)]),
+    float: st.sampled_from([-1.5, -0.0, 0.5, 1.0, 2.0**53, math.inf, math.nan]),
+    str: st.text("ab", max_size=2),
+    bytes: st.binary(max_size=1),
+    list: st.lists(st.integers(0, 2), max_size=2),
+    tuple: st.lists(st.integers(0, 2), max_size=2).map(tuple),
+    set: st.sets(st.integers(0, 2)),
+    frozenset: st.frozensets(st.integers(0, 2)),
+    dict: st.dictionaries(st.sampled_from("ab"), st.integers(0, 1)),
+}
+_NUMBERS = st.one_of(
+    _HELD[int],
+    _HELD[float].filter(lambda x: x == x),  # noqa: PLR0124 - `nan` is no bound
+    st.sampled_from([Fraction(1, 2), Fraction(3), Decimal("0.5"), Decimal(2)]),
+)
+_OWN = ("__ge__", "__gt__", "__le__", "__lt__", "__mod__")
+
+
+@st.composite
+def _a_subclass_and_what_it_holds(
+    draw: st.DrawFn,
+) -> tuple[type, Any, Any]:
+    """Draw a value of a builtin, and one of a subclass answering as it likes."""
+    builtin: Any = draw(st.sampled_from(list(_HELD)))
+    held = draw(_HELD[builtin])
+    answers = draw(
+        st.fixed_dictionaries({}, optional=dict.fromkeys(_OWN, st.booleans()))
+    )
+    body: dict[str, Any] = {
+        name: (lambda _self, _other, answer=answer: answer)
+        for name, answer in answers.items()
+    }
+    if draw(st.booleans()):
+        # What `Fraction`'s reflected comparison and remainder read of an `int`. A
+        # tuple yields no more than it holds: PyPy refuses one that does at the call.
+        items = [] if builtin is tuple and not held else [9]
+        body |= {"numerator": 7, "denominator": 2, "__iter__": lambda _: iter(items)}
+    return builtin, held, type("Own", (builtin,), body)(held)
+
+
+# THEORY: a-refinement-narrows-its-base
+@given(_a_subclass_and_what_it_holds(), st.data())
+def test_a_bound_and_a_step_read_what_a_value_of_a_subclass_holds(
+    drawn: tuple[type, Any, Any], data: st.DataObject
+) -> None:
+    """A value has one order and one remainder, and they are its builtin's.
+
+    A subclass of a builtin may write any `>=` and any `%`. A bound that believed
+    them would hold of a value the kind, the literal, the pattern and the length
+    beside it read as another, and `Annotated[int, Gt(0), Lt(1)]`, which holds no
+    integer, would hold a subclass answering `True` to both. So each constraint
+    admits a subclass's instance exactly where it admits the value it holds: over
+    the kind and over every value, alone, in a list, which reads its elements by
+    their machine numbers, and beside a container of its own.
+    """
+    builtin, held, own = drawn
+    operand = data.draw(_NUMBERS if builtin in {int, float} else _HELD[builtin])
+    marker = data.draw(st.sampled_from([at.Ge, at.Gt, at.Le, at.Lt]))
+    step = at.MultipleOf(data.draw(st.sampled_from([1, 2, 0.5])))
+    constraints = [marker(operand), step]
+    if builtin in {int, float}:
+        constraints.append(at.Le(data.draw(_NUMBERS)))
+    for constraint in constraints:
+        # A base no value of which can answer the constraint is refused where it
+        # is written, so the constraint is asked of the kind over every value.
+        unasked = constraint is step and builtin not in {int, float}
+        for base in (object,) if unasked or builtin is dict else (builtin, object):
+            refined = Annotated[base, constraint]
+            for schema, wrap in (
+                (refined, lambda value: value),
+                (list[refined], lambda value: [held, value]),
+                ({"a": refined}, lambda value: {"a": value}),
+            ):
+                validator = Validator(schema)
+                asked = validator.is_valid(wrap(own))
+                assert asked == validator.is_valid(wrap(held)), (schema, own)
+                if asked:
+                    validator.validate(wrap(own))
+                else:
+                    assert _code(schema, wrap(own)) == _code(schema, wrap(held))
+
+
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [
+        (1, 2),
+        (0.5, 1.5),
+        ("a", "b"),
+        (b"a", b"b"),
+        ([1], [2]),
+        ((1,), (2,)),
+        ({1}, {1, 2}),
+        (frozenset({1}), frozenset({1, 2})),
+    ],
+    ids=lambda value: type(value).__name__,
+)
+@pytest.mark.parametrize("name", ["__ge__", "__gt__", "__le__", "__lt__"])
+def test_a_bound_reads_past_the_one_operator_a_subclass_writes(
+    name: str, low: Any, high: Any
+) -> None:
+    """Each of the four operators is read past on its own.
+
+    A subclass writing one of them, and answering the other way with it, is
+    admitted where the value it holds is, below the bound, at it and above it.
+    """
+    marker = {"__ge__": at.Ge, "__gt__": at.Gt, "__le__": at.Le, "__lt__": at.Lt}[name]
+    builtin = type(low)
+    order = getattr(builtin, name)
+    own = type("Own", (builtin,), {name: lambda self, other: not order(self, other)})
+    for bound in (low, high):
+        validator = Validator(Annotated[object, marker(bound)])
+        for held in (low, high):
+            assert validator.is_valid(held) == order(held, bound)
+            assert validator.is_valid(own(held)) == order(held, bound)
+
+
+@pytest.mark.parametrize(
+    "held", ["%d", b"%d", [1], (1,), {1}, frozenset({1}), {"a": 1}], ids=repr
+)
+def test_a_step_divides_no_value_of_a_kind_with_no_remainder(held: Any) -> None:
+    """A text formats under `%` and a container has none, whatever a subclass writes."""
+    own = type("Own", (type(held),), {"__mod__": lambda _self, _other: 0})(held)
+    assert own % 2 == 0
+    even = Validator(Annotated[object, at.MultipleOf(2)])
+    assert not even.is_valid(held)
+    assert not even.is_valid(own)
+
+
+def test_a_proof_from_two_bounds_holds_of_a_subclass_that_writes_its_order() -> None:
+    """The sets two bounds and a step with bounds are proved to be, asked of one."""
+
+    class Both(int):
+        def __gt__(self, other: object) -> bool:
+            return True
+
+        def __lt__(self, other: object) -> bool:
+            return True
+
+        def __mod__(self, other: object) -> int:
+            return 0
+
+    class Superset(set[int]):
+        def __ge__(self, other: object) -> bool:
+            return True
+
+        def __le__(self, other: object) -> bool:
+            return True
+
+    for schema, value in (
+        (Annotated[int, at.Gt(0), at.Lt(1)], Both(5)),
+        (Annotated[int, at.MultipleOf(2), at.Ge(1), at.Le(1)], Both(1)),
+        (Annotated[set[int], at.Ge({1, 2}), at.Le({1})], Superset({5})),
+    ):
+        assert Validator(schema).is_empty()
+        assert not Validator(schema).is_valid(value)
+
+
+def test_an_operand_of_the_values_own_subclass_reads_what_the_value_holds() -> None:
+    """A bound written with a subclass's instance is one set of values too.
+
+    The operand's own type is no reason to read a value by its class: `"a"` and
+    `Loud("a")` hold one text, and `Ge(Loud("b"))` admits neither. A `date` is of
+    no builtin's subclass, and orders as itself.
+    """
+
+    class Loud(str):
+        __slots__ = ()
+
+        def __ge__(self, other: object) -> bool:
+            return True
+
+    bound = _fresh(lambda: Annotated[str, at.Ge(Loud("b"))])
+    assert Loud("a") >= Loud("b")
+    assert not bound.is_valid("a")
+    assert not bound.is_valid(Loud("a"))
+    assert bound.is_valid("c")
+    assert bound.is_valid(Loud("c"))
+    dates = Validator(Annotated[dt.date, at.Ge(dt.date(2020, 1, 1))])
+    assert dates.is_valid(dt.date(2021, 1, 1))
+    assert not dates.is_valid(dt.date(2019, 1, 1))
+
+
 def test_every_other_kind_still_answers_with_its_dunder() -> None:
     """The rule is one length per value, not distrust of ``__len__``.
 
@@ -610,7 +795,8 @@ def test_a_decimal_bound_reads_the_same_under_any_context() -> None:
     Read through it, `0.75` would be outside `Ge(Decimal("0.25"))` under the trap
     and inside it outside, and the report would name `0.75` below `0.25`; the
     walk and the relations compare the float as `Decimal.from_float` makes it,
-    exact and silent, so the set is the one the bound writes.
+    exact and silent, so the set is the one the bound writes, of a subclass's
+    instance as of the `float` it holds.
     """
     above = Validator(Annotated[float, at.Ge(Decimal("0.25"))])
     subjects = (
@@ -619,7 +805,8 @@ def test_a_decimal_bound_reads_the_same_under_any_context() -> None:
         Validator(Annotated[float, at.Ge(0.5)]),
         Validator(Annotated[float, at.Ge(0.1)]),
     )
-    values = (0.75, 0.25, 0.1, float("inf"), 2**60 + 0.5)
+    rate = type("Rate", (float,), {})
+    values = (0.75, 0.25, 0.1, float("inf"), 2**60 + 0.5, rate(0.75), rate(0.1))
 
     def asked() -> tuple[list[bool], list[str]]:
         return (
@@ -634,7 +821,7 @@ def test_a_decimal_bound_reads_the_same_under_any_context() -> None:
         with pytest.raises(ValidationError, match=r"got 0\.1"):
             above.validate(0.1)
     assert outside == (
-        [True, True, False, True, True],
+        [True, True, False, True, True, True, False],
         ["subset", "not_subset", "subset", "not_subset"],
     )
 

@@ -244,10 +244,9 @@ assert not Validator(int).is_valid(np.int64(1))
 assert not Validator(bool).is_valid(np.bool_(True))
 ```
 
-A bound over `float` asks the value, so `np.float64` answers it by numpy's comparison,
-which converts an `int` to a float first: the relations read a bound past `2**53` as
-`float` does, and
-[the soundness page](soundness.md#what-this-argument-assumes) names the difference.
+A bound over `float` compares the `float` an `np.float64` holds. numpy converts an
+`int` to a float first, so `np.float64(2.0**53) >= 2**53 + 1` is true to numpy, and the
+value is outside `Annotated[float, Ge(2**53 + 1)]`, as that `float` is.
 
 numpy's own generic reads what it names. `np.ndarray[S, np.dtype[T]]` denotes the
 instances of `np.ndarray` whose `shape` is in `S` and whose elements are `T`'s, read

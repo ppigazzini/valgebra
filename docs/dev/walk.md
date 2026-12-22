@@ -778,6 +778,20 @@ scan expects it to.
 
 The cost is one length read per element, which is a pointer dereference.
 
+**A bound and a step read a value the same way.** `held` in `walk/scalar.rs`
+gives an order bound and a `MultipleOf` the builtin value a subclass's instance
+holds, so an `int` whose `>=` answers `True` to everything satisfies no bound
+its number does not. A number or a text is read so whether or not its class
+writes the operator, because an operand reads the value through what the class
+overrides: `Fraction`'s reflected comparison asks an `int` for its `numerator`.
+A container is copied only where its class writes the operator asked, since a
+copy costs what the container holds. The readings of a machine number
+(`machine_word`, the ranges of `walk/sequence.rs`) take it off a subclass's
+instance as off the builtin's, and copy nothing. A value of no builtin kind has
+nothing to read past its operator, and answers for itself;
+`test_a_bound_and_a_step_read_what_a_value_of_a_subclass_holds` holds the rule
+over every kind.
+
 ## A list a test settles is read through a snapshot of it
 
 Reading an element out of a list hands back an *owned* handle: a reference count

@@ -1753,7 +1753,13 @@ pub(crate) const REACHED: usize = LONGEST / 128;
 /// reference's rules for comparisons, the data model's `__len__` -- with
 /// not-a-number the exception they name, read as one. So construction folds a
 /// refinement with its complement, and a value whose operator answers two
-/// calls differently is outside the sets that fold is about. A predicate is
+/// calls differently is outside the sets that fold is about.
+///
+/// `value` is read at the builtin kind its type derives from, where it derives
+/// from one: a subclass of `int` is ordered and divided as the `int` it holds,
+/// whatever operators the class writes, as its length is the count of what a
+/// container holds. A value of no builtin kind answers with its own operators.
+/// So a bound over a kind is a set of the kind's values. A predicate is
 /// code Python asks nothing of, and `denotes_a_set_within` declines it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Constraint {

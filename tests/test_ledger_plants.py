@@ -188,18 +188,21 @@ def _tag_an_orphan(tree: Path) -> None:
     _plant_git(tree, "tag", PLANTED_TAG, orphan.strip())
 
 
-#: Two values of one set compared by a lying `>=`: an `int` whose `__ge__`
-#: answers `False` against zero, which no sound decision can foresee.
+#: A dict whose one key equals a field's name and is no `str`: a value of the
+#: record and of no mapping keyed by `str`, which no sound decision can foresee.
 LYING_VALUE = '''
-class _LiesAtZero(int):
-    """An `int` whose `>=` refuses zero: a value the trust base excludes."""
+class _EqualsA:
+    """A key `"a"` finds and no `str`: a value the trust base excludes."""
 
-    def __ge__(self, other: object) -> bool:
-        return other != 0 and int.__ge__(self, other)
+    def __eq__(self, other: object) -> bool:
+        return other == "a"
+
+    def __hash__(self) -> int:
+        return hash("a")
 
 
 _SEED: list[Any] = [
-    _LiesAtZero(5),
+    {_EqualsA(): 1},
 '''
 
 

@@ -17,13 +17,13 @@ use super::record::{
     RecordReading, SMALL_OBJECT, Undeclared, keyed_map_matches_json, resolves_through_the_plan,
     scan_dict,
 };
-use super::scalar::{float_range, floats_compared, machine_range};
+use super::scalar::{float_range, floats_compared, is_compared_as_it_stands, machine_range};
 use super::sequence::{leaf_array_read, leaf_list_read, refined_scalar_list, scan_list};
 use super::tree::TO_AN_ELEMENT;
 use super::*;
 use crate::check::ctx::{MAX_RECURSION_DEPTH, MAX_WALK_DEPTH};
 use crate::check::index::float_operand;
-use crate::check::index::{Exact, ValidatorIndex};
+use crate::check::index::{BoundOperand, Exact, ValidatorIndex};
 use crate::check::{WalkMode, WalkState, build_index};
 
 /// Decide membership of a Python value against a schema, through the real
@@ -7615,8 +7615,8 @@ fn explained_readings() -> Vec<(Schema, &'static str, &'static [&'static str])> 
                 Schema::Int,
                 vec![Constraint::Ge(at(0)), Constraint::Le(at(1))],
             ),
-            "[0, 5, 10]",
-            &["[-1]", "[11]", "[True]", "[Int(5)]", "[2 ** 63]"],
+            "[0, 5, 10, True, Int(5)]",
+            &["[-1]", "[11]", "[Int(11)]", "[2 ** 63]"],
         ),
         (
             refined_by(
@@ -8031,7 +8031,8 @@ fn a_list_of_refined_scalars_is_read_by_its_kind() {
 /// every bound, a value of every kind and an operand of every kind, those the
 /// index holds and those it leaves to the comparison, at the edges where a float
 /// stops holding every integer and an integer stops fitting a word, and for an
-/// `int` that compares by its own code.
+/// `int` and a `float` that compare by code of their own, read as the numbers
+/// they hold.
 #[test]
 fn an_order_bound_over_a_float_reads_as_the_comparison_reads_it() {
     Python::attach(|py| {
@@ -8055,7 +8056,9 @@ fn an_order_bound_over_a_float_reads_as_the_comparison_reads_it() {
               VALUES = [0.0, -0.0, 1.0, 1.5, -1.5, NAN, INF, -INF, 5e-324, 1.7976931348623157e308,\n\
               \x20         float(TOP), float(TOP + 2), -float(TOP), 0, 1, -1, 2, TOP, TOP + 1,\n\
               \x20         -TOP, -TOP - 1, 2 ** 63 - 1, -2 ** 63, 2 ** 70, True, Int(1),\n\
-              \x20         Float(1.5), Fraction(3, 2), 'x', None]\n",
+              \x20         Float(1.5), Fraction(3, 2), 'x', None]\n\
+              HELD = [int.__int__(v) if type(v) is Int else float.__float__(v)\n\
+              \x20       if type(v) is Float else v for v in VALUES]\n",
             c"float_bounds.py",
             c"float_bounds",
         )
@@ -8071,6 +8074,7 @@ fn an_order_bound_over_a_float_reads_as_the_comparison_reads_it() {
         };
         let operands = list_of("OPERANDS");
         let values = list_of("VALUES");
+        let held = list_of("HELD");
         let pool: Vec<Py<PyAny>> = operands.iter().map(|o| o.clone().unbind()).collect();
         let bound_of = |op: CompareOp, at: OperandIx| match op {
             CompareOp::Ge => Constraint::Ge(at),
@@ -8084,8 +8088,8 @@ fn an_order_bound_over_a_float_reads_as_the_comparison_reads_it() {
                     base: Arc::new(Schema::ANYTHING),
                     constraints: vec![bound_of(op, OperandIx::new(at))].into(),
                 };
-                for value in &values {
-                    let compared = value
+                for (value, held) in values.iter().zip(&held) {
+                    let compared = held
                         .rich_compare(operand, op)
                         .and_then(|answer| answer.is_truthy())
                         .unwrap_or(false);
@@ -8096,6 +8100,111 @@ fn an_order_bound_over_a_float_reads_as_the_comparison_reads_it() {
                     );
                 }
             }
+        }
+    });
+}
+
+/// An order bound over an instance of a builtin's subclass answers what the value it holds
+/// answers, whichever operator the class writes and however it answers with it, for each
+/// builtin Python orders and for a `dict` under an operand that orders one, and a list of
+/// floats in a range reads its elements so.
+#[test]
+fn an_order_bound_reads_what_a_subclasss_instance_holds() {
+    Python::attach(|py| {
+        let module = PyModule::from_code(
+            py,
+            c"import operator\n\
+              NAMES = {'__ge__': operator.ge, '__gt__': operator.gt,\n\
+              \x20        '__le__': operator.le, '__lt__': operator.lt}\n\
+              class Reads:\n\
+              \x20   def __le__(self, other):\n\
+              \x20       return other == {'a': 1}\n\
+              \x20   __lt__ = __ge__ = __gt__ = __le__\n\
+              def own(held, name, order):\n\
+              \x20   kind = type(held)\n\
+              \x20   def turned(self, other):\n\
+              \x20       return kind is dict or not order(kind(self), other)\n\
+              \x20   return type('Own', (kind,), {name: turned})(held)\n\
+              PAIRS = [(0, 1), (0.5, 1.5), ('a', 'b'), (b'a', b'b'), ([1], [2]), ((1,), (2,)),\n\
+              \x20        ({1}, {1, 2}), (frozenset({1}), frozenset({1, 2}))]\n\
+              CASES = [(held, own(held, name, order), bound)\n\
+              \x20        for pair in PAIRS for held in pair for bound in pair\n\
+              \x20        for name, order in NAMES.items()]\n\
+              CASES += [(held, own(held, name, order), Reads())\n\
+              \x20         for held in ({'a': 1}, {'b': 1}) for name, order in NAMES.items()]\n",
+            c"subclass_bounds.py",
+            c"subclass_bounds",
+        )
+        .expect("the corpus compiles");
+        let at = OperandIx::new(0);
+        for case in module
+            .getattr("CASES")
+            .expect("the corpus")
+            .try_iter()
+            .expect("a list")
+        {
+            let case = case.expect("a case");
+            let [held, own, bound] = [0, 1, 2].map(|part| case.get_item(part).expect("a part"));
+            let pool = vec![bound.clone().unbind()];
+            for (op, constraint) in [
+                (CompareOp::Ge, Constraint::Ge(at)),
+                (CompareOp::Gt, Constraint::Gt(at)),
+                (CompareOp::Le, Constraint::Le(at)),
+                (CompareOp::Lt, Constraint::Lt(at)),
+            ] {
+                let schema = refined_by(Schema::ANYTHING, vec![constraint]);
+                let compared = held.rich_compare(&bound, op).expect("one order group");
+                let expected = compared.is_truthy().expect("an answer");
+                for value in [&held, &own] {
+                    assert_eq!(
+                        decide(py, &schema, value, &pool, &[]),
+                        expected,
+                        "{value:?} of {:?} {op:?} {bound:?}",
+                        value.get_type()
+                    );
+                }
+            }
+        }
+        let pool = vec![evaluate(py, "0.5").unbind()];
+        let ranged = refined_by(Schema::Float, vec![Constraint::Ge(at)]);
+        let ranged = Schema::list(SeqShape::homogeneous(ranged));
+        for (list, admitted) in [
+            ("[1.5, type('Own', (float,), {})(1.5)]", true),
+            ("[1.5, type('Own', (float,), {})(0.25)]", false),
+            ("[1.5, 1]", false),
+        ] {
+            let value = evaluate(py, list);
+            assert_eq!(decide(py, &ranged, &value, &pool, &[]), admitted, "{list}");
+        }
+    });
+}
+
+/// A value is compared as it stands, with no question of its class, where it is an exact
+/// `int`, `float`, `str` or `bool`, whatever the operand, and where it is of the operand's
+/// own type and the index marks that one as deriving from no builtin. An instance of a
+/// builtin's subclass never is, nor a value of another type.
+#[test]
+fn a_value_no_class_need_be_asked_of_is_compared_as_it_stands() {
+    Python::attach(|py| {
+        let stands = |value: &str, bound: &str, operand| {
+            let (value, bound) = (evaluate(py, value), evaluate(py, bound));
+            is_compared_as_it_stands(&value, &bound, operand)
+        };
+        let half = "__import__('fractions').Fraction(1, 2)";
+        let day = "__import__('datetime').date(2020, 1, 1)";
+        let own = "type('Own', (int,), {})(1)";
+        for value in ["1", "1.5", "'a'", "True"] {
+            for operand in [None, Some(BoundOperand::Plain), Some(BoundOperand::Derived)] {
+                assert!(stands(value, half, operand), "{value} {operand:?}");
+            }
+        }
+        for operand in [BoundOperand::Plain, BoundOperand::Decimal] {
+            assert!(stands(day, day, Some(operand)), "{operand:?}");
+            assert!(!stands(day, half, Some(operand)), "{operand:?}");
+            assert!(!stands(own, "1", Some(operand)), "{operand:?}");
+        }
+        for operand in [None, Some(BoundOperand::Derived)] {
+            assert!(!stands(day, day, operand), "{operand:?}");
         }
     });
 }
@@ -8172,11 +8281,11 @@ fn an_operand_is_held_as_a_float_only_where_one_is_that_number() {
     });
 }
 
-/// A value is read as a word where it is an exact `int` that fits one, and the
-/// first past the word is told from one of another kind, which is what ends the
-/// reading for a list.
+/// A value is read as a word where it is an `int` that fits one, a `bool` and a
+/// subclass's instance as the number each holds, and the first past the word is
+/// told from one of another kind, which is what ends the reading for a list.
 #[test]
-fn a_machine_word_is_an_exact_int_that_fits_one() {
+fn a_machine_word_is_an_int_that_fits_one() {
     Python::attach(|py| {
         let word = |source: &str| super::scalar::machine_word(&evaluate(py, source));
         assert_eq!(word("5"), Ok(Some(5)));
@@ -8185,25 +8294,26 @@ fn a_machine_word_is_an_exact_int_that_fits_one() {
         assert_eq!(word("-2 ** 63"), Ok(Some(i64::MIN)));
         assert_eq!(word("2 ** 63"), Err(()));
         assert_eq!(word("-2 ** 63 - 1"), Err(()));
-        assert_eq!(word("True"), Ok(None));
+        assert_eq!(word("True"), Ok(Some(1)));
+        let own = "type('Own', (int,), {'__int__': lambda s: 9, '__index__': lambda s: 9})(5)";
+        assert_eq!(word(own), Ok(Some(5)));
         assert_eq!(word("1.0"), Ok(None));
         assert_eq!(word("'x'"), Ok(None));
     });
 }
 
-/// A fatal signal the comparison of an element past the range's reading raises
-/// ends the list there, and a word before it needed no comparison at all.
+/// A list read as a range asks its elements nothing: an `int` whose `>=` stops
+/// the interpreter is read as the number it holds, as a word and past one.
 #[test]
-fn a_fatal_signal_ends_a_list_read_as_a_range() {
+fn a_list_read_as_a_range_runs_no_code_of_its_elements() {
     Python::attach(|py| {
         let module = PyModule::from_code(
             py,
-            c"ASKED = []\n\
-              class Interrupting(int):\n\
+            c"class Interrupting(int):\n\
               \x20   def __ge__(self, other):\n\
-              \x20       ASKED.append(int(self))\n\
               \x20       raise KeyboardInterrupt\n\
-              VALUE = [1, Interrupting(2), Interrupting(3), 4]\n",
+              VALUE = [1, Interrupting(2), Interrupting(2 ** 70), 4]\n\
+              BELOW = [1, Interrupting(-2)]\n",
             c"interrupting_ints.py",
             c"interrupting_ints",
         )
@@ -8213,10 +8323,14 @@ fn a_fatal_signal_ends_a_list_read_as_a_range() {
             base: Arc::new(Schema::Int),
             constraints: vec![Constraint::Ge(OperandIx::new(0))].into(),
         }));
-        let value = module.getattr("VALUE").expect("the value");
-        assert_eq!(decide_with_fatal(py, &list, &value, &pool), (false, true));
-        let asked = module.getattr("ASKED").expect("the list");
-        assert_eq!(asked.extract::<Vec<i64>>().expect("integers"), [2]);
+        for (name, admitted) in [("VALUE", true), ("BELOW", false)] {
+            let value = module.getattr(name).expect("the value");
+            assert_eq!(
+                decide_with_fatal(py, &list, &value, &pool),
+                (admitted, false),
+                "{name}"
+            );
+        }
     });
 }
 
@@ -13432,10 +13546,11 @@ fn a_float_meets_a_decimal_bound_as_the_decimal_it_equals() {
 }
 
 /// The index marks an order bound's operand as the standard library's `Decimal`
-/// exactly where it is one, holds every other operand it reads as not, and
-/// holds nothing of a slot no order bound reads, which the walk asks itself.
+/// exactly where it is one, as derived where its class derives from any builtin
+/// kind, and as plain otherwise, and holds nothing of a slot past the last an
+/// order bound reads, which the walk asks itself.
 #[test]
-fn an_operand_is_held_as_a_decimal_only_where_it_is_one() {
+fn an_order_bounds_operand_is_marked_by_what_its_class_is() {
     Python::attach(|py| {
         let pool = vec![
             evaluate(py, "__import__('decimal').Decimal('0.25')").unbind(),
@@ -13456,11 +13571,11 @@ fn an_operand_is_held_as_a_decimal_only_where_it_is_one() {
             .into(),
         };
         let index = build_index(py, &schema, &[], &pool);
-        assert_eq!(index.decimal_operand(0), Some(true));
-        assert_eq!(index.decimal_operand(1), Some(false));
-        assert_eq!(index.decimal_operand(2), Some(false));
-        assert_eq!(index.decimal_operand(3), Some(false));
-        assert_eq!(index.decimal_operand(4), None);
+        assert_eq!(index.operand(0), Some(BoundOperand::Decimal));
+        assert_eq!(index.operand(1), Some(BoundOperand::Plain));
+        assert_eq!(index.operand(2), Some(BoundOperand::Plain));
+        assert_eq!(index.operand(3), Some(BoundOperand::Plain));
+        assert_eq!(index.operand(4), None);
         assert_eq!(index.float_operand(3), Some(1.0));
         assert_eq!(index.float_operand(0), None);
         // A float under each bound compares as Python compares it outside any
@@ -13468,6 +13583,38 @@ fn an_operand_is_held_as_a_decimal_only_where_it_is_one() {
         for (value, expected) in [(0.5, true), (0.25, false), (2.0_f64.powi(65), false)] {
             let float = PyFloat::new(py, value).into_any();
             assert_eq!(holds(py, &schema, &float, &pool, &[]), expected, "{value}");
+        }
+    });
+}
+
+/// A bound's operand is marked derived for a subclass of every builtin kind, and
+/// plain for a value of each builtin itself, `bool` and `None` among them, and
+/// for a class deriving from none.
+#[test]
+fn an_operand_of_a_builtins_subclass_is_marked_derived() {
+    Python::attach(|py| {
+        let marked = |source: &str| {
+            let pool = vec![evaluate(py, source).unbind()];
+            let schema = refined_by(Schema::ANYTHING, vec![Constraint::Ge(OperandIx::new(0))]);
+            build_index(py, &schema, &[], &pool).operand(0)
+        };
+        for (builtin, value) in [
+            ("int", "5"),
+            ("float", "1.5"),
+            ("str", "'a'"),
+            ("bytes", "b'a'"),
+            ("list", "[1]"),
+            ("tuple", "(1,)"),
+            ("set", "{1}"),
+            ("frozenset", "frozenset({1})"),
+            ("dict", "{'a': 1}"),
+        ] {
+            assert_eq!(marked(value), Some(BoundOperand::Plain), "{value}");
+            let own = format!("type('Own', ({builtin},), {{}})({value})");
+            assert_eq!(marked(&own), Some(BoundOperand::Derived), "{own}");
+        }
+        for value in ["True", "None", "1j", "type('Own', (), {})()"] {
+            assert_eq!(marked(value), Some(BoundOperand::Plain), "{value}");
         }
     });
 }

@@ -192,9 +192,9 @@ which fragment each part settles:
   type, and, for an enumeration's instance, that the enumeration made, among
   the rest it lists. `is_empty` does not report a non-empty schema as empty,
   and a subtype is not claimed unless it provably holds. A bound conjunction is
-  one of the cases it names: decided by comparing bounds, so an `int` subclass
-  whose comparisons lie can be a member of a schema decided empty, and the
-  soundness page pins it.
+  one of the cases it names: decided by comparing bounds, so an object of
+  no builtin kind whose comparisons keep no order can be a member of a schema
+  decided empty, and the soundness page pins it.
 
 The relation is *defined* by the set-theoretic emptiness test (`s <: t` iff
 `[[s ∧ ¬t]]` is empty), and it is decided two ways. **Structural rules** recurse
