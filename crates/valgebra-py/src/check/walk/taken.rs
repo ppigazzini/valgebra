@@ -51,6 +51,9 @@ pub(super) enum Reading {
     /// A tagged union's tag found by its address among the plan's pooled
     /// constants, rather than by its text.
     PooledTag,
+    /// A `str` answered by the table of a union of patterns that list their
+    /// words, rather than by each pattern in turn.
+    ListedUnion,
     /// A parsed string or machine integer answered by a union of literals'
     /// table, rather than built and compared with each literal.
     ParsedLiteral,

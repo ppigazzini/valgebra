@@ -186,7 +186,8 @@ deciding walk and an explaining one refuse at one depth. The literal-union
 table is such a shortcut, in `check_union` and in `literal_list_matches`
 alike, and it answers for the union's branches, so it asks for the branch's
 level too: the list's reader, which the union's level is not open for yet,
-asks for both (`room_for_a_union`). A list whose union of literals sits at the
+asks for both (`room_for`, of the `levels` its plan holds: a pattern opens two, its
+own and its `str`'s). A list whose union of literals sits at the
 bound, its branches one level past it, is refused by `is_valid` and `validate`
 alike, as the scan refuses it, though the union's table would ask nothing. A shortcut that cannot open the level declines to the walk rather
 than refusing: `scalar_member`, the type test a union's scalar branch and a
@@ -305,8 +306,8 @@ that decides and one that explains, resuming where the first stopped, and its
 failure lies inside the value, where a report does read it. `explain_union`
 asks each record branch's deciding pass beside the other branches, and explains
 one of them. Where the value's tag names a record it is that one
-(`named_record`): a key every record branch pins to constants, whose entry in
-the value one record alone holds. Every other record refuses that entry whatever
+(`named_record`): a key every record branch pins to constants or to the words of
+a pattern, whose entry in the value one record alone holds. Every other record refuses that entry whatever
 the rest of the value is, so no change that keeps the tag makes the value a
 member of it. It is read off the members once the union has refused, since a
 `TaggedPlan` stands only for three records or more with no other branch beside
@@ -417,11 +418,11 @@ its table:
 
 - declared-field lookups and interned keys per record;
 - interned attribute names per attribute record;
-- value sets for unions whose members are all literals, with the addresses of
-  the pooled constants behind them;
+- value sets for unions whose members are all literals or patterns that list
+  their words, with the addresses of the pooled constants behind them;
 - the record each constant names, for unions of at least three records that
-  each require one key pinned to `int` or `str` constants no two records share,
-  with the addresses of the pooled `str` constants (`TaggedPlan`; two records
+  each require one key pinned to `int` or `str` constants, or to the words a
+  pattern lists, no two records sharing one, with the addresses of the pooled `str` constants (`TaggedPlan`; two records
   read in turn cost less than the tag read twice);
 - compiled patterns per pattern constraint;
 - the memo's plan: which definitions the walk may remember, and the unions,
@@ -441,7 +442,15 @@ of itself, which pays on long texts only. A pattern whose language is every text
 reads none, and one class repeated between two counts, the commonest pattern of
 real schemas, is a table of its ASCII bytes read no further than the most it
 holds, with the engine asked only of a character past ASCII and only where the
-class holds one. `a_program_matches_the_language_its_pattern_is_written_as`
+class holds one. A pattern that lists its words, as `^(?:red|green)$` does, is a
+hash table of them, and an exact `str` or a subclass is looked up by its text.
+The words are read off the parsed tree (`words_listed` in the core's
+`descr/regular.rs`), where they are written in eight bytes for each byte of the
+pattern's text (`LISTED_PER_BYTE`): every alternation of words is, and
+`[a-z]{4}` is not. A search for an anchored list, `(?s:.*)(?:^(red|green)$)(?s:.*)`,
+lists the same words, since what may be empty ahead of a `^` is empty there. `regex-syntax`'s own literal extractor would give them too,
+looking through its whole sequence again for each branch, so ten thousand words
+take it 155 ms against 0.6. `a_program_matches_the_language_its_pattern_is_written_as`
 holds every program to the anchored pattern `regex` compiles, over 6,859
 patterns. Every program reads a text in time linear in its length: `regex`
 guarantees it of the engine's every search, and the table reads a byte at most
@@ -463,7 +472,9 @@ pattern -- which only the relation oracle's walk meets, over schemas no
 validator built an index for, and which it compiles once a query under the
 pattern's text (`matches_unindexed`). An oracle that walked nothing touches no
 thread-local when it goes (`walked`). The literal-union plan answers only for
-an exact int or str. The tagged plan answers only for an exact dict whose tag
+an exact int or str: a `str` subclass equals no literal and is in a pattern's
+language by its text, so its members are read in turn
+(`test_a_pattern_listing_its_words_holds_each_and_no_other`). The tagged plan answers only for an exact dict whose tag
 is an exact int or str: the tag names the one record the dict can belong to,
 or none, and the deciding walk walks that record alone where the scan reads the
 tag once a record -- a lookup and then one branch, the shape of

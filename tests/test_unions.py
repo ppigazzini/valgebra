@@ -1,11 +1,14 @@
 import copy
-from typing import Any, Literal, Optional, Union
+import json
+import re
+from typing import Annotated, Any, Literal, Optional, Union, get_args
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from valgebra import (
+    Regex,
     ValidationError,
     Validator,
     complement,
@@ -183,6 +186,69 @@ def test_a_tagged_union_admits_what_some_record_does(
     else:
         with pytest.raises(ValidationError):
             schema.validate(value)
+
+
+#: Words that lists of them share, each spelling a regex would read otherwise.
+_WORDS = st.sampled_from(
+    ["", "a", "b", "ab", "abc", "a.c", "x|y", "é", "\n", "\0", "^", "$", "\U0001f600"]
+)
+
+
+def _listing(words: list[str]) -> object:
+    """Spell the `str`s whose text is one of `words`, as a pattern listing them."""
+    return Annotated[str, Regex("^(?:" + "|".join(map(re.escape, words)) + ")$")]
+
+
+@given(
+    st.lists(st.lists(_WORDS, min_size=1, max_size=4), min_size=1, max_size=5),
+    st.lists(st.sampled_from(["a", "c", 1, None]), max_size=2),
+    _WORDS | st.sampled_from([1, True, None, "zz", "a\n"]),
+    st.sampled_from([str, _Tag]),
+)
+def test_a_pattern_listing_its_words_holds_each_and_no_other(
+    lists: list[list[str]], constants: list[object], drawn: object, spelled: type[str]
+) -> None:
+    """A union of patterns that list their words, beside constants, is their union.
+
+    The deciding walk looks an exact `str` up among every member's words. A subclass
+    is in a pattern's language by its text and equals no `Literal`, so the members are
+    read in turn for it, and for a value of any other type.
+    """
+    value = spelled(drawn) if isinstance(drawn, str) else drawn
+    schema = Validator(union(*map(_listing, lists), *constants))
+    listed = isinstance(value, str) and any(value in words for words in lists)
+    equal = any(type(value) is type(one) and value == one for one in constants)
+    expected = listed or equal
+    assert schema.is_valid(value) == expected
+    assert Validator(list[schema]).is_valid([value]) == expected  # ty: ignore[invalid-type-form]
+    if not isinstance(value, _Tag):
+        assert schema.is_valid_json(json.dumps(value)) == expected
+        assert Validator([schema]).is_valid_json(json.dumps([value])) == expected
+
+
+@given(_tagged_union(), _VALUES)
+def test_a_tag_spelled_as_a_pattern_names_the_record_that_lists_it(
+    records: list[dict[str, object]], value: dict[str, object]
+) -> None:
+    """A tagged union whose tags are patterns admits what some record does.
+
+    Each `str` tag is spelled as the pattern listing it, and a tag that is a `str`
+    subclass is then a member by its text, which the records are read in turn for.
+    """
+
+    def spelled(tag: object) -> object:
+        return _listing([tag]) if isinstance(tag, str) else tag
+
+    patterned = [
+        record | {"kind": union(*map(spelled, get_args(record["kind"])))}
+        for record in records
+    ]
+    schema = Validator(union(*patterned))
+    expected = any(Validator(record).is_valid(value) for record in patterned)
+    assert schema.is_valid(value) == expected
+    assert Validator([schema, ...]).is_valid([value, value]) == expected
+    if not isinstance(value.get("kind"), _Tag):
+        assert schema.is_valid_json(json.dumps(value)) == expected
 
 
 def test_a_recursive_tagged_union_is_read_at_its_tag() -> None:

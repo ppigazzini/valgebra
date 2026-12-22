@@ -6,7 +6,7 @@
 //! pattern and from what that question needs ([`Whole`]): text of any kind at an
 //! end of the pattern is an end left open rather than a loop to run, a group
 //! records nothing, and one class repeated is a scan against a table
-//! ([`Repeated`]) with no engine to enter.
+//! ([`Repeated`]) and a list of words a table of them, with no engine to enter.
 //!
 //! The scan is written here rather than taken from a crate because the crate that
 //! has one, `jsonschema-regex`, reads JSON Schema's dialect of patterns, and a
@@ -15,6 +15,8 @@
 use regex_automata::nfa::thompson::WhichCaptures;
 use regex_automata::{MatchKind, meta};
 use regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, Hir, HirKind, Look};
+use rustc_hash::FxHashSet;
+use valgebra_core::words_listed;
 
 /// The program one pattern may compile to: 32 MiB, three times the `regex`
 /// crate's default program size.
@@ -42,6 +44,8 @@ pub(crate) enum Plain {
     Every,
     /// The language is one class repeated.
     Class(Box<Repeated>),
+    /// The language is these words, which the pattern lists ([`words_listed`]).
+    Words(FxHashSet<Box<str>>),
 }
 
 impl Regex {
@@ -65,17 +69,57 @@ impl Regex {
             Regex::Plain(Plain::Class(class)) => {
                 size_of::<Repeated>() + class.beyond.as_ref().map_or(0, meta::Regex::memory_usage)
             }
+            Regex::Plain(Plain::Words(words)) => {
+                words.capacity() * size_of::<Box<str>>()
+                    + words.iter().map(|word| word.len()).sum::<usize>()
+            }
+        }
+    }
+
+    /// Whether the program holds each word of the language: a list of words, or one ASCII
+    /// character of a class.
+    pub(crate) fn holds_its_words(&self) -> bool {
+        match self {
+            Regex::Plain(Plain::Words(_)) => true,
+            Regex::Plain(Plain::Class(class)) => {
+                (class.least, class.most) == (1, 1) && class.beyond.is_none()
+            }
+            Regex::Engine(_) | Regex::Plain(Plain::Every) => false,
+        }
+    }
+
+    /// The words of the language, where the program holds each
+    /// ([`holds_its_words`](Self::holds_its_words)).
+    pub(crate) fn words(&self) -> Option<Vec<Box<str>>> {
+        match self {
+            Regex::Plain(Plain::Words(words)) => Some(words.iter().cloned().collect()),
+            Regex::Plain(Plain::Class(class)) if self.holds_its_words() => {
+                Some(class.characters().collect())
+            }
+            _ => None,
         }
     }
 }
 
 impl Plain {
     /// Whether the whole of `text` is in the language.
+    ///
+    /// A class is told in one test and read here, and the others past a call: told apart
+    /// in one jump, the three cost a class two instructions a text more.
     #[inline(never)]
     fn is_match(&self, text: &str) -> bool {
+        if let Plain::Class(class) = self {
+            return class.is_match(text);
+        }
+        self.lists(text)
+    }
+
+    /// Whether `text` is one of the words listed, or the language is every text.
+    #[inline(never)]
+    fn lists(&self, text: &str) -> bool {
         match self {
-            Plain::Every => true,
-            Plain::Class(class) => class.is_match(text),
+            Plain::Words(words) => words.contains(text),
+            _ => true,
         }
     }
 }
@@ -99,6 +143,12 @@ pub(crate) struct Repeated {
 }
 
 impl Repeated {
+    /// The ASCII characters of the class, each a text.
+    fn characters(&self) -> impl Iterator<Item = Box<str>> {
+        let held = (0..=0x7f_u8).zip(&self.holds).filter(|(_, held)| **held);
+        held.map(|(code, _)| char::from(code).to_string().into())
+    }
+
     /// Whether the whole of `text` is in the language.
     fn is_match(&self, text: &str) -> bool {
         let is_outside = |byte: &&u8| {
@@ -237,7 +287,15 @@ pub(crate) fn compile_pattern(pattern: &str) -> Result<Regex, regex::Error> {
     if whole.is_every() {
         return Ok(Regex::Plain(Plain::Every));
     }
-    let Some((class, least, most)) = whole.repeated() else {
+    let repeated = whole.repeated();
+    // An ASCII class is a table of its bytes, read in less than a hash of the text. Any
+    // other language of listed words is a table of them.
+    if !matches!(&repeated, Some((class, ..)) if class.is_ascii())
+        && let Some(words) = words_listed(&parsed, pattern.len())
+    {
+        return Ok(Regex::Plain(Plain::Words(words.into_iter().collect())));
+    }
+    let Some((class, least, most)) = repeated else {
         return whole.engine().map(Regex::Engine);
     };
     let mut holds = [false; 256];

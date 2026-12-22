@@ -41,8 +41,8 @@ use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple, PyType};
 use valgebra_core::{
-    ClassIx, CollKind, ConstIx, DefIx, Field, MapClause, OperandIx, PathSegment, PredIx, Schema,
-    Violation,
+    ClassIx, CollKind, ConstIx, Constraint, DefIx, Field, MapClause, OperandIx, PathSegment,
+    PredIx, Schema, Violation,
 };
 
 use crate::build::declares_of_kind;
@@ -573,7 +573,7 @@ fn operand_at<'a, 'py>(
     pool_slot(ctx, index.get(), py)
 }
 
-/// The callable behind a [`Constraint::Predicate`](valgebra_core::Constraint::Predicate).
+/// The callable behind a [`Constraint::Predicate`].
 fn predicate_at<'a, 'py>(
     ctx: Ctx<'a>,
     index: PredIx,
@@ -971,19 +971,47 @@ fn walk_declined(code: &str) -> bool {
 /// at a level the union's branches could open, or `None` for the scan.
 #[inline(never)]
 fn parsed_union_decides(members: &[Schema], json: &JsonValue<'_>, ctx: Ctx<'_>) -> Option<bool> {
-    if !ctx.room_to_descend() {
+    let plan = ctx.index.unions.get(&(members.as_ptr() as usize))?;
+    if !ctx.room_for(plan.levels) {
         return None;
     }
-    let decided = ctx
-        .index
-        .unions
-        .get(&(members.as_ptr() as usize))?
-        .decide_parsed(json);
+    let decided = plan.decide_parsed(json);
     #[cfg(test)]
     if decided.is_some() {
         taken::note(taken::Reading::ParsedLiteral);
     }
     decided
+}
+
+/// [`check_union`]'s table answer for a union of patterns listing their words, where
+/// the levels its branches open are free, or `None` for the scan: a union holding a literal
+/// begins with one, which [`check_union`] reads itself.
+#[inline(never)]
+fn listed_union_decides(members: &[Schema], value: &Value<'_, '_>, ctx: Ctx<'_>) -> Option<bool> {
+    let object = match value {
+        Value::Json(_, json) => return parsed_union_decides(members, json, ctx),
+        Value::Py(object) => object,
+    };
+    let plan = ctx.index.unions.get(&(members.as_ptr() as usize))?;
+    if !ctx.room_for(plan.levels) {
+        return None;
+    }
+    let decided = plan.decide_object(object);
+    #[cfg(test)]
+    if decided.is_some() {
+        taken::note(taken::Reading::ListedUnion);
+    }
+    decided
+}
+
+/// Whether a union of `members` may hold a table of its constants
+/// ([`UnionPlan`](crate::check::index::UnionPlan)): it begins with a literal, or
+/// with a pattern where it holds none.
+fn may_hold_a_table(members: &[Schema]) -> bool {
+    matches!(
+        members.first(),
+        Some(Schema::Literal(_) | Schema::Refine { .. })
+    )
 }
 
 /// Whether `value` is a member of some branch, the union clause of the
@@ -1006,15 +1034,16 @@ fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, 
     // one source of truth for behavior. A plan is built only for a union whose
     // every member is a literal, so a union whose first member is not one has
     // none, and is not looked up. It answers for the branch walks, so it needs
-    // the level a branch would open: at the walk's bound the scan below reports
-    // the bound, as the explaining walk does. A parsed value's lookup is a call
-    // of its own: made where an object's is, it is a call the table's pointer
+    // the levels a branch would open: at the walk's bound the scan below reports
+    // the bound, as the explaining walk does. A union of patterns alone may hold a
+    // table too, and is asked for one apart ([`listed_union_decides`]). A parsed
+    // value's lookup is a call of its own: made where an object's is, it is a call the table's pointer
     // lives across, and a list of Python records with a literal field reads
     // three instructions a record more where the walk keeps it on the stack.
     if matches!(members.first(), Some(Schema::Literal(_))) {
         if let Value::Py(object) = value {
-            if ctx.room_to_descend()
-                && let Some(plan) = ctx.index.unions.get(&(members.as_ptr() as usize))
+            if let Some(plan) = ctx.index.unions.get(&(members.as_ptr() as usize))
+                && ctx.room_for(plan.levels)
                 && let Some(decided) = plan.decide_object(object)
             {
                 return decided;
@@ -1024,6 +1053,11 @@ fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, 
         {
             return decided;
         }
+    } else if matches!(members.first(), Some(Schema::Refine { .. }))
+        && !ctx.index.unions.is_empty()
+        && let Some(decided) = listed_union_decides(members, value, ctx)
+    {
+        return decided;
     }
     // A union of records one key tags is read at that key, and the one record
     // it names is walked ([`TaggedPlan`]): one lookup where the scan makes one
@@ -1598,14 +1632,14 @@ fn named_record(members: &[Schema], value: &Value<'_, '_>, ctx: Ctx<'_>) -> Opti
     let room = ctx.room_to_descend();
     first
         .iter()
-        .filter(|field| pinned(&field.schema))
+        .filter(|field| pinned(&field.schema, ctx))
         .find_map(|key| {
             let tag = entry_at(dict, &key.name, ctx)?;
             let mut named = None;
             for (at, fields) in records() {
                 let field = fields
                     .iter()
-                    .find(|field| field.name == key.name && pinned(&field.schema))?;
+                    .find(|field| field.name == key.name && pinned(&field.schema, ctx))?;
                 let mut unwritten = Unwritten::default();
                 if field_holds(
                     &field.schema,
@@ -1621,14 +1655,20 @@ fn named_record(members: &[Schema], value: &Value<'_, '_>, ctx: Ctx<'_>) -> Opti
         })
 }
 
-/// Whether a field's schema is constants and nothing else: one literal, or a
-/// union of them.
-fn pinned(schema: &Schema) -> bool {
+/// Whether a field's schema is constants and nothing else: one literal, a `str`
+/// under a pattern that lists its words, or a union of them.
+fn pinned(schema: &Schema, ctx: Ctx<'_>) -> bool {
     match schema {
         Schema::Literal(_) => true,
-        Schema::Union(members) => members
-            .iter()
-            .all(|member| matches!(member, Schema::Literal(_))),
+        Schema::Refine { base, constraints } => match (base.as_ref(), &constraints[..]) {
+            (Schema::Str, [Constraint::Regex(pattern)]) => ctx
+                .index
+                .regexes
+                .get(&(pattern.as_ptr() as usize))
+                .is_some_and(|program| program.holds_its_words()),
+            _ => false,
+        },
+        Schema::Union(members) => members.iter().all(|member| pinned(member, ctx)),
         _ => false,
     }
 }

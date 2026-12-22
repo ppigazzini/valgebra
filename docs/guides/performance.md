@@ -1028,6 +1028,12 @@ program that builds validators per request, and to no validation call.
   `[0-9a-f]{8}` or `^[a-z0-9-]+$`, is a table of its bytes rather than an engine,
   so that shape reads 45.65% fewer instructions again on the profiled CPython 3.15
   wheel, and a pattern spelled as a search sheds the any-text loops around it.
+  A pattern that lists its words, such as `^(?:red|green|blue)$`, is a hash table of
+  them (`words_listed`), and so costs what the `Literal` of the same words does: a
+  union of such patterns is one table, and a union of records whose tags are such
+  patterns reads its tag once. Against the engine, a branch at a time, a tag none of
+  twenty records lists is refused in 80 ns where it takes 985, and a list of
+  sixty-four words under a union of eight is read in 0.8 us where it takes 6.9.
   Order
   bounds on an `int` whose operands a machine word holds are one range read once for
   the list, and an exact `int` that fits a word is compared with it where it lies

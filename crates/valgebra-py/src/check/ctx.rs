@@ -445,14 +445,13 @@ impl<'a> Ctx<'a> {
         self.state.depth.get() < MAX_WALK_DEPTH && the_interpreter_has_room(self.state)
     }
 
-    /// Whether a union's level and its branch's are both available, without
-    /// taking them: what a reader answering for a union's branches from its
-    /// table asks, since the walk it answers for opens the union's level in
-    /// [`member`](super::walk::member) and refuses the branch's at the bound.
-    /// The union's is held while the branch's is asked for, as the walk holds
-    /// it.
-    pub(crate) fn room_for_a_union(self) -> bool {
-        self.descend().is_some_and(|_union| self.room_to_descend())
+    /// Whether `levels` more are all available, without taking them, as
+    /// [`room_to_descend`](Self::room_to_descend) asks of one: what a reader
+    /// answering for a union's branches from its table asks, since the walk it
+    /// answers for opens the union's level in [`member`](super::walk::member) and
+    /// each branch its own, and refuses at the bound.
+    pub(crate) fn room_for(self, levels: usize) -> bool {
+        self.state.depth.get() + levels <= MAX_WALK_DEPTH && the_interpreter_has_room(self.state)
     }
 
     /// Open one level of descent, or refuse when the walk already holds

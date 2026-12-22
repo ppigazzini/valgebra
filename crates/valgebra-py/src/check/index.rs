@@ -193,6 +193,10 @@ pub(crate) struct UnionPlan {
     ints: FxHashSet<i64>,
     strs: FxHashSet<Box<str>>,
     pooled: Pooled,
+    /// The levels a member's own walk opens, which the table answers in place of:
+    /// a literal's one, and where a pattern is among them its refinement's and its
+    /// base's ([`Ctx::room_for`](crate::check::ctx::Ctx::room_for)).
+    pub(crate) levels: usize,
 }
 
 /// The addresses of a union of literals' pooled `int` and `str` constants.
@@ -1710,17 +1714,32 @@ pub(crate) fn ordered(number: f64, op: CompareOp, operand: f64) -> bool {
     }
 }
 
-/// Build a [`UnionPlan`] when every union member is a literal, bucketing the
-/// `int` and `str` literal values; returns `None` (so the union stays a linear
-/// scan) when any member is not a literal. A big-integer or other-typed literal
-/// is not bucketed — values of those types are scanned linearly.
+/// The words of a `str` one pattern refines, where the pattern lists them
+/// ([`Regex::words`]): its exact `str` members, and a subclass's by its text.
+fn words_of(schema: &Schema) -> Option<Vec<Box<str>>> {
+    let Schema::Refine { base, constraints } = schema else {
+        return None;
+    };
+    match (base.as_ref(), &constraints[..]) {
+        (Schema::Str, [Constraint::Regex(pattern)]) => program(pattern).ok()?.words(),
+        _ => None,
+    }
+}
+
+/// Build a [`UnionPlan`] when every union member is a literal or a pattern
+/// listing its words ([`words_of`]), bucketing the `int` and `str` literal values
+/// and the words; returns `None` (so the union stays a linear scan) when any
+/// member is neither. A big-integer or other-typed literal is not bucketed —
+/// values of those types are scanned linearly, and so is a `str` subclass, which a
+/// pattern admits by its text and a literal does not.
 fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> Option<UnionPlan> {
     let mut ints = FxHashSet::default();
     let mut strs = FxHashSet::default();
     let mut pooled = Vec::new();
     for member in members {
         let Schema::Literal(idx) = member else {
-            return None;
+            strs.extend(words_of(member)?);
+            continue;
         };
         // Bounds-check rather than index directly: a corrupt pool index abandons
         // the precompute (no fast path) instead of panicking across the FFI
@@ -1749,7 +1768,9 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
             pooled.push(constant.as_ptr() as usize);
         }
     }
+    let holds_a_pattern = !members.iter().all(|one| matches!(one, Schema::Literal(_)));
     Some(UnionPlan {
+        levels: 1 + usize::from(holds_a_pattern),
         ints,
         strs,
         pooled: Pooled::of(&pooled),
@@ -1768,8 +1789,9 @@ pub(crate) const TAGGED_MIN_RECORDS: usize = 3;
 
 /// Build a [`TaggedPlan`] where at least [`TAGGED_MIN_RECORDS`] members are
 /// records requiring a key the first record requires, each pinning it to exact
-/// `int` or `str` constants and no two sharing one: the first such key of the
-/// first record. `None` where no key is, and the union stays a scan.
+/// `int` or `str` constants, or to the words of a pattern ([`words_of`]), and no
+/// two sharing one: the first such key of the first record. `None` where no key
+/// is, and the union stays a scan.
 fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> Option<TaggedPlan> {
     let Some(Schema::KeyedMap { fields: first, .. }) = members.first() else {
         return None;
@@ -1791,8 +1813,21 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
                 let field = fields
                     .iter()
                     .find(|field| field.required && field.name == candidate.name)?;
-                for constant in pinned_constants(&field.schema)? {
-                    let constant = pool.get(constant)?.bind(py);
+                let tags = match &field.schema {
+                    Schema::Union(tags) => &tags[..],
+                    tag => std::slice::from_ref(tag),
+                };
+                for tag in tags {
+                    let is_shared = |other: Option<usize>| other.is_some_and(|at| at != position);
+                    let Schema::Literal(constant) = tag else {
+                        for word in words_of(tag)? {
+                            if is_shared(strs.insert(word, position)) {
+                                return None;
+                            }
+                        }
+                        continue;
+                    };
+                    let constant = pool.get(constant.get())?.bind(py);
                     let other = if constant.is_exact_instance_of::<PyInt>() {
                         ints.insert(constant.extract::<i64>().ok()?, position)
                     } else if constant.is_exact_instance_of::<PyString>() {
@@ -1802,7 +1837,7 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
                     } else {
                         return None;
                     };
-                    if other.is_some_and(|other| other != position) {
+                    if is_shared(other) {
                         return None;
                     }
                 }

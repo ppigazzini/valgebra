@@ -64,6 +64,17 @@ pub fn a_text_of(pattern: &str) -> Option<String> {
     descr::regular::RegularSet::a_text_of(pattern)
 }
 
+/// Every word of a pattern that lists them, as `^(?:red|green)$` lists two.
+///
+/// `parsed` is the pattern's tree and `written` the bytes of its text. `None` where the
+/// language is no such list: a repetition without end, an assertion past `^` before
+/// everything and `$` after it, or more words than the pattern's length allows. A word two
+/// branches write is listed twice.
+#[must_use]
+pub fn words_listed(parsed: &regex_syntax::hir::Hir, written: usize) -> Option<Vec<Box<str>>> {
+    descr::regular::words_listed(parsed, written)
+}
+
 /// Fresh tokens for the transient [`Schema::SelfRef`] marker, so no two
 /// `recursive` definitions ever resolve each other's self-references.
 ///

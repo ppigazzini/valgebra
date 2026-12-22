@@ -387,6 +387,84 @@ mod interpreter {
         });
     }
 
+    /// A `str` refined by `pattern`.
+    fn patterned(pattern: &str) -> Schema {
+        Schema::Refine {
+            base: Schema::Str.into(),
+            constraints: vec![Constraint::Regex(pattern.into())].into(),
+        }
+    }
+
+    /// A pattern that lists its words puts them in the tables beside the constants: a
+    /// union's, where a text is a member exactly where a member lists it, and a tag's,
+    /// which names the record whose pattern lists it. A pattern listing none, one beside
+    /// another constraint, and one refining another base leave the union a scan, and so
+    /// do two records that share a word.
+    #[test]
+    fn a_pattern_of_words_fills_the_tables() {
+        Python::attach(|py| {
+            let pool: Vec<Py<PyAny>> = vec![PyString::new(py, "a").into_any().unbind()];
+            let literal = || Schema::Literal(ConstIx::new(0));
+            let text = |text: &str| PyString::new(py, text).into_any();
+            let members = [literal(), patterned("^(?:red|green)$"), patterned("x")];
+            let plan = literal_union_plan(py, &members, &pool).expect("every member lists");
+            for held in ["a", "red", "green", "x"] {
+                assert_eq!(plan.decide_object(&text(held)), Some(true), "{held}");
+            }
+            assert_eq!(plan.decide_object(&text("re")), Some(false));
+            let ranged = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
+                base: base.into(),
+                constraints: constraints.into(),
+            };
+            let word = || Constraint::Regex("x".into());
+            for other in [
+                patterned("a+"),
+                Schema::Str,
+                ranged(Schema::Str, vec![word(), Constraint::MinLen(1)]),
+                ranged(Schema::Str, vec![Constraint::MinLen(1)]),
+                ranged(patterned("y"), vec![word()]),
+            ] {
+                assert!(literal_union_plan(py, &[literal(), other], &pool).is_none());
+            }
+            let records = |third: &str| {
+                [
+                    kind_record(literal()),
+                    kind_record(patterned("^(?:red|green|red)$")),
+                    kind_record(patterned(third)),
+                ]
+            };
+            let plan = tagged_union_plan(py, &records("x"), &pool).expect("one key pins each");
+            for (tag, named) in [
+                ("a", Tagged::Branch(0)),
+                ("green", Tagged::Branch(1)),
+                ("x", Tagged::Branch(2)),
+                ("y", Tagged::Nothing),
+            ] {
+                assert_eq!(plan.branch(&text(tag)), Some(named), "{tag}");
+            }
+            let either = Schema::Union(vec![literal(), patterned("b|c")].into());
+            let mixed = [
+                kind_record(either),
+                kind_record(patterned("d")),
+                kind_record(patterned("e")),
+            ];
+            let plan = tagged_union_plan(py, &mixed, &pool).expect("one key pins each");
+            for (tag, named) in [("a", 0), ("c", 0), ("e", 2)] {
+                assert_eq!(
+                    plan.branch(&text(tag)),
+                    Some(Tagged::Branch(named)),
+                    "{tag}"
+                );
+            }
+            for shared in ["x|red", "a", "x+"] {
+                assert!(
+                    tagged_union_plan(py, &records(shared), &pool).is_none(),
+                    "{shared}"
+                );
+            }
+        });
+    }
+
     /// A tag that is a pooled `str` constant names its record by the constant's
     /// address, which the plan holds for each such constant alone, beside the
     /// bit each address sets, and for none past [`TAGGED_POOLED_MAX`] of them.

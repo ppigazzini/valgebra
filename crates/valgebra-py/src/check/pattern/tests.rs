@@ -61,6 +61,7 @@ fn read(pattern: &str) -> &'static str {
         Regex::Plain(Plain::Every) => "every",
         Regex::Plain(Plain::Class(class)) if class.beyond.is_some() => "table+engine",
         Regex::Plain(Plain::Class(_)) => "table",
+        Regex::Plain(Plain::Words(_)) => "words",
         Regex::Engine(_) => "engine",
     }
 }
@@ -84,8 +85,15 @@ fn a_pattern_is_read_by_the_cheapest_program_of_its_language() {
         ("(?s:.*)(?:[a-z]*)(?s:.*)", "every"),
         ("(?s:.*)(?:^[a-z]*)(?s:.*)", "every"),
         ("(?s:.*)(?:[a-z]*$)(?s:.*)", "every"),
-        ("", "engine"),
-        ("ab", "engine"),
+        ("", "words"),
+        ("ab", "words"),
+        ("^(?:red|green)$", "words"),
+        ("(?s:.*)(?:^(red|green)$)(?s:.*)", "words"),
+        ("(?s:.*)(?:red|green)(?s:.*)", "engine"),
+        ("https?", "words"),
+        ("[éü]", "words"),
+        ("[a-c]", "table"),
+        (r"ab\b", "engine"),
         ("[a-z][0-9]", "engine"),
         ("(?:[a-z]{2})*", "engine"),
         (r"\b[a-z]+", "engine"),
@@ -139,7 +147,40 @@ fn a_program_is_charged_for_what_it_keeps() {
     assert_eq!(kept("(?s:.*)"), 0);
     assert_eq!(kept("[a-z]+"), size_of::<Repeated>());
     assert!(kept(r"\w{1,255}") > 1 << 20);
-    assert!(kept("ab") > 0);
+    assert!(kept("ab+") > 0);
+    let Regex::Plain(Plain::Words(words)) = compile_pattern("ab|c").expect("a pattern") else {
+        panic!("two words are a table of them");
+    };
+    assert_eq!(kept("ab|c"), words.capacity() * size_of::<Box<str>>() + 3);
+}
+
+/// A program names its words where it holds each: a list of them, and the characters of an
+/// ASCII class a text is one of. A class repeated, one past ASCII, every text and an engine
+/// name none.
+#[test]
+fn a_program_names_the_words_it_holds() {
+    let named = |pattern: &str| {
+        let program = compile_pattern(pattern).expect("a pattern");
+        assert_eq!(program.words().is_some(), program.holds_its_words());
+        let words = program.words()?;
+        let mut words: Vec<String> = words.into_iter().map(Into::into).collect();
+        words.sort_unstable();
+        Some(words)
+    };
+    let words = |words: &[&str]| Some(words.iter().map(ToString::to_string).collect::<Vec<_>>());
+    assert_eq!(named("^(?:red|green)$"), words(&["green", "red"]));
+    assert_eq!(named("x"), words(&["x"]));
+    assert_eq!(named("a|c|\\x7f"), words(&["a", "c", "\x7f"]));
+    for pattern in [
+        "[a-c]{2}",
+        "[a-c]{0,1}",
+        "[a-c]{1,2}",
+        r"\w",
+        "(?s:.*)",
+        "ab+",
+    ] {
+        assert_eq!(named(pattern), None, "{pattern}");
+    }
 }
 
 #[test]

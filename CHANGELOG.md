@@ -15,7 +15,23 @@ answer of its own, or a repair to a change not yet released.
 
 - fix: read a choice by the kinds and the constants left to it
 - fix: answer is_empty as the relation below nothing
+- feat: read a pattern that lists words by a table of its words
 -->
+
+### Added
+
+- **A pattern that lists its words is read as a `Literal` of them is.** `Annotated[str,
+  Regex("^(?:red|green|blue)$")]` is looked up in a table of its three words, where the regex engine
+  read every text, and so is a search for one, `(?s:.*)(?:^(red|green|blue)$)(?s:.*)`, as
+  `valgebra-jsonschema` spells a `pattern` keyword. A union of such patterns, beside constants or
+  not, is one table, and a union of three records or more whose tags are such patterns reads the tag
+  and then the one record that lists it, in a value, in a list and in a JSON document's array. On a
+  release build, a tag none of twenty records lists is refused in 80 ns against 985 on 0.0.42, a
+  list of sixty-four words under a union of eight is read in 0.8 µs against 6.9, and the same list
+  as JSON in 1.4 µs against 14.6.
+- **A refused record of such a union is reported against the record its tag names**, as one whose
+  tags are constants is: `{"kind": "hexagon", "v": "x"}` reports `v` alone, where 0.0.42 reported the
+  tag and `v` against the first record of the union.
 
 ### Fixed
 

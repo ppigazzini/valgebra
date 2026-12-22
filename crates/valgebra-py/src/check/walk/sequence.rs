@@ -32,8 +32,8 @@ use super::scalar::{
 use super::tree::tree_list_read;
 use super::{
     Base, Frame, Scan, check_union, child_stops, class_at, held_iter, homogeneous_scalar,
-    is_exactly_a, is_fatal, member, mutated, reads_its_elements, record_fatal, record_if_fatal,
-    scalar_admits, scalar_of, stop, tagged_branch,
+    is_exactly_a, is_fatal, may_hold_a_table, member, mutated, reads_its_elements, record_fatal,
+    record_if_fatal, scalar_admits, scalar_of, stop, tagged_branch,
 };
 use crate::check::ctx::{Ctx, MAX_WALK_DEPTH, WalkMode};
 use crate::check::index::{Exact, LeafPlan, ListPlan, Tagged};
@@ -334,7 +334,7 @@ fn union_array_matches(
         return None;
     };
     let Some(scalars) = homogeneous_scalar_union(&[], members, frame.ctx) else {
-        if matches!(members.first(), Some(Schema::Literal(_))) {
+        if may_hold_a_table(members) {
             return literal_array_matches(element, members, py, items, frame);
         }
         return tagged_array_matches(members, py, items, frame);
@@ -348,8 +348,7 @@ fn union_array_matches(
 
 /// Membership for a parsed array whose every element is a union of literals,
 /// read by the union's table where it has one, the walk is the deciding one and
-/// the union's level and its branch's are free under the array
-/// ([`Ctx::room_for_a_union`]), and `None` elsewhere.
+/// the union's level and its branch's are free under the array, and `None` elsewhere.
 ///
 /// Each string or machine integer is the table's answer
 /// ([`UnionPlan::decide_parsed`](crate::check::index::UnionPlan::decide_parsed)),
@@ -369,10 +368,14 @@ fn literal_array_matches(
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
     let ctx = frame.ctx;
-    if ctx.mode != WalkMode::Fast || !ctx.room_for_a_union() {
+    if ctx.mode != WalkMode::Fast {
         return None;
     }
     let plan = ctx.index.unions.get(&(members.as_ptr() as usize))?;
+    // The union's own level, held as its walk holds it, and its branch's.
+    if !ctx.room_for(1 + plan.levels) {
+        return None;
+    }
     #[cfg(test)]
     super::taken::note(super::taken::Reading::ParsedLiteralArray);
     let mut ok = true;
@@ -2158,8 +2161,8 @@ pub(super) fn named_tuple_list_matches(
 /// dispatch and a lookup of the table around an answer the table gives alone,
 /// 208 instructions an element against 30 for a `list[str]`. The table answers
 /// exactly what the union's walk answers, wherever it answers -- an exact
-/// `int` or `str` -- and needs the two levels the walk would take, the union's
-/// and its branch's ([`Ctx::room_for_a_union`]); an element it does not decide
+/// `int` or `str` -- and needs the levels the walk would take, the union's and
+/// its branch's ([`UnionPlan::levels`](crate::check::index::UnionPlan::levels)); an element it does not decide
 /// is walked, which may run Python, so a list is read in place unless a
 /// snapshot the table admits entirely settles it.
 pub(super) fn literal_list_matches(
@@ -2171,13 +2174,14 @@ pub(super) fn literal_list_matches(
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
     let ctx = frame.ctx;
-    if !prefix.is_empty() || !ctx.room_for_a_union() {
-        return None;
-    }
-    if !matches!(members.first(), Some(Schema::Literal(_))) {
+    if !prefix.is_empty() || !may_hold_a_table(members) {
         return None;
     }
     let plan = ctx.index.unions.get(&(members.as_ptr() as usize))?;
+    // The union's own level, held as its walk holds it, and its branch's.
+    if !ctx.room_for(1 + plan.levels) {
+        return None;
+    }
     let decided = |item: &Value<'_, '_>| plan.decide(item) == Some(true);
     if ctx.mode.explains() {
         return Some(list_explained(list, union, decided, value, frame));

@@ -23,6 +23,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from valgebra import (
+    Regex,
     ValidationError,
     Validator,
     complement,
@@ -195,14 +196,14 @@ _FIELD_TYPES = (int, str, bytes, list[int], Annotated[str, at.MaxLen(2)], None)
         st.sampled_from(("a", "b", "y", "z")),
         st.sampled_from((1, "x", "xxx", 1.5, [1], ["x"], None)),
     ),
-    tag=st.sampled_from(("a_kind", "kind", "zz_kind")),
+    tag=st.tuples(st.sampled_from(("a_kind", "kind", "zz_kind")), st.booleans()),
     beside=st.booleans(),
 )
 def test_a_tagged_value_is_reported_by_the_record_its_tag_names(
     shapes: list[dict],
     named: int,
     fields: dict,
-    tag: str,
+    tag: tuple[str, bool],
     beside: bool,  # noqa: FBT001
 ) -> None:
     """The union reports what the named record reports alone.
@@ -210,11 +211,17 @@ def test_a_tagged_value_is_reported_by_the_record_its_tag_names(
     Every other record refuses the tag itself, so nothing but the named record's
     own failures says what to change. The tag may sort before or after the field
     that fails, another record may admit more of the value, and a branch that is
-    no record may stand beside them; `load` reports as `validate` does.
+    no record may stand beside them; `load` reports as `validate` does. A tag is a
+    constant, or a pattern that lists its words.
     """
-    records = [{tag: f"k{at}", **shape} for at, shape in enumerate(shapes)]
+    key, listed = tag
+    records = [
+        {key: Annotated[str, Regex(f"^(?:k{at}|K{at})$")] if listed else f"k{at}"}
+        | shape
+        for at, shape in enumerate(shapes)
+    ]
     named %= len(records)
-    value = {tag: f"k{named}", **fields}
+    value = {key: f"k{named}", **fields}
     alone = Validator(records[named])
     schema = union(*records, None) if beside else union(*records)
     assert schema.is_valid(value) == alone.is_valid(value)

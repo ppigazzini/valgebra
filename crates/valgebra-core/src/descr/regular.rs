@@ -1936,29 +1936,142 @@ fn write_a_word(hir: &Hir, word: &mut Vec<u8>) -> Option<()> {
 /// everything and `$` after it, so the pattern matches it
 /// ([`RegularSet::word_written`]).
 fn a_sure_word(pattern: &Hir) -> Option<String> {
-    let asserts = |part: &Hir, look| matches!(part.kind(), HirKind::Look(held) if *held == look);
-    let mut parts = match pattern.kind() {
-        HirKind::Concat(parts) => parts,
-        _ => core::slice::from_ref(pattern),
-    };
-    if let [first, rest @ ..] = parts
-        && asserts(first, Look::Start)
-    {
-        parts = rest;
-    }
-    if let [rest @ .., last] = parts
-        && asserts(last, Look::End)
-    {
-        parts = rest;
-    }
     let mut word = Vec::new();
-    for part in parts {
+    for part in between_its_ends(pattern) {
         if !part.properties().look_set().is_empty() {
             return None;
         }
         write_a_word(part, &mut word)?;
     }
     String::from_utf8(word).ok()
+}
+
+/// The parts of `pattern` in order, without a `^` before them all and a `$` after, which
+/// hold of every whole text.
+///
+/// A `^` holds before the first character alone, so what stands ahead of it and may match
+/// the empty text matches that text there, and goes with it; `$` likewise. So a search for
+/// an anchored pattern, `(?s:.*)(?:^circle$)(?s:.*)`, is the pattern.
+fn between_its_ends(pattern: &Hir) -> &[Hir] {
+    let asserts = |part: &Hir, look| matches!(part.kind(), HirKind::Look(held) if *held == look);
+    let may_be_empty = |part: &&Hir| {
+        let properties = part.properties();
+        properties.minimum_len() == Some(0) && properties.look_set().is_empty()
+    };
+    let mut parts = match pattern.kind() {
+        HirKind::Concat(parts) => parts,
+        _ => core::slice::from_ref(pattern),
+    };
+    let ahead = parts.iter().take_while(may_be_empty).count();
+    if let Some([first, rest @ ..]) = parts.get(ahead..)
+        && asserts(first, Look::Start)
+    {
+        parts = rest;
+    }
+    let behind = parts.iter().rev().take_while(may_be_empty).count();
+    if let Some([rest @ .., last]) = parts.get(..parts.len() - behind)
+        && asserts(last, Look::End)
+    {
+        parts = rest;
+    }
+    parts
+}
+
+/// The bytes a list of words is written in for each byte of the pattern it is read off
+/// ([`words_listed`]), a word costing its bytes and one more.
+///
+/// **This bound is time and memory.** An alternation of words is written in the bytes its
+/// text holds and passes under it, whatever the number of words, and a product of classes
+/// does not: `[a-z]{4}` is eight bytes for 456,976 words. What is written on the way to the
+/// list counts with it, so a reading refused has cost no more than one that answers.
+pub(crate) const LISTED_PER_BYTE: usize = 8;
+
+/// Every word of `pattern`, whose text is `written` bytes, where the pattern lists them, or
+/// `None`: [`words_listed`](crate::words_listed).
+///
+/// Read off the tree here rather than by `regex-syntax`'s own literal extractor, which looks
+/// through its whole sequence again for each branch of an alternation -- ten thousand words
+/// take it 155 ms and this reading 0.6 -- which reads an assertion as the empty word, so
+/// `a\bb` as `ab`, and which bounds the words it holds by their number and not by what they
+/// hold.
+pub(crate) fn words_listed(pattern: &Hir, written: usize) -> Option<Vec<Box<str>>> {
+    let mut left = (written + 1).saturating_mul(LISTED_PER_BYTE);
+    words_in_order(between_its_ends(pattern), &mut left)?
+        .into_iter()
+        .map(|word| String::from_utf8(word).ok().map(Into::into))
+        .collect()
+}
+
+/// Every word of `parts` one after another, the bytes written taken from `left`.
+fn words_in_order(parts: &[Hir], left: &mut usize) -> Option<Vec<Vec<u8>>> {
+    parts.iter().try_fold(vec![Vec::new()], |before, part| {
+        let after = words_of_a_part(part, left)?;
+        followed_by(&before, &after, left)
+    })
+}
+
+/// Every word of `part`, the bytes written taken from `left`, or `None` where it has no such
+/// list or `left` runs out.
+fn words_of_a_part(part: &Hir, left: &mut usize) -> Option<Vec<Vec<u8>>> {
+    match part.kind() {
+        HirKind::Empty => Some(vec![Vec::new()]),
+        HirKind::Look(_) => None,
+        HirKind::Literal(text) => {
+            *left = left.checked_sub(text.0.len() + 1)?;
+            Some(vec![text.0.to_vec()])
+        }
+        HirKind::Class(class) => {
+            let class = match class {
+                hir::Class::Unicode(class) => class.clone(),
+                hir::Class::Bytes(class) => class.to_unicode_class()?,
+            };
+            let mut words = Vec::new();
+            for range in class.ranges() {
+                for one in range.start()..=range.end() {
+                    *left = left.checked_sub(one.len_utf8() + 1)?;
+                    words.push(one.encode_utf8(&mut [0; 4]).as_bytes().to_vec());
+                }
+            }
+            Some(words)
+        }
+        HirKind::Repetition(repeated) => {
+            let once = words_of_a_part(&repeated.sub, left)?;
+            let most = repeated.max?;
+            let (mut words, mut power) = (Vec::new(), vec![Vec::new()]);
+            for count in 0..=most {
+                if count >= repeated.min {
+                    words.extend_from_slice(&power);
+                }
+                // A part of no word repeats to none, however high the count.
+                if count == most || power.is_empty() {
+                    break;
+                }
+                power = followed_by(&power, &once, left)?;
+            }
+            Some(words)
+        }
+        HirKind::Capture(group) => words_of_a_part(&group.sub, left),
+        HirKind::Concat(parts) => words_in_order(parts, left),
+        HirKind::Alternation(branches) => {
+            let mut words = Vec::new();
+            for branch in branches {
+                words.append(&mut words_of_a_part(branch, left)?);
+            }
+            Some(words)
+        }
+    }
+}
+
+/// Every word of `before` with every word of `after` behind it.
+fn followed_by(before: &[Vec<u8>], after: &[Vec<u8>], left: &mut usize) -> Option<Vec<Vec<u8>>> {
+    let mut words = Vec::new();
+    for first in before {
+        for second in after {
+            *left = left.checked_sub(first.len() + second.len() + 1)?;
+            words.push([first.as_slice(), second].concat());
+        }
+    }
+    Some(words)
 }
 
 /// The most words of a finite language a count lists ([`RegularSet::holds_words`]): the

@@ -866,6 +866,55 @@ fn a_pooled_tag_is_found_by_its_address() {
     });
 }
 
+/// An exact `str` under a union of patterns that list their words is answered by
+/// the union's table, a member or none, and so is one a list holds. A `str`
+/// subclass, a member by its text, and a value of another type are read by the
+/// patterns, and so is a union one of whose patterns lists nothing.
+#[test]
+fn a_union_of_listed_patterns_is_read_by_its_table() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "listed_patterns",
+            "class S(str):\n\
+             \x20   pass\n",
+        );
+        let union = |patterns: &[&str]| {
+            let members = patterns.iter().map(|pattern| Schema::Refine {
+                base: Schema::Str.into(),
+                constraints: vec![Constraint::Regex((*pattern).into())].into(),
+            });
+            Schema::Union(members.collect::<Vec<_>>().into())
+        };
+        let listed = union(&["^(?:red|green)$", "blue"]);
+        let list = Schema::list(SeqShape::homogeneous(listed.clone()));
+        let other = union(&["^(?:red|green)$", "b+"]);
+        for (schema, source, admitted, tables) in [
+            (&listed, "'green'", true, 1),
+            (&listed, "'blue'", true, 1),
+            (&listed, "'gree'", false, 1),
+            (&listed, "S('green')", true, 0),
+            (&listed, "S('gree')", false, 0),
+            (&listed, "1", false, 1),
+            (&listed, "1.5", false, 0),
+            (&list, "['green', 'blue', 'zz', 'red']", false, 0),
+            (&other, "'green'", true, 0),
+            (&other, "'c'", false, 0),
+        ] {
+            let value = evaluated(py, Some(&module), source);
+            let index = build_index(py, schema, &[], &[]);
+            let read = taken(
+                Reading::ListedUnion,
+                (schema, &[], &[]),
+                &index,
+                &value,
+                WalkMode::Fast,
+            );
+            assert_eq!(read, (admitted, tables), "{source}");
+        }
+    });
+}
+
 /// A parsed string or machine integer under a union of literals is answered by
 /// the union's table in a deciding walk, once for each element the walk reads,
 /// and its answer is the walk's: in a list it stops at the first the table
@@ -947,6 +996,70 @@ fn a_parsed_word_under_a_union_of_literals_is_answered_by_its_table() {
                 (true, 0),
                 "a live list in {mode:?}"
             );
+        }
+    });
+}
+
+/// At the walk's depth bound a union of patterns that list their words, alone and
+/// in a list, live and parsed, answers as the scan of its patterns does in every
+/// mode: its table answers only where a pattern's two levels are free, its own and its
+/// `str`'s, and so does one a literal begins.
+#[test]
+fn a_union_of_listed_patterns_stops_at_the_depth_its_patterns_stop_at() {
+    Python::attach(|py| {
+        let members = ["^(?:red|green)$", "blue"].map(|pattern| Schema::Refine {
+            base: Schema::Str.into(),
+            constraints: vec![Constraint::Regex(pattern.into())].into(),
+        });
+        let pool = [pyo3::types::PyString::new(py, "a").into_any().unbind()];
+        let union = Schema::Union(members.to_vec().into());
+        let list = Schema::list(SeqShape::homogeneous(union.clone()));
+        let [first, second] = members;
+        let mixed = vec![Schema::Literal(ConstIx::new(0)), first, second];
+        let mixed = Schema::Union(mixed.into());
+        for (schema, source, text) in [
+            (&union, "'green'", r#""green""#),
+            (&mixed, "'green'", r#""green""#),
+            (&mixed, "'a'", r#""a""#),
+            (&list, "['green', 'blue']", r#"["green", "blue"]"#),
+        ] {
+            let read = build_index(py, schema, &[], &pool);
+            let mut scanned = build_index(py, schema, &[], &pool);
+            scanned.forget_literal_tables();
+            let object = evaluated(py, None, source);
+            let parsed = JsonValue::parse(text.as_bytes(), false).expect("the JSON parses");
+            for value in [Value::Py(&object), Value::Json(py, &parsed)] {
+                let mut admitted = Vec::new();
+                for depth in MAX_WALK_DEPTH - 4..=MAX_WALK_DEPTH {
+                    for mode in [WalkMode::Fast, WalkMode::Settle, WalkMode::Explain] {
+                        let walk = |index: &ValidatorIndex| {
+                            let state = WalkState::new();
+                            state.depth.set(depth);
+                            let ctx = Ctx {
+                                pool: &pool,
+                                defs: &[],
+                                index,
+                                state: &state,
+                                mode,
+                            };
+                            let mut out = Vec::new();
+                            let mut path = Vec::new();
+                            let held =
+                                member(schema, &value, &mut Frame::new(&mut path, &mut out, ctx));
+                            (held, state.signals.stopped.get(), format!("{out:?}"))
+                        };
+                        let answer = walk(&read);
+                        assert_eq!(answer, walk(&scanned), "{source} at {depth} in {mode:?}");
+                        if mode == WalkMode::Fast {
+                            admitted.push(answer.0);
+                        }
+                    }
+                }
+                assert!(
+                    admitted.contains(&true) && admitted.contains(&false),
+                    "{source}"
+                );
+            }
         }
     });
 }

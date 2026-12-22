@@ -148,6 +148,15 @@ _DOCUMENT = [
 ]
 
 
+#: The words a tag takes, one record each.
+_KINDS = [f"kind_{number}" for number in range(20)]
+
+
+def _listing(*words: str) -> object:
+    """Spell the `str`s whose text is one of `words`, as a pattern listing them."""
+    return Annotated[str, vg.Regex(f"^(?:{'|'.join(words)})$")]
+
+
 def _shapes() -> dict[str, Callable[[], tuple[Callable[..., object], object]]]:
     v = vg.Validator
     deep_schema, deep_value = _deep(25)
@@ -247,6 +256,20 @@ def _shapes() -> dict[str, Callable[[], tuple[Callable[..., object], object]]]:
         "pattern": lambda: (
             v(list[Annotated[str, vg.Regex(r"[0-9a-f]{8}")]]).is_valid,
             ["deadbeef"] * 200,
+        ),
+        # A pattern that lists its words is a table of them: one field's, a
+        # union's of such patterns, and the tag of a union of records.
+        "listed_field": lambda: (
+            v({"kind": _listing(*_KINDS[:8]), "n": int}).is_valid,
+            {"kind": "kind_7", "n": 1},
+        ),
+        "listed_union": lambda: (
+            v([vg.union(*map(_listing, _KINDS[:8]))]).is_valid,
+            _KINDS[:8] * 25,
+        ),
+        "listed_tags": lambda: (
+            v([vg.union(*({"kind": _listing(k), "n": int} for k in _KINDS))]).is_valid,
+            [{"kind": kind, "n": 1} for kind in _KINDS] * 10,
         ),
         # JSON Schema's `integer` and `number`, each a meet of a union and a
         # complement, over a list of its numbers.
