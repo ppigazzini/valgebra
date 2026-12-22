@@ -685,7 +685,7 @@ builtin's subclass holds, so every kind the operand's type does not order is
 empty under a bound, and every kind but the numbers under a step. A refinement
 whose predicate is not well
 sorted over its base is not a type at all [JV20, Fig. 3.3], and the frontend
-refuses a constraint no value of the base can answer. An order bound over
+refuses a constraint that can be asked of no kind of the base. An order bound over
 `str` or `bytes` is a regular set of words: Python orders two words symbol by
 symbol, a prefix first, which is the byte order of their encodings, so the
 words on one side of a bound are a chain over its bytes beside two sinks, a
@@ -694,7 +694,7 @@ complete table [DV14, §2] the set representation reads as it reads a pattern.
 
 SOURCE: §10 "the runtime check; the static/SMT side is"
 
-IMPLEMENTED-BY: decision.rs::refinement_subtype, decision/emptiness.rs::one_refinement_of, decision/records.rs::the_record_a_length_leaves, decision/constraints.rs::constraint_entailed, decision/readings.rs::Schema::lengths_held, decision/readings.rs::Schema::length_refused, decision/readings.rs::refuted_by_a_multiple, decision/constraints.rs::Multiples, ir.rs::Schema::refine, valgebra-py/src/check/walk/scalar.rs::check_refine, valgebra-py/src/build/refine.rs::check_constraint_fits, descr/lower.rs::refine, descr/lower.rs::refinements_within_the_rest, descr/regular.rs::Dfa::ordered_from, decision/emptiness.rs::a_member_shaped_past_the_bounds_beside_it, decision/readings.rs::Schema::a_refined_branch_refused, decision/emptiness.rs::refinement_verdict
+IMPLEMENTED-BY: decision.rs::refinement_subtype, decision/emptiness.rs::one_refinement_of, decision/records.rs::the_record_a_length_leaves, decision/constraints.rs::constraint_entailed, decision/readings.rs::Schema::lengths_held, decision/readings.rs::Schema::length_refused, decision/readings.rs::refuted_by_a_multiple, decision/constraints.rs::Multiples, ir.rs::Schema::refine, valgebra-py/src/check/walk/scalar.rs::check_refine, carries.rs, valgebra-py/src/build/refine.rs::check_constraint_fits, descr/lower.rs::refine, descr/lower.rs::refinements_within_the_rest, descr/regular.rs::Dfa::ordered_from, decision/emptiness.rs::a_member_shaped_past_the_bounds_beside_it, decision/readings.rs::Schema::a_refined_branch_refused, decision/emptiness.rs::refinement_verdict
 
 HELD-BY: test_two_set_bounds_are_related_as_the_sets_they_admit, a_set_is_as_long_as_the_values_its_element_holds_apart, a_record_is_as_long_as_its_fields, a_length_bound_beside_a_record_leaves_the_record_it_counts, a_record_refined_by_lengths_is_the_record_they_leave, a_bound_beside_a_mapping_of_words_counts_its_words, test_a_length_bound_beside_a_record_leaves_the_record_it_counts, the_record_a_length_bound_leaves_holds_the_values_of_its_meet, a_length_the_supertype_leaves_out_refutes_at_any_size, a_sized_base_written_bare_reads_as_its_refinement, an_ordered_language_holds_the_words_python_orders_so, an_order_bound_over_words_lowers_to_the_words_it_admits, test_an_order_bound_over_words_is_decided_as_the_words_it_admits, test_a_refinement_is_its_base_narrowed_and_a_predicate_is_opaque, test_predicate_marker, test_every_cell_narrows_its_base_or_is_refused, a_step_is_refuted_where_one_of_its_multiples_is_outside, a_bound_over_a_union_is_asked_of_each_branch, a_meet_of_refinements_of_one_base_is_one_refinement, none_under_a_constraint_is_empty, test_a_bound_and_a_step_read_what_a_value_of_a_subclass_holds, a_bound_empties_the_kinds_its_operand_is_not_asked_of
 
@@ -1362,9 +1362,11 @@ HELD-BY: test_a_number_written_two_ways_is_admitted_alike, test_a_leaf_of_one_sp
 
 ### Where this tree departs from its sources
 
-Each is a decision, and none is unsoundness: a `True` from any relation remains
-a proof. They are collected because a departure nobody writes down is one the
-next reader rediscovers as a bug.
+Each is a decision, and none makes a `True` from a relation less than a proof
+over the values [the soundness page](../explanation/soundness.md) trusts. A value
+outside that trust can be in a set proved empty, and that page names the kinds of
+them and pins each by a known-unsound test. They are collected because a departure
+nobody writes down is one the next reader rediscovers as a bug.
 
 **The decision is structural, not the emptiness reduction applied uniformly.**
 The cost is a hole wherever an arm is missing, and the boundary is

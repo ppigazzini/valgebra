@@ -152,13 +152,15 @@ raises a fatal signal rather than reading it: read as a fallback, an
 interrupted `isinstance(bound, Number)` is a bound with no order, and the build
 refuses the marker with a sentence about the wrong cause.
 
-**A constraint no value of the base can answer is refused where it is
-written.** Reading a length off an `int` raises, and the walk reads a raise as
-a non-member, so `Annotated[int, MinLen(1)]` would compile to a set that
-admits nothing and says nothing about why. The rule that says which bases can
-answer which constraints is the core's `carries` module, with three answers:
-every value can, no value can, or the base does not say. Only the second is a
-refusal. A union answers for its members, so `Annotated[int | str,
+**A constraint that can be asked of no kind of the base is refused where it is
+written.** A refinement is well formed where its predicate is well sorted over
+its base [JV20, Fig. 3.3], and an `int` has no length of its own: `len(5)`
+raises, the walk reads a raise as a non-member, and `Annotated[int, MinLen(1)]`
+would leave every `int` out and say nothing about why. A class deriving from
+`int` may write a `__len__`, and `Annotated[Flags, MinLen(1)]` over that class
+builds. The rule that says which bases a constraint can be asked of is the
+core's `carries` module, with three answers: every value, no kind the base is
+written over, or the base does not say. Only the second is a refusal. A union answers for its members, so `Annotated[int | str,
 MinLen(1)]` is the non-empty strings; an intersection, a complement and a
 reference do not say; and an order bound is asked about the pair, since
 Python orders a value only within its own group. The laws' buildable fragment

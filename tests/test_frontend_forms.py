@@ -19,6 +19,7 @@ from __future__ import annotations
 import builtins
 import collections.abc
 import dataclasses
+import enum
 import functools
 import subprocess
 import sys
@@ -29,7 +30,7 @@ from typing import Annotated, Literal
 import annotated_types as at
 import pytest
 
-from valgebra import Regex, Validator, instance_of, nothing
+from valgebra import Regex, Validator, instance_of, intersection, nothing
 
 #: PEP 814's frozen dict, which arrives in 3.15; `None` below it.
 FROZENDICT = getattr(builtins, "frozendict", None)
@@ -782,17 +783,40 @@ LITERAL_MISFITS: list[tuple[str, object]] = [
 def test_a_constraint_a_literal_cannot_answer_is_refused(form: object) -> None:
     """A literal is a value of a kind, and is asked what that kind can answer.
 
-    `Annotated[int, MinLen(1)]` is refused because reading a length off an
-    integer raises and the walk reads a raise as a non-member -- so the schema
-    would admit nothing and say nothing about why. `Annotated[Literal[1],
-    MinLen(1)]` is the same schema one value narrower, and it compiled: it
-    admitted no value and reported itself *inhabited*, which is a set that
-    exists according to the library and holds nothing according to the walk.
+    `Annotated[int, MinLen(1)]` is refused because an integer has no length of
+    its own: reading one raises, the walk reads a raise as a non-member, and the
+    schema would leave every integer out and say nothing about why.
+    `Annotated[Literal[1], MinLen(1)]` is the same schema one value narrower.
 
     The kind is the constant's, read from the pool where the constant lives.
     """
     with pytest.raises(NotImplementedError, match="values have no"):
         Validator(form)
+
+
+class _Access(enum.IntFlag):
+    READ = 4
+    WRITE = 2
+
+
+def test_a_length_is_refused_of_int_and_asked_of_a_class_that_writes_one() -> None:
+    """An `int` has no length of its own, and a class deriving from it may.
+
+    The refusal is of the marker over `int`, not a claim that the set is empty: a
+    length asked of every value reaches a flag, whose length is the bits it sets.
+    """
+    for form in (Annotated[int, at.MinLen(1)], Annotated[bool | float, at.MaxLen(3)]):
+        with pytest.raises(NotImplementedError, match="values have no length"):
+            Validator(form)
+
+    of_flags = Validator(Annotated[_Access, at.MinLen(2)])
+    assert _Access.READ | _Access.WRITE in of_flags
+    assert _Access.READ not in of_flags
+
+    of_ints = intersection(int, Annotated[object, at.MinLen(2)])
+    assert _Access.READ | _Access.WRITE in of_ints
+    assert 6 not in of_ints
+    assert not of_ints.is_empty()
 
 
 def test_a_constraint_a_literal_can_answer_still_builds() -> None:

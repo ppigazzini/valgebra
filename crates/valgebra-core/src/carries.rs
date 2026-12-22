@@ -1,10 +1,12 @@
-//! Whether the values a base admits can answer a constraint.
+//! Whether a constraint can be asked of the kinds a base is written over.
 //!
-//! A constraint that cannot be asked of a value is not a narrowing: reading a
-//! length off an `int` raises, and the walk reads a raise as a non-member, so
-//! `Annotated[int, MinLen(1)]` names a set that admits nothing and says
-//! nothing about why. The frontend refuses such a constraint where it is
-//! written, and the laws' buildable fragment draws only the pairs the frontend
+//! A refinement whose predicate is not well sorted over its base is no
+//! well-formed type [JV20, Fig. 3.3], and a length is not well sorted over an
+//! `int`: the builtin has none, `len(5)` raises, and the walk reads a raise as a
+//! non-member. What `Annotated[int, MinLen(1)]` leaves is the values of classes
+//! deriving from `int` that write a `__len__`, which a schema names by the
+//! class, and it says nothing about why `5` is outside. The frontend refuses
+//! such a constraint where it is written, and the laws' buildable fragment draws only the pairs the frontend
 //! builds. Both read this module, so the rule is stated once and the two
 //! cannot drift: a base the frontend refuses is one the generator never draws,
 //! and a base it accepts is one the generator may.
@@ -18,15 +20,16 @@ use crate::ir::{Schema, SeqKind};
 
 /// The three answers, because a refusal needs certainty.
 ///
-/// A constraint is refused only where *no* value of the base can answer it,
-/// since that is the case where the refinement denotes the empty set and the
-/// marker was written to narrow rather than to empty. Where the base is opaque
-/// -- a class, a literal, a recursive reference -- the check stands aside.
+/// A constraint is refused only where it can be asked of *no* kind the base is
+/// written over: the marker was written to narrow those kinds, and it leaves no
+/// exact value of any. Where the base is opaque -- a class, a literal, a
+/// recursive reference -- the check stands aside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Carries {
-    /// Every value of the base can answer the constraint.
+    /// The constraint can be asked of every value of the base.
     Yes,
-    /// No value of the base can, so the refinement admits nothing.
+    /// It can be asked of no builtin the base is written over, whose values it
+    /// leaves out.
     No,
     /// The base does not say.
     Maybe,
@@ -101,7 +104,8 @@ pub fn carries_through(base: &Schema, answer: &impl Fn(&Schema) -> Carries) -> O
     }
 }
 
-/// Whether the base's values have a length.
+/// Whether the base's values have a length. An `int` and a `float` have none of
+/// their own, whatever a class deriving from one writes.
 #[must_use]
 pub fn carries_length(base: &Schema) -> Carries {
     if let Some(answer) = carries_through(base, &carries_length) {

@@ -271,8 +271,7 @@ pub(super) fn carries_order(base: &Schema, operand: &Bound<'_, PyAny>) -> PyResu
 /// kind is the constant's, and the constant lives in the pool. Read off the
 /// node, `Annotated[int, MinLen(1)]` is refused while `Annotated[Literal[1],
 /// MinLen(1)]` -- the same schema one value narrower -- would compile, to a
-/// schema admitting no value and reporting itself inhabited: a set that exists
-/// according to the library and holds nothing according to the walk.
+/// schema that leaves `1` out and reports itself inhabited.
 ///
 /// Rewritten rather than special-cased at each check, because the checks fold
 /// over unions and refinements: a union of integer literals has to answer the
@@ -313,17 +312,17 @@ fn kinded(base: &Schema, lits: &Pool) -> Schema {
     }
 }
 
-/// Refuse a constraint no value of the base can answer.
+/// Refuse a constraint that can be asked of no kind the base is written over.
 ///
 /// A refinement whose predicate is not well sorted over its base is not a
 /// well-formed type [JV20, Fig. 3.3], and this is that rule read in three
-/// values: a constraint is refused where no value of the base can answer it,
-/// and kept where some can. A constraint that cannot be asked of a value is not
-/// a narrowing: reading a length off an `int` raises, and the walk reads a
-/// raise as a non-member, so `Annotated[int, MinLen(1)]` compiles to a schema
-/// that admits nothing at all and says nothing about why. That is a schema
-/// nobody writes on purpose, so it is refused where it is written rather than
-/// at the first value that meets it.
+/// values: a constraint is refused where it can be asked of no kind of the base,
+/// and kept where it can of some. An `int` has no length of its own: `len(5)`
+/// raises, and the walk reads a raise as a non-member, so `Annotated[int,
+/// MinLen(1)]` would leave every `int` out and say nothing about why. That is a
+/// schema nobody writes on purpose, so it is refused where it is written rather
+/// than at the first value that meets it. A class deriving from `int` may write
+/// a `__len__`, and a refinement of that class is asked it.
 pub(super) fn check_constraint_fits(
     base: &Schema,
     constraint: &Constraint,
@@ -354,8 +353,8 @@ pub(super) fn check_constraint_fits(
     };
     if answer == Carries::No {
         return Err(not_implemented(format!(
-            "{} values have no {what}, so this constraint admits none of them; \
-             constrain a base the constraint can be asked of",
+            "{} values have no {what}, so this constraint cannot be asked of them; \
+             constrain a base it can be asked of",
             base.expected()
         )));
     }

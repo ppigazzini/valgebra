@@ -29,6 +29,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: decide a kind no bound of a schema is asked of
 - feat: retire open and close
 - feat: retire fail_fast
+- fix: refuse a length of int for the length it has not
 -->
 
 ### Added
@@ -137,6 +138,10 @@ answer of its own, or a repair to a change not yet released.
   `bytes`, `list`, `tuple`, `set`, `frozenset` and `dict`, no relation decided from a bound or a step
   is refuted by a subclass's instance. A class deriving from one of them with an order of its own, a
   `Version(str)`, is bounded by a predicate that asks for it.
+- **The refusal of a constraint its base cannot be asked says that, and no more.** `Annotated[int,
+  MinLen(1)]` was refused as a constraint that "admits none" of the ints. An `int` has no length of
+  its own, but a class deriving from it may write one, as an `enum.IntFlag` counts the bits it sets.
+  The form is refused as before, and `Annotated[Flags, MinLen(1)]` over such a class builds.
 
 ## [0.0.42] - 2026-12-19
 

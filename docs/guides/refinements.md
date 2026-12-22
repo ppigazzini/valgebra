@@ -307,14 +307,14 @@ A class whose order is its own is bounded by a predicate that asks for it:
 `Annotated[Version, lambda v: v >= Version("1.10")]` for a `Version` deriving
 from `str`.
 
-A constraint must also be one the base can answer. Asking an `int` for its length
-raises, and a raise reads as a non-member, so `Annotated[int, MinLen(1)]` would
-denote *nothing at all* while looking like a narrowing. A constraint no value of
-the base can answer is therefore refused too; where some value can — a union with
-a `str` branch, or a class that may define what the constraint asks for — it is a
-narrowing and stands.
+A constraint must also be one the base can be asked. An `int` has no length of its
+own: `len(5)` raises, a raise reads as a non-member, and `Annotated[int,
+MinLen(1)]` would leave every `int` out while looking like a narrowing. Such a
+constraint is refused too. Over a union with a `str` branch, or a class that
+writes what the constraint asks for, it is a narrowing and stands:
 
 ```python
+import enum
 from typing import Annotated
 
 import annotated_types as at
@@ -333,10 +333,21 @@ assert raised
 narrowed = Validator(Annotated[int | str, at.MinLen(1)])
 assert narrowed.is_valid("a")
 assert not narrowed.is_valid(5)
+
+
+# A flag is an int whose class writes a length: how many bits it sets.
+class Access(enum.IntFlag):
+    READ = 4
+    WRITE = 2
+
+
+both = Validator(Annotated[Access, at.MinLen(2)])
+assert both.is_valid(Access.READ | Access.WRITE)
+assert not both.is_valid(Access.READ)
 ```
 
-The constraint narrows the whole union, so a branch whose values cannot answer
-it is left out rather than let through. That is the reading of `Optional` too:
+The constraint narrows the whole union, so a branch it cannot be asked of is left
+out rather than let through. That is the reading of `Optional` too:
 `Annotated[Optional[int], Ge(0)]` refuses `None`, where pydantic applies the
 bound to the `int` alone and admits it. Put the bound on the branch it narrows,
 and the `None` beside it stays:
