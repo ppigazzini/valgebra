@@ -37,7 +37,7 @@ def test_missing_attribute_on_an_instance() -> None:
     instance = P.__new__(P)
     assert Validator(P).is_valid(instance) is False
     with pytest.raises(ValidationError) as info:
-        Validator(P).validate(instance, fail_fast=True)
+        Validator(P).validate(instance, limit=1)
     assert info.value.code == "missing_attribute"
     assert info.value.path == ("x",)
 
@@ -48,7 +48,7 @@ def test_unrepresentable_value_is_summarized_safely() -> None:
             raise RuntimeError
 
     with pytest.raises(ValidationError) as info:
-        Validator(int).validate(BadRepr(), fail_fast=True)
+        Validator(int).validate(BadRepr(), limit=1)
     assert info.value.value == "<unrepresentable>"
 
 
@@ -69,18 +69,18 @@ def test_mapping_reports_key_and_value_paths() -> None:
     assert info.value.path == ("k",)
 
 
-def test_aggregation_collects_every_failure_then_fail_fast_stops() -> None:
+def test_aggregation_collects_every_failure_then_a_limit_of_one_stops() -> None:
     spec = [int]  # homogeneous list
     bad = ["a", "b", "c"]
     assert _errors(spec, bad) == ["int_type", "int_type", "int_type"]
     with pytest.raises(ValidationError) as info:
-        Validator(spec).validate(bad, fail_fast=True)
+        Validator(spec).validate(bad, limit=1)
     assert len(info.value.errors) == 1
 
 
 def test_fixed_length_list_wrong_type_reports_list_type() -> None:
     with pytest.raises(ValidationError) as info:
-        Validator([int, int]).validate("not a list", fail_fast=True)
+        Validator([int, int]).validate("not a list", limit=1)
     assert info.value.code == "list_type"
 
 
@@ -156,11 +156,11 @@ def test_native_mapping_form_compiles_and_checks() -> None:
     assert not v.is_valid({1: 2})
 
 
-def test_fail_fast_stops_at_the_first_extra_forbidden() -> None:
+def test_a_limit_of_one_stops_at_the_first_extra_forbidden() -> None:
     extra = {"a": 1, "b": 2, "c": 3}
     assert len(_errors({"a": int}, extra)) == 2  # both extra keys aggregated
     with pytest.raises(ValidationError) as info:
-        Validator({"a": int}).validate(extra, fail_fast=True)
+        Validator({"a": int}).validate(extra, limit=1)
     assert len(info.value.errors) == 1
     assert info.value.code == "extra_forbidden"
 
@@ -206,7 +206,7 @@ def test_single_argument_generics_reject_extra_args() -> None:
 
 
 # (validator, value with two wrong-typed elements). Each collection's explain
-# walk aggregates by default and stops at the first failure under fail_fast.
+# walk aggregates by default and stops at the first failure under a limit of one.
 _COLLECTIONS = [
     ("fixed_list", Validator([int, int]), ["x", "y"]),
     ("tuple", Validator(tuple[int, int]), ("x", "y")),
@@ -221,7 +221,7 @@ _COLLECTIONS = [
     _COLLECTIONS,
     ids=[c[0] for c in _COLLECTIONS],
 )
-def test_fail_fast_stops_at_first_element_in_every_collection(
+def test_a_limit_of_one_stops_at_first_element_in_every_collection(
     label: str,
     v: Validator,
     bad: object,
@@ -233,7 +233,7 @@ def test_fail_fast_stops_at_first_element_in_every_collection(
         full = list(err.errors)
     assert len(full) >= 2
     with pytest.raises(ValidationError) as info:
-        v.validate(bad, fail_fast=True)
+        v.validate(bad, limit=1)
     assert len(info.value.errors) == 1
 
 

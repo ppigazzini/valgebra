@@ -178,4 +178,4 @@ def test_the_scan_reads_the_names_that_are_there() -> None:
     listed = {name for _, name, _ in _listed_beside_a_method()}
     assert {"is_valid", "is_empty", "ensure"} <= methods, sorted(methods)
     assert {"relation_to", "is_subtype_of", "is_equivalent"} <= listed, sorted(listed)
-    assert {"fail_fast"} <= _PARAMETERS, sorted(_PARAMETERS)
+    assert {"limit"} <= _PARAMETERS, sorted(_PARAMETERS)

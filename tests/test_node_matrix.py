@@ -174,8 +174,8 @@ def _object_path(compiled: Validator, value: object) -> dict[str, bool]:
             (
                 ("validate", lambda: compiled.validate(value)),
                 (
-                    "validate_fail_fast",
-                    lambda: compiled.validate(value, fail_fast=True),
+                    "validate_limit_one",
+                    lambda: compiled.validate(value, limit=1),
                 ),
                 ("validate_limit", lambda: compiled.validate(value, limit=2)),
                 ("ensure", lambda: compiled.ensure(value)),
@@ -233,8 +233,8 @@ def _json_path(compiled: Validator, text: str) -> dict[str, bool]:
             (
                 ("validate_json", lambda: compiled.validate_json(text)),
                 (
-                    "validate_json_fail_fast",
-                    lambda: compiled.validate_json(text, fail_fast=True),
+                    "validate_json_limit_one",
+                    lambda: compiled.validate_json(text, limit=1),
                 ),
                 (
                     "validate_json_limit",
@@ -312,7 +312,7 @@ def test_the_entry_point_loops_ask_every_entry_point_the_stub_declares() -> None
     asked = {
         "__contains__"
         if name == "in"
-        else name.removesuffix("_fail_fast")
+        else name.removesuffix("_limit_one")
         .removesuffix("_limit")
         .removesuffix("_bytes")
         for name in [*_object_path(Validator(int), 1), *_json_path(Validator(int), "1")]

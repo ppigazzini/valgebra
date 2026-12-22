@@ -28,6 +28,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a bound and a step off what a value holds
 - feat: decide a kind no bound of a schema is asked of
 - feat: retire open and close
+- feat: retire fail_fast
 -->
 
 ### Added
@@ -108,6 +109,9 @@ answer of its own, or a repair to a change not yet released.
   `Validator({"tag": J}).open()`, over the JSON values `J`, admitted under `tag` a value no document
   holds. A mapping frees the keys its clauses leave by the complement of the ones they claim,
   `{str: int, complement(str): anything}`.
+- **`fail_fast`.** `limit=1` is the same report, failure for failure and in its first line, and
+  `limit=n` bounds one of any size, so `validate`, `ensure`, `validate_json` and `load` take the
+  count alone.
 
 ### Fixed
 

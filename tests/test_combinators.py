@@ -109,7 +109,7 @@ def _nested(depth: int) -> object:
 def _stops(schema: Validator, value: object) -> bool:
     """Whether the schema's walk stops on `value` at a bound."""
     try:
-        schema.validate(value, fail_fast=True)
+        schema.validate(value, limit=1)
     except ValidationError as error:
         return error.code == "recursion_limit"
     return False
@@ -153,17 +153,17 @@ def test_a_complement_refuses_a_value_its_inner_walk_stopped_on(code: str) -> No
     """
     inner, value = _stopping(code)
     with pytest.raises(ValidationError) as caught:
-        inner.validate(value, fail_fast=True)
+        inner.validate(value, limit=1)
     assert caught.value.code == code
 
     inner, value = _stopping(code)
     assert complement(inner).is_valid(value) is False
     inner, value = _stopping(code)
     assert (value in complement(inner)) is False
-    for fail_fast in (True, False):
+    for limit in (None, 1):
         inner, value = _stopping(code)
         with pytest.raises(ValidationError) as caught:
-            complement(inner).validate(value, fail_fast=fail_fast)
+            complement(inner).validate(value, limit=limit)
         assert caught.value.code == code
     inner, value = _stopping(code)
     with pytest.raises(ValidationError) as caught:

@@ -2819,7 +2819,7 @@ fn a_union_explains_the_branch_that_descended_furthest() {
         assert_eq!(out[0].location(), "x");
 
         // The caller's mode decides how much of the chosen branch is walked
-        // and reported: `fail_fast` is one violation, which is what the error
+        // and reported: `limit=1` is one violation, which is what the error
         // model promises at every site. A branch with two failing fields is
         // what tells the two modes apart -- one is reported, then both.
         let wide = Schema::record(

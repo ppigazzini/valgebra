@@ -343,7 +343,7 @@ def test_a_value_a_union_admits_is_never_summarized() -> None:
     ]:
         compiled = Validator(schema)
         compiled.validate(value)
-        compiled.validate(value, fail_fast=True)
+        compiled.validate(value, limit=1)
         assert compiled.ensure(value) is value
     assert reprs == []
 

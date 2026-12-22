@@ -1722,9 +1722,8 @@ PLANTS = (
             tree,
             "tests/test_skeleton.py",
             "    assert Validator(int).validate(3) is None\n"
-            "    assert Validator(int).validate(3, fail_fast=True) is None\n",
-            "    Validator(int).validate(3)\n"
-            "    Validator(int).validate(3, fail_fast=True)\n",
+            "    assert Validator(int).validate(3, limit=1) is None\n",
+            "    Validator(int).validate(3)\n    Validator(int).validate(3, limit=1)\n",
         ),
         trips=("test_every_documented_return_is_asserted_somewhere",),
     ),
@@ -5613,7 +5612,7 @@ PLANTS = (
             ' "test_a_document_the_parser_refuses_reports_the_parse",\n',
             "",
         ),
-        trips=("test_no_code_is_evidenced_by_the_fail_fast_helper_alone",),
+        trips=("test_no_code_is_evidenced_by_the_first_failure_helper_alone",),
     ),
     Plant(
         # This file's own marker, respelled: the repository check read as the

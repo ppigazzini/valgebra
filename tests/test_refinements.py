@@ -506,9 +506,9 @@ def test_a_length_bound_is_read_before_the_elements_it_bounds() -> None:
     long = list(range(10))
     assert not capped.is_valid(long)
     assert not capped.is_valid_json(json.dumps(long))
-    for fail_fast in (False, True):
+    for limit in (None, 1):
         with pytest.raises(ValidationError) as info:
-            capped.validate(long, fail_fast=fail_fast)
+            capped.validate(long, limit=limit)
         assert [(e["code"], e["path"]) for e in info.value.errors] == [("too_long", ())]
     assert calls == []
     assert capped.is_valid([1, 2])
@@ -642,10 +642,10 @@ def test_a_predicate_is_asked_only_of_a_value_its_validators_admit() -> None:
         Validator(Annotated[dict, rule, record]),
         intersection(record, Annotated[object, rule]),
     ):
-        for fail_fast in (False, True):
+        for limit in (None, 1):
             seen.clear()
             with pytest.raises(ValidationError) as caught:
-                schema.validate({"a": 1}, fail_fast=fail_fast)
+                schema.validate({"a": 1}, limit=limit)
             assert {error["code"] for error in caught.value.errors} == {"missing_key"}
             assert seen == []
         with pytest.raises(ValidationError) as caught:
@@ -1221,7 +1221,7 @@ def test_a_predicate_runs_once_per_value_the_fast_walk_reaches() -> None:
     reaches and stops at the first failure. The explaining walk, on a union
     none of whose branches matched, re-walks the branches to find the one that
     descended furthest, and that pass asks the predicate again: in the caller's
-    mode, so under `fail_fast` a branch stops at its first failure, which is
+    mode, so under `limit=1` a branch stops at its first failure, which is
     all the choice between branches reads. The counts here are the derivation,
     not a budget: one call from the deciding walk, and one from the branch walk
     for each value it reaches.
@@ -1236,7 +1236,7 @@ def test_a_predicate_runs_once_per_value_the_fast_walk_reaches() -> None:
     for ask in (
         lambda: refined.is_valid(-1),
         lambda: _refused(refined, -1),
-        lambda: _refused(refined, -1, fail_fast=True),
+        lambda: _refused(refined, -1, limit=1),
     ):
         calls["n"] = 0
         ask()
@@ -1247,13 +1247,13 @@ def test_a_predicate_runs_once_per_value_the_fast_walk_reaches() -> None:
     calls["n"] = 0
     assert branches.is_valid(value) is False
     assert calls["n"] == 1, "the fast walk stops at the first failing field"
-    for fail_fast, expected in ((False, 3), (True, 2)):
+    for limit, expected in ((None, 3), (1, 2)):
         calls["n"] = 0
-        _refused(branches, value, fail_fast=fail_fast)
+        _refused(branches, value, limit=limit)
         # The deciding walk asks once and stops at `a`. The full report walks
-        # the record branch whole, asking at `a` and at `b`; under `fail_fast`
+        # the record branch whole, asking at `a` and at `b`; under `limit=1`
         # it stops at `a`, its first failure.
-        assert calls["n"] == expected, (fail_fast, calls["n"])
+        assert calls["n"] == expected, (limit, calls["n"])
 
 
 def test_a_refused_chain_runs_its_leaf_predicate_once() -> None:
@@ -1279,13 +1279,13 @@ def test_a_refused_chain_runs_its_leaf_predicate_once() -> None:
     for ask in (
         lambda: chain.is_valid(value),
         lambda: _refused(chain, value),
-        lambda: _refused(chain, value, fail_fast=True),
+        lambda: _refused(chain, value, limit=1),
     ):
         calls["n"] = 0
         ask()
         assert calls["n"] == 1
 
 
-def _refused(schema: Validator, value: object, *, fail_fast: bool = False) -> None:
+def _refused(schema: Validator, value: object, *, limit: int | None = None) -> None:
     with pytest.raises(ValidationError):
-        schema.validate(value, fail_fast=fail_fast)
+        schema.validate(value, limit=limit)

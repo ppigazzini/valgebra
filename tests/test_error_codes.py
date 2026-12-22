@@ -35,7 +35,7 @@ from valgebra import (
 
 def _first(spec: object, value: object) -> tuple[str, tuple[str | int, ...]]:
     with pytest.raises(ValidationError) as info:
-        Validator(spec).validate(value, fail_fast=True)
+        Validator(spec).validate(value, limit=1)
     return info.value.code, info.value.path
 
 

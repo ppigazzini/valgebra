@@ -140,19 +140,14 @@ fn a_class_that_answers_isinstance_itself_refuses_the_lowering() {
     });
 }
 
-/// A refusal reports the count asked for: one under `fail_fast`, `limit` where
-/// it is given, and every one otherwise. A count of none, and `fail_fast` beside
-/// a count other than one, are refused before any walk.
+/// A refusal reports the count asked for, `limit` where it is given and every one
+/// otherwise. A count of none is refused before any walk.
 #[test]
 fn a_report_holds_the_count_its_caller_asks_for() {
-    assert_eq!(failures_reported(false, None).ok(), Some(usize::MAX));
-    assert_eq!(failures_reported(true, None).ok(), Some(1));
-    assert_eq!(failures_reported(true, Some(1)).ok(), Some(1));
-    assert_eq!(failures_reported(false, Some(1)).ok(), Some(1));
-    assert_eq!(failures_reported(false, Some(2)).ok(), Some(2));
-    assert!(failures_reported(false, Some(0)).is_err());
-    assert!(failures_reported(true, Some(0)).is_err());
-    assert!(failures_reported(true, Some(2)).is_err());
+    assert_eq!(failures_reported(None).ok(), Some(usize::MAX));
+    assert_eq!(failures_reported(Some(1)).ok(), Some(1));
+    assert_eq!(failures_reported(Some(2)).ok(), Some(2));
+    assert!(failures_reported(Some(0)).is_err());
     Python::attach(|py| {
         let words = Validator::new(
             Schema::list(SeqShape::homogeneous(Schema::Int)),
@@ -163,7 +158,7 @@ fn a_report_holds_the_count_its_caller_asks_for() {
         // The summary names how many failures it holds, as its first line.
         let reported = |limit: Option<usize>| {
             let refused = words
-                .validate(value.as_any(), false, limit)
+                .validate(value.as_any(), limit)
                 .expect_err("four words are no list of integers");
             refused
                 .value(py)
@@ -183,7 +178,7 @@ fn a_report_holds_the_count_its_caller_asks_for() {
         let set = Validator::new(Schema::set(Schema::Int), Vec::new(), Vec::new());
         let words = pyo3::types::PySet::new(py, ["a", "b", "c", "d"]).expect("a set builds");
         let refused = set
-            .validate(words.as_any(), false, Some(2))
+            .validate(words.as_any(), Some(2))
             .expect_err("four words are no set of integers");
         let summary = refused.value(py).to_string();
         assert_eq!(summary.lines().next().map(str::to_owned), Some(cut(2)));

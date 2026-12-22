@@ -305,11 +305,11 @@ def test_json_aggregates_every_failure_like_the_object_path() -> None:
     assert json_info.value.errors == obj_info.value.errors
 
 
-def test_fail_fast_stops_at_first_failure_on_the_json_path() -> None:
+def test_a_limit_of_one_stops_at_first_failure_on_the_json_path() -> None:
     v = Validator({"a": int, "b": int})
     doc = '{"a": "x", "b": "y"}'
     with pytest.raises(ValidationError) as info:
-        v.validate_json(doc, fail_fast=True)
+        v.validate_json(doc, limit=1)
     assert len(info.value.errors) == 1
 
 

@@ -46,10 +46,10 @@ def test_aggregated_str_is_a_counted_summary() -> None:
     assert summary.count("\n") == 2
 
 
-def test_fail_fast_stops_at_the_first_failure() -> None:
+def test_a_limit_of_one_stops_at_the_first_failure() -> None:
     schema = Validator({"a": int, "b": str, "c": int})
     with pytest.raises(ValidationError) as info:
-        schema.validate({"a": "x", "b": 1, "c": "y"}, fail_fast=True)
+        schema.validate({"a": "x", "b": 1, "c": "y"}, limit=1)
     assert len(info.value.errors) == 1
     assert info.value.code == "int_type"
 
@@ -125,12 +125,12 @@ def test_a_set_reports_its_failures_in_an_order_the_value_fixes() -> None:
     assert len(reported) == 4
 
 
-def test_a_set_reports_the_same_first_failure_under_fail_fast() -> None:
+def test_a_set_reports_the_same_first_failure_under_a_limit_of_one() -> None:
     # Fail-fast keeps the first of that order rather than the first the
     # interpreter happened to hand over.
     schema = Validator(set[int])
     with pytest.raises(ValidationError) as info:
-        schema.validate({"d", "b", "a", "c"}, fail_fast=True)
+        schema.validate({"d", "b", "a", "c"}, limit=1)
     assert [item["value"] for item in info.value.errors] == ["'a'"]
 
 
@@ -151,7 +151,7 @@ def test_elements_failing_alike_at_different_places_report_in_one_order() -> Non
             schema.validate(value)
         assert [item["path"] for item in info.value.errors] == [(0,), (1,)]
         with pytest.raises(ValidationError) as first:
-            schema.validate(value, fail_fast=True)
+            schema.validate(value, limit=1)
         assert [item["path"] for item in first.value.errors] == [(0,)]
 
 
@@ -168,10 +168,10 @@ def test_the_report_does_not_move_with_the_hash_seed() -> None:
             print([item["value"] for item in error.errors])
         # Two elements whose first violations tie on the value and the code,
         # handed over in an order the string hash decides.
-        for fail_fast in (False, True):
+        for limit in (None, 1):
             try:
                 Validator(frozenset[tuple[int, int]]).validate(
-                    frozenset({("x", 1), (1, "x")}), fail_fast=fail_fast
+                    frozenset({("x", 1), (1, "x")}), limit=limit
                 )
             except ValidationError as error:
                 print([item["path"] for item in error.errors])

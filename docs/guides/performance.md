@@ -1363,7 +1363,7 @@ program that builds validators per request, and to no validation call.
   so the elements the test passed are not read again. On CPython 3.12,
   `validate` on ten thousand integers refused at the last element costs 41%
   fewer instructions than read in place from the start, refused at the middle
-  22% fewer, `fail_fast` there 28% fewer, and a list of one class refused at
+  22% fewer, `limit=1` there 28% fewer, and a list of one class refused at
   the last 42% fewer. A list that belongs costs what it cost, and one refused
   at its first elements within a few percent of it: a `list[int | None]`
   refused at its second element, 2.9% more. CPython 3.14 and 3.15 read the

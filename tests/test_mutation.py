@@ -259,7 +259,7 @@ def test_a_refused_list_summarizes_each_failure_once_and_no_member() -> None:
     assert _Summarized.calls == 3
     _Summarized.calls = 0
     with pytest.raises(ValidationError) as info:
-        Validator(list[int]).validate(value, fail_fast=True)
+        Validator(list[int]).validate(value, limit=1)
     assert [item["path"] for item in info.value.errors] == [(3,)]
     assert _Summarized.calls == 1
 

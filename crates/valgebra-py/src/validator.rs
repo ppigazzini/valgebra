@@ -105,22 +105,15 @@ fn reraise_fatal(state: &WalkState, ok: bool) -> PyResult<bool> {
     }
 }
 
-/// How many failures a refusal reports: one under `fail_fast`, `limit` where it
-/// is given, and every one otherwise, `usize::MAX`.
-///
-/// A count of none reports nothing a refusal could hold, and `fail_fast` beside
-/// any count but one asks for two answers, so both are refused rather than one
-/// read over the other.
-fn failures_reported(fail_fast: bool, limit: Option<usize>) -> PyResult<usize> {
-    match (fail_fast, limit) {
-        (_, Some(0)) => Err(PyValueError::new_err(
+/// How many failures a refusal reports: `limit` where it is given, and every one
+/// otherwise, `usize::MAX`. A count of none reports nothing a refusal could
+/// hold, so it is refused.
+fn failures_reported(limit: Option<usize>) -> PyResult<usize> {
+    match limit {
+        Some(0) => Err(PyValueError::new_err(
             "limit is a count of failures to report, at least 1",
         )),
-        (true, Some(count)) if count != 1 => Err(PyValueError::new_err(format!(
-            "fail_fast reports one failure, and limit asks for {count}"
-        ))),
-        (true, _) => Ok(1),
-        (false, count) => Ok(count.unwrap_or(usize::MAX)),
+        count => Ok(count.unwrap_or(usize::MAX)),
     }
 }
 
@@ -531,11 +524,9 @@ impl Validator {
     ///
     /// Args:
     ///     obj: The object to check.
-    ///     fail_fast: Stop at the first failure instead of aggregating every
-    ///         independent failure into the error. The same as `limit=1`.
     ///     limit: Stop once this many failures are found, and report them: the
     ///         first `limit` of the failures the full report lists, in its
-    ///         order. `None` reports every one.
+    ///         order. `None` reports every one, and 1 stops at the first.
     ///
     /// Returns:
     ///     `None` if `obj` is a member of the schema's set.
@@ -543,19 +534,13 @@ impl Validator {
     /// Raises:
     ///     ValidationError: If `obj` is not a member; its `errors` lists each
     ///         failure with a code and a path.
-    ///     ValueError: If `limit` is 0, or `fail_fast` is set beside a `limit`
-    ///         other than 1.
+    ///     ValueError: If `limit` is 0.
     ///     BaseException: If a comparison the walk performs, or a `repr` its
     ///         message names, raises a fatal interpreter signal; it propagates
     ///         rather than being read as a non-member.
-    #[pyo3(signature = (obj, /, *, fail_fast = false, limit = None))]
-    fn validate(
-        &self,
-        obj: &Bound<'_, PyAny>,
-        fail_fast: bool,
-        limit: Option<usize>,
-    ) -> PyResult<()> {
-        let reported = failures_reported(fail_fast, limit)?;
+    #[pyo3(signature = (obj, /, *, limit = None))]
+    fn validate(&self, obj: &Bound<'_, PyAny>, limit: Option<usize>) -> PyResult<()> {
+        let reported = failures_reported(limit)?;
         if root_scalar(&self.schema, obj) == Some(true) {
             return Ok(());
         }
@@ -633,8 +618,6 @@ impl Validator {
     ///
     /// Args:
     ///     obj: The object to check.
-    ///     fail_fast: Stop at the first failure instead of aggregating, as
-    ///         `validate` does.
     ///     limit: Report at most this many failures, as `validate` does.
     ///
     /// Returns:
@@ -642,19 +625,17 @@ impl Validator {
     ///
     /// Raises:
     ///     ValidationError: If `obj` is not a member of the schema's set.
-    ///     ValueError: If `limit` is 0, or `fail_fast` is set beside a `limit`
-    ///         other than 1.
+    ///     ValueError: If `limit` is 0.
     ///     BaseException: If a comparison the walk performs, or a `repr` its
     ///         message names, raises a fatal interpreter signal; it propagates
     ///         rather than being read as a non-member.
-    #[pyo3(signature = (obj, /, *, fail_fast = false, limit = None))]
+    #[pyo3(signature = (obj, /, *, limit = None))]
     fn ensure<'py>(
         &self,
         obj: &Bound<'py, PyAny>,
-        fail_fast: bool,
         limit: Option<usize>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.validate(obj, fail_fast, limit)?;
+        self.validate(obj, limit)?;
         Ok(obj.clone())
     }
 
@@ -663,11 +644,10 @@ impl Validator {
     /// Parsing runs in Rust, faster than the standard library, and the parsed
     /// value runs the same validation walk as a native object, so this reaches
     /// the same decision and the same errors as `validate` on the parsed object.
-    /// `fail_fast` and `limit` behave as they do for `validate`.
+    /// `limit` behaves as it does for `validate`.
     ///
     /// Args:
     ///     data: The JSON document, as `str` or `bytes`.
-    ///     fail_fast: Stop at the first failure instead of aggregating.
     ///     limit: Report at most this many failures, as `validate` does.
     ///
     /// Returns:
@@ -677,22 +657,16 @@ impl Validator {
     ///     ValidationError: If the document is malformed or undecodable JSON
     ///         (code `json_invalid`) or is not a member of the schema's set.
     ///     TypeError: If `data` is not `str` or `bytes`.
-    ///     ValueError: If `limit` is 0, or `fail_fast` is set beside a `limit`
-    ///         other than 1.
+    ///     ValueError: If `limit` is 0.
     ///     BaseException: If a comparison the walk performs, or a `repr` its
     ///         message names, raises a fatal interpreter signal; it propagates
     ///         rather than being read as a non-member.
-    #[pyo3(signature = (data, /, *, fail_fast = false, limit = None))]
-    fn validate_json(
-        &self,
-        data: &Bound<'_, PyAny>,
-        fail_fast: bool,
-        limit: Option<usize>,
-    ) -> PyResult<()> {
-        failures_reported(fail_fast, limit)?;
+    #[pyo3(signature = (data, /, *, limit = None))]
+    fn validate_json(&self, data: &Bound<'_, PyAny>, limit: Option<usize>) -> PyResult<()> {
+        failures_reported(limit)?;
         refused_memory_is_memory_error(|| {
             let parsed = parse_json(data)?;
-            self.validate(&parsed, fail_fast, limit)
+            self.validate(&parsed, limit)
         })
     }
 
@@ -705,7 +679,6 @@ impl Validator {
     ///
     /// Args:
     ///     data: The JSON document, as `str` or `bytes`.
-    ///     fail_fast: Stop at the first failure instead of aggregating.
     ///     limit: Report at most this many failures, as `validate` does.
     ///
     /// Returns:
@@ -715,22 +688,20 @@ impl Validator {
     ///     ValidationError: If the document is malformed or undecodable JSON
     ///         (code `json_invalid`) or is not a member of the schema's set.
     ///     TypeError: If `data` is not `str` or `bytes`.
-    ///     ValueError: If `limit` is 0, or `fail_fast` is set beside a `limit`
-    ///         other than 1.
+    ///     ValueError: If `limit` is 0.
     ///     BaseException: If a comparison the walk performs, or a `repr` its
     ///         message names, raises a fatal interpreter signal; it propagates
     ///         rather than being read as a non-member.
-    #[pyo3(signature = (data, /, *, fail_fast = false, limit = None))]
+    #[pyo3(signature = (data, /, *, limit = None))]
     fn load<'py>(
         &self,
         data: &Bound<'py, PyAny>,
-        fail_fast: bool,
         limit: Option<usize>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        failures_reported(fail_fast, limit)?;
+        failures_reported(limit)?;
         refused_memory_is_memory_error(|| {
             let parsed = parse_json(data)?;
-            self.validate(&parsed, fail_fast, limit)?;
+            self.validate(&parsed, limit)?;
             Ok(parsed)
         })
     }

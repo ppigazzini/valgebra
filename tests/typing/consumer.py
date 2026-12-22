@@ -135,7 +135,7 @@ def check(schema: Validator[object], value: object, document: bytes) -> None:
     argument as the argument's own type.
     """
     assert_type(schema.is_valid(value), bool)
-    assert_type(schema.validate(value, fail_fast=True), None)
+    assert_type(schema.validate(value, limit=1), None)
     assert_type(schema.ensure(value), object)
     # The `TypeVar` carries the argument's own type through, which is the whole
     # reason `ensure` exists beside `validate`. The argument is one nothing can
@@ -145,7 +145,7 @@ def check(schema: Validator[object], value: object, document: bytes) -> None:
     # which reading is right.
     assert_type(schema.ensure(len(document)), int)
     assert_type(schema.load(document), object)
-    assert_type(schema.validate_json(document, fail_fast=False), None)
+    assert_type(schema.validate_json(document), None)
     assert_type(schema.is_valid_json(document), bool)
 
 

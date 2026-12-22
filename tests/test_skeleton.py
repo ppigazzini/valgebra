@@ -31,7 +31,7 @@ def test_validate_answers_with_nothing_when_the_value_is_a_member() -> None:
     wrongly the day it went back to `None`.
     """
     assert Validator(int).validate(3) is None
-    assert Validator(int).validate(3, fail_fast=True) is None
+    assert Validator(int).validate(3, limit=1) is None
 
 
 def test_cast_returns_the_validated_object() -> None:

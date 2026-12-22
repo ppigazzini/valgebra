@@ -355,7 +355,7 @@ def test_a_list_of_scalars_decides_the_same_at_every_width(width: int) -> None:
     spoiled = [*whole[:-1], "x"]
     assert not schema.is_valid(spoiled)
     with pytest.raises(ValidationError) as caught:
-        schema.validate(spoiled, fail_fast=True)
+        schema.validate(spoiled, limit=1)
     assert caught.value.code == "int_type"
     assert caught.value.path == (width - 1,)
 

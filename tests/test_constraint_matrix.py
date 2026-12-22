@@ -279,7 +279,7 @@ def test_every_cell_narrows_its_base_or_is_refused(constraint: str, kind: str) -
         f"{constraint} over {kind} is decided equal to its base"
     )
     with pytest.raises(ValidationError) as caught:
-        compiled.validate(cell.outsider, fail_fast=True)
+        compiled.validate(cell.outsider, limit=1)
     assert caught.value.path == ()
     if Validator(base).is_valid(cell.outsider):
         assert caught.value.code == _CODE_OF[constraint], caught.value.errors
@@ -288,7 +288,7 @@ def test_every_cell_narrows_its_base_or_is_refused(constraint: str, kind: str) -
     document = _document_naming(cell.outsider)
     if document is not None:
         with pytest.raises(ValidationError) as parsed:
-            compiled.validate_json(document, fail_fast=True)
+            compiled.validate_json(document, limit=1)
         assert parsed.value.code == caught.value.code, parsed.value.errors
         assert parsed.value.path == ()
 

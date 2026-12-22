@@ -1179,7 +1179,7 @@ def _boundary_answers(validator: Validator, value: object) -> set[bool]:
     answers = {validator.is_valid(value), value in validator}
     for call in (
         validator.validate,
-        lambda v: validator.validate(v, fail_fast=True),
+        lambda v: validator.validate(v, limit=1),
         validator.ensure,
     ):
         answers.add(_accepts(call, value))
@@ -1198,7 +1198,7 @@ def _accepts(call: Callable[[object], object], value: object) -> bool:
 def _stops_at_the_bound(validator: Validator, value: object) -> bool:
     """Return whether the walk refuses `value` at the depth bound."""
     try:
-        validator.validate(value, fail_fast=True)
+        validator.validate(value, limit=1)
     except ValidationError as error:
         return error.code == "recursion_limit"
     return False

@@ -108,20 +108,20 @@ validator's own index spaces and shares no type with them
 
 ## Aggregation is the caller's choice
 
-`validate` takes `fail_fast` and `limit`, and `ensure`, `validate_json` and
-`load` take them to mean the same. By default it aggregates a violation
-for each independent failure — every record field, sequence element and mapping
-entry — `fail_fast` stops at the first, and `limit=n` at the `n`th. The walk
-carries the choice as a mode rather than a flag ([the walk page](walk.md)),
-`ExplainLimited` for a count past one, and the count as `WalkState::limit`
+`validate` takes `limit`, and `ensure`, `validate_json` and `load` take it to
+mean the same. By default it aggregates a violation for each independent failure
+— every record field, sequence element and mapping entry — and `limit=n` stops
+at the `n`th. The walk carries the choice as a mode rather than a flag
+([the walk page](walk.md)), `ExplainFailFast` for a count of one and
+`ExplainLimited` for a count past it, and that count as `WalkState::limit`
 (`crates/valgebra-py/src/check/ctx.rs`): it holds for the whole call, and a sub-walk that reports nothing -- a
 union's branch, a complement's inner walk -- runs in the fast or settling mode
 beneath it. The count sits in the state's slot for what a walk rarely holds, set
 by a limited walk alone, so a call of any other mode writes no word for it.
 
 A limited report is the full report's first `n`, which is what makes it a count
-rather than a sample. Every composite that stops at its first failure under
-`fail_fast` stops once its report holds `n` (`stop` and `reported_enough` in
+rather than a sample. Every composite that stops at its first failure in a
+fail-fast walk stops in a limited one once its report holds `n` (`stop` and `reported_enough` in
 `check/walk.rs`); each report is a prefix of the full one, since a union chooses
 by its branches' first failures and a set sorts its elements' reports, a report
 cut at `n` sorting as the whole one does in its first `n`; and the entry point
@@ -204,8 +204,8 @@ vector converts the one large allocation and leaves every small one aborting
 where the limit falls on it, and a process near its limit still ends. pydantic
 2.14's `validate_python` ends the same way on the same value under the same
 limit: a Rust allocation fails and the process aborts. A caller that bounds the
-report asks for `limit=n`, which collects `n` failures, or `fail_fast=True`,
-which collects one (`test_fail_fast_stops_at_the_first_failure` in
+report asks for `limit=n`, which collects `n` failures
+(`test_a_limit_of_one_stops_at_the_first_failure` in
 `tests/test_error_aggregation.py`), and the limits page says a Rust allocation
 that fails ends the process.
 

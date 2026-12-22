@@ -1578,7 +1578,7 @@ def _every_entry_point(schema: Validator) -> dict[str, Callable[[object], object
         "is_valid": schema.is_valid,
         "is_valid_json": lambda v: schema.is_valid_json(json.dumps(v)),
         "validate": refusing(schema.validate),
-        "validate, fail_fast": refusing(lambda v: schema.validate(v, fail_fast=True)),
+        "validate, limit=1": refusing(lambda v: schema.validate(v, limit=1)),
         "validate_json": refusing(lambda v: schema.validate_json(json.dumps(v))),
         "load": refusing(lambda v: schema.load(json.dumps(v))),
     }

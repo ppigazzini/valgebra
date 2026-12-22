@@ -118,7 +118,7 @@ assert raised
 That covers a `multiprocessing` worker, a process pool, a task queue, and a test
 runner that forwards failures from a subprocess.
 
-## Aggregation and fail-fast
+## Aggregation and a limit
 
 By default the walk does not stop at the first failure: it collects every
 independent failure — each record field, each sequence or tuple element, each
@@ -144,9 +144,8 @@ or looking for a particular path would be reading a truncated list with nothing
 saying it was truncated. A failure costs about 230 bytes held by the exception and
 about 790 once `errors` is read, so a document of a million wrong elements reaches
 three quarters of a gigabyte. Bounding the cost is the caller's, and there are
-three ways to do it — pass `limit=n`, pass `fail_fast=True`, or validate the value
-in pieces. Each individual `value` *is*
-bounded, at eighty characters of its repr followed by `...` (`SUMMARY_CHARS`
+two ways to do it — pass `limit=n`, or validate the value in pieces. Each
+individual `value` *is* bounded, at eighty characters of its repr followed by `...` (`SUMMARY_CHARS`
 in `crates/valgebra-py/src/errors.rs`). A subclass of `list`, `tuple`, `dict`,
 `set` or `frozenset` is printed by `reprlib`, which elides the middle, so it reads
 as its head and its tail in those eighty characters, with no `...` after them.
@@ -176,24 +175,10 @@ there. A report of one failure is that failure's message, under `limit=1` as und
 
 `limit` is a count of at least one, and `limit=0` raises `ValueError`. A set's
 elements are reported in the order their reports sort, so every failing element
-of a set is still walked to find the first `n`.
+of a set is still walked to find the first `n`. `limit=1` stops at the first
+failure, and a union is then refused at the cost of each branch's first.
 
-Pass `fail_fast=True` to stop at the first failure instead, the same as
-`limit=1`, which it may be given beside but no other count:
-
-```python
-from valgebra import ValidationError, Validator
-
-raised = False
-try:
-    Validator({"a": int, "b": str}).validate({"a": "x", "b": 1}, fail_fast=True)
-except ValidationError as err:
-    raised = True
-    assert len(err.errors) == 1
-assert raised
-```
-
-`ensure`, `validate_json` and `load` take both and mean the same by them, and
+`ensure`, `validate_json` and `load` take it and mean the same by it, and
 `ensure` hands a member back as itself:
 
 ```python
@@ -348,11 +333,11 @@ A value the union admits builds no report at all: the union is decided before
 any branch is explained, so explaining a branch never runs the `__repr__` of a
 value another branch admits.
 
-Under `fail_fast` each branch is walked to its first failure and no further,
-since that is all the choice reads, so refusing a union costs a fail-fast walk
-of each branch rather than the size of the value. Without it every branch is
-walked whole, the same branch is chosen, and all of its failures are reported;
-`fail_fast` reports the one they lead with.
+Under `limit=1` each branch is walked to its first failure and no further,
+since that is all the choice reads, so refusing a union costs a walk to the
+first failure of each branch rather than the size of the value. Without it every
+branch is walked whole, the same branch is chosen, and all of its failures are
+reported; `limit=1` reports the one they lead with.
 
 A branch the walk could not answer for keeps its own report rather than the
 summary. `recursion_limit`, `recursion_loop`, `mutated_during_validation`,
@@ -637,11 +622,11 @@ paths, and order across runs and platforms. Tools can diff it. A set has no
 positions, so its failing elements are reported in the order of everything they
 say -- the value each names, its code, its path inside the element, what it
 expected -- rather than the order the interpreter hands them over, which moves
-with the hash seed; `fail_fast` keeps the first of that order. The exact output
+with the hash seed; `limit=1` keeps the first of that order. The exact output
 is locked by snapshot tests (the message format on the Rust side, the structured
 `errors` on the Python side), so any change to it is reviewed, never silent.
 
-The order is the walk's, and it is the order `limit=n` and `fail_fast` cut. A
+The order is the walk's, and it is the order `limit=n` cuts. A
 record's failures -- a `TypedDict`'s, a dataclass's, a dict written as a schema
 -- come by field name, whatever order the class declares its fields in and
 whatever order the value holds its keys in, a missing key in its name's place,

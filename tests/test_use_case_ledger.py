@@ -267,11 +267,11 @@ def _codes_named_in(name: str) -> set[str]:
     }
 
 
-def test_no_code_is_evidenced_by_the_fail_fast_helper_alone() -> None:
-    """A code asserted only under `fail_fast` says nothing about the other mode.
+def test_no_code_is_evidenced_by_the_first_failure_helper_alone() -> None:
+    """A code asserted only under `limit=1` says nothing about the other mode.
 
     `tests/test_error_codes.py` pins the code and the path for each node kind
-    through a helper that always passes `fail_fast=True`. That is one cell of
+    through a helper that always passes `limit=1`. That is one cell of
     four: a report has two modes and two entry paths, and a code that differed
     between them would pass there. The error matrix is what drives all four,
     so every code that file names has to be a code the matrix drives -- and a
@@ -284,7 +284,7 @@ def test_no_code_is_evidenced_by_the_fail_fast_helper_alone() -> None:
     alone = sorted(named - driven)
     assert not alone, (
         f"codes asserted in test_error_codes.py and driven by no matrix row: "
-        f"{alone}. Each is held under `fail_fast` alone, so nothing says what "
+        f"{alone}. Each is held under `limit=1` alone, so nothing says what "
         "the aggregating mode or the JSON path reports for it."
     )
 

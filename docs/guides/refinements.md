@@ -788,7 +788,7 @@ falls under runs once to find whether the clause covers the entry and again to
 report it (`docs/dev/walk.md`). A dict schema
 that is a branch of a union is read the second time only where no branch admits
 the value. Without
-`fail_fast`, `validate` also reads past the first failure, so a predicate on a
+`limit=1`, `validate` also reads past the first failure, so a predicate on a
 later element or field runs on values `is_valid` never reached. A
 predicate is user code, and every occurrence the walk reaches is a call --
 two equal occurrences in one meet or union are one occurrence, deduplicated

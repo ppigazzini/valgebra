@@ -1,6 +1,6 @@
 """The promises `docs/guides/error-model.md` makes, held at the sites that make them.
 
-Two of them are short enough to quote. `fail_fast=True` "stops at the first
+Two of them are short enough to quote. `limit=1` "stops at the first
 failure", and the page's own example asserts `len(err.errors) == 1`. And a path
 segment is the key it names: "a string key is itself, in full, and an **integer
 key is itself as an integer** ... so walking the path back down reaches the
@@ -8,7 +8,7 @@ value".
 
 Each is one rule with several sites, and a rule held at one site and not another
 is the shape this file is for: a union or a mapping clause aggregating a whole
-branch under `fail_fast`, or an undeclared integer key coming back as the string
+branch under `limit=1`, or an undeclared integer key coming back as the string
 of its digits from one reading of a record and as the integer from the other. A
 caller indexing `d[path[-1]]` finds nothing under the string, which is the
 sentence the page wrote the rule for.
@@ -36,15 +36,15 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _errors(schema: object, value: object, *, fail_fast: bool = False) -> list[dict]:
+def _errors(schema: object, value: object, *, limit: int | None = None) -> list[dict]:
     with pytest.raises(ValidationError) as caught:
-        Validator(schema).validate(value, fail_fast=fail_fast)
+        Validator(schema).validate(value, limit=limit)
     return list(caught.value.errors)
 
 
-def _json_errors(schema: object, text: str, *, fail_fast: bool = False) -> list[dict]:
+def _json_errors(schema: object, text: str, *, limit: int | None = None) -> list[dict]:
     with pytest.raises(ValidationError) as caught:
-        Validator(schema).validate_json(text, fail_fast=fail_fast)
+        Validator(schema).validate_json(text, limit=limit)
     return list(caught.value.errors)
 
 
@@ -63,35 +63,35 @@ _MANY_FAILURES: list[tuple[str, object, object]] = [
 @pytest.mark.parametrize(
     ("name", "schema", "value"), _MANY_FAILURES, ids=[row[0] for row in _MANY_FAILURES]
 )
-# PROMISE: Aggregation and fail-fast
-def test_fail_fast_reports_one_failure(
+# PROMISE: Aggregation and a limit
+def test_a_limit_of_one_reports_one_failure(
     name: str, schema: object, value: object
 ) -> None:
     """The page's own assertion, at every site that can report more than one."""
-    assert len(_errors(schema, value, fail_fast=True)) == 1, name
+    assert len(_errors(schema, value, limit=1)) == 1, name
     # And the same value without it reports what it finds, which is what makes
     # the row above a choice rather than the only answer available.
     assert len(_errors(schema, value)) >= 1, name
 
 
-def test_fail_fast_reports_one_failure_on_the_json_path() -> None:
+def test_a_limit_of_one_reports_one_failure_on_the_json_path() -> None:
     """The JSON entry points carry the same promise."""
     schema = union(int, {"p": int, "q": int})
-    assert len(_json_errors(schema, '{"p": "s", "q": "s"}', fail_fast=True)) == 1
-    assert len(_json_errors(dict[int, int], '{"a": "x"}', fail_fast=True)) == 1
+    assert len(_json_errors(schema, '{"p": "s", "q": "s"}', limit=1)) == 1
+    assert len(_json_errors(dict[int, int], '{"a": "x"}', limit=1)) == 1
 
 
-def test_fail_fast_keeps_the_failure_the_aggregate_would_lead_with() -> None:
+def test_a_limit_of_one_keeps_the_failure_the_aggregate_would_lead_with() -> None:
     """Stopping early reports the first of what it would otherwise report."""
     schema = union(int, {"p": int, "q": int})
     value = {"p": "s", "q": "s"}
-    assert _errors(schema, value, fail_fast=True) == _errors(schema, value)[:1]
+    assert _errors(schema, value, limit=1) == _errors(schema, value)[:1]
 
 
 def test_load_stops_at_the_first_failure_too() -> None:
     """`load` takes the same keyword and means the same thing by it."""
     with pytest.raises(ValidationError) as caught:
-        Validator({"a": int, "b": int}).load('{"a": "x", "b": "y"}', fail_fast=True)
+        Validator({"a": int, "b": int}).load('{"a": "x", "b": "y"}', limit=1)
     assert len(caught.value.errors) == 1
     with pytest.raises(ValidationError) as caught:
         Validator({"a": int, "b": int}).load('{"a": "x", "b": "y"}')
@@ -189,7 +189,7 @@ def _shaped(draw: st.DrawFn, tree: tuple) -> object:
     return value
 
 
-# PROMISE: Aggregation and fail-fast
+# PROMISE: Aggregation and a limit
 @given(st.data())
 def test_a_limit_reports_the_first_failures_the_full_report_lists(
     data: st.DataObject,
@@ -199,8 +199,7 @@ def test_a_limit_reports_the_first_failures_the_full_report_lists(
     Over drawn schemas whose every composite reports several failures -- a
     record's fields, a list's elements, a mapping's entries, a set's elements
     in the order their reports sort, a pair's items -- and a union choosing a
-    branch, at every count from one to one past the report's length; and
-    `fail_fast=True` is `limit=1`.
+    branch, at every count from one to one past the report's length.
     """
     tree = data.draw(_TREES)
     validator = Validator(_schema(tree))
@@ -210,10 +209,9 @@ def test_a_limit_reports_the_first_failures_the_full_report_lists(
     assert full
     for count in range(1, len(full) + 2):
         assert _report(validator, value, limit=count) == full[:count], count
-    assert _report(validator, value, fail_fast=True) == full[:1]
 
 
-# PROMISE: Aggregation and fail-fast
+# PROMISE: Aggregation and a limit
 def test_a_summary_says_where_a_limit_stopped_the_walk() -> None:
     """The first line counts the value's failures, or names the limit it stopped at.
 
@@ -235,13 +233,13 @@ def test_a_summary_says_where_a_limit_stopped_the_walk() -> None:
         line = f"the first {count} validation errors (stopped at limit={count}):"
         assert first_line(limit=count) == line
     alone = "at [0]: expected int, got 'a' [int_type]"
-    assert first_line(limit=1) == first_line(fail_fast=True) == alone
+    assert first_line(limit=1) == alone
 
 
-# PROMISE: Aggregation and fail-fast
+# PROMISE: Aggregation and a limit
 @given(st.data())
 def test_ensure_takes_a_limit_as_validate_does(data: st.DataObject) -> None:
-    """`ensure` reports under `limit` and `fail_fast` what `validate` does.
+    """`ensure` reports under a `limit` what `validate` does.
 
     Over the drawn schemas and values of the test above, at every count from one
     to one past the report's length: a non-member's report is `validate`'s, and a
@@ -252,8 +250,9 @@ def test_ensure_takes_a_limit_as_validate_does(data: st.DataObject) -> None:
     value = data.draw(_shaped(tree))
     full = _report(validator, value)
     counts = range(1, len(full) + 2) if full else range(1, 3)
-    for how in [*({"limit": count} for count in counts), {"fail_fast": True}]:
-        assert _ensured(validator, value, **how) == _report(validator, value, **how)
+    for count in counts:
+        given = _ensured(validator, value, limit=count)
+        assert given == _report(validator, value, limit=count)
 
 
 #: A recursive definition with a failure under each of its references.
@@ -353,38 +352,24 @@ def test_a_limit_is_kept_by_the_json_entry_points() -> None:
     assert list(loaded.value.errors) == list(every.value.errors)[:2]
 
 
-@pytest.mark.parametrize(
-    ("how", "words"),
-    [
-        ({"limit": 0}, "limit is a count of failures to report, at least 1"),
-        (
-            {"fail_fast": True, "limit": 3},
-            "fail_fast reports one failure, and limit asks for 3",
-        ),
-    ],
-)
-def test_a_limit_no_report_can_meet_is_refused(how: dict, words: str) -> None:
-    """A count of none, and `fail_fast` beside another count, are refused.
+def test_a_limit_no_report_can_meet_is_refused() -> None:
+    """A count of none is refused.
 
     Before any walk: a member is refused the count as a non-member is, and a
     document before it is parsed.
     """
+    words = re.escape("limit is a count of failures to report, at least 1")
     validator = Validator(int)
-    with pytest.raises(ValueError, match=re.escape(words)):
-        validator.validate("x", **how)
-    with pytest.raises(ValueError, match=re.escape(words)):
-        validator.validate(1, **how)
-    with pytest.raises(ValueError, match=re.escape(words)):
-        validator.validate_json('"x"', **how)
-    with pytest.raises(ValueError, match=re.escape(words)):
-        validator.load("1", **how)
-    with pytest.raises(ValueError, match=re.escape(words)):
-        validator.ensure("x", **how)
-    with pytest.raises(ValueError, match=re.escape(words)):
-        validator.ensure(1, **how)
-    assert _report(validator, "x", fail_fast=True, limit=1) == _report(
-        validator, "x", limit=1
-    )
+    for value in ("x", 1):
+        with pytest.raises(ValueError, match=words):
+            validator.validate(value, limit=0)
+        with pytest.raises(ValueError, match=words):
+            validator.ensure(value, limit=0)
+    for document in ('"x"', "1", "not json"):
+        with pytest.raises(ValueError, match=words):
+            validator.validate_json(document, limit=0)
+        with pytest.raises(ValueError, match=words):
+            validator.load(document, limit=0)
 
 
 # Each row: a name, a record schema, a dict carrying a key it does not declare,
@@ -702,7 +687,7 @@ def test_an_aggregated_report_has_no_cap_on_what_it_carries() -> None:
     many that is. The alternative -- a cap -- would make `errors` a sample, and
     a caller counting it or looking for a particular path would be reading a
     truncated list with nothing saying so. The cost is the caller's to bound,
-    by passing `fail_fast=True` or by validating in pieces.
+    by passing `limit=1` or by validating in pieces.
 
     Pinned at a size that would be a surprise, because the absence of a cap is
     a promise a future change could take away quietly.
@@ -711,9 +696,9 @@ def test_an_aggregated_report_has_no_cap_on_what_it_carries() -> None:
     with pytest.raises(ValidationError) as caught:
         Validator(list[str]).validate(wide)
     assert len(caught.value.errors) == len(wide)
-    # And the same value under `fail_fast` is the one entry the model promises.
+    # And the same value under `limit=1` is the one entry the model promises.
     with pytest.raises(ValidationError) as first:
-        Validator(list[str]).validate(wide, fail_fast=True)
+        Validator(list[str]).validate(wide, limit=1)
     assert len(first.value.errors) == 1
     assert first.value.path == (0,)
 

@@ -1,6 +1,6 @@
 """Every code the walk can report, in every mode that can report it.
 
-`tests/test_error_codes.py` pins each code once, through `fail_fast=True`. That
+`tests/test_error_codes.py` pins each code once, through `limit=1`. That
 is one cell of four. A report has two modes -- stop at the first violation, or
 aggregate them -- and two entry paths -- a Python value, or a JSON document
 parsed on the way in -- and a caller reading `errors` in aggregate mode over a
@@ -304,9 +304,9 @@ ELSEWHERE: dict[str, str] = {
 }
 
 
-def _fail_fast(spec: object, value: object) -> ValidationError:
+def _first_failure(spec: object, value: object) -> ValidationError:
     with pytest.raises(ValidationError) as caught:
-        Validator(spec).validate(value, fail_fast=True)
+        Validator(spec).validate(value, limit=1)
     return caught.value
 
 
@@ -317,17 +317,19 @@ def _aggregate(spec: object, value: object) -> ValidationError:
 
 
 def _from_json(
-    spec: object, document: str, *, fail_fast: bool = False
+    spec: object, document: str, *, limit: int | None = None
 ) -> ValidationError:
     with pytest.raises(ValidationError) as caught:
-        Validator(spec).validate_json(document, fail_fast=fail_fast)
+        Validator(spec).validate_json(document, limit=limit)
     return caught.value
 
 
-def _loaded(spec: object, document: str, *, fail_fast: bool = False) -> ValidationError:
+def _loaded(
+    spec: object, document: str, *, limit: int | None = None
+) -> ValidationError:
     """Give the refusal `load` raises, the only answer it has for a non-member."""
     with pytest.raises(ValidationError) as caught:
-        Validator(spec).load(document, fail_fast=fail_fast)
+        Validator(spec).load(document, limit=limit)
     return caught.value
 
 
@@ -341,11 +343,11 @@ def test_a_code_is_reported_in_both_modes(code: str) -> None:
     """Stopping at the first violation and aggregating report the same code.
 
     The modes differ in how many violations come back, never in what the
-    failure *is*: a caller who switches to `fail_fast` to get one error must
+    failure *is*: a caller who switches to `limit=1` to get one error must
     get the one the aggregate would have led with.
     """
     case = CASES[code]
-    first = _fail_fast(case.spec, case.value)
+    first = _first_failure(case.spec, case.value)
     assert first.code == code
     assert first.path == case.path
     assert len(first.errors) == 1
@@ -366,7 +368,7 @@ def test_a_nested_failure_names_the_way_down_to_it(code: str) -> None:
     if case.nested is None:
         pytest.skip(f"{code} is driven by a test of its own")
     spec, value, where = case.nested
-    error = _fail_fast(spec, value)
+    error = _first_failure(spec, value)
     assert error.code == code
     assert error.path == where
     # The aggregating mode reports the same location for the same failure.
@@ -416,13 +418,13 @@ def test_a_code_a_document_can_carry_is_reported_on_every_json_path(code: str) -
     # A row the grammar cannot reach reports its stand-in at the root: the
     # document is refused by the kind before the walk descends to the path.
     where = case.path if case.document is not None else ()
-    first = _from_json(case.spec, document, fail_fast=True)
+    first = _from_json(case.spec, document, limit=1)
     assert first.code == expected
     assert first.path == where
     assert len(first.errors) == 1
-    for fail_fast in (False, True):
-        error = _loaded(case.spec, document, fail_fast=fail_fast)
-        assert error.code == expected, (fail_fast, _codes_of(error))
+    for limit in (None, 1):
+        error = _loaded(case.spec, document, limit=limit)
+        assert error.code == expected, (limit, _codes_of(error))
         assert error.path == where
     assert Validator(case.spec).is_valid_json(document) is False
 
@@ -472,7 +474,7 @@ def test_a_code_carries_its_path_under_every_location_shape(
         pytest.skip(f"{code} is driven by a test of its own")
     wrap_spec, wrap_value, segment = _LOCATIONS[where]
     spec, value = wrap_spec(case.spec), wrap_value(case.value)
-    first = _fail_fast(spec, value)
+    first = _first_failure(spec, value)
     assert first.code == code
     assert first.path == (segment, *case.path), (where, first.path)
     every = _aggregate(spec, value)
@@ -487,8 +489,8 @@ def test_a_repr_entry_can_equal_a_string_keys_entry() -> None:
     `"None"` fail at one path, and the container says which key it was.
     """
     spec = {object: int}
-    assert _fail_fast(spec, {None: "x"}).path == ("None",)
-    assert _fail_fast(spec, {"None": "x"}).path == ("None",)
+    assert _first_failure(spec, {None: "x"}).path == ("None",)
+    assert _first_failure(spec, {"None": "x"}).path == ("None",)
 
 
 # THEORY: the-depth-bound-reports-itself
@@ -502,7 +504,7 @@ def test_a_value_past_the_depth_bound_reports_the_bound() -> None:
     value: object = 0
     for _ in range(200):
         value = [value]
-    assert _fail_fast(deep, value).code == "recursion_limit"
+    assert _first_failure(deep, value).code == "recursion_limit"
     assert "recursion_limit" in _codes_of(_aggregate(deep, value))
     assert _from_json(deep, json.dumps(value)).code == "recursion_limit"
 
@@ -513,7 +515,7 @@ def test_a_value_containing_itself_reports_the_cycle() -> None:
     deep = recursive(lambda s: union(int, [s]))
     cyclic: list[object] = []
     cyclic.append(cyclic)
-    assert _fail_fast(deep, cyclic).code == "recursion_loop"
+    assert _first_failure(deep, cyclic).code == "recursion_loop"
     assert "recursion_loop" in _codes_of(_aggregate(deep, cyclic))
 
 
@@ -526,14 +528,14 @@ def test_a_walk_that_meets_an_open_placeholder_reports_it() -> None:
     reports: dict[str, list[str]] = {}
 
     def body(placeholder: Validator) -> object:
-        reports["fail_fast"] = [_fail_fast(placeholder, 1).code]
+        reports["first"] = [_first_failure(placeholder, 1).code]
         reports["aggregate"] = _codes_of(_aggregate(placeholder, 1))
         reports["json"] = [_from_json(placeholder, "1").code]
-        reports["load"] = [_loaded(placeholder, "1", fail_fast=True).code]
+        reports["load"] = [_loaded(placeholder, "1", limit=1).code]
         return union(int, [placeholder])
 
     recursive(body)
-    paths = ("fail_fast", "aggregate", "json", "load")
+    paths = ("first", "aggregate", "json", "load")
     assert reports == {path: ["unresolved_recursion"] for path in paths}
 
 
@@ -556,7 +558,7 @@ def test_a_value_that_moves_under_the_walk_is_reported() -> None:
     assert schema.is_valid(moved) is False
 
     moved = {"a": 1, "b": 2}
-    error = _fail_fast(schema, moved)
+    error = _first_failure(schema, moved)
     assert error.code == "mutated_during_validation"
     # And the aggregating mode reports it too: a value that moved is not a
     # failure the walk can look past to find another.
@@ -622,7 +624,7 @@ def test_a_document_the_parser_refuses_reports_the_parse() -> None:
     # And the same in aggregate mode: a parse failure is one failure, whatever
     # the caller asked for, because there is no value to find a second in.
     with pytest.raises(ValidationError) as caught:
-        Validator(int).validate_json("{ not json", fail_fast=True)
+        Validator(int).validate_json("{ not json", limit=1)
     assert caught.value.code == "json_invalid"
 
 
@@ -648,7 +650,7 @@ def test_every_code_renders_the_same_way(snapshot: object) -> None:
     rendered = {}
     for code in sorted(CASES):
         case = CASES[code]
-        error = _fail_fast(case.spec, case.value)
+        error = _first_failure(case.spec, case.value)
         entry = error.errors[0]
         rendered[code] = {
             "expected": str(entry["expected"]),
@@ -680,14 +682,14 @@ def test_every_code_is_summarized_the_same_way_where_it_sits(snapshot: object) -
             )
         )
         for where, spec, value, document in placed:
-            for fail_fast in (True, False):
-                mode = "fail fast" if fail_fast else "aggregate"
+            for limit in (None, 1):
+                mode = "fail fast" if limit else "aggregate"
                 with pytest.raises(ValidationError) as caught:
-                    Validator(spec).validate(value, fail_fast=fail_fast)
+                    Validator(spec).validate(value, limit=limit)
                 summary = _ADDRESS.sub("0xADDRESS", str(caught.value))
                 summaries[f"{code}, {where}, {mode}"] = summary
                 if document is not None and json.loads(document) == value:
-                    parsed = _from_json(spec, document, fail_fast=fail_fast)
+                    parsed = _from_json(spec, document, limit=limit)
                     assert str(parsed) == str(caught.value), (code, where, mode)
     assert summaries == snapshot
 
@@ -712,7 +714,7 @@ def test_ensure_refuses_by_raising_rather_than_by_answering() -> None:
 
 
 def test_load_stops_at_the_first_failure_when_asked_to() -> None:
-    """`load` parses and validates, and takes the same `fail_fast` as the rest.
+    """`load` parses and validates, and takes the same `limit=1` as the rest.
 
     Without this row no test passes it the keyword, and nothing says whether the
     parse path honors it or quietly aggregates.
@@ -724,7 +726,7 @@ def test_load_stops_at_the_first_failure_when_asked_to() -> None:
     assert len(every.value.errors) == 2
 
     with pytest.raises(ValidationError) as first:
-        schema.load(document, fail_fast=True)
+        schema.load(document, limit=1)
     assert len(first.value.errors) == 1
     assert first.value.code == "int_type"
     assert first.value.path == ("a",)
@@ -771,7 +773,7 @@ def test_a_fatal_signal_leaves_by_every_json_entry_point() -> None:
         lambda: schema.validate_json("1"),
         lambda: schema.load("1"),
         lambda: schema.is_valid_json(b"1"),
-        lambda: schema.validate_json(b"1", fail_fast=True),
+        lambda: schema.validate_json(b"1", limit=1),
     ):
         with pytest.raises(KeyboardInterrupt):
             entry()

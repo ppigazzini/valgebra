@@ -98,14 +98,14 @@ def test_every_method_argument_is_positional(method: str, keyword: str) -> None:
         getattr(Validator(int), method)(**{keyword: int})
 
 
-def test_fail_fast_is_keyword_only() -> None:
+def test_limit_is_keyword_only() -> None:
     # The one keyword the surface takes, and it cannot be passed positionally.
     # Reached through a name for the reason above: a type checker reading the
     # direct call rejects it, which is the stub agreeing rather than the runtime
     # being tested.
     validate = "validate"
     with pytest.raises(TypeError):
-        getattr(Validator(int), validate)("x", True)
+        getattr(Validator(int), validate)("x", 1)
 
 
 def test_ensure_returns_the_object_it_was_given() -> None:

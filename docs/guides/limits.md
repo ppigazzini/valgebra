@@ -185,16 +185,16 @@ assert (MAX_SCHEMA_DEPTH, MAX_DEFINITIONS, MAX_SCHEMA_NODES) == (128, 128, 100_0
   **labels** before truncating with `...`, and renders none past them, so a
   constant's `repr` runs for the labels named and no others. The two counts differ — a branch that
   is itself a union, such as a wide `Literal[...]`, contributes one branch and
-  many labels — so each carries its own bound. With `fail_fast` the explanation
-  costs a deciding walk of each branch and a fail-fast walk of each branch it
-  searches, whatever the size of the value. Without it every failure of the chosen branch is reported, so the
-  report grows with the value; a service answering untrusted input with the
-  report asks for it with `fail_fast`. A meet reports each member's failures,
+  many labels — so each carries its own bound. With `limit=1` the explanation
+  costs a deciding walk of each branch and a walk to the first failure of each
+  branch it searches, whatever the size of the value. Without it every failure of
+  the chosen branch is reported, so the report grows with the value; a service
+  answering untrusted input with the report asks for it with a `limit`. A meet reports each member's failures,
   so where two members read one child the report names the child's failures
   once per member, and doubles with each level of the value that does:
   `recursive(lambda t: union(int, intersection(list[t], list[union(t, str)])))`
   reports 4,096 failures for a refused list nested twelve deep, and one with
-  `fail_fast`.
+  `limit=1`.
 
 ## What the bounds do not bound
 
@@ -272,8 +272,7 @@ raise `MemoryError`:
   ends rather than raises.
 - **A report grows with the value, and each failure in it is bounded.**
   `validate` collects every failure, so a refused value of a million elements
-  builds a million violations; `limit=n` collects `n`, and `fail_fast=True`
-  one. A failure's
+  builds a million violations, and `limit=n` collects `n`. A failure's
   message writes at most eighty characters of the value and of each key on its
   path, and the failures under one key share its string in `errors`, so a
   document of one long key over many failures reports in its failures' count
@@ -283,7 +282,7 @@ raise `MemoryError`:
   -- a subclass of those, a `deque`, an `array`, a `Decimal`, a class with a
   `__repr__` of its own -- is rendered whole and then cut, once per failure it
   stands at, so a large one held many times in a refused value pays its render
-  each time; `fail_fast` pays it once.
+  each time; `limit=1` pays it once.
 
 ## Rejection is clean, not catastrophic
 
