@@ -19,6 +19,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: read a tag through a rule or a meet over its record
 - feat: read a pattern that lists words as its words in a relation
 - feat: find a text by every pattern it has to match or miss
+- feat: ask a pair left open as its difference
 -->
 
 ### Added
@@ -35,6 +36,12 @@ answer of its own, or a repair to a change not yet released.
 - **A refused record of such a union is reported against the record its tag names**, as one whose
   tags are constants is: `{"kind": "hexagon", "v": "x"}` reports `v` alone, where 0.0.42 reported the
   tag and `v` against the first record of the union.
+- **A relation holds wherever the difference of its two sides is read empty.** `a.relation_to(b)` was
+  `"undecided"` for some pairs where `intersection(a, complement(b)).is_empty()` was `True`, the two
+  being one question. For `J` the recursive JSON values, an object under
+  `{"type?": Literal["a", "z"], str: J}` that is under `{"type?": Literal["a"], str: J}` wherever it
+  has the key, as `dependentSchemas` says it in JSON Schema, is `"subset"` of the latter. Of 100,000
+  pairs drawn over such values 126 were `"undecided"`, and 15 are.
 - **A relation finds a text by every pattern it has to match or miss, read together.** Where a part
   beside the pattern is past every table, the search for a value outside tried a text written for
   each pattern alone. It reads a shortest text of them all, so beside such a part

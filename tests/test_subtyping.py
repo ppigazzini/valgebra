@@ -12,14 +12,23 @@ asserted.
 
 import math
 import sys
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 import annotated_types as at
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from _edges import EDGES
-from valgebra import Validator, complement, intersection, recursive, union
+from valgebra import (
+    Validator,
+    anything,
+    complement,
+    intersection,
+    nothing,
+    recursive,
+    union,
+)
 
 
 class _Point(TypedDict):
@@ -332,3 +341,38 @@ def test_is_empty_detects_uninhabited_recursion() -> None:
     assert not recursive(lambda t: {"value": int, "next?": t}).is_empty()
     # A list of itself is inhabited by the empty list.
     assert not recursive(lambda t: [t]).is_empty()
+
+
+_LIST: Any = list
+_DICT: Any = dict
+_JSON = recursive(lambda j: union(None, bool, int, float, str, _LIST[j], _DICT[str, j]))
+
+
+@pytest.mark.parametrize(
+    "implied",
+    [
+        {"type?": Literal["a"], str: _JSON},
+        Annotated[dict[Any, Any], at.MaxLen(0)],
+        {"type?": nothing, str: _JSON},
+    ],
+    ids=["pinned", "emptied", "left out"],
+)
+def test_a_key_beside_what_its_presence_implies_is_related(implied: Any) -> None:
+    """The pair is asked as its difference, a conjunct of the supertype at a time.
+
+    An object whose key implies a schema refusing `"z"` holds no `"z"` there, so
+    listing it beside `"a"` widens nothing, whatever the schema says of the rest.
+    """
+    objects = Validator(dict[Any, Any])
+    present = Validator({"type": anything, anything: anything})
+
+    def schema(*words: str) -> Validator:
+        literal: Any = Literal
+        dependent = union(intersection(present, implied), complement(present))
+        fields = union({"type?": literal[words], str: _JSON}, complement(objects))
+        guarded = union(intersection(objects, dependent), complement(objects))
+        return intersection(guarded, fields, _JSON)
+
+    wide, narrow = schema("a", "z"), schema("a")
+    assert wide.relation_to(narrow) == "subset"
+    assert narrow.relation_to(wide) == "subset"

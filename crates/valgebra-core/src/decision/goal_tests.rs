@@ -648,7 +648,8 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// the branches it can meet, which is a union of some members of a union among
 /// the subterms, at any depth ([`members_at_every_depth`]): the rules read a
 /// nested union as its members, so `X ∪ (Y ∪ ¬c)` is respelled `X ∪ Y`, which
-/// names members of two subterms, and a rule may keep one whole. A pair every
+/// names members of two subterms, and a rule may keep one whole; a member of a meet is
+/// such a union too, where the meet is a difference pushed to its atoms. A pair every
 /// decider declined against a complement is asked as the meet of the subject
 /// and the inner set below the bottom, and as the inner set below the
 /// subject's complement. A split's half is a meet of signed subterms asked as
@@ -670,22 +671,27 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
         Schema::Union(members) => members.iter().all(|m| one_container_of(m, subterms)),
         t => one_container_of(t, subterms),
     };
+    let of_a_union = |members: &[Schema]| {
+        subterms.iter().any(|union| match union {
+            Schema::Union(theirs) => {
+                let read = members_at_every_depth(theirs);
+                members.iter().all(|m| read.contains(&m))
+            }
+            _ => false,
+        })
+    };
     match term {
         _ if signed(term) || one_refinement_among(term, subterms) => true,
         Schema::Nothing | Schema::Anything(_) => true,
-        Schema::Intersection(members) => members.iter().all(|m| signed(m) || built(m)),
+        Schema::Intersection(members) => members.iter().all(|m| {
+            signed(m) || built(m) || matches!(m, Schema::Union(theirs) if of_a_union(theirs))
+        }),
         Schema::Complement(inner) => {
             matches!(&**inner, Schema::Intersection(members) if members.iter().all(signed))
         }
         Schema::Union(members) => {
             members.iter().all(|member| subterms.contains(member))
-                || subterms.iter().any(|union| match union {
-                    Schema::Union(theirs) => {
-                        let read = members_at_every_depth(theirs);
-                        members.iter().all(|m| read.contains(&m))
-                    }
-                    _ => false,
-                })
+                || of_a_union(members)
                 || built(term)
         }
         _ => built(term),
@@ -804,24 +810,31 @@ fn in_the_constructors_spelling(mut subterms: Vec<Schema>) -> Vec<Schema> {
 
 /// The subterms a query over `sub` and `sup` draws its goals from: theirs, those of
 /// each side with its complements read against each other, as a root pair the rules
-/// decline is asked ([`Schema::complements_canceled`]), and those of each side with its
-/// complements pushed to its atoms after ([`Schema::complements_pushed_to_atoms`]).
+/// decline is asked ([`Schema::complements_canceled`]), those of each side with its
+/// complements pushed to its atoms after ([`Schema::complements_pushed_to_atoms`]), and
+/// those of the pair's difference, read the same three ways.
 fn drawn_from(sub: &Schema, sup: &Schema, defs: &[Schema]) -> Vec<Schema> {
     let settled = |schema: &Schema| denotes_a_set_within(schema, &PlainClasses, defs);
-    let read = [sub, sup].map(|side| side.complements_canceled(&settled));
-    let pushed = [sub, sup].map(|side| {
-        let fewer = side.complements_canceled(&settled);
-        fewer.as_ref().unwrap_or(side).complements_pushed_to_atoms()
-    });
-    // A root pair every reading leaves open is asked as its supertype's complement
-    // read empty (`below_a_universe`), which reads that complement pushed to its atoms.
-    let outside = Schema::Complement(Arc::new(sup.clone()));
-    let outside_pushed = outside.complements_pushed_to_atoms();
-    let found = [Some(sub.clone()), Some(sup.clone()), Some(outside)]
+    // A root pair every reading leaves open is asked as its difference read empty, a
+    // conjunct of its supertype at a time (`below_by_its_difference`).
+    let conjuncts = match sup {
+        Schema::Intersection(conjuncts) => conjuncts.to_vec(),
+        sup => vec![sup.clone()],
+    };
+    let differences = conjuncts
         .into_iter()
-        .chain(read)
-        .chain(pushed)
-        .chain([outside_pushed])
+        .map(|conjunct| Schema::meet_within([sub.clone(), conjunct.complement()], defs));
+    let found = [sub.clone(), sup.clone()]
+        .into_iter()
+        .chain(differences)
+        .flat_map(|side| {
+            let fewer = side.complements_canceled(&settled);
+            let pushed = fewer
+                .as_ref()
+                .unwrap_or(&side)
+                .complements_pushed_to_atoms();
+            [Some(side), fewer, pushed]
+        })
         .flatten()
         .flat_map(|side| subterms(&side, defs))
         .collect();

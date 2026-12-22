@@ -10442,6 +10442,97 @@ proptest! {
     }
 }
 
+/// The JSON values' own shape in a few kinds: a union the definition's lists and dicts are
+/// of again, which the sets read to a depth and no further.
+fn nested_values() -> Vec<Schema> {
+    let nested = Schema::Ref(DefIx::new(0));
+    vec![Schema::union([
+        Schema::NoneType,
+        Schema::Int,
+        Schema::Str,
+        Schema::list(SeqShape::homogeneous(nested.clone())),
+        texts_to(nested),
+    ])]
+}
+
+/// The dicts of `str` keys to `value`.
+fn texts_to(value: Schema) -> Schema {
+    let key = Schema::Str;
+    Schema::keyed_map(Vec::new(), vec![MapClause { key, value }])
+}
+
+/// A member of a meet over [`nested_values`]: the definition, a list or a dict of it, and a
+/// record of it holding a key or not, joined and complemented.
+fn a_member_over_nested_values() -> impl Strategy<Value = Schema> {
+    let nested = || Schema::Ref(DefIx::new(0));
+    let record = (0usize..3, proptest::bool::ANY, proptest::bool::ANY).prop_map(
+        move |(tag, required, is_open)| {
+            let either = Schema::union([Schema::Int, Schema::Str]);
+            let tag = Field {
+                name: "t".into(),
+                schema: [Schema::Int, either, Schema::ANYTHING][tag].clone(),
+                required,
+            };
+            let clause = if is_open {
+                (Schema::ANYTHING, Schema::ANYTHING)
+            } else {
+                (Schema::Str, nested())
+            };
+            let (key, value) = clause;
+            Schema::keyed_map(vec![tag], vec![MapClause { key, value }])
+        },
+    );
+    let leaf = prop_oneof![
+        Just(nested()),
+        Just(Schema::Int),
+        Just(Schema::list(SeqShape::homogeneous(nested()))),
+        Just(Schema::list(SeqShape::homogeneous(Schema::Int))),
+        Just(texts_to(nested())),
+        record.clone(),
+        record,
+    ];
+    leaf.prop_recursive(2, 6, 2, |inner| {
+        prop_oneof![
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| Schema::union([a, b])),
+            inner.prop_map(Schema::complement),
+        ]
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_shrink_time: 2_000,
+        ..ProptestConfig::default()
+    })]
+
+    // THEORY: semantic-subtyping, emptiness-and-the-relation-below-nothing-are-two-procedures
+    /// `a ⊆ b` is `a ∧ ¬b = ∅` [FCB08, §4.1], and the relation answers it so: a meet whose
+    /// difference from a set is read empty is proved below the set, over a recursive
+    /// definition, where the sets decide neither.
+    #[test]
+    fn a_meet_is_below_a_set_where_their_difference_is_read_empty(
+        members in proptest::collection::vec(a_member_over_nested_values(), 2..4),
+        other in a_member_over_nested_values(),
+        is_a_member in proptest::bool::ANY,
+    ) {
+        let defs = nested_values();
+        // A supertype that is a branch of the subject's own union is where the two part.
+        let of_a_union = members.iter().find_map(|member| match member {
+            Schema::Union(branches) if is_a_member => branches.first().cloned(),
+            _ => None,
+        });
+        let other = of_a_union.unwrap_or(other);
+        let meet = Schema::meet_within(members, &defs);
+        let difference = Schema::meet_within([meet.clone(), other.clone().complement()], &defs);
+        if matches!(meet, Schema::Intersection(_))
+            && difference.is_empty_with(&NoLeafRelations, &defs)
+        {
+            let below = meet.subtype_relation_under(&other, &NoLeafRelations, &defs);
+            prop_assert_eq!(below, Relation::Holds, "{:?} below {:?}", meet, other);
+        }
+    }
+}
+
 proptest! {
     /// A meet of two refinements of one base holds what the one refinement holding
     /// their constraints holds, `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` [JV20, §3.2], wherever that one is

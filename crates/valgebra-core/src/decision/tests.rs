@@ -64,7 +64,7 @@ fn every_set_is_below_the_universe_however_it_is_spelled() {
 }
 
 /// A pair every other reading declines holds where `is_empty` reads its
-/// supertype's complement empty: `0 | ¬(0 ∧ len ≤ 6 ∧ p)` is the universe, as
+/// difference empty: `0 | ¬(0 ∧ len ≤ 6 ∧ p)` is the universe, as
 /// the refinement is below the literal it refines, and the relation reads the
 /// predicate beside it as no set and declines. The two procedures answer the
 /// one question one way. Where the predicate itself is what the union is the
@@ -103,10 +103,16 @@ fn a_supertype_read_as_the_universe_holds_every_subject() {
     );
     let either = Schema::Union(vec![p.clone(), Schema::Complement(Arc::new(p))].into());
     assert!(!Schema::Complement(Arc::new(either.clone())).is_empty_under(&[]));
-    assert_eq!(
-        Schema::Int.subtype_relation_under(&either, &NoLeafRelations, &[]),
-        Relation::Unknown
-    );
+    let class = Schema::Instance(ClassIx::new(0));
+    for subject in [
+        Schema::Int,
+        Schema::Intersection(vec![Schema::Int, class].into()),
+    ] {
+        assert_eq!(
+            subject.subtype_relation_under(&either, &NoLeafRelations, &[]),
+            Relation::Unknown
+        );
+    }
 }
 
 /// The universe holds objects of no kind, so a set that keeps to the kinds is
@@ -270,8 +276,36 @@ fn the_members_placed_at_the_root_are_kept_at_their_places() {
     );
 }
 
+// THEORY: semantic-subtyping
+/// The pair asked as its difference: `(int ∪ str) ∧ ¬str` is below `int`, and below the
+/// meet of `int` and a union a conjunct at a time, since the difference of each is empty,
+/// and is not below `str`. The difference is asked of a meet subject or of a supertype
+/// that may be the universe, and of no other pair.
+#[test]
+fn a_pair_is_asked_as_its_difference() {
+    let below = |subject: &Schema, other: &Schema| {
+        subject.below_by_its_difference(other, &NoLeafRelations, &[])
+    };
+    let either = Schema::Union(vec![Schema::Int, Schema::Str].into());
+    let subject = Schema::Intersection(
+        vec![either.clone(), Schema::Complement(Arc::new(Schema::Str))].into(),
+    );
+    let numbers = Schema::Union(vec![Schema::Int, Schema::Float].into());
+    let meet = Schema::Intersection(vec![either.clone(), numbers].into());
+    assert!(below(&subject, &Schema::Int));
+    assert!(below(&subject, &meet));
+    assert!(!below(&subject, &Schema::Str));
+    let half = Schema::Intersection(vec![either, Schema::Str].into());
+    assert!(!below(&subject, &half));
+    assert!(!below(&Schema::Int, &Schema::Int), "asked of no such pair");
+    let not_text = Schema::Complement(Arc::new(Schema::Str));
+    assert!(below(&Schema::Int, &not_text));
+}
+
 /// The pair asked a clause at a time where the subject is a meet holding a
-/// union: `(int ∪ str) ∧ ¬str` below `int` is each clause below it.
+/// union: `(int ∪ str) ∧ ¬str` below `int` is each clause below it. And a clause
+/// refutes a pair whose difference holds the complement of a predicate's
+/// refinement, which the emptiness leaves open.
 #[test]
 fn a_meet_holding_a_union_is_asked_a_clause_at_a_time() {
     let subject = Schema::Intersection(
@@ -285,6 +319,90 @@ fn a_meet_holding_a_union_is_asked_a_clause_at_a_time() {
         subject.asked_by_its_clauses(&Schema::Int, &NoLeafRelations, &[]),
         Relation::Holds
     );
+    let texts = Schema::refine(Schema::Str, vec![Constraint::MinLen(1)]);
+    let letters = Schema::refine(Schema::Str, vec![Constraint::Regex("[a-c]+".to_owned())]);
+    let subject = Schema::meet([
+        Schema::union([Schema::NoneType, texts]),
+        Schema::union([Schema::Float, Schema::Int, letters]),
+    ]);
+    let ruled = Schema::refine(
+        Schema::list(SeqShape::homogeneous(Schema::Int)),
+        vec![Constraint::Predicate(PredIx::new(0))],
+    );
+    let difference = Schema::meet([subject.clone(), ruled.clone().complement()]);
+    assert!(!difference.is_empty());
+    assert_eq!(difference.verdict(), Verdict::Unknown);
+    assert_eq!(
+        subject.subtype_relation_under(&ruled, &NoLeafRelations, &[]),
+        Relation::Fails
+    );
+}
+
+/// A key's value beside what its presence implies: an object whose `t` is an `int` or a
+/// `str`, and an `int` where it is present, is one whose `t` is an `int`, over values of a
+/// recursive definition as over a plain one. JSON Schema spells the implication
+/// `dependentSchemas`, and beside the definition the sets decide neither half of the union.
+#[test]
+fn a_key_is_read_beside_what_its_presence_implies() {
+    let json = Schema::Ref(DefIx::new(0));
+    let texts = |value: Schema| MapClause {
+        key: Schema::Str,
+        value,
+    };
+    let defs = [Schema::union([
+        Schema::NoneType,
+        Schema::Int,
+        Schema::Str,
+        Schema::list(SeqShape::homogeneous(json.clone())),
+        Schema::keyed_map(Vec::new(), vec![texts(json.clone())]),
+    ])];
+    let tagged = |tag: Schema, value: &Schema| {
+        Schema::keyed_map(vec![field("t", tag, false)], vec![texts(value.clone())])
+    };
+    let any_entry = || MapClause {
+        key: Schema::ANYTHING,
+        value: Schema::ANYTHING,
+    };
+    let present = Schema::keyed_map(vec![field("t", Schema::ANYTHING, true)], vec![any_entry()]);
+    for value in [json, Schema::NoneType] {
+        let one = tagged(Schema::Int, &value);
+        let either = tagged(Schema::union([Schema::Int, Schema::Str]), &value);
+        let implied = Schema::union([one.clone(), present.clone().complement()]);
+        let subject = Schema::meet([either.clone(), implied.clone()]);
+        let below = |other: &Schema| subject.subtype_relation_under(other, &NoLeafRelations, &defs);
+        assert_eq!(below(&one), Relation::Holds, "{value:?}");
+        assert_eq!(
+            below(&Schema::meet([one.clone(), implied])),
+            Relation::Holds,
+            "{value:?}"
+        );
+        assert_eq!(
+            either.subtype_relation_under(&subject, &NoLeafRelations, &defs),
+            Relation::Fails
+        );
+        // Where the key's presence refuses every object that holds it, beside the values
+        // that are no object, each conjunct of the supertype is asked apart.
+        let every = Schema::keyed_map(Vec::new(), vec![any_entry()]);
+        let emptied = Schema::refine(every.clone(), vec![Constraint::MaxLen(0)]);
+        let emptied = Schema::union([
+            Schema::meet([present.clone(), emptied]),
+            present.clone().complement(),
+        ]);
+        let or_no_object = |schema: Schema| Schema::union([schema, every.clone().complement()]);
+        let guarded = or_no_object(Schema::meet([every.clone(), emptied]));
+        let [wide, narrow] = [either, one].map(|fields| {
+            Schema::meet([
+                guarded.clone(),
+                or_no_object(fields),
+                Schema::Ref(DefIx::new(0)),
+            ])
+        });
+        assert_eq!(
+            wide.subtype_relation_under(&narrow, &NoLeafRelations, &defs),
+            Relation::Holds,
+            "{value:?}"
+        );
+    }
 }
 
 /// The respelled reading proves a meet below the set it complements, and a

@@ -204,23 +204,38 @@ the emptiness of 51 of the 504 differences without the second, and none with the
 `complements_pushed_to_atoms_keep_the_set` in `laws.rs` holds the pushed schema to the
 values of the one written.
 
-**A pair still undecided holds where `is_empty` reads its supertype's complement
-empty** (`below_a_universe`): `a ⊆ b` is `a ∧ ¬b = ∅` [FCB08, §4.1], and a meet
-holding a set with no value has none. `is_empty` reads a set in ways the relation
-does not read a pair, so without it the two answer one question two ways: `int ⊆ 0 ∨
-¬(0 ∧ len ≤ 6 ∧ p)` is left open where the complement of the supertype is proved
-empty, which the decision fuzzer's law that every set is below the universe refuses.
-`¬(p ∨ ¬p)` is not read empty, so a predicate answering two calls apart is read as
-the relation reads it. The complement is of a root term, which the closure holds
-with the pushed pair's, and the reading is asked last, so a pair another reading
-decides pays nothing for it
-(`a_supertype_read_as_the_universe_holds_every_subject`). It is asked only of a
-supertype that may hold an object of none of the eleven kinds, as a fresh
-`object()` is, since the universe holds every such object: the top, a complement,
-a class, an attribute record or a definition, a union with one among its members,
-and a meet or a refinement made of them. A pair left open below `str ∧ p` then
-asks no emptiness query of its own, which would ask the members of the meet again
-(`only_a_set_reaching_past_the_kinds_may_be_the_universe`).
+**A pair still undecided holds where `is_empty` reads its difference empty**
+(`below_by_its_difference`): `a ⊆ b` is `a ∧ ¬b = ∅` [FCB08, §4.1]. `is_empty` reads
+a set in ways the relation does not read a pair -- a complement's members against each
+other, a meet a clause of its unions at a time -- so without it the two answer one
+question two ways. An object whose `t` is one of two constants, and the first of them
+where it is present, is one whose `t` is the first; over the recursive JSON values the
+sets decide neither half of that union, and the relation leaves the pair open where the
+difference is read empty (`a_key_is_read_beside_what_its_presence_implies`). Of 100,000
+pairs drawn over such values 126 are open without the reading, 110 of them with a
+difference read empty, and 15 with it.
+`a_meet_is_below_a_set_where_their_difference_is_read_empty` in `laws.rs` holds the two
+procedures to one answer.
+
+A supertype that is a meet is asked a conjunct at a time, `a ∧ ¬(b ∧ c)` being
+`(a ∧ ¬b) ∨ (a ∧ ¬c)`, since its complement is a union and the emptiness splits one
+union of a meet. `¬(p ∨ ¬p)` is not read empty, so a predicate answering two calls
+apart is read as the relation reads it
+(`a_supertype_read_as_the_universe_holds_every_subject`).
+
+The difference is asked for a proof alone, and beside the clauses of the pair rather
+than in their place: a clause refutes a pair as the rules read it, where the complement
+of a predicate's refinement leaves the difference open
+(`a_meet_holding_a_union_is_asked_a_clause_at_a_time`). It is asked last, so a pair
+another reading decides pays nothing for it, and only where a difference reads more than
+its pair: of a subject that is a meet, whose members the complement stands beside, and
+of a supertype that may hold an object of none of the eleven kinds, as a fresh
+`object()` is, whose complement may be empty alone. The universe holds every such
+object, so a set that holds none is not it: one that may is the top, a complement, a
+class, an attribute record or a definition, a union with one among its members, and a
+meet or a refinement made of them
+(`only_a_set_reaching_past_the_kinds_may_be_the_universe`). A pair of refinements left
+open asks no emptiness query of its own, which would ask its members again.
 
 **The respellings** are reached last, for the query's own pair, where every
 decider declined it (`decided_as_respelled`). `a ⊆ b` is `a ∧ ¬b = ∅`, and the
@@ -475,35 +490,37 @@ one more in 52 ms.
 
 **A meet holding a union is asked as its clauses, in a further asking**
 (`a_meet_distributed_below`, `asked_distributed`). Where a root question every asking
-leaves undecided has a meet holding a union for its subject, it is asked once more, with a
-budget of its own (`FURTHER_ASKING`), and in that asking a meet subject the other readings decline is brought
-to almost-DNF a union at a time [BBC+26, §5.2], so the widest union among its members is
-distributed, each branch met with the members beside it and that union's copies dropped,
-and the meet is below the supertype where every clause is [BBC+26, (anyOf-l)] and outside it
-where one is. A clause holding a union distributes it in its own turn [BBC+26, §6], and a
-respelled question inside it spends the asking's steps (`NARROWING`), so the asking's budget
-bounds the whole product of the unions' widths. Asked in the first asking, it would spend
-the steps the readings after it decide with -- the excluded middle over the translation of
-an object, `J <= X | (~X & J)`, which
-`test_a_meet_read_for_its_emptiness_is_narrowed_as_written` holds decided -- so it is a
-further asking only, which takes no answer away. A meet supertype needs no reading of its own: its
-member questions reach the subject's distribution through the rules. The emptiness chain reads a
-meet in that asking by its clauses too, past the four its first askings distribute
-(`meet_through_a_reference`), a union's branch that is a meet holding a union spliced into its
-clause and its own unions distributed in turn; `is_empty` asks a further asking of a meet
-holding a union, and the relation of a supertype that is the complement of one, so the three
-spellings of one emptiness -- the set itself, the set below `nothing`, and the universe below
-its complement -- answer alike, as `below_nothing_exactly_where_read_empty` holds them. Below
-`nothing` the relation's further asking is the emptiness's own, so where the two first
-askings decline a meet the emptiness's clauses prove empty is below `nothing` too, as
+leaves undecided has a meet holding a union for its subject, it is asked once more, with
+a budget of its own (`FURTHER_ASKING`), and in that asking a meet subject the other
+readings decline is brought to almost-DNF a union at a time [BBC+26, §5.2], so the
+widest union among its members is distributed, each branch met with the members beside
+it and that union's copies dropped, and the meet is below the supertype where every
+clause is [BBC+26, (anyOf-l)] and outside it where one is. A clause holding a union
+distributes it in its own turn [BBC+26, §6], and a respelled question inside it spends
+the asking's steps (`NARROWING`), so the asking's budget bounds the whole product of the
+unions' widths. Asked in the first asking, it would spend the steps the readings after
+it decide with -- the excluded middle over the translation of an object, `J <= X | (~X &
+J)`, which `test_a_meet_read_for_its_emptiness_is_narrowed_as_written` holds decided --
+so it is a further asking only, which takes no answer away. A meet supertype needs no
+reading of its own: its member questions reach the subject's distribution through the
+rules. The emptiness chain reads a meet in that asking by its clauses too, past the four
+its first askings distribute (`meet_through_a_reference`), a union's branch that is a
+meet holding a union spliced into its clause and its own unions distributed in turn;
+`is_empty` asks a further asking of a meet holding a union, and the relation of a
+supertype that is the complement of one, so the three spellings of one emptiness -- the
+set itself, the set below `nothing`, and the universe below its complement -- answer
+alike, as `below_nothing_exactly_where_read_empty` holds them. Below `nothing` the
+relation's further asking is the emptiness's own, so where the two first askings decline
+a meet the emptiness's clauses prove empty is below `nothing` too, as
 `a_meet_is_read_empty_exactly_where_it_is_below_nothing` and
-`a_meet_read_empty_by_its_clauses_is_below_nothing` hold. Last, the meet is asked with each
-branch of its narrowest union in turn (`empty_a_branch_at_a_time`), a clause a set of its own
-under every reading `is_empty` asks, where the distribution asks it the rules alone:
-`((x ∧ ¬y) ∨ (¬x ∧ ¬z)) ∧ ((x ∧ y) ∨ (¬x ∧ z))` is empty for any three sets, and is left open
-for 55 of the 504 ways to choose them from nine schemas without it. A union
+`a_meet_read_empty_by_its_clauses_is_below_nothing` hold. Last, the meet is asked with
+each branch of its narrowest union in turn (`empty_a_branch_at_a_time`), a clause a set
+of its own under every reading `is_empty` asks, where the distribution asks it the rules
+alone: `((x ∧ ¬y) ∨ (¬x ∧ ¬z)) ∧ ((x ∧ y) ∨ (¬x ∧ z))` is empty for any three sets, and
+is left open for 55 of the 504 ways to choose them from nine schemas without it. A union
 of such meets is read a member at a time and asked none, so the cost falls on a meet's
-question. The asking's flag is restored, not cleared, when one opened inside another closes.
+question. The asking's flag is restored, not cleared, when one opened inside another
+closes.
 
 **A subject made of parts is asked with its goals read by their leaves**
 (`asked_by_its_leaves`, `is_asked_by_leaves`). A schema a translation from JSON Schema writes with
@@ -1304,7 +1321,7 @@ descriptor. Both are sound and neither subsumes the other, so `is_subtype_of`
 asks the rules and then the descriptor, and `Schema::is_empty_with` asks its own
 pair. `Validator.is_empty` is `s <= nothing` [FCB08, §4.1] and asks the relation, so
 a caller has one procedure and one answer. The core's own emptiness is what the
-relation asks of a supertype's complement last (`below_a_universe`), and `is_empty`
+relation asks of a pair's difference last (`below_by_its_difference`), and `is_empty`
 on this page names it. Below
 `nothing` the two are one question, so `is_empty` reads what the relation there
 reads where the pair declines: a string subject's texts, a union a member at
@@ -2191,10 +2208,10 @@ the closure is of that pair's subterms with the first's
 undecided is asked with its complements pushed to their atoms, once too, and the
 complements of the first pair's subterms join the closure
 (`a_pair_asked_with_its_complements_pushed_in_is_asked_inside_the_closure`). One every
-reading leaves open is asked as its supertype's complement read empty
-(`below_a_universe`), which pushes that complement to its atoms as well: below
-`(A ∧ B) ∪ R` it asks `¬A ∪ ¬B ⊆ R`, and the supertype's complement, as written
-and pushed in, joins the closure with its subterms
+reading leaves open is asked as its difference read empty
+(`below_by_its_difference`), a conjunct of its supertype at a time, which pushes that
+difference to its atoms as well: `a` below `(A ∧ B) ∪ R` asks `a ∧ (¬A ∪ ¬B) ⊆ R`, and
+each difference, as written and pushed in, joins the closure with its subterms
 (`the_goals_a_drawn_query_asks_are_pairs_of_the_subterms`). And a meet or a
 complement folds to the top or the bottom. So every
 goal is a pair drawn from a finite closure `C` -- which stands where the `N(A)`
