@@ -1896,6 +1896,115 @@ fn unfolding_reads_the_body_then_stands_in_the_bound_the_position_makes_sound() 
     assert_eq!(Schema::Int.unfolded(&defs, 1, Polarity::Widen), Schema::Int);
 }
 
+// THEORY: an-opaque-part-has-two-bounds
+/// A schema is cut to a bound at each atom nothing is known of, the top where it is widened
+/// and the bottom where it is narrowed, turned over by a complement and read through every
+/// container, and is its own bound where every atom is known.
+#[test]
+fn an_unknown_atom_is_cut_to_the_bound_its_place_asks() {
+    let known = |atom: Atom<'_>| match atom {
+        Atom::Node(node) => matches!(node, Schema::Literal(_)),
+        Atom::Constraint(constraint) => !matches!(constraint, Constraint::Predicate(_)),
+    };
+    let widened = |schema: &Schema| schema.materialized(Polarity::Widen, &known);
+    let narrowed = |schema: &Schema| schema.materialized(Polarity::Narrow, &known);
+    let class = Schema::Instance(ClassIx::new(0));
+    let rule = Constraint::Predicate(PredIx::new(0));
+    let ruled = Schema::refine(Schema::Str, vec![Constraint::MinLen(1), rule.clone()]);
+    let long = Schema::refine(Schema::Str, vec![Constraint::MinLen(1)]);
+    for unknown in [
+        class.clone(),
+        Schema::attr_record(vec![Attribute {
+            name: "a".into(),
+            schema: Schema::Int,
+        }]),
+        Schema::Ref(DefIx::new(0)),
+        Schema::SelfRef(0),
+    ] {
+        assert_eq!(widened(&unknown), Some(Schema::ANYTHING), "{unknown:?}");
+        assert_eq!(narrowed(&unknown), Some(Schema::Nothing), "{unknown:?}");
+    }
+    assert_eq!(widened(&ruled), Some(long.clone()));
+    assert_eq!(narrowed(&ruled), Some(Schema::Nothing));
+    let outside = ruled.clone().complement();
+    assert_eq!(widened(&outside), Some(Schema::Nothing.complement()));
+    assert_eq!(narrowed(&outside), Some(long.clone().complement()));
+
+    let list_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    assert_eq!(
+        widened(&list_of(ruled.clone())),
+        Some(list_of(long.clone()))
+    );
+    let record_of = |value: Schema, key: Schema| {
+        let field = Field {
+            name: "a".into(),
+            schema: value,
+            required: true,
+        };
+        let clause = MapClause {
+            key,
+            value: Schema::Int,
+        };
+        Schema::keyed_map(vec![field], vec![clause])
+    };
+    assert_eq!(
+        widened(&record_of(class, ruled.clone())),
+        Some(record_of(Schema::ANYTHING, long.clone()))
+    );
+    // What every value of a container holds empties it where nothing is left to hold: a
+    // position, and the value under a required key, and neither an item of a list, which
+    // the empty list goes without, nor an optional key's value.
+    let pair = |item: Schema| Schema::tuple(SeqShape::fixed(vec![Schema::Int, item]));
+    assert_eq!(narrowed(&pair(ruled.clone())), Some(Schema::Nothing));
+    assert_eq!(widened(&pair(ruled.clone())), Some(pair(long.clone())));
+    assert_eq!(
+        narrowed(&record_of(ruled.clone(), Schema::Str)),
+        Some(Schema::Nothing)
+    );
+    assert_eq!(
+        narrowed(&list_of(ruled.clone())),
+        Some(list_of(Schema::Nothing))
+    );
+    let optional = |value: Schema| {
+        let field = Field {
+            name: "a".into(),
+            schema: value,
+            required: false,
+        };
+        Schema::keyed_map(vec![field], vec![])
+    };
+    assert_eq!(
+        narrowed(&optional(ruled.clone())),
+        Some(optional(Schema::Nothing))
+    );
+    let bounded = |item: Schema| Schema::refine(list_of(item), vec![Constraint::MaxLen(2)]);
+    assert_eq!(
+        widened(&bounded(ruled.clone())),
+        Some(bounded(long.clone()))
+    );
+    let of_rules = Schema::refine(list_of(ruled.clone()), vec![rule]);
+    assert_eq!(widened(&of_rules), Some(list_of(long.clone())));
+
+    // A union and a meet are built again by their constructors, which fold a bound away.
+    let constant = Schema::Literal(ConstIx::new(0));
+    assert_eq!(
+        widened(&Schema::union([constant.clone(), ruled.clone()])),
+        Some(Schema::union([constant.clone(), long.clone()]))
+    );
+    assert_eq!(
+        narrowed(&Schema::union([constant.clone(), ruled.clone()])),
+        Some(constant.clone())
+    );
+    assert_eq!(
+        narrowed(&Schema::meet([list_of(Schema::Int), ruled])),
+        Some(Schema::Nothing)
+    );
+    for every_atom_known in [constant, long.clone(), list_of(long)] {
+        assert_eq!(widened(&every_atom_known), None);
+        assert_eq!(narrowed(&every_atom_known), None);
+    }
+}
+
 /// An unfolding builds one body for each definition, unfoldings left and
 /// polarity, however many references name it: forty references to one
 /// definition, unfolded twice, build the body once at each of the two depths

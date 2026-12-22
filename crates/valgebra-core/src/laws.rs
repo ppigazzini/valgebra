@@ -1021,6 +1021,37 @@ proptest! {
         }
     }
 
+    // THEORY: an-opaque-part-has-two-bounds
+    /// A schema lies between its bounds whichever of its atoms are unknown, its maximal and
+    /// minimal materializations [CD24, §2.2]. A value it holds is in the widened one, and a value of the narrowed one is in it. The
+    /// schema as drawn is one reading of the atoms a draw calls unknown, so the law needs no
+    /// other reading of them.
+    #[test]
+    fn a_schema_lies_between_its_bounds_whatever_is_unknown(
+        a in decidable_schema(),
+        unknown in proptest::collection::vec(proptest::bool::ANY, 8),
+    ) {
+        use crate::ir::{Atom, Polarity};
+        let pool = const_pool();
+        let is_unknown = |at: usize| unknown.get(at % unknown.len()).copied().unwrap_or(false);
+        let known = |atom: Atom<'_>| match atom {
+            Atom::Node(Schema::Literal(at)) => !is_unknown(at.get()),
+            Atom::Node(_) => false,
+            Atom::Constraint(Constraint::MinLen(at) | Constraint::MaxLen(at)) => !is_unknown(*at),
+            Atom::Constraint(
+                Constraint::Ge(at) | Constraint::Gt(at) | Constraint::Le(at) | Constraint::Lt(at),
+            ) => !is_unknown(at.get() + 1),
+            Atom::Constraint(_) => !is_unknown(0),
+        };
+        let widened = a.materialized(Polarity::Widen, &known).unwrap_or_else(|| a.clone());
+        let narrowed = a.materialized(Polarity::Narrow, &known).unwrap_or_else(|| a.clone());
+        for value in boundary_values(&[&a, &widened, &narrowed]) {
+            let held = member_full(&a, &value, &pool);
+            prop_assert!(!held || member_full(&widened, &value, &pool), "{a:?} within {widened:?}: {value:?}");
+            prop_assert!(held || !member_full(&narrowed, &value, &pool), "{narrowed:?} within {a:?}: {value:?}");
+        }
+    }
+
     // THEORY: kinds-decompose-emptiness
     /// Two schemas read as disjoint share no value: over the scalar fragment's
     /// unions, meets and complements, a meet nested in a union's branch among

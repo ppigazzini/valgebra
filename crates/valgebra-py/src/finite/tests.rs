@@ -303,6 +303,75 @@ fn a_supertype_with_code_of_its_own_is_not_walked() {
     });
 }
 
+// THEORY: an-opaque-part-has-two-bounds
+/// A schema is bounded by its atoms whose answer is a fact about a value: a constant past
+/// the whole sets, a bound of a class of the program's own, a class that denotes a set and an
+/// attribute stand, and a predicate, a class that answers for itself and a definition
+/// holding one are cut to the side's bound.
+#[test]
+fn a_schema_is_bounded_by_the_atoms_that_are_facts() {
+    Python::attach(|py| {
+        let literals = pool(
+            py,
+            "[__import__('decimal').Decimal(1), type('Own', (), {'__ge__': lambda s, o: True})(), type('Plain', (), {}), type('Asks', (type,), {'__instancecheck__': lambda c, v: True})('Hooked', (), {})]",
+        );
+        let rule = Constraint::Predicate(PredIx::new(0));
+        let ruled = Schema::refine(Schema::Str, vec![rule]);
+        let lists_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+        let either = |leaf: Schema| Schema::union([leaf, lists_of(Schema::Ref(DefIx::new(0)))]);
+        let attribute = |schema: Schema| {
+            Schema::attr_record(vec![valgebra_core::Attribute {
+                name: "a".into(),
+                schema,
+            }])
+        };
+        let defs = [
+            either(literal(0)),
+            either(ruled.clone()),
+            Schema::Ref(DefIx::new(1)),
+            attribute(ruled.clone()),
+        ];
+        let oracle = PoolRelations::new(py, &literals, &defs);
+        let bounds = |schema: &Schema| {
+            [Polarity::Narrow, Polarity::Widen]
+                .map(|side| bounded_by_facts(&oracle, schema, side, &defs))
+        };
+        let class = |at: usize| Schema::Instance(valgebra_core::ClassIx::new(at));
+        for fact in [
+            literal(0),
+            Schema::refine(Schema::Int, vec![Constraint::Ge(OperandIx::new(1))]),
+            class(2),
+            attribute(Schema::Int),
+            Schema::Ref(DefIx::new(0)),
+        ] {
+            assert_eq!(bounds(&fact), [fact.clone(), fact.clone()]);
+        }
+        for opaque in [
+            class(3),
+            Schema::Ref(DefIx::new(1)),
+            Schema::Ref(DefIx::new(2)),
+            Schema::Ref(DefIx::new(3)),
+            Schema::Ref(DefIx::new(4)),
+            Schema::SelfRef(0),
+        ] {
+            assert_eq!(
+                bounds(&opaque),
+                [Schema::Nothing, Schema::ANYTHING],
+                "{opaque:?}"
+            );
+        }
+        assert_eq!(bounds(&ruled), [Schema::Nothing, Schema::Str]);
+        assert_eq!(
+            bounds(&attribute(ruled.clone())),
+            [attribute(Schema::Nothing), attribute(Schema::Str)]
+        );
+        assert_eq!(
+            bounds(&Schema::union([literal(0), ruled])),
+            [literal(0), Schema::union([literal(0), Schema::Str])]
+        );
+    });
+}
+
 /// A subject with a part no bound closes holds infinitely many values, and is
 /// left to the deciders: a record open to more keys, a sequence of any length
 /// past its prefix, and one met with an exact length whose items are not all

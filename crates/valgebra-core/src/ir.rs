@@ -42,8 +42,7 @@ mod transform;
 
 #[cfg(test)]
 pub(crate) use transform::BODIES_UNFOLDED;
-pub(crate) use transform::Polarity;
-pub use transform::pruned;
+pub use transform::{Atom, Polarity, pruned};
 
 /// Remap a pool index through the map built when two validators merge.
 ///

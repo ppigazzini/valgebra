@@ -879,8 +879,8 @@ def test_a_module_of_the_programs_own_under_a_standard_library_name_is_its_own(
     `0` and `1`. Read as the standard library's, `Gt` of it rounded to `Ge(1)`
     and `Ge(1)` read as below it, though `2` is in the one and not the other.
     The module is placed by where the import system loaded it from, so the
-    class orders as unknown and the pair declines. Asked in a child, whose
-    path the shadow heads.
+    class orders as unknown and no rule reads the pair, which a value refutes.
+    Asked in a child, whose path the shadow heads.
     """
     (tmp_path / f"{module}.py").write_text(_SHADOW.format(name=name), encoding="utf-8")
     asked = subprocess.run(  # noqa: S603 -- fixed interpreter, in-repo program
@@ -897,7 +897,7 @@ def test_a_module_of_the_programs_own_under_a_standard_library_name_is_its_own(
         timeout=120,
         check=False,
     )
-    assert asked.stdout.split() == ["undecided", "True", "False"], asked.stderr
+    assert asked.stdout.split() == ["not_subset", "True", "False"], asked.stderr
 
 
 class _CountedBound(str):

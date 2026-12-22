@@ -815,22 +815,41 @@ whether a value is a member, and the laws hold every operation to it. Those
 three ship because lowering asks which values a set holds. The components are crate-private, so a part no
 relation reaches is dead code the compiler reports.
 
-**Where the rules decline, a subject of finitely many values** is read by the binding
-value by value (`crates/valgebra-py/src/finite.rs`, `relation_between` in
-`validator.rs`, which `relation_to` asks once and `is_equivalent` in each
-direction, so an equivalence is the two inclusions the relation proves): `t ⊆ s` is no value of `t` outside `s` [FCB08, §4.1], so a
-subject of at most `FINITE_VALUES` values of at most `FINITE_PARTS` items or
-fields, built from constants each the whole set its literal denotes, is
-related by walking the supertype on each. The walk reads the
-supertype as a proof would only where no atom of it runs code a second call
-may answer differently, so a predicate, an attribute, a class whose metaclass
-answers `isinstance`, or a constant `==` widens, anywhere in it, leaves the pair
-to the deciders. The relation of such
-a subject is then the walk's: the two are one procedure there, not two held to
-each other. Each value is asked in three answers, as a literal's membership is
-(`PoolRelations::admits_every`): a refusal of one refutes, and a walk that
-stopped on one -- past the depth bound -- decides nothing, so a stop read as a
-refusal would refute an inclusion that holds.
+**Where the rules decline, a subject of finitely many values** is read by the
+binding value by value (`crates/valgebra-py/src/finite.rs`, `relation_between`
+in `validator.rs`, which `relation_to` asks once and `is_equivalent` in each
+direction, so an equivalence is the two inclusions the relation proves): `t ⊆ s`
+is no value of `t` outside `s` [FCB08, §4.1], so a subject of at most
+`FINITE_VALUES` values of at most `FINITE_PARTS` items or fields, built from
+constants each the whole set its literal denotes, is related by walking the
+supertype on each. The walk reads the supertype as a proof would only where no
+atom of it runs code a second call may answer differently, so a predicate, an
+attribute, a class whose metaclass answers `isinstance`, or a constant `==`
+widens, anywhere in it, leaves a pair every value passes to the deciders
+(`walked_alike`). The relation of such a subject is then the walk's: the two are
+one procedure there, not two held to each other. Each value is asked in three
+answers, as a literal's membership is (`PoolRelations::admits_every`): a refusal
+of one refutes, and a walk that stopped on one -- past the depth bound --
+decides nothing, so a stop read as a refusal would refute an inclusion that
+holds.
+
+**A pair holding code of the caller's is refuted at its bounds.** A value of `t`
+outside `s` refutes the pair whatever a predicate of either answers, where it is in
+`t` with the predicate refusing every value and outside `s` with it taking every
+one. So the subject is read narrowed and the supertype widened, a predicate, a class
+whose metaclass answers `isinstance` and a definition holding either cut to the
+bottom or the top as its side and the complements above it say
+(`bounded_by_facts` in `finite.rs`, over `Schema::materialized`), and a value found
+between the two is one of every reading of that code. `Annotated[int, Ge(0)]` is
+outside `Annotated[str, Predicate(f)]` on `0`, whatever `f` is, and is `"undecided"`
+of `Annotated[int, Predicate(f)]`, which holds it where `f` takes every number. A
+constant, an attribute and a bound's comparison are read as they are: what each
+answers of a value is a fact about it under
+[the trust base](../explanation/soundness.md#what-this-argument-assumes), so a value
+refutes through them where a list of one constant's values, which a proof needs, is
+not to be had. A record requiring a key under a predicate is empty narrowed, as `f`
+may take no value, so no value is searched for, and a pair of records of twenty such
+fields that stays open pays 1% more for the reading.
 
 **Past that, a value outside the supertype is searched for**
 (`crates/valgebra-py/src/difference.rs`): `t ⊆ s` fails on one value of `t`
@@ -876,20 +895,18 @@ for a text, and each is paid before it is taken, a set's parts as a sequence's, 
 another (`DIFFERENCE_DEPTH`). The choices and the parts are walked on a list, so the
 native stack holds a few frames a container.
 
-**It proves nothing.** The value is a guess until it is walked through both sides
-in three answers (`PoolRelations::finds_outside`): one the subject admits and the
-supertype refuses refutes, and a stop on either side decides nothing. So the
-builder reads a constraint loosely or not at all, and a search that ends with no
-value is no proof of inclusion: no instance of a class is built, a set holds at
-most one element for each set it misses, and a text of two patterns at once is
-found only where one of them writes it or the tables of both build. Both sides must
-walk alike, as the finite reading's supertype must, and that guard reads a bound or a step as alike only
-where its operand is an exact `int`, `bool` or `float`, or the standard library's
-`Fraction` or `Decimal`: a class of the program's own compares by its code, which a
-second call may answer anew. A float meets a `Decimal` bound as the `Decimal` it
-equals (`Decimal.from_float`, exact), in the walk and in the oracle's ordering and
-reading of bounds alike, so a `FloatOperation` trap in the thread's context, which
-makes the comparison of a float with a `Decimal` raise, moves no answer
+**It proves nothing.** The value is a guess until it is walked through both
+sides in three answers (`PoolRelations::finds_outside`): one the subject admits
+and the supertype refuses refutes, and a stop on either side decides nothing. So
+the builder reads a constraint loosely or not at all, and a search that ends
+with no value is no proof of inclusion: no instance of a class is built, a set
+holds at most one element for each set it misses, and a text of two patterns at
+once is found only where one of them writes it or the tables of both build. A
+side holding code of the caller's is walked at its bound, which holds none. A
+float meets a `Decimal` bound as the `Decimal` it equals (`Decimal.from_float`,
+exact), in the walk and in the oracle's ordering and reading of bounds alike, so
+a `FloatOperation` trap in the thread's context, which makes the comparison of a
+float with a `Decimal` raise, moves no answer
 (`test_a_decimal_bound_reads_the_same_under_any_context` in
 `tests/test_constraints.py`).
 `test_a_value_found_refutes_only_where_the_walks_say_so` in

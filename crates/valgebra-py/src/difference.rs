@@ -21,8 +21,9 @@
 //! one the subject admits and the supertype refuses, each walk finishing without a stop,
 //! refutes the pair ([`PoolRelations::finds_outside`]), and a search that ends with none
 //! leaves it undecided. So the builder may read a constraint loosely, or a goal not at all.
-//! The walks read both sides as a proof would only where no atom of either runs code a
-//! second call may answer differently ([`walked_alike`](crate::finite::walked_alike)).
+//! A side holding code a second call may answer differently is read at the bound that
+//! holds none of it ([`bounded_by_facts`](crate::finite::bounded_by_facts)), so no answer
+//! of that code decides whether the value refutes.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;

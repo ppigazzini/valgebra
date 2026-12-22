@@ -1,4 +1,6 @@
 import dataclasses
+import datetime as dt
+import enum
 import json
 import math
 import sys
@@ -552,6 +554,90 @@ def test_a_value_found_refutes_only_where_the_walks_say_so(
             b,
             value,
         )
+
+
+# THEORY: an-opaque-part-has-two-bounds
+@given(a=_terms, b=_terms)
+def test_no_pair_is_refuted_that_a_reading_of_its_predicates_proves(
+    a: tuple[Any, ...], b: tuple[Any, ...]
+) -> None:
+    """A pair refuted without asking its predicate is an inclusion under none.
+
+    A term built around a predicate stands for the one built around each set the
+    predicate may name, so a refutation that asked it of no value holds of every
+    one of them, and no set in its place makes the pair an inclusion. A refutation
+    on a constant asks the predicate of it, and stands on what it answered.
+    """
+    asked: list[object] = []
+
+    def ask(value: object) -> bool:
+        asked.append(value)
+        return True
+
+    rule = Validator(Annotated[Any, at.Predicate(ask)])
+    if _built(a, rule).relation_to(_built(b, rule)) != "not_subset" or asked:
+        return
+    for value in _VALUATIONS:
+        relation = _built(a, value).relation_to(_built(b, value))
+        assert relation != "subset", (a, b, value)
+
+
+# THEORY: an-opaque-part-has-two-bounds
+@pytest.mark.parametrize("answer", [True, False])
+def test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers(
+    answer: bool,  # noqa: FBT001
+) -> None:
+    """A value outside the supertype with its predicate taking everything refutes.
+
+    `0` is no string, so it is outside every set of strings a predicate names, and
+    `1` lies outside a list wherever its rules do. Where the predicate alone may
+    hold the value, or may leave the subject empty, the pair is open, and a
+    predicate under a complement is read the other way round. A class whose
+    metaclass answers `isinstance` is read as a predicate is, and a constant of an
+    `Enum` as the member it is. No question asks the predicate.
+    """
+    asked: list[object] = []
+
+    def rule(value: object) -> bool:
+        asked.append(value)
+        return answer
+
+    class Asks(type):
+        def __instancecheck__(cls, value: object) -> bool:
+            return rule(value)
+
+    class Hooked(metaclass=Asks):
+        pass
+
+    class Shade(enum.Enum):
+        DARK = 1
+
+    ruled = at.Predicate(rule)
+    count = Annotated[int, complement(bool), at.Ge(0)]
+    text = Annotated[str, ruled]
+    tree = recursive(lambda t: union(text, [t]))
+    pairs: list[tuple[object, object, str]] = [
+        (count, text, "not_subset"),
+        (anything, Annotated[dt.date, ruled], "not_subset"),
+        (count, Annotated[int, at.Ge(1), ruled], "not_subset"),
+        (count, Annotated[int, at.Ge(0), ruled], "undecided"),
+        (count, union(int, text), "subset"),
+        (count, complement(text), "subset"),
+        (str, complement(text), "undecided"),
+        (count, complement(Annotated[int, ruled]), "undecided"),
+        (union(count, text), str, "not_subset"),
+        ({"k": count, "r?": text}, {"k": str, "r?": str}, "not_subset"),
+        ({"k": count, "r": text}, {"k": str, "r": str}, "undecided"),
+        (tuple[count, text], tuple[str, str], "undecided"),
+        (count, tree, "not_subset"),
+        ({"k": count}, {"k": Hooked}, "undecided"),
+        ({"k": count}, {"k": Literal[Shade.DARK], "h?": Hooked}, "not_subset"),
+        ({"k": Any, "h?": Hooked}, {"k": Literal[Shade.DARK]}, "not_subset"),
+    ]
+    for subject, supertype, relation in pairs:
+        left, right = Validator(subject), Validator(supertype)
+        assert left.relation_to(right) == relation, (left, right)
+    assert not asked
 
 
 def test_a_pair_the_deciders_decline_is_refuted_on_a_value_found() -> None:

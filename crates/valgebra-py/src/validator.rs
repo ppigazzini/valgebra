@@ -17,7 +17,7 @@ use pyo3::prelude::*;
 use pyo3::sync::{OnceLockExt, PyOnceLock};
 use pyo3::types::{PyBool, PyString};
 use pyo3::{PyTraverseError, PyVisit};
-use valgebra_core::{Measure, Openness, Relation, Schema};
+use valgebra_core::{Measure, Openness, Polarity, Relation, Schema};
 
 use crate::build::{Pool, PoolKeys, build_root, build_root_inside};
 use crate::check::{
@@ -1305,6 +1305,12 @@ fn relation_between(
 /// both spellings at once, which refutes the pair where the subject admits it and
 /// the supertype refuses it and proves nothing where none is found.
 ///
+/// Where a side holds an atom a walk would not read as a proof does, the supertype is read
+/// widened and the subject narrowed, each to a bound holding no atom correct code may
+/// answer two ways ([`bounded_by_facts`](crate::finite::bounded_by_facts)). A value of the
+/// one outside the other refutes the pair whatever that code answers, and a subject whose
+/// every value the widened supertype admits proves nothing.
+///
 /// Asked before the readings past the rules, which decline every pair a value
 /// refutes ([`Schema::subtype_relation_beside`]). A fatal signal a probe of the
 /// rules raised is answered first, before a walk runs.
@@ -1317,24 +1323,30 @@ fn read_by_values(
     definitions: &[Schema],
 ) -> PyResult<Relation> {
     oracle.answer(())?;
-    if !crate::finite::walked_alike(py, oracle, supertype, literals, definitions) {
+    let alike = |schema| crate::finite::walked_alike(py, oracle, schema, literals, definitions);
+    let bounded = |schema, side| crate::finite::bounded_by_facts(oracle, schema, side, definitions);
+    let narrowed = (!alike(subject)).then(|| bounded(subject, Polarity::Narrow));
+    let below = narrowed.as_ref().unwrap_or(subject);
+    if narrowed.is_some() && matches!(below, Schema::Nothing) {
+        return Ok(Relation::Unknown);
+    }
+    let widened = (!alike(supertype)).then(|| bounded(supertype, Polarity::Widen));
+    let above = widened.as_ref().unwrap_or(supertype);
+    if widened.is_some() && matches!(above, Schema::Anything(_)) {
         return Ok(Relation::Unknown);
     }
     if let Some(values) = crate::finite::values_of(py, subject, literals)? {
-        let admitted = oracle.admits_every(supertype, &values);
+        let admitted = oracle.admits_every(above, &values);
         oracle.answer(())?;
         return Ok(match admitted {
-            Some(true) => Relation::Holds,
+            Some(true) if widened.is_none() => Relation::Holds,
             Some(false) => Relation::Fails,
-            None => Relation::Unknown,
+            _ => Relation::Unknown,
         });
     }
-    if !crate::finite::walked_alike(py, oracle, subject, literals, definitions) {
-        return Ok(Relation::Unknown);
-    }
     let value =
-        crate::difference::a_value_outside(py, oracle, subject, supertype, literals, definitions)?;
-    let found = value.is_some_and(|value| oracle.finds_outside(subject, supertype, &value));
+        crate::difference::a_value_outside(py, oracle, below, above, literals, definitions)?;
+    let found = value.is_some_and(|value| oracle.finds_outside(below, above, &value));
     oracle.answer(())?;
     Ok(if found {
         Relation::Fails

@@ -58,37 +58,36 @@ rule and no set reading answers. Everything in the conservative list below
 answers `"undecided"`.
 
 - **A subject of finitely many constants.** A schema built from literals, `None`,
-  `bool`, fixed sequences, sequences of one exact length, closed records and
-  unions of them denotes finitely many values, and where it denotes at most
-  sixty-four, each of at most 4,096 items or fields, built from an `int`,
-  `bool`, `str`, `bytes`, `None` or a float, its
-  relation to a schema is the membership of each value: `"not_subset"` on a
-  value outside, `"subset"` where every value is inside, and `"undecided"` where
-  the walk of a value stopped -- at the depth bound, say -- and none is outside,
-  since a stop is no verdict ([soundness](soundness.md)). A schema holding a
-  predicate, an attribute or a class whose metaclass answers `isinstance` is not
-  read this way, since its code may answer two calls differently, and neither is
-  a constant whose class `==` widens past itself. It is the shape a translation from JSON Schema writes for
-  `const` and `enum`.
-- **A value found outside the other schema.** Where the rules do not decide a pair,
-  the relation searches for a value the subject admits and the other schema refuses,
-  before it reads the two as sets, reading the two spellings together: a part that
-  stands alike in both leaves none, so the search goes to the part where they
-  differ, and two unions of records told apart by a constant are read down to the
-  records they share. It builds a scalar at or beside the constants, bounds, steps, lengths and
-  patterns the schemas name, a sequence or a set with one part outside or of a size
-  the other refuses, and a dict that leaves out a key the other requires or holds an
-  entry it refuses, through twenty-four containers, one inside another, and within a
-  bound on its steps. The value is walked through both schemas, and where the
-  subject admits it and the other refuses it, both walks finishing without a stop,
-  the pair is `"not_subset"`. The search proves nothing, so a pair it finds no value
-  for stays `"undecided"`. No instance of a class is built, so a value that has to
-  hold one is not found. A schema holding a predicate, an attribute or a class whose
-  metaclass answers `isinstance` is not read this way, nor one holding a constant, a
-  bound or a step the subject of constants above may not: a bound or a step is an
-  exact `int`, `bool` or `float`, or the standard library's `Fraction` or `Decimal`,
-  since a class of the program's own compares by its code, which a second call may
-  answer anew.
+  `bool`, fixed sequences, sequences of one exact length, closed records and unions of
+  them denotes finitely many values, and where it denotes at most sixty-four, each of at
+  most 4,096 items or fields, built from an `int`, `bool`, `str`, `bytes`, `None` or a
+  float, its relation to a schema is the membership of each value: `"not_subset"` on a
+  value outside, `"subset"` where every value is inside, and `"undecided"` where the
+  walk of a value stopped -- at the depth bound, say -- and none is outside, since a
+  stop is no verdict ([soundness](soundness.md)). Every value inside is no proof where
+  the other schema holds a predicate, an attribute or a class whose metaclass answers
+  `isinstance`, since its code may answer two calls differently, nor where it holds a
+  constant whose class `==` widens past itself. It is the shape a translation from JSON
+  Schema writes for `const` and `enum`.
+- **A value found outside the other schema.** Where the rules do not decide a pair, the
+  relation searches for a value the subject admits and the other schema refuses, before
+  it reads the two as sets, reading the two spellings together: a part that stands alike
+  in both leaves none, so the search goes to the part where they differ, and two unions
+  of records told apart by a constant are read down to the records they share. It builds
+  a scalar at or beside the constants, bounds, steps, lengths and patterns the schemas
+  name, a sequence or a set with one part outside or of a size the other refuses, and a
+  dict that leaves out a key the other requires or holds an entry it refuses, through
+  twenty-four containers, one inside another, and within a bound on its steps. The value
+  is walked through both schemas, and where the subject admits it and the other refuses
+  it, both walks finishing without a stop, the pair is `"not_subset"`. The search proves
+  nothing, so a pair it finds no value for stays `"undecided"`. No instance of a class
+  is built, so a value that has to hold one is not found. A side that holds a predicate,
+  or a class whose metaclass answers `isinstance`, is read as the values it holds
+  whatever that code answers: the subject as if the predicate took nothing, the other
+  schema as if it took everything, and the other way round under a `complement`. So a
+  value found refutes the pair whatever the predicate is. `Annotated[int, Ge(0)]` is
+  `"not_subset"` of `Annotated[str, Predicate(f)]`, and is `"undecided"` of
+  `Annotated[int, Predicate(f)]`, where `f` may take every number.
 
     ```python
     from typing import Annotated, Any, Literal
@@ -1101,11 +1100,13 @@ not a second source of conservatism, and in the one place it tells two schemas
 apart it makes a refutation reachable that the class alone leaves open. A
 `Protocol` is the record with no class beside it, and relates as records do: a
 dataclass declaring its members, each at least as narrowly, is below it, and a
-protocol with more members is below one with fewer. Against a builtin kind it
-declines in the direction that would stand on a value of the kind: an exact
-`int` carries no `__dict__`, and whether it has an attribute is `int`'s own
-namespace -- it has a `real`, it has no `x` -- which the relations do not
-hold, so `int` against a protocol of `x` is undecided though `1` fails it.
+protocol with more members is below one with fewer. Against a builtin kind no
+rule reads it: an exact `int` carries no `__dict__`, and whether it has an
+attribute is `int`'s own namespace -- it has a `real`, it has no `x` -- which
+the relations do not hold. A value of the kind settles what it can: `0` has no
+`x`, so `int` is `"not_subset"` of a protocol of `x`, and every integer has a
+`real`, which no value proves, so `int` against a protocol of `real` is
+undecided.
 
 **The object carries only what its class leaves room for.** The one object the
 assumption licenses is a *direct* instance of the class, and a refutation about

@@ -21,6 +21,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: find a text by every pattern it has to match or miss
 - feat: ask a pair left open as its difference
 - perf: read a held pattern's program in a relation
+- feat: refute a pair at the bounds of its opaque parts
 -->
 
 ### Added
@@ -48,6 +49,14 @@ answer of its own, or a repair to a change not yet released.
   each pattern alone. It reads a shortest text of them all, so beside such a part
   `Annotated[str, Regex("[a-z]+")]` is `"not_subset"` of the same under `[a-z]{1,3}`, and of the
   union of `[a-m]+` and `[n-z]+`, where 0.0.42 reads `"undecided"`.
+- **A relation is refuted past a predicate wherever its answer does not matter.** A pair holding a
+  predicate, a class whose metaclass answers `isinstance`, a member of an `Enum`, an attribute or a
+  `Decimal` constant was left to the rules, which read its parts one by one. It is searched for a
+  value too, one in the subject whatever the predicate refuses and outside the other schema whatever
+  it takes. `Annotated[int, Ge(0)]` met with `complement(bool)` is `"not_subset"` of
+  `Annotated[str, Predicate(f)]`, and `anything` of `Annotated[date, Predicate(f)]`, where 0.0.42
+  reads `"undecided"`. No predicate is called for it, and none is assumed: a pair whose values lie
+  outside only if `f` says so stays `"undecided"`.
 - **A relation compiles no pattern its schemas hold.** A value it tries is read by the programs the
   two validators compiled, where each question compiled its patterns again. The sixteen sets `str`
   met with four patterns makes, each pattern in or complemented, are asked below `nothing` in 5.6

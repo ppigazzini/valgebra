@@ -408,9 +408,10 @@ def test_a_protocol_relates_as_the_record_of_its_members() -> None:
     A dataclass declaring the member with a narrower type is below it -- over
     values, so a `bool` field is below an `int` member, which a static checker
     refuses by invariance. A protocol with more members is below one with
-    fewer, and not the other way. An integer carries no `x`, but deciding that
-    reads `int`'s own namespace, which the relations do not hold, so the pair
-    declines rather than refutes.
+    fewer, and not the other way. An integer carries no `x`: no rule reads
+    `int`'s own namespace, and `0`, which has no such attribute, refutes the pair.
+    A subclass of `int` may declare one, so the two share a value, and whether an
+    integer is outside the protocol is left open.
     """
 
     @runtime_checkable
@@ -434,7 +435,8 @@ def test_a_protocol_relates_as_the_record_of_its_members() -> None:
     assert Validator(HasXY).relation_to(Validator(HasX)) == "subset"
     assert Validator(HasX).relation_to(Validator(HasXY)) == "not_subset"
     assert Validator(HasX).relation_to(Validator(Flag)) == "not_subset"
-    assert Validator(int).relation_to(Validator(HasX)) == "undecided"
+    assert Validator(int).relation_to(Validator(HasX)) == "not_subset"
+    assert Validator(int).relation_to(complement(Validator(HasX))) == "undecided"
 
 
 UserId = NewType("UserId", int)

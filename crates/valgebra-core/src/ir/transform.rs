@@ -25,6 +25,16 @@ use super::{
     with_field_buffer, with_member_buffer,
 };
 
+/// An atom of a schema, which says of a value by itself whether it is in: a node no other
+/// schema makes up, or one constraint of a refinement ([`Schema::materialized`]).
+#[derive(Debug, Clone, Copy)]
+pub enum Atom<'a> {
+    /// A constant, a class, an attribute record or a reference.
+    Node(&'a Schema),
+    /// One constraint of a refinement.
+    Constraint(&'a Constraint),
+}
+
 #[cfg(test)]
 thread_local! {
     /// The bodies [`Schema::unfolded`] has built on this thread. The interner
@@ -256,18 +266,19 @@ impl SeqShape {
 
 /// Which side of an inclusion a schema is read on.
 ///
-/// An unfolding cuts the reference no finite representation holds, and which
-/// lattice bound it cuts to depends on the side [AC93, §3.4]. Named rather than
+/// An unfolding cuts the reference no finite representation holds, and a reading of an
+/// atom nothing is known of cuts the atom ([`Schema::materialized`]). Which
+/// lattice bound a part is cut to depends on the side [AC93, §3.4]. Named rather than
 /// spelled as a `bool`, because the two members are what the soundness of a
 /// difference turns on and a call site reading `true` says nothing about which
 /// side that is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Polarity {
-    /// A cut reference becomes the top, so the lowered set is at least the one
+pub enum Polarity {
+    /// A cut part becomes the top, so the set read is at least the one
     /// the schema denotes: the subject's side of a difference read for its
     /// emptiness, and the supertype's of one read for a value.
     Widen,
-    /// A cut reference becomes the bottom, so the lowered set is at most the
+    /// A cut part becomes the bottom, so the set read is at most the
     /// one the schema denotes: the supertype's side of a difference read for
     /// its emptiness, and the subject's of one read for a value.
     Narrow,
@@ -281,6 +292,14 @@ impl Polarity {
         match self {
             Polarity::Widen => Polarity::Narrow,
             Polarity::Narrow => Polarity::Widen,
+        }
+    }
+
+    /// The lattice bound a part cut on this side is read as.
+    const fn cut(self) -> Schema {
+        match self {
+            Polarity::Widen => Schema::ANYTHING,
+            Polarity::Narrow => Schema::Nothing,
         }
     }
 }
@@ -370,10 +389,6 @@ impl Schema {
         polarity: Polarity,
         bodies: &RefCell<Bodies>,
     ) -> Schema {
-        let cut = || match polarity {
-            Polarity::Widen => Schema::ANYTHING,
-            Polarity::Narrow => Schema::Nothing,
-        };
         match self {
             Schema::Ref(index) => match definitions.get(index.get()) {
                 Some(body) if unfolds > 0 => {
@@ -389,11 +404,11 @@ impl Schema {
                 }
                 // Out of unfoldings, or a reference to a definition this caller
                 // does not hold: the bound stands in for what is not read.
-                _ => cut(),
+                _ => polarity.cut(),
             },
             // A marker for a definition still being built. Nothing can be read
             // from it, so the bound stands in for it too.
-            Schema::SelfRef(_) => cut(),
+            Schema::SelfRef(_) => polarity.cut(),
             Schema::Complement(inner) => Schema::Complement(share_node(inner.unfolded_sharing(
                 definitions,
                 unfolds,
@@ -513,6 +528,79 @@ impl Schema {
             member => member.complements_pushed_to_atoms(),
         })
         .map(|read| Schema::meet(read.iter().cloned()))
+    }
+
+    /// The set this schema denotes at the most, or at the least, where `known` declines some
+    /// of its atoms, whatever set each of those is: the maximal and the minimal
+    /// materialization of a type whose unknown parts are its `?` [CD24, §2.2]. `None` where
+    /// every atom is known, so the schema is its own bound.
+    ///
+    /// Every position is covariant but the inside of a complement, a key a clause governs
+    /// among them, since the clauses of a mapping cover its keys between them. So an unknown
+    /// atom is read as the top where the schema is widened and as the bottom where it is
+    /// narrowed, turned over by each complement above it. A refinement is a meet with its
+    /// constraints, so widened it drops the ones unknown, and narrowed it is empty where
+    /// one is, as a sequence is with a position no value fills and a record with a required
+    /// key no value stands under [Cas23, (11)]. Two places naming one atom are read apart,
+    /// which leaves the bound a bound.
+    pub fn materialized(
+        &self,
+        side: Polarity,
+        known: &impl Fn(Atom<'_>) -> bool,
+    ) -> Option<Schema> {
+        let read = |child: &Schema| child.materialized(side, known);
+        match self {
+            Schema::Literal(_)
+            | Schema::Instance(_)
+            | Schema::AttrRecord { .. }
+            | Schema::Ref(_)
+            | Schema::SelfRef(_)
+                if !known(Atom::Node(self)) =>
+            {
+                Some(side.cut())
+            }
+            Schema::Complement(inner) => inner
+                .materialized(side.flipped(), known)
+                .map(Schema::complement),
+            Schema::Union(members) => {
+                mapped_members(members, &read).map(|read| Schema::union(read.iter().cloned()))
+            }
+            Schema::Intersection(members) => {
+                mapped_members(members, &read).map(|read| Schema::meet(read.iter().cloned()))
+            }
+            Schema::Refine { base, constraints } => {
+                let is_known = |constraint: &&Constraint| known(Atom::Constraint(constraint));
+                if constraints.iter().all(|constraint| is_known(&constraint)) {
+                    return read(base).map(|base| Schema::refine(base, constraints.to_vec()));
+                }
+                Some(match side {
+                    Polarity::Narrow => Schema::Nothing,
+                    Polarity::Widen => Schema::refine(
+                        read(base).unwrap_or_else(|| (**base).clone()),
+                        constraints.iter().filter(is_known).cloned().collect(),
+                    ),
+                })
+            }
+            _ => self.mapped_children(&read).map(|read| {
+                if read.lacks_a_part() {
+                    Schema::Nothing
+                } else {
+                    read
+                }
+            }),
+        }
+    }
+
+    /// Whether a part every value of this container holds is written as the bottom: a
+    /// position of a sequence, or the value under a record's required key.
+    fn lacks_a_part(&self) -> bool {
+        match self {
+            Schema::Seq { shape, .. } => shape.prefix.contains(&Schema::Nothing),
+            Schema::KeyedMap { fields, .. } => fields
+                .iter()
+                .any(|field| field.required && field.schema == Schema::Nothing),
+            _ => false,
+        }
     }
 
     /// The same descent, rebuilding only what `f` actually changed.

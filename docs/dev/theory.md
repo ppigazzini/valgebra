@@ -57,7 +57,7 @@ preprint and the published version can number a result apart.
 | `BH98` | Brandt & Henglein, "Coinductive Axiomatization of Recursive Type Equality and Subtyping", *Fundamenta Informaticae* 33(4), 1998 | inclusion between recursive types as the greatest fixpoint of its rules, and assuming the goal as its proof principle | the authors' version | [doi:10.3233/FI-1998-33401](https://doi.org/10.3233/FI-1998-33401) |
 | `Cas23` | Castagna, "Typing Records, Maps, and Structs", *PACMPL* 7(ICFP), Article 196, 2023 | records and maps: the atoms, their operations, the backtrack-free rules | the published article, with its appendices | [doi:10.1145/3607838](https://doi.org/10.1145/3607838) |
 | `Cas24` | Castagna, "Programming with Union, Intersection, and Negation Types", *The French School of Programming*, Springer, 2024, pp. 309-378 | subtyping as inclusion, the membership predicate | the preprint, v4 of 27 March 2024 (arXiv:2111.03354v4) | [doi:10.1007/978-3-031-34518-0_12](https://doi.org/10.1007/978-3-031-34518-0_12) |
-| `CD24` | Castagna & Duboc, "Guard Analysis and Safe Erasure Gradual Typing: a Type System for Elixir" | a descriptor per kind of atom, tuples as unions of atoms, the gradual pair | the preprint, v4 of 2 June 2026 | [arXiv:2408.14345v4](https://arxiv.org/abs/2408.14345v4) |
+| `CD24` | Castagna & Duboc, "Guard Analysis and Safe Erasure Gradual Typing: a Type System for Elixir" | a descriptor per kind of atom, tuples as unions of atoms, the gradual pair, a type's two materializations | the preprint, v4 of 2 June 2026 | [arXiv:2408.14345v4](https://arxiv.org/abs/2408.14345v4) |
 | `DV14` | D'Antoni & Veanes, "Minimization of Symbolic Automata", POPL 2014 | the word and sequence automata: guards, minimality, partition refinement | the published paper | [doi:10.1145/2535838.2535849](https://doi.org/10.1145/2535838.2535849) |
 | `FCB08` | Frisch, Castagna & Benzaken, "Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types", *JACM* 55(4), 2008 | the model: interpretation, normal forms, kinds, products, simulations | the published article | [doi:10.1145/1391289.1391293](https://doi.org/10.1145/1391289.1391293) |
 | `HSHP20` | Habib, Shinnar, Hirzel & Pradel, "Type Safety with JSON Subschema" | a step entailed by a step it divides | the preprint, v2, of the ISSTA 2021 paper | [arXiv:1911.12651v2](https://arxiv.org/abs/1911.12651v2) |
@@ -199,8 +199,9 @@ exactly where no value of `t` is outside `s` [FCB08, §4.1], so a subject of
 finitely many constants is read value by value where the rules decline, and a
 `str` under a pattern that lists its words a word at a time where no table holds
 them: one value outside refutes the pair, and every value inside proves it. A supertype
-holding code of the caller's is not read so, since a second call may answer
-differently. Failing that, a value the subject admits and the supertype refuses
+holding code of the caller's proves nothing so, since a second call may answer
+differently, and a value refutes through it at its bounds
+([below](#gradual-typing)). Failing that, a value the subject admits and the supertype refuses
 is a member of `a ∧ ¬b` and refutes the pair [FCB08, §4.1], and one is searched
 for there, before the readings past the rules: the goals `a` and `¬b` are read
 together, the negation pushed through each operator by not-rewriting
@@ -630,6 +631,24 @@ reads, so every law and every relation sees the top
 ([what `Any` is](schema-ir.md#what-any-is)). The paper is kept here because
 the reason it separates the two is the reason this project does not: it names
 the question a validator has no site for.
+
+**An opaque part is read at its two bounds.** A gradual type lies between its minimal
+and its maximal materialization, the types its `?` read at the bottom and at the top
+make, and one type is a consistent subtype of another where the minimal
+materialization of the first is below the maximal one of the second [CD24, §2.2]. A
+predicate, a class whose metaclass answers `isinstance`, and a definition holding
+either name no set a relation can read, so a schema holding one is read as a type
+with a `?` there: narrowed to the set it denotes at the least and widened to the one
+it denotes at the most, a complement between them turning the one into the other, and
+a record empty where a required key's schema is [Cas23, (11)]. A value of the
+subject narrowed outside the supertype widened is in the difference of the pair
+whatever the opaque parts are, so it refutes. The converse is not read: a pair that is
+consistent is no inclusion, and stays undecided where nothing else decides it.
+**[LOAD-BEARING: an-opaque-part-has-two-bounds]**
+
+IMPLEMENTED-BY: ir/transform.rs::Schema::materialized, valgebra-py/src/finite.rs::bounded_by_facts
+
+HELD-BY: a_schema_lies_between_its_bounds_whatever_is_unknown, an_unknown_atom_is_cut_to_the_bound_its_place_asks, a_schema_is_bounded_by_the_atoms_that_are_facts, test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers, test_no_pair_is_refuted_that_a_reading_of_its_predicates_proves
 
 ## Refinement types
 
