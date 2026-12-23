@@ -1175,6 +1175,26 @@ program that builds validators per request, and to no validation call.
   (`narrowed_key_read` in `check/walk/record.rs`), and a key is its length and its text
   matched. `--binding-narrowed-key` reads 35% fewer instructions, and a test holds the
   reading to the scan's verdict over keys of every kind.
+- **An open mapping asks each key once.** `{str: int, complement(str): anything}`
+  parts the keys in two, so one type test finds the clause that governs an entry and
+  the value is asked of that clause alone (`parted_by_kind` in
+  `check/walk/record.rs`), where the clauses asked in turn test the key, walk the
+  complement and test the key again. The values are read as `dict[str, V]` reads
+  them: by a type test, by a leaf's or a tree's table, or by their walk
+  (`opened_map_read`). A hundred entries under `int` read 55% fewer instructions than
+  the clauses in turn on the profiled CPython 3.15 wheel, and within 1% of
+  `dict[str, int]`. A parsed object's keys are strings, so there the `str` clause's
+  value is asked and no key is (`text_value`), and `is_valid_json` reads as many
+  instructions as for `dict[str, int]`, 49% fewer than the clauses in turn.
+- **A clause over the complement of a map's other keys is answered by their
+  answers.** In `{P: int, Q: str, complement(union(P, Q)): anything}` a key is outside
+  the union exactly where it is outside both, so each pattern is matched once a key
+  and none again under the complement (`asked_once`). The index finds that clause as
+  the validator is built (`rest_of` in `check/index.rs`), and a map with no such
+  clause asks one word for it. One pattern beside its complement is read by its
+  program, as `dict[P, int]` is: a hundred keys it matches read 66% fewer
+  instructions than the clauses in turn, and a hundred and twenty under two patterns
+  45% fewer.
 - **A dataclass's attribute names are interned once per validator**, so
   `getattr` is handed an object the interpreter already holds. The object is
   read borrowed, as the walk holds it, so reading a record writes no reference

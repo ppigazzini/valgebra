@@ -774,6 +774,11 @@ impl Validator {
     ///         decision runs raises a fatal interpreter signal; it propagates
     ///         rather than being read as an answer.
     fn is_empty(&self, py: Python<'_>) -> PyResult<bool> {
+        // A schema that shows a value is below no empty one, which the relation would
+        // say after it built its oracle and its budget.
+        if self.schema.shows_a_value() {
+            return Ok(false);
+        }
         refused_memory_is_memory_error(|| {
             let oracle = PoolRelations::new(py, &self.literals, &self.definitions);
             // A set holds no value exactly where it lies in the empty one, so the one

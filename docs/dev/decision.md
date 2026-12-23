@@ -1380,7 +1380,10 @@ it: the structural rules, and the emptiness of the difference through the
 descriptor. Both are sound and neither subsumes the other, so `is_subtype_of`
 asks the rules and then the descriptor, and `Schema::is_empty_with` asks its own
 pair. `Validator.is_empty` is `s <= nothing` [FCB08, §4.1] and asks the relation, so
-a caller has one procedure and one answer. The core's own emptiness is what the
+a caller has one procedure and one answer. A schema that shows a value by its own
+shape, or as a record each of whose required fields shows one, is answered before
+the relation is set up (`shows_a_value`), which no reading of it could prove empty.
+The core's own emptiness is what the
 relation asks of a pair's difference last (`below_by_its_difference`), and `is_empty`
 on this page names it. Below
 `nothing` the two are one question, so `is_empty` reads what the relation there

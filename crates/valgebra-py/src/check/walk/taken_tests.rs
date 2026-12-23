@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use jiter::JsonValue;
 use pyo3::types::{PyDict, PyModule};
-use valgebra_core::{Constraint, SeqShape};
+use valgebra_core::{Constraint, Field, MapClause, SeqShape};
 
 use super::record::{RecordReading, SMALL_OBJECT, keyed_map_matches_json};
 use super::sequence::SNAPSHOT_BAND;
@@ -207,7 +207,27 @@ fn a_mapping_of_patterned_keys_takes_the_reading_written_for_it() {
         let pattern = |text: &str| Constraint::Regex(text.into());
         let mapping = |key, value| Schema::mapping(MapClause { key, value });
         let of_ints = Schema::list(SeqShape::homogeneous(Schema::Int));
+        let open = |rest: Schema| {
+            let mut clauses = opened(narrowed(vec![pattern("k.*")]), Schema::Int);
+            clauses[1].value = rest;
+            Schema::keyed_map(Vec::new(), clauses.to_vec())
+        };
         for (schema, source, mode, admitted, written) in [
+            (
+                open(Schema::ANYTHING),
+                "{'k1': 1, 'x': 'y', 2: 3}",
+                WalkMode::Fast,
+                true,
+                1,
+            ),
+            (
+                open(Schema::ANYTHING),
+                "{'x': 'y', 'k1': 'z'}",
+                WalkMode::Fast,
+                false,
+                1,
+            ),
+            (open(Schema::Str), "{'x': 'y'}", WalkMode::Fast, true, 0),
             (
                 mapping(narrowed(vec![pattern("k.*")]), Schema::Int),
                 "{'k1': 1, 'k2': 2}",
@@ -397,6 +417,675 @@ fn a_small_record_finds_a_parsed_key_among_its_names() {
                     defaults.len()
                 );
             }
+        }
+    });
+}
+
+/// A mapping of `clauses`, and the same set with a clause for no key beside
+/// them, which no reading of an open mapping takes: the scan reads that one, over
+/// an index holding no reading ([`scanned_index`]).
+fn read_and_scanned(fields: &[Field], clauses: &[MapClause]) -> (Schema, Schema) {
+    let mut turned = clauses.to_vec();
+    turned.push(MapClause {
+        key: Schema::Nothing,
+        value: Schema::ANYTHING,
+    });
+    (
+        Schema::keyed_map(fields.to_vec(), clauses.to_vec()),
+        Schema::keyed_map(fields.to_vec(), turned),
+    )
+}
+
+/// The index of a schema the scan is to read: one that holds no reading, a clause
+/// answered by the others' answers among them.
+fn scanned_index(
+    py: Python<'_>,
+    (schema, defs, pool): (&Schema, &[Schema], &[Py<PyAny>]),
+) -> ValidatorIndex {
+    let mut index = build_index(py, schema, defs, pool);
+    index.forget_readings();
+    index
+}
+
+/// The clauses of an open mapping: `key` to `value`, and any other key to
+/// anything.
+fn opened(key: Schema, value: Schema) -> [MapClause; 2] {
+    let rest = MapClause {
+        key: not(key.clone()),
+        value: Schema::ANYTHING,
+    };
+    [MapClause { key, value }, rest]
+}
+
+/// What one walk leaves: its answer, the stop it recorded and the violations it
+/// reported, and apart from them what a union's deciding pass keeps of the
+/// mapping.
+fn walk_left(
+    (schema, defs, pool): (&Schema, &[Schema], &[Py<PyAny>]),
+    index: &ValidatorIndex,
+    value: &Value<'_, '_>,
+    (depth, mode, fatal): (usize, WalkMode, bool),
+) -> [String; 2] {
+    let state = WalkState::new();
+    state.depth.set(depth);
+    state.signals.fatal_seen.set(fatal);
+    let ctx = Ctx {
+        pool,
+        defs,
+        index,
+        state: &state,
+        mode,
+    };
+    let (mut path, mut out) = (Vec::new(), Vec::new());
+    let mut frame = Frame::new(&mut path, &mut out, ctx);
+    let held = member(schema, value, &mut frame);
+    let stopped = state.signals.stopped.take();
+    let Schema::KeyedMap { fields, defaults } = schema else {
+        unreachable!("a mapping")
+    };
+    let mut decided = super::record::Decided::default();
+    if !mode.explains() {
+        super::record::keyed_map_matches(fields, defaults, value, &mut frame, Some(&mut decided));
+    }
+    [
+        format!("{held} {stopped:?} {out:?}"),
+        format!("{:?}", decided.progress()),
+    ]
+}
+
+/// The dict each `key: value` makes, the empty one and `more`, each beside its
+/// source, over what `module` defines.
+fn dicts_of<'py>(
+    module: &Bound<'py, PyModule>,
+    keys: &[&str],
+    values: &[&str],
+    more: &[&str],
+) -> Vec<(String, Bound<'py, PyAny>)> {
+    let of_one = keys.iter().flat_map(|key| {
+        values
+            .iter()
+            .map(move |value| format!("{{{key}: {value}}}"))
+    });
+    std::iter::once("{}".to_owned())
+        .chain(of_one)
+        .chain(more.iter().map(|&source| source.to_owned()))
+        .map(|source| {
+            let dict = evaluated(module.py(), Some(module), &source);
+            (source, dict)
+        })
+        .collect()
+}
+
+/// The values an open mapping is tried with, and the definitions they reach: a
+/// scalar, the top, the bottom, a union a leaf reads, a tree, a list and a record.
+fn opened_values() -> ([Schema; 7], [Schema; 1]) {
+    let itself = || Schema::Ref(DefIx::new(0));
+    let keyed = MapClause {
+        key: Schema::Str,
+        value: itself(),
+    };
+    let tree = Schema::Union(
+        vec![
+            Schema::Int,
+            Schema::Str,
+            Schema::list(SeqShape::homogeneous(itself())),
+            Schema::keyed_map(Vec::new(), vec![keyed]),
+        ]
+        .into(),
+    );
+    let id = Field {
+        name: "id".into(),
+        schema: Schema::Int,
+        required: true,
+    };
+    let of = [
+        Schema::Int,
+        Schema::ANYTHING,
+        Schema::Nothing,
+        Schema::Union(vec![Schema::Int, not(Schema::Str)].into()),
+        itself(),
+        Schema::list(SeqShape::homogeneous(Schema::Int)),
+        Schema::keyed_map(vec![id], Vec::new()),
+    ];
+    (of, [tree])
+}
+
+/// The clauses beside the rest that [`a_key_is_asked_once_of_each_clause_beside_the_rest`]
+/// asks, over a pool of two words and a predicate, and the definition they reach.
+fn asked_clauses() -> (Vec<Vec<(Schema, Schema)>>, [Schema; 1]) {
+    let literal = |at: usize| Schema::Literal(ConstIx::new(at));
+    let matching =
+        |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.to_owned())]);
+    let bounded = Schema::refine(
+        Schema::Str,
+        vec![Constraint::Regex(".*1".to_owned()), Constraint::MinLen(3)],
+    );
+    let short = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(2))]);
+    let itself = || Schema::Ref(DefIx::new(0));
+    let lists = || Schema::list(SeqShape::homogeneous(itself()));
+    let words = || Schema::union([literal(0), literal(1)]);
+    let rows = vec![
+        vec![(words(), Schema::Int)],
+        vec![(matching("k.*"), lists())],
+        vec![(matching("k.*"), Schema::Int)],
+        vec![(bounded, Schema::Str)],
+        vec![
+            (matching("k.*"), Schema::Int),
+            (matching("x.*"), Schema::Str),
+        ],
+        vec![
+            (matching("k.*"), Schema::Int),
+            (matching(".*1"), Schema::Str),
+        ],
+        vec![(Schema::Int, Schema::Str), (Schema::Str, Schema::Int)],
+        vec![(short.clone(), Schema::Int)],
+        vec![(short, itself()), (words(), lists())],
+        vec![(not(Schema::Str), Schema::Int)],
+    ];
+    (rows, [Schema::Union(vec![Schema::Int, lists()].into())])
+}
+
+/// A module holding a `str` subclass and `short`, a predicate that admits a key of
+/// one character, raises on one key and interrupts on another, and counts its
+/// calls; and the pool [`asked_clauses`] reads. Python keeps one module a name, so
+/// each test names its own: a free-threaded interpreter runs them at once.
+fn asked_module<'py>(py: Python<'py>, name: &str) -> (Bound<'py, PyModule>, Vec<Py<PyAny>>) {
+    let module = module(
+        py,
+        name,
+        "class S(str): pass\n\
+         calls = []\n\
+         def short(key):\n\
+         \x20   calls.append(key)\n\
+         \x20   if key == 'raise': raise ValueError(key)\n\
+         \x20   if key == 'stop': raise KeyboardInterrupt\n\
+         \x20   return len(key) < 2\n",
+    );
+    let pool = ["'a'", "'k1'", "short"]
+        .iter()
+        .map(|source| evaluated(py, Some(&module), source).unbind())
+        .collect();
+    (module, pool)
+}
+
+/// How often `short` was called since it was last asked, in an [`asked_module`].
+fn calls(module: &Bound<'_, PyModule>) -> usize {
+    evaluated(module.py(), Some(module), "(len(calls), calls.clear())[0]")
+        .extract()
+        .expect("a count")
+}
+
+/// An open mapping, `{K: V, complement(K): anything}`, is read by one test a key
+/// for each scalar kind `K`, and leaves what the scan of its clauses in turn
+/// leaves: the answer, the stop, the report and the entries it admitted. The
+/// values are a scalar, the top and the bottom, a union a leaf reads, a tree, a
+/// list and a record; the keys and the values of the dicts are of every kind,
+/// a subclass of `str` and a lone surrogate among the keys. One level under the
+/// bound, at it, and after a fatal signal the clauses are asked in turn, as they
+/// are where the complement's value is a schema, a key asked once there too.
+// THEORY: a-key-is-asked-once
+#[test]
+fn an_open_mapping_reads_as_its_clauses_in_turn() {
+    Python::attach(|py| {
+        let module = module(
+            py,
+            "open_mapping",
+            "class S(str): pass\nclass I(int): pass\n",
+        );
+        let keys = [
+            "'a'",
+            "S('b')",
+            "'\\ud800'",
+            "1",
+            "I(2)",
+            "True",
+            "1.5",
+            "None",
+            "b'x'",
+            "(1,)",
+        ];
+        let values = [
+            "1",
+            "True",
+            "'x'",
+            "None",
+            "1.5",
+            "[1]",
+            "['x', []]",
+            "{'a': [1]}",
+            "{1: 1}",
+            "{'id': 1}",
+            "I(3)",
+        ];
+        let more = [
+            "{'a': 1, 2: 'x', 'b': 'y', 3: 4}",
+            "{2: 'x', 'a': [1], (): 0, 'b': [[2]]}",
+        ];
+        let dicts = dicts_of(&module, &keys, &values, &more);
+        let (of, defs) = opened_values();
+        let kinds = [
+            Schema::NoneType,
+            Schema::Bool,
+            Schema::Int,
+            Schema::Float,
+            Schema::Str,
+            Schema::Bytes,
+        ];
+        let edge = MAX_WALK_DEPTH - 4;
+        let past = [
+            Schema::ANYTHING,
+            Schema::list(SeqShape::homogeneous(Schema::Int)),
+        ];
+        for ((kind, value), rest) in kinds
+            .iter()
+            .flat_map(|kind| of.iter().map(move |value| (kind, value)))
+            .flat_map(|pair| past.iter().map(move |rest| (pair, rest)))
+        {
+            let mut clauses = opened(kind.clone(), value.clone());
+            clauses[1].value = rest.clone();
+            let open = usize::from(matches!(rest, Schema::Anything(_)));
+            let (map, turned) = read_and_scanned(&[], &clauses);
+            let index = build_index(py, &map, &defs, &[]);
+            let turned_index = scanned_index(py, (&turned, &defs, &[]));
+            for (source, dict) in &dicts {
+                for place in [
+                    (0, WalkMode::Fast, false),
+                    (0, WalkMode::Settle, false),
+                    (0, WalkMode::Fast, true),
+                    (edge, WalkMode::Fast, false),
+                    (edge + 1, WalkMode::Fast, false),
+                    (edge + 2, WalkMode::Settle, false),
+                    (edge + 3, WalkMode::Fast, false),
+                    (edge + 4, WalkMode::Fast, false),
+                ] {
+                    let value = Value::Py(dict);
+                    let (left, read) = counted(Reading::OpenedMap, || {
+                        walk_left((&map, &defs, &[]), &index, &value, place)
+                    });
+                    assert_eq!(
+                        left,
+                        walk_left((&turned, &defs, &[]), &turned_index, &value, place),
+                        "{source} against {map:?} at {place:?}"
+                    );
+                    // The walk of the mapping, and the pass a union makes of it,
+                    // which stands a level higher.
+                    let (depth, _, fatal) = place;
+                    let free = usize::from(!fatal && depth + 3 <= MAX_WALK_DEPTH)
+                        + usize::from(!fatal && depth + 2 <= MAX_WALK_DEPTH);
+                    assert_eq!(read, free * open, "{source} against {map:?} at {place:?}");
+                }
+            }
+        }
+    });
+}
+
+/// A parsed object's keys are strings, so an open mapping, and any other whose
+/// one clause holds every string beside clauses holding none, reads each entry by
+/// that clause's value, at every width: its answer is the scan's, a repeated
+/// key's among them. Two clauses that hold every string, and one that holds some,
+/// are asked in turn, as every clause is one level under the bound.
+// THEORY: a-key-is-asked-once
+#[test]
+fn a_parsed_object_reads_the_one_clause_its_keys_reach() {
+    Python::attach(|py| {
+        let clause = |key: Schema, value: Schema| MapClause { key, value };
+        let lists = || Schema::list(SeqShape::homogeneous(Schema::Int));
+        let pattern = Schema::refine(Schema::Str, vec![Constraint::Regex("k.*".to_owned())]);
+        let [ints, rest] = opened(Schema::Str, Schema::Int);
+        let shapes = [
+            opened(Schema::Str, Schema::Int).to_vec(),
+            opened(Schema::Str, lists()).to_vec(),
+            opened(Schema::Int, Schema::Int).to_vec(),
+            vec![
+                clause(Schema::Int, Schema::Str),
+                clause(Schema::Str, Schema::Int),
+            ],
+            vec![
+                clause(Schema::Bytes, Schema::ANYTHING),
+                clause(Schema::Int, Schema::ANYTHING),
+            ],
+            vec![ints.clone(), clause(Schema::ANYTHING, lists())],
+            vec![ints, rest, clause(pattern, lists())],
+            vec![
+                clause(not(Schema::Int), Schema::Int),
+                clause(Schema::Int, lists()),
+            ],
+        ];
+        let id = Field {
+            name: "id".into(),
+            schema: Schema::Int,
+            required: false,
+        };
+        let entries = |count: usize, value: &str| {
+            (0..count)
+                .map(|at| format!(r#""k{at}": {value}"#))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let mut texts = vec!["{}".to_owned(), r#"{"id": "x"}"#.to_owned()];
+        for count in [2, SMALL_OBJECT, SMALL_OBJECT + 1] {
+            for (value, last) in [("1", "1"), ("[1]", "[1]"), ("1", r#""x""#), (r#""x""#, "1")] {
+                texts.push(format!(
+                    r#"{{"id": 1, "k0": {value}, {}, "k0": {last}}}"#,
+                    entries(count - 1, "1").replacen("\"k0\": 1", "\"z\": 1", 1)
+                ));
+                texts.push(format!("{{{}}}", entries(count, value)));
+            }
+        }
+        for clauses in &shapes {
+            for fields in [&[][..], std::slice::from_ref(&id)] {
+                let (map, turned) = read_and_scanned(fields, clauses);
+                let index = build_index(py, &map, &[], &[]);
+                let turned_index = scanned_index(py, (&turned, &[], &[]));
+                for text in &texts {
+                    let parsed = JsonValue::parse(text.as_bytes(), false).expect("the JSON parses");
+                    let loaded =
+                        evaluated(py, None, &format!("__import__('json').loads({text:?})"));
+                    for place in (MAX_WALK_DEPTH - 4..=MAX_WALK_DEPTH).flat_map(|depth| {
+                        [
+                            (depth, WalkMode::Fast, false),
+                            (depth, WalkMode::Settle, true),
+                        ]
+                    }) {
+                        let left =
+                            |schema: &Schema, index: &ValidatorIndex, value: &Value<'_, '_>| {
+                                // How many entries it admitted is kept of a dict alone.
+                                let [left, _] = walk_left((schema, &[], &[]), index, value, place);
+                                left
+                            };
+                        let read = left(&map, &index, &Value::Json(py, &parsed));
+                        let at = format!("{text} against {map:?} at {place:?}");
+                        assert_eq!(
+                            read,
+                            left(&turned, &turned_index, &Value::Json(py, &parsed)),
+                            "{at}"
+                        );
+                        assert_eq!(read, left(&map, &index, &Value::Py(&loaded)), "{at}");
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// A map whose last clause gives every key the others name none of to any value
+/// asks each other key schema once, and leaves what the clauses asked in turn
+/// leave: over literals, patterns that share a key and patterns that share none,
+/// scalar kinds, a predicate that admits, refuses, raises and interrupts, and
+/// values that enter a definition; for a mapping and a record; in each mode, and
+/// at every depth up to the bound, where it may answer what the clauses in turn
+/// stop at, with the answer they give where there is room. No key schema is asked
+/// more often than the clauses in turn ask it.
+// THEORY: a-key-is-asked-once
+#[test]
+fn a_key_is_asked_once_of_each_clause_beside_the_rest() {
+    Python::attach(|py| {
+        let (module, pool) = asked_module(py, "asked_of_each_clause");
+        let (rows, defs) = asked_clauses();
+        let keys = [
+            "'a'",
+            "'k1'",
+            "'x1'",
+            "'id'",
+            "'zz'",
+            "'raise'",
+            "'stop'",
+            "1",
+            "(1,)",
+            "S('k1')",
+            "'\\ud800'",
+        ];
+        let values = ["1", "'x'", "[1]", "[[2], 's']"];
+        let mixed = ["{'zz': 0, 'k1': 1, 2: 's', 'a': 'x'}"];
+        let dicts = dicts_of(&module, &keys, &values, &mixed);
+        let id = Field {
+            name: "id".into(),
+            schema: Schema::Int,
+            required: false,
+        };
+        let mut decided = 0;
+        let past = [Schema::ANYTHING, Schema::Str];
+        for (row, rest) in rows
+            .iter()
+            .flat_map(|row| past.iter().map(move |rest| (row, rest)))
+        {
+            let mut clauses: Vec<MapClause> = row
+                .iter()
+                .cloned()
+                .map(|(key, value)| MapClause { key, value })
+                .collect();
+            clauses.push(MapClause {
+                key: not(Schema::union(row.iter().map(|(key, _)| key.clone()))),
+                value: rest.clone(),
+            });
+            for fields in [&[][..], std::slice::from_ref(&id)] {
+                let map = Schema::keyed_map(fields.to_vec(), clauses.clone());
+                let Schema::KeyedMap { defaults, .. } = &map else {
+                    unreachable!("a mapping")
+                };
+                let index = build_index(py, &map, &defs, &pool);
+                assert!(index.rest_clause(defaults).is_some(), "{map:?}");
+                let scanned = scanned_index(py, (&map, &defs, &pool));
+                assert!(scanned.rest_clause(defaults).is_none(), "{map:?}");
+                for (source, dict) in &dicts {
+                    let value = Value::Py(dict);
+                    for place in [WalkMode::Fast, WalkMode::Settle, WalkMode::Explain]
+                        .map(|mode| (0, mode, false))
+                        .into_iter()
+                        .chain((MAX_WALK_DEPTH - 6..=MAX_WALK_DEPTH).flat_map(|depth| {
+                            [WalkMode::Fast, WalkMode::Settle].map(|mode| (depth, mode, false))
+                        }))
+                        .chain([(0, WalkMode::Fast, true)])
+                    {
+                        // A walk a signal interrupts has no answer, and at the
+                        // bound the clauses in turn stop before they are asked
+                        // for one.
+                        if place.0 > 0 && source.contains("stop") {
+                            continue;
+                        }
+                        let left = walk_left((&map, &defs, &pool), &index, &value, place);
+                        let asked = calls(&module);
+                        let turned = walk_left((&map, &defs, &pool), &scanned, &value, place);
+                        if left == turned {
+                            let turned_asked = calls(&module);
+                            assert!(
+                                asked <= turned_asked || !left[0].contains(" None "),
+                                "{source} against {map:?} at {place:?}"
+                            );
+                        } else {
+                            let (_, mode, signaled) = place;
+                            let roomy = walk_left(
+                                (&map, &defs, &pool),
+                                &scanned,
+                                &value,
+                                (0, mode, signaled),
+                            );
+                            calls(&module);
+                            assert!(turned[0].contains("recursion_limit"), "{source} {map:?}");
+                            for ((found, turned), settled) in left.iter().zip(&turned).zip(&roomy) {
+                                // Two walks that stop may meet another stop first.
+                                let both = found.contains("Some(") && turned.contains("Some(");
+                                let alike = found[..4] == turned[..4];
+                                assert!(
+                                    found == turned || found == settled || both && alike,
+                                    "{source} against {map:?} at {place:?}: {found}, {turned}"
+                                );
+                            }
+                            decided += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(decided > 0);
+    });
+}
+
+/// A predicate on a mapping's keys is called once a key, one inside the set and
+/// one outside it, where the clauses asked in turn call it twice for the key they
+/// find outside.
+#[test]
+fn a_predicate_on_a_key_is_called_once() {
+    Python::attach(|py| {
+        let (module, pool) = asked_module(py, "asked_and_counted");
+        let short = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(2))]);
+        let map = Schema::keyed_map(Vec::new(), opened(short, Schema::Int).to_vec());
+        let index = build_index(py, &map, &[], &pool);
+        let dict = evaluated(py, None, "{'a': 1, 'zz': 'x', 'b': 2, 3: 4}");
+        let state = WalkState::new();
+        let ctx = Ctx {
+            pool: &pool,
+            defs: &[],
+            index: &index,
+            state: &state,
+            mode: WalkMode::Fast,
+        };
+        let mut unwritten = Unwritten::default();
+        assert!(member(&map, &Value::Py(&dict), &mut unwritten.frame(ctx)));
+        assert_eq!(calls(&module), 3);
+    });
+}
+
+/// A stop recorded before a key is asked is still recorded after it, whatever the
+/// key answers, and one a key's walk meets is recorded where there was none.
+// THEORY: a-key-is-asked-once
+#[test]
+fn a_key_asked_once_keeps_the_stop_recorded_before_it() {
+    Python::attach(|py| {
+        let (module, pool) = asked_module(py, "asked_past_a_stop");
+        let short = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(2))]);
+        let map = Schema::keyed_map(Vec::new(), opened(short, Schema::Int).to_vec());
+        let index = build_index(py, &map, &[], &pool);
+        let earlier = Some(MUTATED_DURING_VALIDATION);
+        for (source, before, after) in [
+            ("{'a': 1, 'zz': 2}", None, None),
+            ("{'a': 1, 'zz': 2}", earlier, earlier),
+            ("{'a': 'x'}", earlier, earlier),
+            ("{'raise': 1}", None, Some(PREDICATE_ERROR)),
+            ("{'raise': 1}", earlier, earlier),
+        ] {
+            let dict = evaluated(py, Some(&module), source);
+            let state = WalkState::new();
+            state.signals.stopped.set(before);
+            let ctx = Ctx {
+                pool: &pool,
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode: WalkMode::Fast,
+            };
+            let mut unwritten = Unwritten::default();
+            member(&map, &Value::Py(&dict), &mut unwritten.frame(ctx));
+            assert_eq!(
+                state.signals.stopped.get(),
+                after,
+                "{source} after {before:?}"
+            );
+        }
+    });
+}
+
+/// The clause a map's other keys answer for is the complement of the union of
+/// them: found whichever place it is sorted to, whatever its value and however many
+/// keys stand beside it. A clause that leaves out a key, names one more or stands
+/// alone is none, and a scalar kind beside its complement is left to the walk's
+/// own reading of the two.
+// THEORY: a-key-is-asked-once
+#[test]
+fn the_rest_of_a_maps_keys_is_the_complement_of_the_others() {
+    Python::attach(|py| {
+        let matching = |pattern: &str| {
+            Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.to_owned())])
+        };
+        let [a, b] = [matching("a.*"), matching("b.*")];
+        let words = Schema::union([Schema::Int, a.clone()]);
+        let clause = |key: &Schema, value: Schema| MapClause {
+            key: key.clone(),
+            value,
+        };
+        let rest = |of: &[&Schema]| not(Schema::union(of.iter().copied().cloned()));
+        let of = |clauses: Vec<MapClause>| {
+            let map = Schema::keyed_map(Vec::new(), clauses);
+            let index = build_index(py, &map, &[], &[]);
+            let Schema::KeyedMap { defaults, .. } = &map else {
+                unreachable!("a mapping")
+            };
+            index
+                .rest_clause(defaults)
+                .map(|at| defaults.get(at).expect("a clause").key.clone())
+        };
+        let int = || Schema::Int;
+        let any = || Schema::ANYTHING;
+        for named in [
+            &[&a][..],
+            &[&a, &b],
+            &[&words],
+            &[&words, &b],
+            &[&Schema::Int, &Schema::Str],
+        ] {
+            let clauses: Vec<_> = named.iter().map(|key| clause(key, int())).collect();
+            for value in [any(), int()] {
+                let mut clauses = clauses.clone();
+                clauses.push(clause(&rest(named), value));
+                assert_eq!(of(clauses), Some(rest(named)));
+            }
+        }
+        for clauses in [
+            vec![clause(&a, int()), clause(&rest(&[&a, &b]), any())],
+            vec![
+                clause(&a, int()),
+                clause(&b, int()),
+                clause(&rest(&[&a]), any()),
+            ],
+            vec![clause(&rest(&[&a]), any())],
+            vec![clause(&a, int()), clause(&b, any())],
+            opened(Schema::Str, Schema::Int).to_vec(),
+        ] {
+            assert_eq!(of(clauses.clone()), None, "{clauses:?}");
+        }
+        // A kind the walk tests a key's type for has none, and any other key has one.
+        for key in [
+            Schema::Bool,
+            Schema::Int,
+            Schema::Float,
+            Schema::Str,
+            Schema::Bytes,
+            Schema::NoneType,
+            words.clone(),
+            Schema::tuple(SeqShape::homogeneous(Schema::Int)),
+        ] {
+            let clauses = vec![clause(&key, int()), clause(&rest(&[&key]), any())];
+            assert_eq!(of(clauses).is_none(), scalar_of(&key).is_some(), "{key:?}");
+        }
+    });
+}
+
+/// A wide parsed object under an open mapping of a scalar is answered without the
+/// table of the entries it means, as one under `dict[str, int]` is, and one under
+/// two clauses that each hold every string is not.
+#[test]
+fn a_wide_parsed_open_mapping_is_answered_by_its_scalar() {
+    Python::attach(|py| {
+        let text = (0..=SMALL_OBJECT)
+            .map(|at| format!(r#""k{at}": 1"#))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let text = format!("{{{text}}}");
+        let parsed = JsonValue::parse(text.as_bytes(), false).expect("the JSON parses");
+        let both = [Schema::Str, Schema::ANYTHING].map(|key| MapClause {
+            key,
+            value: Schema::Int,
+        });
+        for (clauses, want) in [(opened(Schema::Str, Schema::Int), 1), (both, 0)] {
+            let map = Schema::keyed_map(Vec::new(), clauses.to_vec());
+            let index = build_index(py, &map, &[], &[]);
+            let (left, read) = counted(Reading::ScalarEntries, || {
+                let place = (0, WalkMode::Fast, false);
+                walk_left((&map, &[], &[]), &index, &Value::Json(py, &parsed), place)
+            });
+            // The walk, and the pass a union makes of it.
+            assert_eq!(left[0], "true None []");
+            assert_eq!(read, 2 * want, "{map:?}");
         }
     });
 }

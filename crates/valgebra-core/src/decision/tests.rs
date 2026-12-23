@@ -4344,6 +4344,42 @@ fn the_shallow_reading_answers_for_a_form_and_declines_the_rest() {
     }
 }
 
+/// A record shows a value where each field it requires shows one by its own shape,
+/// whatever its other fields and clauses say, and any other schema where its own
+/// shape does. A required field one level further down is not read.
+#[test]
+fn a_record_shows_a_value_where_its_required_fields_do() {
+    let ints = || Schema::list(SeqShape::homogeneous(Schema::Int));
+    let inner = closed(vec![field("k", Schema::Int, true)]);
+    for (schema, shows) in [
+        (closed(vec![field("a", Schema::Int, true)]), true),
+        (
+            open(vec![
+                field("a", Schema::Int, true),
+                field("b", ints(), true),
+                field("c", Schema::Nothing, false),
+            ]),
+            true,
+        ),
+        (
+            closed(vec![
+                field("a", Schema::Int, true),
+                field("b", Schema::Nothing, true),
+            ]),
+            false,
+        ),
+        (closed(vec![field("a", inner.clone(), true)]), false),
+        (inner, true),
+        (closed(vec![field("a", Schema::Nothing, false)]), true),
+        (ints(), true),
+        (Schema::Nothing, false),
+        (Schema::list(SeqShape::fixed([Schema::Nothing])), false),
+    ] {
+        assert_eq!(schema.shows_a_value(), shows, "{schema:?}");
+        assert!(!(shows && schema.is_empty()), "{schema:?}");
+    }
+}
+
 /// A refutation about a part is about that part's values, and a part with none
 /// refutes nothing.
 ///

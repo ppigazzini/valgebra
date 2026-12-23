@@ -1313,7 +1313,8 @@ fn a_report_holding_a_violation_walks_a_shared_definition_once_per_level() {
 /// key through a node built where it is asked, at one stack address for every
 /// key, so a memo keyed by that node answered `"0"` with what it kept for
 /// `"b"`. `K = Annotated[str, Regex("b+")] | tuple[K, ...]`, read by both
-/// clauses of `{K: int, ~K: str}`: the second clause's walk of `K` is kept.
+/// clauses of `{K: int, ~K | bytes: str}`: the second clause's walk of `K` is
+/// kept. Beside `~K` alone the walk asks `K` once, and keeps nothing.
 #[test]
 fn each_key_of_a_parsed_object_is_its_own_value() {
     Python::attach(|py| {
@@ -1333,7 +1334,7 @@ fn each_key_of_a_parsed_object_is_its_own_value() {
                     value: Schema::Int,
                 },
                 MapClause {
-                    key: reference().complement(),
+                    key: union_of(vec![reference().complement(), Schema::Bytes]),
                     value: Schema::Str,
                 },
             ]

@@ -11397,7 +11397,7 @@ fn a_mapping_of_a_tree_is_read_where_each_value_would_be() {
                 };
                 let (mut path, mut out) = (Vec::new(), Vec::new());
                 let mut frame = Frame::new(&mut path, &mut out, ctx);
-                let read = tree_dict_read(DefIx::new(0), &element, dict, &mut frame);
+                let read = tree_dict_read::<false>(DefIx::new(0), &element, dict, &mut frame);
                 (read, state.memo.count(), state.depth.get())
             };
         assert_eq!(read_at(&nested, (0, 0), WalkMode::Fast), (Some(true), 3, 0));
@@ -11429,7 +11429,13 @@ fn a_mapping_of_a_tree_is_read_where_each_value_would_be() {
             let dict = value.cast::<PyDict>().expect("a mapping");
             let read = state
                 .memo
-                .armed(|| tree_dict_read(DefIx::new(0), &element, dict, &mut frame));
+                .armed(|| tree_dict_read::<false>(DefIx::new(0), &element, dict, &mut frame));
+            // The reading kept for the memo reads `str` keys alone, so an open
+            // mapping is left to its loop there.
+            let opened = state
+                .memo
+                .armed(|| tree_dict_read::<true>(DefIx::new(0), &element, dict, &mut frame));
+            assert_eq!(opened, None);
             (read, state.memo.count())
         };
         assert_eq!(kept_at(&nested, 0), (Some(true), 4));
@@ -12483,6 +12489,29 @@ fn a_mapping_of_leaves_is_read_where_its_levels_are_free() {
         for unread in [record, prefixed] {
             let index = build_index(py, &unread, &[], &pool);
             assert!(!index.has_readings(), "{unread:?}");
+        }
+        // An open mapping's `str` clause is planned as the clause alone is, and
+        // one whose other keys take a schema is the scan's, which plans none.
+        for (rest, planned) in [(Schema::ANYTHING, true), (Schema::Int, false)] {
+            let opened = Schema::keyed_map(
+                Vec::new(),
+                vec![
+                    MapClause {
+                        key: Schema::Str,
+                        value: leaves().remove(0),
+                    },
+                    MapClause {
+                        key: Schema::Str.complement(),
+                        value: rest,
+                    },
+                ],
+            );
+            let index = build_index(py, &opened, &[], &pool);
+            let Schema::KeyedMap { defaults, .. } = &opened else {
+                unreachable!("a mapping")
+            };
+            let held = index.leaf(&defaults[0].value).is_some();
+            assert_eq!(held, planned, "{opened:?}");
         }
     });
 }

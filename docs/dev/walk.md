@@ -972,6 +972,27 @@ most of what they cost, and each asks the test directly:
   `a_mapping_of_str_keys_walks_each_value` holds it to the walk in both modes
   and where it declines, and
   `a_branch_read_by_its_entries_ranks_by_how_far_it_got` the ranking.
+- **A map whose clauses part its keys.** A kind of key beside its complement,
+  `{str: int, complement(str): anything}`, is one type test a key, which finds the one
+  clause that governs the entry (`parted_by_kind`): `covered` asks that clause's
+  value alone, for a mapping, a record, a parsed object and a report alike, and a
+  mapping open to its other keys has a reader (`opened_map_read`) that asks each
+  value as `dict[K, V]`'s does. A clause over the complement of the other keys'
+  union, `{P: int, Q: str, complement(union(P, Q)): anything}`, is found by the index
+  (`rest_of`), and `asked_once` asks each other key schema once: a key every one
+  refused is the last clause's, and one that some held is not. A refusal is read as
+  an answer where no walk recorded a stop, and where one did the complement is
+  walked, so it refuses with the stop's code. At the bound this decides entries the
+  clauses in turn stop at, since a key held and a value refused settle an entry
+  before the complement's walk, a level deeper, is begun; it never answers where they
+  decide otherwise. One pattern beside its complement is read by its program
+  (`narrowed_keys_read`). A union's deciding pass counts the entries a branch
+  admitted, so only the readings that keep the count answer it.
+  `an_open_mapping_reads_as_its_clauses_in_turn`,
+  `a_key_is_asked_once_of_each_clause_beside_the_rest` and
+  `a_parsed_object_reads_the_one_clause_its_keys_reach` hold the readings to the
+  clauses in turn over keys and values of every kind, in each mode and at every
+  depth up to the bound.
 - **A tuple whose every position is a scalar.** `tuple[int, str, float]`, and a
   `NamedTuple` of builtin fields, is a type test a position
   (`scalar_positions_tuple_matches`): a thousand such tuples cost 37% fewer

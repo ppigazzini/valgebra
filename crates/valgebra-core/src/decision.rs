@@ -2501,6 +2501,25 @@ impl Schema {
         }
     }
 
+    /// Whether the schema shows a value at a glance: by its own shape, as a kind or
+    /// an empty container is one, or as a record each of whose required fields shows
+    /// one so, since a record is empty only where a required label is
+    /// [Cas23, (11)].
+    ///
+    /// `true` is a value the set holds, so the schema is below no empty one.
+    /// `false` says nothing. The question a caller asks before a decision that
+    /// builds its budget and its goals to say the same: one level of the schema is
+    /// read and no more, so its cost is the width of that level.
+    #[must_use]
+    pub fn shows_a_value(&self) -> bool {
+        match self {
+            Schema::KeyedMap { fields, .. } => fields
+                .iter()
+                .all(|field| !field.required || field.schema.holds_a_value_shallowly()),
+            schema => schema.holds_a_value_shallowly(),
+        }
+    }
+
     /// One rule's answer about this subject, with a refutation believed only
     /// where the subject has a value to stand on.
     ///

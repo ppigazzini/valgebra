@@ -1251,6 +1251,9 @@ struct Readings {
     /// value a mapping of `str` keys holds that is one of leaves, keyed by its
     /// address.
     leaves: FxHashMap<usize, ListPlan>,
+    /// The place of the clause that takes every key the others name none of
+    /// ([`rest_of`]), keyed by the address of the map's clauses.
+    rests: FxHashMap<usize, usize>,
 }
 
 /// How a list's element is read, held by the element's address.
@@ -1307,6 +1310,18 @@ impl ValidatorIndex {
             .as_ref()?
             .leaves
             .get(&(std::ptr::from_ref(element) as usize))
+    }
+
+    /// The place among `defaults` of the clause that takes every key the others
+    /// name none of, where the map has one and its other keys are not one scalar
+    /// kind.
+    #[inline]
+    pub(crate) fn rest_clause(&self, defaults: &[MapClause]) -> Option<usize> {
+        self.readings
+            .as_ref()?
+            .rests
+            .get(&(defaults.as_ptr() as usize))
+            .copied()
     }
 
     /// Drop every reading of leaves and trees, so the walk reads each node
@@ -1461,12 +1476,53 @@ fn readings(
         .map(|(def, body)| TreePlan::of(def, body, pool, py))
         .collect();
     for node in std::iter::once(schema).chain(defs) {
-        hold_leaves(node, pool, py, &trees, tagged, &mut readings.leaves);
+        hold_leaves(node, pool, py, &trees, tagged, &mut readings);
     }
     if trees.iter().any(Option::is_some) {
         readings.trees = trees;
     }
-    (!readings.trees.is_empty() || !readings.leaves.is_empty()).then(|| Box::new(readings))
+    (!readings.trees.is_empty() || !readings.leaves.is_empty() || !readings.rests.is_empty())
+        .then(|| Box::new(readings))
+}
+
+/// Whether a key schema is one scalar kind, which the walk reads by a type test.
+fn is_a_kind(key: &Schema) -> bool {
+    matches!(
+        key,
+        Schema::Anything(_)
+            | Schema::Nothing
+            | Schema::NoneType
+            | Schema::Bool
+            | Schema::Int
+            | Schema::Float
+            | Schema::Str
+            | Schema::Bytes
+    )
+}
+
+/// The place among `defaults` of the clause that takes every key the others name
+/// none of: its key is the complement of the union of their keys. A map whose one
+/// other key is a scalar kind has none, since the walk reads that key by its type
+/// test.
+fn rest_of(defaults: &[MapClause]) -> Option<usize> {
+    if defaults.len() < 2 {
+        return None;
+    }
+    defaults.iter().enumerate().find_map(|(at, clause)| {
+        let MapClause {
+            key: Schema::Complement(rest),
+            ..
+        } = clause
+        else {
+            return None;
+        };
+        let (before, after) = (defaults.get(..at)?, defaults.get(at + 1..)?);
+        let named = match (before, after) {
+            ([other], []) | ([], [other]) => !is_a_kind(&other.key) && **rest == other.key,
+            _ => **rest == Schema::union(before.iter().chain(after).map(|c| c.key.clone())),
+        };
+        named.then_some(at)
+    })
 }
 
 /// Hold the plan of each list's element below `schema` that is a union, a
@@ -1480,8 +1536,14 @@ fn hold_leaves(
     py: Python<'_>,
     trees: &[Option<TreePlan>],
     tagged: &FxHashMap<usize, TaggedPlan>,
-    leaves: &mut FxHashMap<usize, ListPlan>,
+    readings: &mut Readings,
 ) {
+    if let Schema::KeyedMap { defaults, .. } = schema
+        && let Some(rest) = rest_of(defaults)
+    {
+        readings.rests.insert(defaults.as_ptr() as usize, rest);
+    }
+    let leaves = &mut readings.leaves;
     // A list's element, or the value a mapping of `str` keys holds.
     let held = match schema {
         Schema::Seq {
@@ -1489,10 +1551,22 @@ fn hold_leaves(
             shape,
         } if shape.prefix.is_empty() => shape.tail.as_deref(),
         Schema::KeyedMap { fields, defaults } if fields.is_empty() => match &defaults[..] {
+            // Open to its other keys or not, a mapping's values under a `str` key are
+            // the clause's.
             [
                 MapClause {
                     key: Schema::Str,
                     value,
+                },
+            ]
+            | [
+                MapClause {
+                    key: Schema::Str,
+                    value,
+                },
+                MapClause {
+                    key: Schema::Complement(_),
+                    value: Schema::Anything(_),
                 },
             ] => Some(value),
             _ => None,
@@ -1516,7 +1590,7 @@ fn hold_leaves(
         );
     }
     for_each_child(schema, &mut |child| {
-        hold_leaves(child, pool, py, trees, tagged, leaves);
+        hold_leaves(child, pool, py, trees, tagged, readings);
     });
 }
 

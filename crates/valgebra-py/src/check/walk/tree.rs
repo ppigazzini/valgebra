@@ -251,14 +251,16 @@ pub(super) fn tree_list_read(
 /// every object with -- each entry read as the general scan reads it, its key
 /// an instance of `str` and its value read as [`tree_list_read`] reads a
 /// list's element, or `None` where that reading would decline at every value.
-/// In a walk with a memo armed, [`kept_dict_read`] reads it.
+/// In a walk with a memo armed, [`kept_dict_read`] reads it. A key of another type
+/// refuses the mapping, or belongs with any value where the mapping is `OPENED`
+/// to it, which a walk with a memo armed declines.
 ///
 /// The scan asks each value through its clause, the reference's arm and the
 /// reading's own entry; here the bounds are asked once, as each value's
 /// reference would ask them, and a value the reading declines is walked whole
 /// from the mapping's level, as the scan walks it.
 #[inline(never)]
-pub(super) fn tree_dict_read(
+pub(super) fn tree_dict_read<const OPENED: bool>(
     id: DefIx,
     value_schema: &Schema,
     dict: &Bound<'_, PyDict>,
@@ -269,6 +271,9 @@ pub(super) fn tree_dict_read(
         return None;
     }
     if ctx.state.memo.is_armed() {
+        if OPENED {
+            return None;
+        }
         return kept_dict_read(id, value_schema, dict, frame);
     }
     let plan = ctx.index.tree(id)?;
@@ -279,8 +284,11 @@ pub(super) fn tree_dict_read(
     let mut admitted = true;
     let mut seen = Seen::default();
     let scan = scan_dict(dict, ctx.state, |key, item| {
-        admitted = key.is_instance_of::<PyString>()
-            && element_read(plan, id, value_schema, item, depth, frame, &mut seen);
+        admitted = if key.is_instance_of::<PyString>() {
+            element_read(plan, id, value_schema, item, depth, frame, &mut seen)
+        } else {
+            OPENED
+        };
         if admitted {
             ControlFlow::Continue(())
         } else {

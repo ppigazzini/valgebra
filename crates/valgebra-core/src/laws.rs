@@ -8416,7 +8416,9 @@ proptest! {
     /// Every refutation is read against the subject's own emptiness, at every
     /// level of one, so the shapes whose inhabitance is their own form answer
     /// without the descent the general fold takes: a scalar atom, a container
-    /// that admits an empty one, a union with such a member. That reading is a
+    /// that admits an empty one, a union with such a member. A record whose
+    /// required fields each show one shows its own
+    /// ([`Schema::shows_a_value`]). That reading is a
     /// *claim about values*, and the claim is checked against values rather
     /// than against the other reading -- the fold is conservative where this is
     /// exact (an empty closed record holds the empty mapping and the fold
@@ -8429,7 +8431,8 @@ proptest! {
     /// claim.
     #[test]
     fn a_shallow_reading_of_a_value_names_one(a in decidable_schema()) {
-        if a.holds_a_value_shallowly() {
+        prop_assert!(a.shows_a_value() || !a.holds_a_value_shallowly());
+        if a.shows_a_value() {
             let pool = const_pool();
             prop_assert!(
                 boundary_values(&[&a])

@@ -36,6 +36,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a set a callback stands in at the least it holds
 - perf: read a meet of unions at a plain value of one kind
 - perf: read a union short of a kind as short of everything
+- perf: ask a key once of a clause and its complement
 -->
 
 ### Added
@@ -63,9 +64,10 @@ answer of its own, or a repair to a change not yet released.
 - **A meet is read empty through two of its unions, and through one a complement hides.** For `J`
   the recursive JSON values and `R` the dicts `{"t?": int, object: object}`,
   `intersection(union(int, list[int]), union(R, complement(J)))` holds no value, and its
-  `is_empty()` is `True` where 0.0.42 answers `False`. So is that of `intersection(R,
-  complement(union(complement( union(int, S)), J)))`, for `S` the dicts `{"t?": object, str: J}`, as
-  of `intersection(R, union(int, S), complement(J))`, the same set, which 0.0.42 reads empty.
+  `is_empty()` is `True` where 0.0.42 answers `False`. So is that of
+  `intersection(R, complement(union(complement(union(int, S)), J)))`, for `S` the dicts
+  `{"t?": object, str: J}`, as of `intersection(R, union(int, S), complement(J))`, the same set,
+  which 0.0.42 reads empty.
 - **A relation finds a text by every pattern it has to match or miss, read together.** Where a part
   beside the pattern is past every table, the search for a value outside tried a text written for
   each pattern alone. It reads a shortest text of them all, so beside such a part
@@ -128,6 +130,14 @@ answer of its own, or a repair to a change not yet released.
   where the union reported another record's tag or a `union_error`. A relation reads such a tag too:
   whether two unions of forty records whose tags are met with their type share one was `"undecided"`
   where the record shared stood late in the first, and is decided in 0.2 ms wherever it stands.
+
+- **An open mapping is read at one test a key.** `{str: int, complement(str): anything}` was asked
+  each clause in turn, so a key was tested, walked under the complement and tested again. One clause
+  governs a key now, and a hundred entries are checked in 0.41 µs against 0.92 on 0.0.42, as JSON in
+  1.7 µs against 3.2, which is what `dict[str, int]` takes. A clause over the complement of several
+  keys, `{P: int, Q: str, complement(union(P, Q)): anything}`, is answered by what the others say of
+  a key: a pattern is matched, and a predicate called, once a key, and a hundred keys under
+  `{Annotated[str, Regex("k.*")]: int, ...}` with its complement take 2.1 µs against 6.8.
 
 ### Removed
 

@@ -528,9 +528,11 @@ fn json_field_holds(
 /// of every entry that way -- and the frame's context is read where it lies
 /// rather than copied once an entry.
 ///
-/// Two clauses can read one entry, so each clause after the first is one more
-/// of the map's walks of it, armed as a union's next branch is ([`again`]).
-/// A map of one clause, which is every `dict[K, V]`, asks it alone.
+/// A map of one clause, which is every `dict[K, V]`, asks it alone. A kind of key
+/// beside its complement asks the key once ([`parted_by_kind`]), and so does a map
+/// with a clause over the complement of its other keys ([`asked_once`]). In any
+/// other, two clauses can read one entry, so each clause after the first is one
+/// more of the map's walks of it, armed as a union's next branch is ([`again`]).
 fn covered(
     defaults: &[MapClause],
     key: &Value<'_, '_>,
@@ -544,11 +546,148 @@ fn covered(
     if let [clause] = defaults {
         return holds(clause, sub);
     }
+    if let Some((kind, within, without)) = parted_by_kind(defaults)
+        && parted_reads_here(sub.ctx)
+    {
+        let value = if scalar_admits(kind, key) {
+            within
+        } else {
+            without
+        };
+        return field_holds(value, val, room, sub);
+    }
+    if let Some(rest) = sub.ctx.index.rest_clause(defaults) {
+        return asked_once(defaults, rest, (key, val), room, sub);
+    }
     let node = defaults.as_ptr() as usize;
     let entered = sub.ctx.state.memo.entered();
     defaults
         .iter()
         .any(|clause| again(node, entered, sub.ctx, || holds(clause, sub)))
+}
+
+/// [`covered`] for a map whose clause at `rest` takes every key the others name
+/// none of, `{P: V, Q: W, complement(union(P, Q)): anything}`: each other key
+/// schema is asked once, and the complement is answered by their answers.
+///
+/// A key is outside a union exactly where it is outside each member
+/// [FCB08, Def. 4.1], so where every member refused it the complement holds it, and
+/// where one held it the complement refuses it. That reads a refusal as an answer, which it
+/// is unless a walk stopped, as one whose container moved does; there the
+/// complement is walked, as the scan walks it, and refuses with the stop's code. A
+/// recorded signal refuses the value's test, as it does in the scan. At the walk's
+/// bound this decides some entries the scan stops at, and the reverse never happens:
+/// a key held and a value refused settle the entry, where the scan still walks the
+/// complement, a level deeper. A key matched by a pattern, or asked of a caller's
+/// predicate, is read once, where the clauses asked in turn read it once for the
+/// clause and once for the complement.
+///
+/// Out of line: a map of one clause and one parted by a scalar kind are answered
+/// before it.
+#[inline(never)]
+fn asked_once(
+    defaults: &[MapClause],
+    rest: usize,
+    (key, val): (&Value<'_, '_>, &Value<'_, '_>),
+    room: bool,
+    sub: &mut Frame<'_, '_>,
+) -> bool {
+    let ctx = sub.ctx;
+    let signals = &ctx.state.signals;
+    let before = signals.stopped.take();
+    let node = defaults.as_ptr() as usize;
+    let entered = ctx.state.memo.entered();
+    let mut held = false;
+    let admitted = defaults.iter().enumerate().any(|(at, clause)| {
+        at != rest
+            && again(node, entered, ctx, || {
+                field_holds(&clause.key, key, room, sub) && {
+                    held = true;
+                    field_holds(&clause.value, val, room, sub)
+                }
+            })
+    });
+    let met = signals.stopped.get();
+    signals.stopped.set(before.or(met));
+    if admitted {
+        return true;
+    }
+    let decided = met.is_none();
+    if decided && held {
+        return false;
+    }
+    defaults.get(rest).is_some_and(|clause| {
+        (decided || field_holds(&clause.key, key, room, sub))
+            && field_holds(&clause.value, val, room, sub)
+    })
+}
+
+/// The scalar kind that parts the keys of a map of two clauses, and the value
+/// schema each part has: `{K: V, complement(K): W}`, whose second clause is what
+/// the wildcard gives the keys no type names [Cas23, §4.4]. An open mapping is
+/// the one whose `W` is `anything`.
+///
+/// A key is in `K` or in its complement and never in both [FCB08, Def. 4.1], so one
+/// clause governs it, and an entry belongs where its value is in that clause's:
+/// one test of the key, where the clauses asked in turn test it, walk the
+/// complement and test it again. A scalar kind decides both halves by one type
+/// test, which runs no code of the key's.
+///
+/// The clauses are held sorted by key, where a complement comes after every
+/// scalar kind, so the pair is read in one order.
+#[inline]
+fn parted_by_kind(defaults: &[MapClause]) -> Option<(Scalar, &Schema, &Schema)> {
+    let [
+        within,
+        MapClause {
+            key: Schema::Complement(rest),
+            value: without,
+        },
+    ] = defaults
+    else {
+        return None;
+    };
+    let kind = scalar_of(&within.key)?;
+    (scalar_of(rest) == Some(kind)).then_some((kind, &within.value, without))
+}
+
+/// Whether a key parted by a scalar kind is a type test at this place in the
+/// walk: the complement's walk opens two levels, both free, and no fatal signal
+/// is recorded. Elsewhere the clauses are asked in turn, which refuse at the
+/// bound and record why.
+#[inline]
+fn parted_reads_here(ctx: Ctx<'_>) -> bool {
+    ctx.room_for(2) && !ctx.state.signals.fatal_seen.get()
+}
+
+/// The value schema of the one clause that reads a string key, where every other
+/// clause holds no string: `V` of `{str: V}`, of `{str: V, complement(str):
+/// anything}` and of `{str: V, int: W}`, or `None` where a clause holds some strings
+/// alone, two hold them all, or none does.
+///
+/// A parsed object's keys are strings, so a clause holding none governs no entry
+/// of it, and one holding every string governs each by its value. Read where the
+/// two levels a complement's walk opens are free: at the bound that walk stops,
+/// and records why.
+///
+/// Out of line: inlined into the check of a parsed record, it moves how that check's
+/// loop over the fields is laid out, and a list of records that asks no clause reads
+/// 0.7% more instructions in a build without a profile.
+#[inline(never)]
+fn text_value(defaults: &[MapClause]) -> Option<&Schema> {
+    let scalar_holds_text =
+        |key: &Schema| scalar_of(key).map(|kind| matches!(kind, Scalar::Str | Scalar::Everything));
+    let holds_text = |key: &Schema| match key {
+        Schema::Complement(rest) => scalar_holds_text(rest).map(|held| !held),
+        key => scalar_holds_text(key),
+    };
+    let mut read = None;
+    for clause in defaults {
+        if holds_text(&clause.key)? && read.replace(&clause.value).is_some() {
+            return None;
+        }
+    }
+    read
 }
 
 /// A record's declared names, the two ways [`declared_position`] reads them:
@@ -1160,7 +1299,7 @@ fn keyed_map_matches_py(
                 value: value @ Schema::Ref(id),
             },
         ] = defaults
-            && let Some(answered) = tree_dict_read(*id, value, dict, frame)
+            && let Some(answered) = tree_dict_read::<false>(*id, value, dict, frame)
         {
             return answered;
         }
@@ -1293,7 +1432,6 @@ pub(super) fn leaf_dict_read(
     dict: &Bound<'_, PyDict>,
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
-    let ctx = frame.ctx;
     let [
         MapClause {
             key: Schema::Str,
@@ -1303,6 +1441,19 @@ pub(super) fn leaf_dict_read(
     else {
         return narrowed_key_read(defaults, dict, frame);
     };
+    leaf_values_read::<false>(schema, dict, frame)
+}
+
+/// [`leaf_dict_read`] of the values under a `str` key, a key of another type
+/// refusing the mapping, or belonging with any value where the mapping is
+/// `OPENED` to it ([`parted_by_kind`]).
+#[inline]
+fn leaf_values_read<const OPENED: bool>(
+    schema: &Schema,
+    dict: &Bound<'_, PyDict>,
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
+    let ctx = frame.ctx;
     let plan = ctx.index.leaf(schema)?;
     if ctx.mode.explains()
         || ctx.state.depth.get() + plan.levels > MAX_WALK_DEPTH
@@ -1311,10 +1462,13 @@ pub(super) fn leaf_dict_read(
         return None;
     }
     let scan = scan_dict(dict, ctx.state, |key, item| {
-        let admitted = key.is_instance_of::<PyString>()
-            && exact_of(item)
+        let admitted = if key.is_instance_of::<PyString>() {
+            exact_of(item)
                 .and_then(|exact| tree_leaf_admits(plan, item, exact))
-                .unwrap_or_else(|| member(schema, &Value::Py(item), frame));
+                .unwrap_or_else(|| member(schema, &Value::Py(item), frame))
+        } else {
+            OPENED
+        };
         if admitted {
             ControlFlow::Continue(())
         } else {
@@ -1399,13 +1553,28 @@ fn narrowed_key_read(
     dict: &Bound<'_, PyDict>,
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
+    let [clause] = defaults else {
+        return None;
+    };
+    narrowed_keys_read::<false>(clause, defaults, dict, frame)
+}
+
+/// [`narrowed_key_read`] of the one clause among `defaults` that narrows its keys,
+/// a key it refuses refusing the mapping, or belonging with any value where the
+/// other clause is `OPENED` to it: the reading of [`asked_once`], which decides at
+/// the walk's bound where the complement's walk stops.
+#[inline]
+fn narrowed_keys_read<const OPENED: bool>(
+    clause: &MapClause,
+    defaults: &[MapClause],
+    dict: &Bound<'_, PyDict>,
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
     let ctx = frame.ctx;
-    let [
-        MapClause {
-            key: key_schema @ Schema::Refine { base, constraints },
-            value,
-        },
-    ] = defaults
+    let MapClause {
+        key: Schema::Refine { base, constraints },
+        value,
+    } = clause
     else {
         return None;
     };
@@ -1430,22 +1599,114 @@ fn narrowed_key_read(
     super::taken::note(super::taken::Reading::NarrowedKeyMap);
     let bounded = (least, most) != (0, usize::MAX);
     let scan = scan_dict(dict, ctx.state, |key, item| {
-        let key_holds = match exact_text(key) {
+        let admitted = match exact_text(key) {
             Some(text) => {
-                (!bounded || exact_text_length(key).is_some_and(|len| least <= len && len <= most))
-                    && program.is_match(text)
+                let named = (!bounded
+                    || exact_text_length(key).is_some_and(|len| least <= len && len <= most))
+                    && program.is_match(text);
+                if named {
+                    scalar_admits(value_kind, &Value::Py(item))
+                } else {
+                    OPENED
+                }
             }
-            None => {
-                member(key_schema, &Value::Py(key), frame) && !ctx.state.signals.fatal_seen.get()
-            }
+            None => covered(defaults, &Value::Py(key), &Value::Py(item), frame),
         };
-        if key_holds && scalar_admits(value_kind, &Value::Py(item)) {
+        if admitted {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
         }
     });
     Some(read_whole(&scan, ctx))
+}
+
+/// An open mapping, `{K: V, complement(K): anything}` for a scalar kind `K`, read
+/// by one type test a key ([`parted_by_kind`]) and the reading `V` has under
+/// `dict[K, V]`: a scalar's test, a leaf's or a tree's by its type, and the walk
+/// of any other, or `None` where the key is no type test here
+/// ([`parted_reads_here`]).
+///
+/// The answers are the scan's, which asks the clauses in turn ([`covered`]), and
+/// so are the entries it keeps for a union's deciding pass: how many it admitted,
+/// and no refusal inside a field. The leaf's and the tree's readings keep no
+/// count, so they answer only where none is asked for.
+///
+/// Out of line, reached where the mapping has two clauses or more, so a mapping of
+/// one and a record are laid out as they are without it.
+#[inline(never)]
+fn opened_map_read(
+    (kind, schema): (Scalar, &Schema),
+    dict: &Bound<'_, PyDict>,
+    ctx: Ctx<'_>,
+    decided: Option<&mut Decided>,
+) -> Option<bool> {
+    if !parted_reads_here(ctx) {
+        return None;
+    }
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::OpenedMap);
+    let mut unwritten = Unwritten::default();
+    let mut sub = unwritten.frame(ctx);
+    let state = ctx.state;
+    let (admitted, scan) = if let (Scalar::Str, Schema::Int) = (kind, schema) {
+        // A loop of its own, as `dict[str, int]` has: each test a constant in it.
+        opened_map_loop(
+            dict,
+            state,
+            |key| scalar_admits(Scalar::Str, key),
+            |value| scalar_admits(Scalar::Int, value),
+        )
+    } else if let Some(value_kind) = scalar_of(schema) {
+        opened_map_loop(
+            dict,
+            state,
+            |key| scalar_admits(kind, key),
+            |value| scalar_admits(value_kind, value),
+        )
+    } else {
+        if kind == Scalar::Str && decided.is_none() {
+            let read = if let Schema::Ref(id) = schema {
+                tree_dict_read::<true>(*id, schema, dict, &mut sub)
+            } else {
+                leaf_values_read::<true>(schema, dict, &mut sub)
+            };
+            if read.is_some() {
+                return read;
+            }
+        }
+        opened_map_loop(
+            dict,
+            state,
+            |key| scalar_admits(kind, key),
+            |value| member(schema, value, &mut sub),
+        )
+    };
+    if let Some(keep) = decided {
+        keep.admitted = admitted;
+        keep.inside = false;
+    }
+    Some(read_whole(&scan, ctx))
+}
+
+/// The scan [`opened_map_read`] reads a mapping with, asking `value_admits` of an
+/// entry whose key `claims` and nothing of any other.
+fn opened_map_loop(
+    dict: &Bound<'_, PyDict>,
+    state: &WalkState,
+    claims: impl Fn(&Value<'_, '_>) -> bool,
+    mut value_admits: impl FnMut(&Value<'_, '_>) -> bool,
+) -> (usize, Scan) {
+    let mut admitted = 0usize;
+    let scan = scan_dict(dict, state, |key, val| {
+        if !claims(&Value::Py(key)) || value_admits(&Value::Py(val)) {
+            admitted += 1;
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        }
+    });
+    (admitted, scan)
 }
 
 /// [`scalar_map_matches`] for a mapping of more than one clause, every one of
@@ -1477,6 +1738,23 @@ fn scalar_clauses_match(
     ctx: Ctx<'_>,
     decided: Option<&mut Decided>,
 ) -> Option<bool> {
+    if let Some((kind, value, Schema::Anything(_))) = parted_by_kind(defaults) {
+        return opened_map_read((kind, value), dict, ctx, decided);
+    }
+    if decided.is_none()
+        && let [
+            MapClause {
+                value: Schema::Anything(_),
+                ..
+            },
+            named,
+        ] = defaults
+        && ctx.index.rest_clause(defaults) == Some(0)
+    {
+        // A refinement sorts after the complement of one.
+        let mut unwritten = Unwritten::default();
+        return narrowed_keys_read::<true>(named, defaults, dict, &mut unwritten.frame(ctx));
+    }
     let kinds = |clause: &MapClause| Some((scalar_of(&clause.key)?, scalar_of(&clause.value)?));
     if defaults.is_empty()
         || !defaults.iter().all(|clause| kinds(clause).is_some())
@@ -1928,14 +2206,18 @@ fn undeclared_covered(
     declares: impl Fn(&str) -> bool,
 ) -> bool {
     const _: () = assert!(SMALL_OBJECT <= u32::BITS as usize);
-    // A parsed object's keys are strings by construction, so a lone clause whose
-    // key schema admits every string governs every undeclared key by its value
+    // A parsed object's keys are strings by construction, so a clause whose key
+    // schema admits every string governs every undeclared key by its value
     // alone: the key half of the coverage question is already answered, and
     // asking it builds a `JsonValue` and walks a schema per key for a fixed yes.
     // `dict[str, V]` -- the shape a document's free-form section is written as
-    // -- is exactly this clause.
+    // -- is exactly this clause, and beside it a clause that holds no string, as
+    // the `complement(str)` of an open mapping, governs none of them.
     let value_only = match defaults {
-        [clause] if matches!(clause.key, Schema::Str | Schema::Anything(_)) => Some(&clause.value),
+        [clause] => {
+            matches!(clause.key, Schema::Str | Schema::Anything(_)).then_some(&clause.value)
+        }
+        clauses @ [_, _, ..] if ctx.room_for(2) => text_value(clauses),
         _ => None,
     };
     let mut unwritten = Unwritten::default();
