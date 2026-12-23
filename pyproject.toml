@@ -1,7 +1,7 @@
 [build-system]
 # >= 1.9.4 injects the pyo3 extension-module behavior at build time, so it is
 # not hard-coded as a Cargo feature (see crates/valgebra-py/Cargo.toml).
-requires = ["maturin>=1.16.0,<2"]
+requires = ["maturin>=1.17.0,<2"]
 build-backend = "maturin"
 
 [project]
@@ -55,7 +55,7 @@ test = [
 ]
 dev = [
     { include-group = "test" },
-    "maturin>=1.16.0,<2",
+    "maturin>=1.17.0,<2",
     "mypy>=2.4.0",
     "pre-commit>=4.6.2",
     "pyright>=1.1.414",
