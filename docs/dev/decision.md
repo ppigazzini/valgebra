@@ -483,7 +483,7 @@ bounded by the bytes it holds, `COMPILED_BYTES`, and starts over past it.
 `descr/regular.rs`). `^(?:red|green)$` lists two, read off its parsed tree as the
 walk reads them ([the walk page](walk.md)), and a table of words in order is minimal
 as it is built, so no pattern of them is determinized: two lists of five hundred
-words are related in 5.5 ms where the determinized tables take 25. The set is the
+words are related in 5.4 ms where the determinized tables take 23. The set is the
 same (`a_table_of_the_words_is_the_table_of_the_pattern`), and it differs from a
 union of literals in one thing alone: a `str` subclass is in the pattern's by its
 text. The table is built past the asking's allowance
@@ -957,7 +957,7 @@ other way round, no reading decides it, and it is `"undecided"` at once
 (`turns_on_its_predicates` in `finite.rs`, over `Schema::assigned`). Each of the two
 is asked the rules and the values. A record of a start and an end met with a rule on a
 third key, under a predicate comparing the two, fails to be an `int` where the predicate
-takes every record and is one where it takes none: read so in 13 µs, against the 14 ms
+takes every record and is one where it takes none: read so in 5.1 µs, against the 0.77 ms
 the readings past the values spend to decline it.
 
 The predicates given an assignment are the ones no reading asks of a value
@@ -2231,7 +2231,7 @@ them, where `int` and `bool` share values as sets. `valgebra-jsonschema` spells
 Annotated[float, MultipleOf(1)]` and `~bool`: four clauses once distributed, and
 past `MAX_DISTRIBUTED_TERMS` with one union more. Its group of `int` is
 `Annotated[int, Ge(1), Le(200)]` at any number of unions, and `is_empty` of a
-record requiring it takes 0.6 µs, against 6.5 µs through the four clauses. The
+record requiring it takes 0.55 µs, against 7.9 µs through the four clauses. The
 reading names a value and proves nothing empty. A predicate, a class, an
 attribute, a literal of the kind, two refinements of the kind in one union and
 the complement of one are left to the readings after it.
@@ -2769,7 +2769,7 @@ complement of one that holds none of some kind holds that kind whole
 [FCB08, Def. 4.1], and every kind has a value. A rule that asks a member of a
 meet below a union declines wherever another member is the one to say it, and
 each decline ends at this bound. A JSON Schema `integer` from 1 to 200 is proved
-below the one from 0 to 900 in 4.9 µs with the kinds read first, against 18.0 µs
+below the one from 0 to 900 in 4.5 µs with the kinds read first, against 14.7 µs
 with the set of everything but the numbers from 0 to 900 built to be read.
 `a_union_of_complements_covers_the_universe_where_their_inners_are_disjoint`
 in `decision/tests.rs` holds the pair, with a literal subject the descriptor

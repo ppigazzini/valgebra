@@ -965,10 +965,10 @@ program that builds validators per request, and to no validation call.
   definition for a member that meets it again. Where a meet outside every definition has
   two members that reach one, only a walk back to the value would find what the second
   kept, and there is none, so the plan leaves the meet out (`collect_shared` in
-  `check/memo.rs`) and the second member reads its trees of scalars by type. On a
-  release build `dict[str, J] & J` over a document of five thousand lists of two scalars
-  checks in 177 us, where keeping each takes 840, and a refusal of it is reported in 368
-  us against 957: 3.34 million instructions a call against 9.39. Three such meets one
+  `check/memo.rs`) and the second member reads its trees of scalars by type. On the
+  profiled CPython 3.15 wheel `dict[str, J] & J` over a document of five thousand lists of
+  two scalars checks in 119 us, where keeping each takes 877, and a refusal of it is
+  reported in 249 us against 958. Three such meets one
   inside another are the most a path holds unarmed, and a deeper nest keeps its answers,
   since each reads the levels below it again.
 
@@ -1041,9 +1041,11 @@ program that builds validators per request, and to no validation call.
   A pattern that lists its words, such as `^(?:red|green|blue)$`, is a hash table of
   them (`words_listed`), and so costs what the `Literal` of the same words does: a
   union of such patterns is one table, and a union of records whose tags are such
-  patterns reads its tag once. Against the engine, a branch at a time, a tag none of
-  twenty records lists is refused in 80 ns where it takes 985, and a list of
-  sixty-four words under a union of eight is read in 0.8 us where it takes 6.9.
+  patterns reads its tag once. Against the engine, a branch at a time, on the profiled
+  CPython 3.15 wheel a tag none of twenty records lists is refused in 53 ns where it
+  takes 909, and a list of sixty-four words under a union of eight is read in 0.51 us
+  where it takes 6.0. A class is asked for before the
+  list of words (`Plain::is_match` in `check/pattern.rs`), an instruction a text.
   Order
   bounds on an `int` whose operands a machine word holds are one range read once for
   the list, and an exact `int` that fits a word is compared with it where it lies
@@ -1235,9 +1237,13 @@ program that builds validators per request, and to no validation call.
   profile-guided build, over values `json.loads` parsed, 0.26% more. A branch may
   be a rule or a meet over its record, and a tag met with its type, as
   `intersection(str, Literal["circle"])` is: the tag names the branch all the same,
-  so a tag none of twenty records takes is refused in 96 ns with a rule over one of
-  them, where reading the records in turn takes 2.7 us, and the rules over the
-  others never run.
+  so on the profiled CPython 3.15 wheel a tag none of twenty records takes is refused
+  in 53 ns with a rule over one of them, where reading the records in turn takes 600,
+  and the rules over the others never run. A union that begins with no literal asks the
+  validator whether it holds a table for one (`tables_past_literals` in
+  `check/index.rs`) before it reads its first member's kind, so a union of scalars in a
+  validator with none pays one test: with the first member's kind asked first, against
+  the four a table may begin with, the `union` shape reads 0.8% more instructions.
 - **A document's array of a tagged union is read by the tag, too.** In a
   parsed array whose element is a tagged union, each object's value at the key
   -- the last of a repeated key's, as `json.loads` keeps it -- names its record
@@ -1464,6 +1470,14 @@ as a list against a length-bounded list of the same element.
   reads 97.4% fewer instructions and `--decision-below` 98.1%. A meet that nothing decides
   then spends a respelled pair's steps a complement, not all the question has left
   (`complements_allowance`).
+- **A meet of unions is asked one scalar kind at a time.** A value has one type, so each
+  member gives what it keeps of a kind's plain values, every one, none or those under its
+  constraints, and one refinement of the kind says whether the meet holds one of them
+  (`a_plain_value_of_one_kind` in `decision/readings.rs`). A JSON Schema `integer` under
+  bounds is a meet of two unions and the complement of `bool`, and `is_empty` of a record
+  requiring one takes 0.55 us, where its four clauses take 7.9. A kind the meet is known to hold
+  no value of is not asked, and a meet it declines pays one pass over the members:
+  `--decision-emptiness` reads 1.45% more instructions.
 - **The set representation is asked only where the rules are silent.** Both
   deciders answer in three values, so the descriptor is asked where the rules
   answer *unknown*, never where they proved the answer.
@@ -1680,6 +1694,12 @@ as a list against a length-bounded list of the same element.
   automata of their words, 60 words against 400 take 79 ms, where the two tables' own
   relation takes 0.2. A meet whose other members hold each constant is read as the
   table, in 1.6 ms, and a meet holding none pays a test a member.
+- **A union short of a kind is short of everything.** A pair the rules decline is asked
+  last whether its supertype is everything, which lowers the meet of a union's members
+  each complemented. A union that holds no value of some kind is not everything, and the
+  walk that reads its kinds is bounded and spends no step, so it is asked first
+  (`misses_a_kind` in `decision/readings.rs`). A JSON Schema `integer` from 1 to 200 is
+  proved below the one from 0 to 900 in 4.5 us, where the set built takes 14.7.
 - **A supertype proved empty needs no difference.** `int` below a recursive attribute
   record with no value is a question `is_empty` answers at once, and the second
   reading's unfoldings read for up to a second. The relation reads the supertype's
@@ -1692,14 +1712,21 @@ as a list against a length-bounded list of the same element.
   decline, a subject of finitely many constants is walked value by value and a value
   outside is searched for before the leaves, the sets and the further askings, which
   decline every pair a value refutes. Every reading is sound, so the order moves no
-  answer, and 6,312 relations between real JSON Schemas and edits of them take 0.72
-  seconds, where the values asked after every other reading take 1.28. A pair proved
+  answer, and 6,312 relations between real JSON Schemas and edits of them take 0.34
+  seconds, where the values asked after every other reading take 1.8. A pair proved
   past the rules pays a search that finds nothing first, up to 3 ms.
 - **A choice is narrowed by what is known before a way of it is tried.** The search
   for a value outside drops what every value of the kinds left meets, and holds a
   record's tag to the constants every record leaves it. Two unions of 1,500 tagged
-  records that share one are refuted below `nothing` in 4 ms, where a record of one
+  records that share one are refuted below `nothing` in 3.2 ms, where a record of one
   tried against each of the other is 2.25 million pairs.
+- **A pair that turns on its predicates is declined at once.** A decider knows nothing of
+  what a predicate takes, so a pair that holds where each takes no value and fails where
+  each takes every one is one no reading decides. Both are asked first, and neither holds
+  a predicate, so they are cheap (`turns_on_its_predicates` in
+  `crates/valgebra-py/src/finite.rs`). The dicts of a start, an end and a note that is not
+  empty, under a predicate, are left open below `int` in 5.1 us, where the readings past
+  the values take 770 us to decline them.
 - **A leaf is read by the sets in an asking of its own.** A goal the rules decline, with
   no reference on either side, is the sets' to answer where the pair's own reading
   stopped at a reference beside it. Asked of every such goal, it costs the relation
@@ -2003,6 +2030,11 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
   and every frame holding a validator is laid out anew: `--binding-boundary`
   read 2.9% dearer on the build without a profile, though it walks no
   reference. One word fits the alignment's padding.
+- **A pattern's four programs in one enum**, told apart where each is asked: a class
+  reads 1.7% fewer instructions over the `pattern` shape on the profiled wheel, and an
+  engine's pattern, which gains nothing by the choice, 0.58% more on the build without a
+  profile (`--binding-pattern`), and a mapping of narrowed keys 0.7%. An engine is told
+  from the rest in one test, and the rest past a call.
 - **Keeping nothing in a node's last member**, wherever the node stands: a definition's
   meet of two members is where a recursion comes back to a value, and its second member is
   the only one that keeps. `int | list[T]` met with `int | list[T | str]` doubles with each

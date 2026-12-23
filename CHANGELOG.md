@@ -46,26 +46,26 @@ answer of its own, or a repair to a change not yet released.
   `valgebra-jsonschema` spells a `pattern` keyword. A union of such patterns, beside constants or
   not, is one table, and a union of three records or more whose tags are such patterns reads the tag
   and then the one record that lists it, in a value, in a list and in a JSON document's array. On a
-  release build, a tag none of twenty records lists is refused in 80 ns against 985 on 0.0.42, a
-  list of sixty-four words under a union of eight is read in 0.8 µs against 6.9, and the same list
-  as JSON in 1.4 µs against 14.6.
+  release build, a tag none of twenty records lists is refused in 53 ns against 909 on 0.0.42, a
+  list of sixty-four words under a union of eight is read in 0.51 µs against 6.0, and the same list
+  as JSON in 0.97 µs against 11.7.
 - **A refused record of such a union is reported against the record its tag names**, as one whose
-  tags are constants is: `{"kind": "hexagon", "v": "x"}` reports `v` alone, where 0.0.42 reported the
-  tag and `v` against the first record of the union.
-- **A pair every rule leaves open is asked as the difference of its two sides.** `a.relation_to(b)` was
-  `"undecided"` for some pairs where `intersection(a, complement(b)).is_empty()` was `True`, the two
-  being one question. For `J` the recursive JSON values, an object under
-  `{"type?": Literal["a", "z"], str: J}` that is under `{"type?": Literal["a"], str: J}` wherever it
-  has the key, as `dependentSchemas` says it in JSON Schema, is `"subset"` of the latter. So is a set
-  `a` of `intersection(a, b)` for a `b` it is a subset of, as an object schema is of itself with an
-  `if` and `then` that ask no more of it: of 12,000 drawn pairs of an `a` over such values and
+  tags are constants is: `{"kind": "hexagon", "v": "x"}` reports `v` alone, where 0.0.42 reported
+  the tag and `v` against the first record of the union.
+- **A pair every rule leaves open is asked as the difference of its two sides.** `a.relation_to(b)`
+  was `"undecided"` for some pairs where `intersection(a, complement(b)).is_empty()` was `True`, the
+  two being one question. For `J` the recursive JSON values, an object under `{"type?": Literal["a",
+  "z"], str: J}` that is under `{"type?": Literal["a"], str: J}` wherever it has the key, as
+  `dependentSchemas` says it in JSON Schema, is `"subset"` of the latter. So is a set `a` of
+  `intersection(a, b)` for a `b` it is a subset of, as an object schema is of itself with an `if`
+  and `then` that ask no more of it: of 12,000 drawn pairs of an `a` over such values and
   `intersection(a, union(b, c))`, 194 are `"undecided"` on 0.0.42 and one is now.
-- **A meet is read empty through two of its unions, and through one a complement hides.** For `J` the
-  recursive JSON values and `R` the dicts `{"t?": int, object: object}`,
-  `intersection(union(int, list[int]), union(R, complement(J)))` holds no value, and its `is_empty()`
-  is `True` where 0.0.42 answers `False`. So is that of `intersection(R, complement(union(complement(
-  union(int, S)), J)))`, for `S` the dicts `{"t?": object, str: J}`, as of `intersection(R, union(int,
-  S), complement(J))`, the same set, which 0.0.42 reads empty.
+- **A meet is read empty through two of its unions, and through one a complement hides.** For `J`
+  the recursive JSON values and `R` the dicts `{"t?": int, object: object}`,
+  `intersection(union(int, list[int]), union(R, complement(J)))` holds no value, and its
+  `is_empty()` is `True` where 0.0.42 answers `False`. So is that of `intersection(R,
+  complement(union(complement( union(int, S)), J)))`, for `S` the dicts `{"t?": object, str: J}`, as
+  of `intersection(R, union(int, S), complement(J))`, the same set, which 0.0.42 reads empty.
 - **A relation finds a text by every pattern it has to match or miss, read together.** Where a part
   beside the pattern is past every table, the search for a value outside tried a text written for
   each pattern alone. It reads a shortest text of them all, so beside such a part
@@ -79,64 +79,66 @@ answer of its own, or a repair to a change not yet released.
   `Annotated[str, Predicate(f)]`, and `anything` of `Annotated[date, Predicate(f)]`, where 0.0.42
   reads `"undecided"`. No predicate is called for it, and none is assumed: a pair whose values lie
   outside only if `f` says so stays `"undecided"`.
-- **Two `Ge` bounds on sets, and two `Le`, are decided both ways.** `Annotated[set[int], Ge({2})]` is
-  `"not_subset"` of the same under `Ge({1})`, by the set `{2}`, where 0.0.42 proved an inclusion and
-  left every other pair `"undecided"`.
-- **A bound decides the kinds it cannot be asked of.** Python orders a number with numbers and a `str`
-  with strings, so `Annotated[int | str, Ge(0)]` is `Annotated[int, Ge(0)]`, `Annotated[object,
-  Ge(0)]` meets `str` in the empty set, and a `MultipleOf` holds numbers alone. No `bool` has a length,
-  so `Annotated[bool | str, MinLen(1)]` is `Annotated[str, MinLen(1)]`. `None` was the one kind so
-  read, and each of those relations is `"undecided"` on 0.0.42.
+- **Two `Ge` bounds on sets, and two `Le`, are decided both ways.** `Annotated[set[int], Ge({2})]`
+  is `"not_subset"` of the same under `Ge({1})`, by the set `{2}`, where 0.0.42 proved an inclusion
+  and left every other pair `"undecided"`.
+- **A bound decides the kinds it cannot be asked of.** Python orders a number with numbers and a
+  `str` with strings, so `Annotated[int | str, Ge(0)]` is `Annotated[int, Ge(0)]`,
+  `Annotated[object, Ge(0)]` meets `str` in the empty set, and a `MultipleOf` holds numbers alone.
+  No `bool` has a length, so `Annotated[bool | str, MinLen(1)]` is `Annotated[str, MinLen(1)]`.
+  `None` was the one kind so read, and each of those relations is `"undecided"` on 0.0.42.
 - **A meet of two schemas that reach one recursion is walked as each is alone.**
   `intersection(dict[str, J], J)`, for `J` the recursive JSON values, checks a document of five
-  thousand short lists in 177 µs against 840, and reports a refusal of it in 368 µs against 957.
-- **A pair that turns on what a predicate takes is `"undecided"` at once.** A pair that holds where its
-  predicates take no value and fails where they take every one is decided by neither, and every
+  thousand short lists in 119 µs against 877 on 0.0.42, and reports a refusal of it in 249 µs
+  against 958.
+- **A pair that turns on what a predicate takes is `"undecided"` at once.** A pair that holds where
+  its predicates take no value and fails where they take every one is decided by neither, and every
   reading was asked before it was declined. `Annotated[R, Predicate(f)]` is below `int` where `f`
   takes nothing and is not where it takes something: for `R` the meet of `{"start": int, "end": int,
   "note?": str}` with `union(complement(N), {"note": Annotated[str, MinLen(1)], str: object})`, `N`
-  the dicts with a `note`, the answer takes 13 µs against 4.9 ms on 0.0.42.
+  the dicts with a `note`, the answer takes 5.1 µs against 0.76 ms on 0.0.42.
 - **A meet of unions is asked a kind at a time.** A value has one type, so
   `intersection(union(Annotated[int, Ge(1), Le(200)], Annotated[float, Ge(1), Le(200)]), union(int,
   Annotated[float, MultipleOf(1)]), complement(bool))`, a bounded `integer` as `valgebra-jsonschema`
   spells one, holds the `int`s of `Annotated[int, Ge(1), Le(200)]`, which are read with no union
-  distributed. `is_empty` of a record requiring one takes 0.6 µs against 25.6 on 0.0.42, and a
-  relation refuted at another field of that record 0.9 µs against 8.5.
-- **A pair against a union builds no set to learn that the union is not everything.** A union that holds
-  no value of some kind, as one of numbers holds no `None`, is read so off its kinds. That bounded
-  `integer` from 1 to 200 is `"subset"` of the one from 0 to 900 in 4.9 µs against 18.2 on 0.0.42,
-  and the wider is `"not_subset"` of the narrower in 24 µs against 46.
+  distributed. `is_empty` of a record requiring one, with JSON values at its other keys, takes
+  0.55 µs against 40 on 0.0.42, and a relation refuted at another field of that record 0.90 µs
+  against 10.
+- **A pair against a union builds no set to learn that the union is not everything.** A union that
+  holds no value of some kind, as one of numbers holds no `None`, is read so off its kinds. That
+  bounded `integer` from 1 to 200 is `"subset"` of the one from 0 to 900 in 4.5 µs against 14.4 on
+  0.0.42, and the wider is `"not_subset"` of the narrower in 23 µs against 41.
 - **A relation compiles no pattern its schemas hold.** A value it tries is read by the programs the
   two validators compiled, where each question compiled its patterns again. The sixteen sets `str`
-  met with four patterns makes, each pattern in or complemented, are asked below `nothing` in 5.6
+  met with four patterns makes, each pattern in or complemented, are asked below `nothing` in 5.8
   times fewer instructions than on 0.0.42.
 - **A relation reads a pattern that lists its words as the set of them, at any width.** Two lists of
   two thousand words, one holding the other, were `"undecided"` on 0.0.42 and are `"subset"` in
-  11 ms, and two of five hundred take 5.5 ms against 25. A word one list gains is found beside a
+  10 ms, and two of five hundred take 5.4 ms against 23. A word one list gains is found beside a
   part no table reads, where the search for a value outside tried the first word alone:
   `{"k": Annotated[str, Regex("^(?:circle|abcdef)$")], "v": V}` is `"not_subset"` of the same
   without `abcdef`, for a `V` whose patterns are past every table.
 - **A tagged union is read at its tag where a branch is a rule or a meet over a record**, as
   `Annotated[Circle, Predicate(f)]` and `intersection(Circle, Annotated[dict, MinLen(2)])` are, and
   where the tag is met with its type, `intersection(str, Literal["circle"])`. One such branch had
-  the union read its records in turn. On a release build, a tag none of twenty records takes is refused in 96 ns
-  with a rule over one of them, against 2.7 µs, and in 135 ns against 2.3 µs with each tag met with
-  `str`. The rule runs on the branch the tag names and on no other, and a refused value is reported
-  against that branch: the rule's own failure, at the union's location, where the union reported
-  another record's tag or a `union_error`. A relation reads such a tag too: whether two unions of
-  forty records whose tags are met with their type share one was `"undecided"`, and is decided in
-  0.4 ms.
+  the union read its records in turn. On a release build, a tag none of twenty records takes is
+  refused in 53 ns with a rule over one of them, against 600 on 0.0.42, and in 53 ns against 888
+  with each tag met with `str`. The rule runs on the branch the tag names and on no other, and a
+  refused value is reported against that branch: the rule's own failure, at the union's location,
+  where the union reported another record's tag or a `union_error`. A relation reads such a tag too:
+  whether two unions of forty records whose tags are met with their type share one was `"undecided"`
+  where the record shared stood late in the first, and is decided in 0.2 ms wherever it stands.
 
 ### Removed
 
-- **`Validator.open` and `Validator.close`.** An open record is written with the clause that opens it,
-  `{"a": int, anything: anything}`, and a closed one without, each nested record saying its own. The
-  methods wrote or took out that clause in every record a schema declares, so they answered the
+- **`Validator.open` and `Validator.close`.** An open record is written with the clause that opens
+  it, `{"a": int, anything: anything}`, and a closed one without, each nested record saying its own.
+  The methods wrote or took out that clause in every record a schema declares, so they answered the
   spelling and not the set: `{"a?": int}` and `union({}, {"a": int})` hold the same dicts, and
-  opened into two sets. They reached the mappings of a recursive type as well, so
-  `Validator({"tag": J}).open()`, over the JSON values `J`, admitted under `tag` a value no document
-  holds. A mapping frees the keys its clauses leave by the complement of the ones they claim,
-  `{str: int, complement(str): anything}`.
+  opened into two sets. They reached the mappings of a recursive type as well, so `Validator({"tag":
+  J}).open()`, over the JSON values `J`, admitted under `tag` a value no document holds. A mapping
+  frees the keys its clauses leave by the complement of the ones they claim, `{str: int,
+  complement(str): anything}`.
 - **`fail_fast`.** `limit=1` is the same report, failure for failure and in its first line, and
   `limit=n` bounds one of any size, so `validate`, `ensure`, `validate_json` and `load` take the
   count alone.
@@ -150,21 +152,22 @@ answer of its own, or a repair to a change not yet released.
   both, the first only where the order the constants were named in put the shared record early. The
   search for a value now drops what every value of the kinds left meets, and holds a required key to
   the constants every record leaves it, so each is `"not_subset"` whatever the order: two unions of
-  1,500 records in 4 ms, and the string in 6 ms where 0.0.42 takes 9.5 seconds.
+  1,500 records in 3.2 ms, and the string in 1.1 ms where 0.0.42 takes 4.2 seconds.
 
-- **`is_empty` answers `True` exactly where `relation_to(nothing)` is `"subset"`.** The two asked one
-  question by two procedures, so a range of integers with 199 ranges covering it taken out was proved
-  empty by the relation in 40 ms and left open by `is_empty` after 35 seconds on 0.0.42. `is_empty`
-  is asked as the relation now, and proves it empty in as long. A set of finitely many constants
-  beside a predicate asks the predicate of each constant, as `relation_to` does.
-- **A bound and `MultipleOf` read a value of a builtin's subclass as the value it holds.** Each asked
-  the subclass's own operator, so `Annotated[int, Gt(0), Lt(1)]`, proved empty, admitted an `int` whose
-  `>` and `<` answer `True`, and `Annotated[float, Ge(2**53 + 1)]` admitted `np.float64(2.0**53)`,
-  which numpy compares with the bound rounded. The kind, the literal, the pattern and the length
-  beside a bound read what the value holds, and the bound does too: over `int`, `float`, `str`,
-  `bytes`, `list`, `tuple`, `set`, `frozenset` and `dict`, no relation decided from a bound or a step
-  is refuted by a subclass's instance. A class deriving from one of them with an order of its own, a
-  `Version(str)`, is bounded by a predicate that asks for it.
+- **`is_empty` answers `True` exactly where `relation_to(nothing)` is `"subset"`.** The two asked
+  one question by two procedures, so a JSON Schema `integer` range with the 199 ranges covering it
+  taken out was proved empty by the relation in 33 ms and left open by `is_empty` after 16 seconds
+  on 0.0.42. `is_empty` is asked as the relation now, and proves it empty in as long. A set of
+  finitely many constants beside a predicate asks the predicate of each constant, as `relation_to`
+  does.
+- **A bound and `MultipleOf` read a value of a builtin's subclass as the value it holds.** Each
+  asked the subclass's own operator, so `Annotated[int, Gt(0), Lt(1)]`, proved empty, admitted an
+  `int` whose `>` and `<` answer `True`, and `Annotated[float, Ge(2**53 + 1)]` admitted
+  `np.float64(2.0**53)`, which numpy compares with the bound rounded. The kind, the literal, the
+  pattern and the length beside a bound read what the value holds, and the bound does too: over
+  `int`, `float`, `str`, `bytes`, `list`, `tuple`, `set`, `frozenset` and `dict`, no relation
+  decided from a bound or a step is refuted by a subclass's instance. A class deriving from one of
+  them with an order of its own, a `Version(str)`, is bounded by a predicate that asks for it.
 - **The refusal of a constraint its base cannot be asked says that, and no more.** `Annotated[int,
   MinLen(1)]` was refused as a constraint that "admits none" of the ints. An `int` has no length of
   its own, but a class deriving from it may write one, as an `enum.IntFlag` counts the bits it sets.
