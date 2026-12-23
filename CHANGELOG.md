@@ -13,31 +13,41 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
-- fix: read a choice by the kinds and the constants left to it
-- fix: answer is_empty as the relation below nothing
-- feat: read a pattern that lists words by a table of its words
-- feat: read a tag through a rule or a meet over its record
-- feat: read a pattern that lists words as its words in a relation
-- feat: find a text by every pattern it has to match or miss
-- feat: ask a pair left open as its difference
-- perf: read a held pattern's program in a relation
-- feat: refute a pair at the bounds of its opaque parts
-- feat: say in a summary where a limit stopped the walk
-- feat: refute a bound on sets by the set it names
-- perf: keep nothing for a meet no walk comes back to
-- fix: read a bound and a step off what a value holds
-- feat: decide a kind no bound of a schema is asked of
-- feat: retire open and close
-- feat: retire fail_fast
-- fix: refuse a length of int for the length it has not
-- feat: read a meet empty by the branches of two of its unions
-- feat: ask a pair beside a meet on either side as its difference
-- perf: decline a pair that turns on its predicates at once
-- fix: read a set a callback stands in at the least it holds
-- perf: read a meet of unions at a plain value of one kind
-- perf: read a union short of a kind as short of everything
-- perf: ask a key once of a clause and its complement
 -->
+
+## [0.0.43] - 2026-12-23
+
+A release that takes out three spellings that named no set, answers more relations, and reads
+unions, tags and open mappings faster, with no node. `Validator.open`, `Validator.close` and
+`fail_fast` are gone: a record or a mapping open to other keys is written with the clause that opens
+it, such a mapping is checked in the time `dict[str, int]` takes, and `limit=1` is the report
+`fail_fast` gave. `is_empty` and `relation_to` answer one question one way, and a pair every rule
+leaves open is asked as the difference of its two sides. Over 6,312 relations between 1,442 JSON
+Schemas from real use and edits of them, read through `valgebra-jsonschema`, 0.0.42 leaves 6
+undecided in 0.81 seconds and this release leaves one in 0.34, every other answer as it was.
+
+Not every question is cheaper. `is_empty` is asked as the relation, which reads a cover of plain
+integer ranges whole: a range less the ten that cover it is proved empty in 0.072 ms against 0.047
+on 0.0.42, and less 199 in 5.4 ms against 1.06. The same range spelled as a JSON Schema `integer` is
+what that buys, proved in 33 ms where 0.0.42 took 16 seconds and gave no answer.
+
+Read against 0.0.42 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
+31 of the fifty-three shapes of `scripts/perf_shapes.py` level within 0.1%. A list of words under a
+union of patterns counts 93.5% lower, a list of records tagged by such patterns 88.0%, a record of
+one 13.0%, a mapping of two clauses 2.4% and a record of fifty fields 0.57%.
+
+The step of the walk that reads a node by its kind now asks whether a union holds a table of its
+words or tags, and costs three or four instructions more; a pattern asks whether it lists its words,
+two more a text. So a fixed tuple counts 0.69% more, a list of records 0.62%, a literal 0.61%, a
+pattern 0.58%, a union 0.40% and a `dict[str, list[int]]` 1.1%. A list nested twenty-five deep read
+from JSON text counts 0.66% more, and a recursive JSON value read from text 3.2%, most of it where
+its blocks fall in the heap.
+
+The instruction gate reads the meets holding complements 1.74% dearer asked for their emptiness, for
+the reading of a meet a kind at a time, and 2.21% cheaper below `nothing`. The relations of patterns
+read 1.20% dearer, and the matrix decision workload 0.85%, most of it the reading of a set at the
+least it holds. In a build without a profile the walk of a record of fifty fields reads 0.3% dearer,
+one instruction a field. Every other mode is within 0.9%, or cheaper.
 
 ### Added
 
@@ -130,7 +140,6 @@ answer of its own, or a repair to a change not yet released.
   where the union reported another record's tag or a `union_error`. A relation reads such a tag too:
   whether two unions of forty records whose tags are met with their type share one was `"undecided"`
   where the record shared stood late in the first, and is decided in 0.2 ms wherever it stands.
-
 - **An open mapping is read at one test a key.** `{str: int, complement(str): anything}` was asked
   each clause in turn, so a key was tested, walked under the complement and tested again. One clause
   governs a key now, and a hundred entries are checked in 0.41 µs against 0.92 on 0.0.42, as JSON in
@@ -163,7 +172,6 @@ answer of its own, or a repair to a change not yet released.
   search for a value now drops what every value of the kinds left meets, and holds a required key to
   the constants every record leaves it, so each is `"not_subset"` whatever the order: two unions of
   1,500 records in 3.2 ms, and the string in 1.1 ms where 0.0.42 takes 4.2 seconds.
-
 - **`is_empty` answers `True` exactly where `relation_to(nothing)` is `"subset"`.** The two asked
   one question by two procedures, so a JSON Schema `integer` range with the 199 ranges covering it
   taken out was proved empty by the relation in 33 ms and left open by `is_empty` after 16 seconds
@@ -194,6 +202,39 @@ answer of its own, or a repair to a change not yet released.
 - **A summary a `limit` cut says so.** `str(err)` opens with `the first 5 validation errors (stopped
   at limit=5):` where the walk stopped at `limit=5`, and with `5 validation errors:` where the value
   has five. Both opened with the count alone, so five failures and five hundred read alike.
+
+<!-- changelog-roll
+
+Every feat/fix commit this section accounts for, oldest first; held to
+`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
+a caller cannot see: a step of the set representation that changed no
+answer of its own, or a repair to a change not yet released.
+
+- fix: read a choice by the kinds and the constants left to it
+- fix: answer is_empty as the relation below nothing
+- feat: read a pattern that lists words by a table of its words
+- feat: read a tag through a rule or a meet over its record
+- feat: read a pattern that lists words as its words in a relation
+- feat: find a text by every pattern it has to match or miss
+- feat: ask a pair left open as its difference
+- perf: read a held pattern's program in a relation
+- feat: refute a pair at the bounds of its opaque parts
+- feat: say in a summary where a limit stopped the walk
+- feat: refute a bound on sets by the set it names
+- perf: keep nothing for a meet no walk comes back to
+- fix: read a bound and a step off what a value holds
+- feat: decide a kind no bound of a schema is asked of
+- feat: retire open and close
+- feat: retire fail_fast
+- fix: refuse a length of int for the length it has not
+- feat: read a meet empty by the branches of two of its unions
+- feat: ask a pair beside a meet on either side as its difference
+- perf: decline a pair that turns on its predicates at once
+- fix: read a set a callback stands in at the least it holds
+- perf: read a meet of unions at a plain value of one kind
+- perf: read a union short of a kind as short of everything
+- perf: ask a key once of a clause and its complement
+-->
 
 ## [0.0.42] - 2026-12-19
 
@@ -6275,7 +6316,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.42...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.43...HEAD
+[0.0.43]: https://github.com/ppigazzini/valgebra/compare/v0.0.42...v0.0.43
 [0.0.42]: https://github.com/ppigazzini/valgebra/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/ppigazzini/valgebra/compare/v0.0.40...v0.0.41
 [0.0.40]: https://github.com/ppigazzini/valgebra/compare/v0.0.39...v0.0.40
