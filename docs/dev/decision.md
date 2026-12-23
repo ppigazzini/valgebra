@@ -1451,11 +1451,13 @@ read a complement at a time, the meet's every rest is asked of the sets under
 the schema, and a cell of a hundred and fifty complements whose bounds are
 spelled per kind, past `BUDGET` whole, is refuted there
 (`a_meet_past_the_node_budget_is_lowered_under_it_a_complement`). `scripts/perf_gate.py --decision-emptiness` and
-`--decision-below` read one corpus of such meets by the two procedures. What
-it leaves apart is a
-complement it does not take -- one running a callback, whose two occurrences
-may answer apart, so `P <= P` holds while `P & ~P` is not proved empty, which
-stays beside the rest as written -- and a pair only the relation's readings past
+`--decision-below` read one corpus of such meets by the two procedures. A
+complement of a set running a callback is taken last, at the least the set holds
+whatever the callback answers, each callback in it taking nothing
+(`Cx::at_the_least`, [CD24, §2.2]): `[]` is a `list[C]` for any class `C`, so
+`list[nothing] & ~list[C]` is empty. What
+it leaves apart is a set only a callback answering its two occurrences alike would
+empty, so `P <= P` holds while `P & ~P` is not proved empty, and a pair only the relation's readings past
 the rules prove that this one does not ask: it asks the rules, the leaves, the
 branches of the inner set the rest meets, and last the split on a set the inner
 one negates (`split_on_a_set_it_negates`), so `list[J]` below the excluded

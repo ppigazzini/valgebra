@@ -643,12 +643,14 @@ it denotes at the most, a complement between them turning the one into the other
 a record empty where a required key's schema is [Cas23, (11)]. A value of the
 subject narrowed outside the supertype widened is in the difference of the pair
 whatever the opaque parts are, so it refutes. The converse is not read: a pair that is
-consistent is no inclusion, and stays undecided where nothing else decides it.
-**[LOAD-BEARING: an-opaque-part-has-two-bounds]**
+consistent is no inclusion, and stays undecided where nothing else decides it. A set
+inside the least of another is a proof, though: it leaves no value in a meet with that
+one's complement, whatever the opaque parts are, so `list[nothing] ∧ ¬list[C]` is empty
+for any class `C`. **[LOAD-BEARING: an-opaque-part-has-two-bounds]**
 
-IMPLEMENTED-BY: ir/transform.rs::Schema::materialized, valgebra-py/src/finite.rs::bounded_by_facts
+IMPLEMENTED-BY: ir/transform.rs::Schema::materialized, valgebra-py/src/finite.rs::bounded_by_facts, decision.rs::Cx::at_the_least, decision/emptiness.rs::Schema::below_the_set_it_complements
 
-HELD-BY: a_schema_lies_between_its_bounds_whatever_is_unknown, an_unknown_atom_is_cut_to_the_bound_its_place_asks, a_schema_is_bounded_by_the_atoms_that_are_facts, test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers, test_no_pair_is_refuted_that_a_reading_of_its_predicates_proves
+HELD-BY: a_schema_lies_between_its_bounds_whatever_is_unknown, an_unknown_atom_is_cut_to_the_bound_its_place_asks, a_schema_is_bounded_by_the_atoms_that_are_facts, a_complement_of_a_callback_is_read_at_the_least_it_holds, a_meet_read_empty_holds_nothing_whatever_a_class_answers, test_a_set_inside_what_a_schema_holds_at_the_least_is_below_it, test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers, test_no_pair_is_refuted_that_a_reading_of_its_predicates_proves
 
 **A pair with a predicate is related as one with a type variable is.** A variable is
 assigned a set of values, and one type is below another where it is under every

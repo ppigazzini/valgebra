@@ -10,7 +10,7 @@ use crate::descr::budget;
 use crate::descr::classes::{Attributes, Class, Hook, Member};
 use crate::descr::lower::{Constants, Operand, lower, lower_widened};
 use crate::descr::symbolic::Guard;
-use crate::ir::{Clauses, Polarity};
+use crate::ir::{Atom, Clauses, Polarity};
 use crate::kind::Kind;
 use crate::verdict::Relation;
 use proptest::prelude::*;
@@ -2836,6 +2836,33 @@ proptest! {
                 held,
                 outside
             );
+        }
+    }
+
+    // THEORY: an-opaque-part-has-two-bounds
+    /// A meet of a set and the complement of another is read empty only where no answer of
+    /// a class gives it a value: each class taken as every value where it widens the meet
+    /// and as none under a complement, two occurrences of one class apart from each other,
+    /// the meet still holds no sampled value.
+    #[test]
+    fn a_meet_read_empty_holds_nothing_whatever_a_class_answers(
+        a in shaped_schema(),
+        b in shaped_schema(),
+    ) {
+        let _allowance = crate::descr::budget::law();
+        let meet = Schema::meet_within([built(&a), built(&b).complement()], &[]);
+        if meet.is_empty_with(&NoLeafRelations, &[]) {
+            let known = |atom: Atom<'_>| !matches!(atom, Atom::Node(Schema::Instance(_)));
+            let widened = meet
+                .materialized(Polarity::Widen, &known)
+                .unwrap_or_else(|| meet.clone());
+            let pool = const_pool();
+            for value in boundary_values(&[&widened]) {
+                prop_assert!(
+                    !member_full(&widened, &value, &pool),
+                    "{meet:?} is read empty and {widened:?} holds {value:?}"
+                );
+            }
         }
     }
 

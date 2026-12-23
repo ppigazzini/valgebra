@@ -299,7 +299,12 @@ impl Schema {
     /// none of them wrote. `I` must denote a set: a callback, or a class whose
     /// `isinstance` is code, may answer its two occurrences apart, so `P ∩ ¬P`
     /// holds a value the relation `P ⊆ P` says nothing about. A complement of
-    /// such a set stays in `R` as written, a member like any other.
+    /// such a set stays in `R` as written, a member like any other, and is read
+    /// last at the least it holds, each callback in it taking nothing
+    /// ([`Cx::at_the_least`]): `R ⊆ I⁻` proves the meet empty whatever the
+    /// callback answers, `I⁻` being inside `I` under every answer [CD24, §2.2].
+    /// So `list[nothing] ∩ ¬list[C]` holds no list, whatever `C` is, and `P ∩ ¬P`
+    /// is left open.
     ///
     /// Asked under an allowance of its own, charged to nothing, so it starves no
     /// reading after it, and shared by the complements a meet holds
@@ -337,17 +342,20 @@ impl Schema {
         let Schema::Intersection(members) = self else {
             return Relation::Unknown;
         };
-        let taken: Vec<(usize, &Schema)> = members
-            .iter()
-            .enumerate()
-            .filter_map(|(at, member)| match member {
-                Schema::Complement(inner) if cx.denotes_a_set(inner) => Some((at, &**inner)),
-                _ => None,
-            })
-            .collect();
+        let (mut taken, mut at_the_least) = (Vec::new(), Vec::new());
+        for (at, member) in members.iter().enumerate() {
+            let Schema::Complement(inner) = member else {
+                continue;
+            };
+            if cx.denotes_a_set(inner) {
+                taken.push((at, &**inner));
+            } else if let Some(least) = cx.at_the_least(inner) {
+                at_the_least.push((at, least));
+            }
+        }
         let allowance = Budget::new(complements_allowance(
             cx.budget.left(),
-            taken.len(),
+            taken.len() + at_the_least.len(),
             super::respelling(),
         ));
         for (at, inner) in taken {
@@ -356,7 +364,15 @@ impl Schema {
                 return answer;
             }
         }
-        Relation::Unknown
+        // A value of the rest outside the least of a set may lie in the set.
+        let below = at_the_least.iter().any(|(at, least)| {
+            Self::below_one_complement(members, *at, least, cx, &allowance).holds()
+        });
+        if below {
+            Relation::Holds
+        } else {
+            Relation::Unknown
+        }
     }
 
     /// The members of a meet but the complement at `at`, asked below its inner

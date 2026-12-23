@@ -31,7 +31,7 @@ use crate::descr::lower::{
     nodes_for_complements, parts_a_cut_reaches, read_widened,
 };
 use crate::descr::{Descr, budget};
-use crate::ir::{Constraint, DefIx, Members, Polarity, Schema, SeqShape};
+use crate::ir::{Atom, Constraint, DefIx, Members, Polarity, Schema, SeqShape};
 use crate::kind::{Region, Regions};
 use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
@@ -1667,15 +1667,25 @@ impl Schema {
     ///
     /// Asked last, so a pair another reading decides pays nothing for it, and only where the
     /// difference reads what the pair does not: where a side holds a meet
-    /// ([`holds_a_meet`]), and of a supertype that may be the universe
-    /// ([`may_hold_an_object_of_no_kind`]), whose complement may be empty alone.
+    /// ([`holds_a_meet`]), of a supertype that may be the universe
+    /// ([`may_hold_an_object_of_no_kind`]), whose complement may be empty alone, and of one
+    /// a callback stands in that holds a value whatever the callback answers, whose
+    /// complement is read at the least it holds ([`Cx::at_the_least`]).
     fn below_by_its_difference(
         &self,
         other: &Schema,
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> bool {
-        if !holds_a_meet(self) && !holds_a_meet(other) && !may_hold_an_object_of_no_kind(other) {
+        let at_the_least = || {
+            let budget = Budget::new(DECISION_BUDGET);
+            Cx::new(oracle, defs, &budget).at_the_least(other)
+        };
+        let reads_more = holds_a_meet(self)
+            || holds_a_meet(other)
+            || may_hold_an_object_of_no_kind(other)
+            || at_the_least().is_some();
+        if !reads_more {
             return false;
         }
         let clauses = match self {
@@ -4344,6 +4354,20 @@ impl<'a> Cx<'a> {
         } else {
             denotes_a_set_within(schema, self.oracle, self.defs)
         }
+    }
+
+    /// The least `schema` holds whatever its callbacks answer: its minimal
+    /// materialization [CD24, §2.2], each class whose `isinstance` is code, each
+    /// predicate and each reference reaching one read as the bottom where it widens
+    /// the set and as the top under a complement. `None` where that is nothing, which
+    /// bounds no set below it.
+    fn at_the_least(&self, schema: &Schema) -> Option<Schema> {
+        schema
+            .materialized(Polarity::Narrow, &|atom| match atom {
+                Atom::Node(node) => self.denotes_a_set(node),
+                Atom::Constraint(constraint) => !matches!(constraint, Constraint::Predicate(_)),
+            })
+            .filter(|least| *least != Schema::Nothing)
     }
 
     /// Whether the set representation proves `schema` holds no value, read once

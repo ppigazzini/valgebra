@@ -14731,6 +14731,60 @@ fn a_meet_below_nothing_is_asked_below_the_set_it_complements() {
     assert_eq!(below_nothing(&meet(Schema::Str)), Relation::Fails);
 }
 
+// THEORY: an-opaque-part-has-two-bounds
+/// A complement of a set a class or a predicate stands in is read at the least the set
+/// holds, each of them taking nothing: `[]` is a list of `C` whatever `C` is, and an `int`
+/// one of `int | C`, so beside the complement neither leaves a value, and `is_empty`, the
+/// relation below `nothing` and `anything` below the complement say so. What only the
+/// class answering its two occurrences alike would empty is left open, `C ∩ ¬C` and an
+/// `int` beside `¬(C ∪ ¬C)`, and so is a meet with a value outside the least of the set,
+/// which the class may take.
+#[test]
+fn a_complement_of_a_callback_is_read_at_the_least_it_holds() {
+    let class = || Schema::Instance(ClassIx::new(0));
+    let ruled = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+    let list = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let either = |a: Schema, b: Schema| Schema::Union(vec![a, b].into());
+    let excluded_middle = either(class(), Schema::Complement(Arc::new(class())));
+    let relation = |subject: &Schema, other: &Schema| {
+        subject.subtype_relation_under(other, &NoLeafRelations, &[])
+    };
+    for (rest, inner, empty) in [
+        (list(Schema::Nothing), list(class()), true),
+        (list(Schema::Int), list(either(Schema::Int, class())), true),
+        (
+            list(Schema::Int),
+            list(either(Schema::Int, ruled.clone())),
+            true,
+        ),
+        (class(), class(), false),
+        (ruled.clone(), ruled, false),
+        (list(class()), list(class()), false),
+        (Schema::Int, excluded_middle, false),
+        (list(Schema::Int), list(class()), false),
+    ] {
+        let complement = Schema::Complement(Arc::new(inner));
+        let meet = Schema::Intersection(vec![rest, complement].into());
+        let expected = if empty {
+            Relation::Holds
+        } else {
+            Relation::Unknown
+        };
+        assert_eq!(meet.is_empty_with(&NoLeafRelations, &[]), empty, "{meet:?}");
+        assert_eq!(relation(&meet, &Schema::Nothing), expected, "{meet:?}");
+        let outside = relation(&Schema::ANYTHING, &meet.clone().complement());
+        assert_eq!(outside, expected, "{meet:?}");
+    }
+    // So the pair is proved wherever its difference is, where no rule reads the bound.
+    let at_most = |item: Schema| Schema::refine(list(item), vec![Constraint::MaxLen(3)]);
+    let none = Schema::list(SeqShape::fixed(Vec::<Schema>::new()));
+    assert_eq!(relation(&none, &at_most(class())), Relation::Holds);
+    let of_two = Schema::list(SeqShape::fixed(vec![Schema::Int, Schema::Int]));
+    let either = either(Schema::Int, class());
+    assert_eq!(relation(&of_two, &at_most(either)), Relation::Holds);
+    assert_eq!(relation(&of_two, &at_most(class())), Relation::Unknown);
+}
+
 /// A base of each kind a length bound counts over: a word, a byte string, a
 /// list and a tuple of one element type.
 fn bases_counting_lengths() -> [Schema; 4] {

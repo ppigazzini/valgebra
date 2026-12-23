@@ -33,6 +33,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: read a meet empty by the branches of two of its unions
 - feat: ask a pair beside a meet on either side as its difference
 - perf: decline a pair that turns on its predicates at once
+- fix: read a set a callback stands in at the least it holds
 -->
 
 ### Added
@@ -156,6 +157,12 @@ answer of its own, or a repair to a change not yet released.
   MinLen(1)]` was refused as a constraint that "admits none" of the ints. An `int` has no length of
   its own, but a class deriving from it may write one, as an `enum.IntFlag` counts the bits it sets.
   The form is refused as before, and `Annotated[Flags, MinLen(1)]` over such a class builds.
+- **A set holding a predicate is related by what it holds whatever the predicate answers.** For `P`
+  a `str` a predicate narrows, `[]` is a list of `P`, and `[int, int]` one of `int | P`. Beside a
+  bound on the length, `[]` below `Annotated[list[P], MaxLen(3)]` was `"undecided"`, and so was
+  `[int, int]` below `Annotated[list[int | P], MaxLen(3)]`; each is `"subset"`. The meet of
+  `list[nothing]` and `complement(list[P])` is read empty, as `list[nothing]` was related to
+  `list[P]`. A class whose metaclass answers `isinstance` is read so too.
 
 ### Changed
 

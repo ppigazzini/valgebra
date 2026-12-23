@@ -6,7 +6,7 @@ import math
 import sys
 import threading
 from collections.abc import Callable
-from typing import Annotated, Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Never, Protocol
 
 import annotated_types as at
 import pytest
@@ -573,6 +573,53 @@ def test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers(
     for subject, supertype, relation in pairs:
         left, right = Validator(subject), Validator(supertype)
         assert left.relation_to(right) == relation, (left, right)
+    assert not asked
+
+
+# THEORY: an-opaque-part-has-two-bounds
+@pytest.mark.parametrize("answer", [True, False])
+def test_a_set_inside_what_a_schema_holds_at_the_least_is_below_it(
+    answer: bool,  # noqa: FBT001
+) -> None:
+    """A set below a schema with its predicate taking nothing is below it.
+
+    `[]` is a list of any item and `[int, int]` one of `int` beside any other, so each
+    is below the bounded list whatever the rule answers, and leaves nothing in a meet
+    with its complement. A pair only the rule would settle is open, and so is a rule's
+    set met with its own complement. A class whose metaclass answers `isinstance` is
+    read as a predicate is. No question asks either.
+    """
+    asked: list[object] = []
+
+    def rule(value: object) -> bool:
+        asked.append(value)
+        return answer
+
+    class Asks(type):
+        def __instancecheck__(cls, value: object) -> bool:
+            return rule(value)
+
+    class Hooked(metaclass=Asks):
+        pass
+
+    parts: list[Any] = [Annotated[str, at.Predicate(rule)], Hooked]
+    for part in parts:
+        few = Validator(Annotated[list[part], at.MaxLen(3)])
+        some = Validator(Annotated[tuple[int | part, ...], at.MinLen(1)])
+        for subject, supertype, relation in (
+            ([], few, "subset"),
+            (tuple[int, int], some, "subset"),
+            (list[Never], list[part], "subset"),
+            (tuple[str, str], some, "undecided"),
+            (part, part, "subset"),
+        ):
+            left = Validator(subject)
+            pair = (left, Validator(supertype))
+            assert left.relation_to(supertype) == relation, pair
+            is_below = relation == "subset" and supertype is not part
+            difference = intersection(left, complement(supertype))
+            assert difference.is_empty() == is_below, pair
+            assert (difference.relation_to(nothing) == "subset") == is_below, pair
     assert not asked
 
 
