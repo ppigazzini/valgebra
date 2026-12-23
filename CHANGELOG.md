@@ -34,6 +34,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: ask a pair beside a meet on either side as its difference
 - perf: decline a pair that turns on its predicates at once
 - fix: read a set a callback stands in at the least it holds
+- perf: read a meet of unions at a plain value of one kind
 -->
 
 ### Added
@@ -94,6 +95,12 @@ answer of its own, or a repair to a change not yet released.
   takes nothing and is not where it takes something: for `R` the meet of `{"start": int, "end": int,
   "note?": str}` with `union(complement(N), {"note": Annotated[str, MinLen(1)], str: object})`, `N`
   the dicts with a `note`, the answer takes 13 µs against 4.9 ms on 0.0.42.
+- **A meet of unions is asked a kind at a time.** A value has one type, so
+  `intersection(union(Annotated[int, Ge(1), Le(200)], Annotated[float, Ge(1), Le(200)]), union(int,
+  Annotated[float, MultipleOf(1)]), complement(bool))`, a bounded `integer` as `valgebra-jsonschema`
+  spells one, holds the `int`s of `Annotated[int, Ge(1), Le(200)]`, which are read with no union
+  distributed. `is_empty` of a record requiring one takes 0.6 µs against 25.6 on 0.0.42, and a
+  relation refuted at another field of that record 0.9 µs against 8.5.
 - **A relation compiles no pattern its schemas hold.** A value it tries is read by the programs the
   two validators compiled, where each question compiled its patterns again. The sixteen sets `str`
   met with four patterns makes, each pattern in or complemented, are asked below `nothing` in 5.6

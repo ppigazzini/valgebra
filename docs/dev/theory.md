@@ -699,11 +699,13 @@ The other direction needs a value: where a
 refinement of `int` is narrowed by one integer step and integer bounds alone,
 its values are the multiples of the step between the bounds, so its emptiness
 is read exactly and one of those multiples that the other's step does not
-divide refutes the pair. A constraint is asked of one value at a time, so
-over a union base a refinement is the union of its refined branches, the meet
-distributing over the union [FCB08, Def. 4.1]; and a constraint is Python's own
-operation, whose error the walk reads as a non-match, asked of the value a
-builtin's subclass holds, so every kind the operand's type does not order is
+divide refutes the pair. Refinements of one base met are the base under the
+constraints of all, as two JSON Schema numbers meet in one [HSHP20, §4.2]. A
+constraint is asked of one value at a time, so over a union base a refinement is
+the union of its refined branches, the meet distributing over the union
+[FCB08, Def. 4.1]; and a constraint is Python's own operation, whose error the
+walk reads as a non-match, asked of the value a builtin's subclass holds, so
+every kind the operand's type does not order is
 empty under a bound, and every kind but the numbers under a step. A refinement
 whose predicate is not well
 sorted over its base is not a type at all [JV20, Fig. 3.3], and the frontend
@@ -716,9 +718,9 @@ complete table [DV14, §2] the set representation reads as it reads a pattern.
 
 SOURCE: §10 "the runtime check; the static/SMT side is"
 
-IMPLEMENTED-BY: decision.rs::refinement_subtype, decision/emptiness.rs::one_refinement_of, decision/records.rs::the_record_a_length_leaves, decision/constraints.rs::constraint_entailed, decision/readings.rs::Schema::lengths_held, decision/readings.rs::Schema::length_refused, decision/readings.rs::refuted_by_a_multiple, decision/constraints.rs::Multiples, ir.rs::Schema::refine, valgebra-py/src/check/walk/scalar.rs::check_refine, carries.rs, valgebra-py/src/build/refine.rs::check_constraint_fits, descr/lower.rs::refine, descr/lower.rs::refinements_within_the_rest, descr/regular.rs::Dfa::ordered_from, decision/emptiness.rs::a_member_shaped_past_the_bounds_beside_it, decision/readings.rs::Schema::a_refined_branch_refused, decision/emptiness.rs::refinement_verdict
+IMPLEMENTED-BY: decision.rs::refinement_subtype, decision/emptiness.rs::one_refinement_of, decision/records.rs::the_record_a_length_leaves, decision/constraints.rs::constraint_entailed, decision/readings.rs::Schema::lengths_held, decision/readings.rs::Schema::length_refused, decision/readings.rs::refuted_by_a_multiple, decision/constraints.rs::Multiples, ir.rs::Schema::refine, valgebra-py/src/check/walk/scalar.rs::check_refine, carries.rs, valgebra-py/src/build/refine.rs::check_constraint_fits, descr/lower.rs::refine, descr/lower.rs::refinements_within_the_rest, descr/regular.rs::Dfa::ordered_from, decision/emptiness.rs::a_member_shaped_past_the_bounds_beside_it, decision/readings.rs::Schema::a_refined_branch_refused, decision/emptiness.rs::refinement_verdict, decision/readings.rs::Schema::a_plain_value_of_one_kind, decision/readings.rs::kept_of
 
-HELD-BY: test_two_set_bounds_are_related_as_the_sets_they_admit, a_set_is_as_long_as_the_values_its_element_holds_apart, a_record_is_as_long_as_its_fields, a_length_bound_beside_a_record_leaves_the_record_it_counts, a_record_refined_by_lengths_is_the_record_they_leave, a_bound_beside_a_mapping_of_words_counts_its_words, test_a_length_bound_beside_a_record_leaves_the_record_it_counts, the_record_a_length_bound_leaves_holds_the_values_of_its_meet, a_length_the_supertype_leaves_out_refutes_at_any_size, a_sized_base_written_bare_reads_as_its_refinement, an_ordered_language_holds_the_words_python_orders_so, an_order_bound_over_words_lowers_to_the_words_it_admits, test_an_order_bound_over_words_is_decided_as_the_words_it_admits, test_a_refinement_is_its_base_narrowed_and_a_predicate_is_opaque, test_predicate_marker, test_every_cell_narrows_its_base_or_is_refused, a_step_is_refuted_where_one_of_its_multiples_is_outside, a_bound_over_a_union_is_asked_of_each_branch, a_meet_of_refinements_of_one_base_is_one_refinement, none_under_a_constraint_is_empty, test_a_bound_and_a_step_read_what_a_value_of_a_subclass_holds, a_bound_empties_the_kinds_its_operand_is_not_asked_of
+HELD-BY: test_two_set_bounds_are_related_as_the_sets_they_admit, a_set_is_as_long_as_the_values_its_element_holds_apart, a_record_is_as_long_as_its_fields, a_length_bound_beside_a_record_leaves_the_record_it_counts, a_record_refined_by_lengths_is_the_record_they_leave, a_bound_beside_a_mapping_of_words_counts_its_words, test_a_length_bound_beside_a_record_leaves_the_record_it_counts, the_record_a_length_bound_leaves_holds_the_values_of_its_meet, a_length_the_supertype_leaves_out_refutes_at_any_size, a_sized_base_written_bare_reads_as_its_refinement, an_ordered_language_holds_the_words_python_orders_so, an_order_bound_over_words_lowers_to_the_words_it_admits, test_an_order_bound_over_words_is_decided_as_the_words_it_admits, test_a_refinement_is_its_base_narrowed_and_a_predicate_is_opaque, test_predicate_marker, test_every_cell_narrows_its_base_or_is_refused, a_step_is_refuted_where_one_of_its_multiples_is_outside, a_bound_over_a_union_is_asked_of_each_branch, a_meet_of_refinements_of_one_base_is_one_refinement, none_under_a_constraint_is_empty, test_a_bound_and_a_step_read_what_a_value_of_a_subclass_holds, a_bound_empties_the_kinds_its_operand_is_not_asked_of, a_meet_of_unions_is_read_at_a_plain_value_of_one_kind, a_meet_of_unions_of_scalars_answers_as_its_plain_values_do
 
 ## Decision procedures, for widening the decided fragment
 
@@ -1062,13 +1064,17 @@ complement of a container of anything, is dropped beside a member of the
 container's kind alone, the meet being the same set: the guard holds no value of
 that kind, the container holding every one [FCB08, Def. 4.1]. And a kind is a value: a subject that
 holds every value of a kind the supertype holds none of is outside it, each
-kind being its own question [FCB08, §6.2, (4)] and inhabited. **[LOAD-BEARING: kinds-decompose-emptiness]**
+kind being its own question [FCB08, §6.2, (4)] and inhabited. A meet of unions
+is grouped by the type of its values, each conjunct split by the types it admits
+[ABC+22, §5.3], so it holds a value where one group does, and a group of one
+scalar kind is one refinement of it, read with no union distributed.
+**[LOAD-BEARING: kinds-decompose-emptiness]**
 
 SOURCE: §13.1 "positives of mixed kind make a clause empty outright"
 
-IMPLEMENTED-BY: decision.rs::has_disjoint_pair, decision/readings.rs::Schema::disjoint_with, decision/readings.rs::Schema::meet_disjoint_with, decision/readings.rs::Schema::spills_a_kind, decision/readings.rs::Schema::misses_a_kind, decision/readings.rs::Schema::kinds_held_whole, decision/readings.rs::Schema::kinds_possibly_held, decision/readings.rs::Schema::atom_region, decision/emptiness.rs::intersection_verdict, decision/products.rs::seq_splits_across_union, descr/mod.rs::Descr::leave_out, descr/mod.rs::Descr::within, descr/mod.rs::Descr::emptiness, decision/readings.rs::spills_a_kind_into, descr/mod.rs::Descr::minus, descr/mod.rs::<Arc as Guard>::leaves, decision/readings.rs::Schema::a_guard_apart_from, decision/readings.rs::Schema::kinds_a_guard_holds
+IMPLEMENTED-BY: decision.rs::has_disjoint_pair, decision/readings.rs::Schema::disjoint_with, decision/readings.rs::Schema::meet_disjoint_with, decision/readings.rs::Schema::spills_a_kind, decision/readings.rs::Schema::misses_a_kind, decision/readings.rs::Schema::kinds_held_whole, decision/readings.rs::Schema::kinds_possibly_held, decision/readings.rs::Schema::atom_region, decision/emptiness.rs::intersection_verdict, decision/products.rs::seq_splits_across_union, descr/mod.rs::Descr::leave_out, descr/mod.rs::Descr::within, descr/mod.rs::Descr::emptiness, decision/readings.rs::spills_a_kind_into, descr/mod.rs::Descr::minus, descr/mod.rs::<Arc as Guard>::leaves, decision/readings.rs::Schema::a_guard_apart_from, decision/readings.rs::Schema::kinds_a_guard_holds, decision/readings.rs::Schema::a_plain_value_of_one_kind, decision/readings.rs::kept_of, decision/readings.rs::constraints_on_a_plain_value
 
-HELD-BY: the_same_shape_under_two_kinds_does_not_meet, a_kind_read_whole_or_absent_agrees_with_membership, every_kind_has_exactly_one_component, every_kind_lands_in_the_partition_and_the_scalars_land_apart, a_kind_is_an_independent_question, a_meet_is_disjoint_from_what_one_of_its_members_is, a_pair_read_disjoint_shares_no_value, test_a_meet_with_a_union_of_guarded_patterns_is_empty, a_difference_is_the_meet_with_the_complement, what_a_set_leaves_is_what_its_complement_holds, a_branch_of_a_kind_no_member_holds_is_dropped_from_the_meet, a_guard_holds_no_value_of_the_container_of_anything_it_complements, test_a_guard_beside_a_member_of_the_kind_it_complements_is_its_branch
+HELD-BY: the_same_shape_under_two_kinds_does_not_meet, a_kind_read_whole_or_absent_agrees_with_membership, every_kind_has_exactly_one_component, every_kind_lands_in_the_partition_and_the_scalars_land_apart, a_kind_is_an_independent_question, a_meet_is_disjoint_from_what_one_of_its_members_is, a_pair_read_disjoint_shares_no_value, test_a_meet_with_a_union_of_guarded_patterns_is_empty, a_difference_is_the_meet_with_the_complement, what_a_set_leaves_is_what_its_complement_holds, a_branch_of_a_kind_no_member_holds_is_dropped_from_the_meet, a_guard_holds_no_value_of_the_container_of_anything_it_complements, test_a_guard_beside_a_member_of_the_kind_it_complements_is_its_branch, a_meet_of_unions_is_read_at_a_plain_value_of_one_kind, a_meet_of_unions_of_scalars_answers_as_its_plain_values_do
 
 **A set type is a powerset, and a line of them is empty where one powerset
 covers it.** `set[T]` and `frozenset[T]` denote the finite sets whose members
@@ -1628,9 +1634,11 @@ their leaves too, so a meet under a field or an item is refuted as one at the
 root is: a meet drops a member another is below and a union a branch that guards
 another kind than the subject's [FCB08, Def. 4.1], and a field's meet holds a value
 where the one record it is does [Cas23, (11)]. Four is a peer's
-tuning and no result. The narrowing and the capped distribution split one budget
-between two readings that each decide answers the other cannot, so a repair that
-moves the split trades answers rather than adding them. A binary decision tree
+tuning and no result. A meet holding a plain value of one scalar kind is read at
+it before a union is distributed, for the steps of one refinement. The narrowing
+and the capped distribution split one budget between two readings that each
+decide answers the other cannot, so a repair that moves the split trades answers
+rather than adding them. A binary decision tree
 holds the combination as one structure, its paths the clauses [LN26, §3]; it
 is not built here, since on the narrowing family the cost is in the meets the
 rules build as they descend, each a term of its own.
@@ -1638,9 +1646,9 @@ rules build as they descend, each a term of its own.
 
 SOURCE: §13.1 "**product** of the sub-forms. That blow-up is why a DNF-based decision needs"
 
-IMPLEMENTED-BY: decision/emptiness.rs::normal_form_within, decision/emptiness.rs::one_clause, decision/emptiness.rs::narrowed_by_its_members, decision/emptiness.rs::in_its_clause, decision.rs::a_meet_distributed_below, decision/emptiness.rs::meet_through_a_reference, decision.rs::asked_distributed, decision.rs::a_meet_without_what_a_member_implies, decision/emptiness.rs::the_meet_respelled_s_verdict, decision/readings.rs::Schema::a_guard_leaves_out
+IMPLEMENTED-BY: decision/emptiness.rs::normal_form_within, decision/emptiness.rs::one_clause, decision/emptiness.rs::narrowed_by_its_members, decision/emptiness.rs::in_its_clause, decision.rs::a_meet_distributed_below, decision/emptiness.rs::meet_through_a_reference, decision.rs::asked_distributed, decision.rs::a_meet_without_what_a_member_implies, decision/emptiness.rs::the_meet_respelled_s_verdict, decision/readings.rs::Schema::a_guard_leaves_out, decision/readings.rs::Schema::a_plain_value_of_one_kind
 
-HELD-BY: a_union_holding_a_reference_is_distributed_into_the_meet, a_union_in_a_meet_is_narrowed_by_the_members_beside_it, test_a_narrowed_meet_left_open_is_distributed_as_written, a_meet_of_atoms_is_one_clause_and_a_meet_of_unions_is_not, test_a_branch_that_is_a_meet_of_records_is_one_clause, test_a_meet_holding_a_union_is_asked_as_its_clauses, test_a_meet_holding_a_union_answers_as_its_distribution_wherever_it_decides, a_branch_of_a_union_is_read_in_its_clause, test_a_translation_s_not_if_any_of_and_one_of_are_read_beside_the_object, test_a_meet_read_for_its_emptiness_is_narrowed_as_written, a_meet_holding_a_union_is_asked_as_its_clauses, a_meet_of_unions_is_below_what_each_clause_is_below, a_meet_whose_union_s_branches_hold_a_union_is_read_empty_by_its_clauses, a_pair_that_parts_under_nested_guards_is_refuted, a_subject_of_stated_kinds_is_refuted_below_nested_guards, a_guard_leaves_out_its_own_kind
+HELD-BY: a_union_holding_a_reference_is_distributed_into_the_meet, a_union_in_a_meet_is_narrowed_by_the_members_beside_it, test_a_narrowed_meet_left_open_is_distributed_as_written, a_meet_of_atoms_is_one_clause_and_a_meet_of_unions_is_not, test_a_branch_that_is_a_meet_of_records_is_one_clause, test_a_meet_holding_a_union_is_asked_as_its_clauses, test_a_meet_holding_a_union_answers_as_its_distribution_wherever_it_decides, a_branch_of_a_union_is_read_in_its_clause, test_a_translation_s_not_if_any_of_and_one_of_are_read_beside_the_object, test_a_meet_read_for_its_emptiness_is_narrowed_as_written, a_meet_holding_a_union_is_asked_as_its_clauses, a_meet_of_unions_is_below_what_each_clause_is_below, a_meet_whose_union_s_branches_hold_a_union_is_read_empty_by_its_clauses, a_pair_that_parts_under_nested_guards_is_refuted, a_subject_of_stated_kinds_is_refuted_below_nested_guards, a_guard_leaves_out_its_own_kind, a_plain_value_costs_no_clause_of_the_distribution
 
 **The descriptor holds no cycle.** A recursive reference is cut after one
 unfolding, to the top where it is read positively and to the bottom under a
@@ -1695,10 +1703,12 @@ two is the booleans rather than empty, and `bool` met with `~int` is empty. The
 rules read the pair through `Kind::shares_values_with`, the one exception it
 names, and the set representation through the region an integer admits, which
 holds the booleans (`Kind::admitted_regions`). A rule reading two kinds as two
-disjoint sets would prove `bool & int` empty, which `True` refutes.
+disjoint sets would prove `bool & int` empty, which `True` refutes. A plain
+value, whose type is the builtin itself, is of one kind, so a reading that names
+plain values alone takes the kinds for the partition the source's are.
 **[DEVIATION: the-kind-partition-overlaps-at-bool]**
 
-IMPLEMENTED-BY: decision/readings.rs::Schema::type_tag_with, kind.rs, kind.rs::Kind::shares_values_with, kind.rs::Kind::admitted_regions
+IMPLEMENTED-BY: decision/readings.rs::Schema::type_tag_with, kind.rs, kind.rs::Kind::shares_values_with, kind.rs::Kind::admitted_regions, decision/readings.rs::kept_of
 
 HELD-BY: a_boolean_is_the_one_kind_another_kind_holds, test_a_boolean_is_an_integer_and_no_other_kind_is
 

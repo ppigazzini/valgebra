@@ -1070,21 +1070,24 @@ fn a_half_asked_below_a_complement_asks_inside_the_closure() {
 /// of that pair's subterms, at the root and under an item.
 #[test]
 fn a_pair_whose_complements_cancel_is_asked_inside_the_closure() {
-    use crate::ir::{ClassIx, Field, Openness};
-    let record = |name: &str, schema: Schema| {
-        let field = Field {
-            name: name.into(),
-            schema,
-            required: true,
-        };
-        Schema::record(vec![field], Openness::Closed)
-    };
+    use crate::ir::{Attribute, ClassIx, Field, Openness};
     let link = Schema::Ref(DefIx::new(0));
+    let next = Field {
+        name: "next".into(),
+        schema: link.clone(),
+        required: true,
+    };
     let defs = [Schema::union([
         Schema::NoneType,
-        record("next", link.clone()),
+        Schema::record(vec![next], Openness::Closed),
     ])];
-    let (one, class) = (record("k", Schema::Int), Schema::Instance(ClassIx::new(0)));
+    // Whether a scalar carries the attribute is unread, so no plain value outside the two
+    // meets ends the pair before a goal is built.
+    let one = Schema::attr_record(vec![Attribute {
+        name: "k".into(),
+        schema: Schema::Int,
+    }]);
+    let class = Schema::Instance(ClassIx::new(0));
     let neither = Schema::meet([link.clone().complement(), class.clone().complement()]);
     let sub = Schema::meet([one.clone(), neither.complement()]);
     let sup = Schema::union([

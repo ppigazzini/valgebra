@@ -8263,6 +8263,152 @@ proptest! {
     }
 }
 
+/// Operand `i` is the integer `i - 2`, ordered as the integers are.
+struct SmallIntegers;
+
+impl SmallIntegers {
+    const POOL: [Obj; 6] = [
+        Obj::Int(-2),
+        Obj::Int(-1),
+        Obj::Int(0),
+        Obj::Int(1),
+        Obj::Int(2),
+        Obj::Int(3),
+    ];
+
+    fn value(index: OperandIx) -> Option<i64> {
+        match Self::POOL.get(index.get()) {
+            Some(Obj::Int(value)) => Some(*value),
+            _ => None,
+        }
+    }
+}
+
+impl Constants for SmallIntegers {
+    fn operand(&self, index: OperandIx) -> Option<Operand> {
+        Self::value(index).map(Operand::Integer)
+    }
+}
+
+impl LeafRelations for SmallIntegers {
+    fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
+        None
+    }
+    fn operand_kind(&self, index: OperandIx) -> Option<Kind> {
+        Self::value(index).map(|_| Kind::Int)
+    }
+    fn compare(&self, a: OperandIx, b: OperandIx) -> Option<core::cmp::Ordering> {
+        Some(Self::value(a)?.cmp(&Self::value(b)?))
+    }
+    fn no_int_between(
+        &self,
+        lo: OperandIx,
+        lo_strict: bool,
+        hi: OperandIx,
+        hi_strict: bool,
+    ) -> Option<bool> {
+        let least = Self::value(lo)? + i64::from(lo_strict);
+        Some(least > Self::value(hi)? - i64::from(hi_strict))
+    }
+}
+
+/// A union of the scalar kinds, each left out, held whole or held under bounds, or the
+/// complement of one that holds each kind whole: at most one refinement of a kind.
+fn a_union_of_scalar_kinds() -> impl Strategy<Value = Schema> {
+    let at = || (0..SmallIntegers::POOL.len()).prop_map(OperandIx::new);
+    let order = prop_oneof![
+        at().prop_map(Constraint::Ge),
+        at().prop_map(Constraint::Gt),
+        at().prop_map(Constraint::Le),
+        at().prop_map(Constraint::Lt),
+    ];
+    let bounds = |of: BoxedStrategy<Constraint>| proptest::collection::vec(of, 1..3);
+    let part = move |atom: Schema, of: BoxedStrategy<Constraint>| {
+        let whole = atom.clone();
+        prop_oneof![
+            2 => Just(None),
+            1 => Just(Some(whole)),
+            3 => bounds(of).prop_map(move |of| Some(Schema::refine(atom.clone(), of))),
+        ]
+    };
+    let numbers = order.boxed();
+    let lengths = a_length_bound().boxed();
+    let held = (
+        prop_oneof![Just(None), Just(Some(Schema::NoneType))],
+        part(Schema::Bool, numbers.clone()),
+        part(Schema::Int, numbers.clone()),
+        part(Schema::Float, numbers),
+        part(Schema::Str, lengths.clone()),
+        part(Schema::Bytes, lengths),
+    )
+        .prop_map(|(none, bools, integers, floats, texts, bytes)| {
+            let held = [none, bools, integers, floats, texts, bytes];
+            Schema::Union(held.into_iter().flatten().collect())
+        });
+    let left_out = proptest::sample::subsequence(
+        vec![
+            Schema::NoneType,
+            Schema::Bool,
+            Schema::Int,
+            Schema::Float,
+            Schema::Str,
+            Schema::Bytes,
+        ],
+        0..3,
+    )
+    .prop_map(|kinds| not(Schema::Union(kinds.into())));
+    prop_oneof![3 => held, 1 => left_out]
+}
+
+/// The values a meet of [`a_union_of_scalar_kinds`] is told from another at: the numbers
+/// past every bound by a period of any step, the halves between them, a text and bytes of
+/// each length past every bound, and one value of no scalar kind.
+fn a_value_of_each_scalar_part() -> Vec<Obj> {
+    [
+        Obj::List(vec![]),
+        Obj::None,
+        Obj::Bool(false),
+        Obj::Bool(true),
+    ]
+    .into_iter()
+    .chain((-9..=9).map(Obj::Int))
+    .chain((-18..=18).map(|halves| Obj::Float(f64::from(halves) / 2.0)))
+    .chain(SIZED.into_iter().map(Obj::Str))
+    .chain((0..SIZED.len()).map(Obj::Bytes))
+    .collect()
+}
+
+proptest! {
+    // THEORY: kinds-decompose-emptiness, a-refinement-narrows-its-base
+    /// A meet of unions of scalar kinds is read inhabited only where a plain value is in
+    /// it and empty only where none is, and one a plain integer is in is read inhabited,
+    /// however many unions the meet holds. One member steps, as two steps on one base are
+    /// left to the sets.
+    #[test]
+    fn a_meet_of_unions_of_scalars_answers_as_its_plain_values_do(
+        members in proptest::collection::vec(a_union_of_scalar_kinds(), 1..6),
+        step in proptest::option::of(3..SmallIntegers::POOL.len()),
+    ) {
+        let stepped = step.map(|step| {
+            let by = vec![Constraint::MultipleOf(OperandIx::new(step))];
+            let each = [Schema::Int, Schema::Float].map(|kind| Schema::refine(kind, by.clone()));
+            Schema::Union(each.into_iter().collect())
+        });
+        let meet = Schema::Intersection(members.into_iter().chain(stepped).collect());
+        let mut held = a_value_of_each_scalar_part();
+        held.retain(|value| member_full(&meet, value, &SmallIntegers::POOL));
+        let verdict = meet.verdict_under(&SmallIntegers);
+        match verdict {
+            Verdict::Empty => prop_assert!(held.is_empty(), "{meet:?} holds {held:?}"),
+            Verdict::Inhabited => prop_assert!(!held.is_empty(), "{meet:?} holds no value"),
+            Verdict::Unknown => prop_assert!(
+                !held.iter().any(|value| matches!(value, Obj::Int(_))),
+                "{meet:?} is left open and holds {held:?}"
+            ),
+        }
+    }
+}
+
 proptest! {
     /// A schema read as inhabited without a descent has a value, and the
     /// corpus holds it.

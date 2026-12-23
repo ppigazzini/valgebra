@@ -644,8 +644,9 @@ answers `"undecided"`.
   `Annotated[str, Regex("[a-z]*")]`. A tuple or a record holding such a string beside a part only the sets
   read is read a part at a time, a product holding a value where each part does
   and none where one part holds none: `tuple[Annotated[str, MaxLen(5120)], M]`,
-  for `M` the meet a translation writes for `{"type": "integer", "minimum": 0}`,
-  is `not_subset` of `nothing`, on `("", 0)`. A
+  for `M` the meet of `Annotated[str, Regex("[a-z]+")]` and
+  `complement(Annotated[str, Regex("[a-m]+")])`, is `not_subset` of `nothing`, on
+  `("", "n")`. A
   refinement whose base holds a value of every length its bounds admit -- a
   word, a sequence with a repeated element, a mapping keyed by every name --
   is refuted below a bound leaving one of those lengths out, at any length

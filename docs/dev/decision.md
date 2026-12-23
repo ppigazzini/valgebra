@@ -1734,9 +1734,10 @@ holds a value where each component does [FCB08, Lem. 6.5], and a record where ea
 required field does [Cas23, (11)], while the set of the whole is refused where one
 component is past the build's bounds. A string of at most 584 code points is such a
 component, its table seven states a code point and past the state bound, so
-`tuple[Annotated[str, MaxLen(584)], M]`, for `M` the meet a translation writes for
-`{"type": "integer", "minimum": 0}`, declined below `nothing` beside the value `("", 0)`,
-and the record of the two fields below `{}`, which `MaxLen(583)` decides. It is charged a step for
+`tuple[Annotated[str, MaxLen(584)], M]`, for `M` the meet of `Annotated[str,
+Regex("[a-z]+")]` and `complement(Annotated[str, Regex("[a-m]+")])`, declined below
+`nothing` beside the value `("", "n")`, and the record of the two fields below `{}`, which
+`MaxLen(583)` decides. It is charged a step for
 `NODES_A_STEP` nodes: at `LEAF_READING` apiece an asking's many small refinements spent
 its steps and lost 44 answers in 1,119 gained, and at this figure 3 in 1,127. Over a release's
 answers it loses none. `holds_parts` stays as it is for a refinement over a constructor:
@@ -2216,6 +2217,24 @@ is a definition being resolved, which reads as empty inside its own body:
 `recursive(lambda t: intersection([], [t]))` holds `[]`. It answers where the
 elements share nothing too: `set[Literal["a"]] & Annotated[set[int],
 MaxLen(1)]` holds the empty set.
+
+A meet of unions is read at a plain value of one scalar kind, one whose type is
+the builtin itself (`a_plain_value_of_one_kind` in `decision/readings.rs`). A
+value has one type, so the members are grouped by it [ABC+22, §5.3]. Each is
+read for what it keeps of the kind's plain values -- every one, none, or those
+under its constraints (`kept_of`) -- and the constraints the members keep make
+one refinement of the kind [JV20, §3.2], [HSHP20, §4.2], which holds a value
+where the group does. No plain `int` is a `bool`, so `~bool` keeps every one of
+them, where `int` and `bool` share values as sets. `valgebra-jsonschema` spells
+`{"type": "integer", "minimum": 1, "maximum": 200}` as the meet of
+`Annotated[float, Ge(1), Le(200)] | Annotated[int, Ge(1), Le(200)]`, `int |
+Annotated[float, MultipleOf(1)]` and `~bool`: four clauses once distributed, and
+past `MAX_DISTRIBUTED_TERMS` with one union more. Its group of `int` is
+`Annotated[int, Ge(1), Le(200)]` at any number of unions, and `is_empty` of a
+record requiring it takes 0.6 µs, against 6.5 µs through the four clauses. The
+reading names a value and proves nothing empty. A predicate, a class, an
+attribute, a literal of the kind, two refinements of the kind in one union and
+the complement of one are left to the readings after it.
 
 And one repetition is removed rather than bounded. A record whose fields carry
 one schema, or a tuple whose positions do, asks the *same goal* once per field

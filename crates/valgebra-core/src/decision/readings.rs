@@ -14,6 +14,8 @@
 //! question a rule left, in the direction a sound procedure may -- a reading
 //! that cannot name a value declines, and the pair stays undecided.
 
+use std::borrow::Cow;
+
 use crate::descr::regular::{Alphabet, RegularSet};
 use crate::ir::{
     ClassIx, CollKind, ConstIx, Constraint, Field, MapClause, REACHED, Schema, SeqKind, name_order,
@@ -22,7 +24,9 @@ use crate::kind::{Kind, Region, Regions};
 use crate::verdict::{Relation, Verdict};
 
 use super::constraints::{Multiples, integer, longest, shortest};
-use super::emptiness::{a_dict_of, holds_apart, keys_beside, most_keys, value_count_bounds};
+use super::emptiness::{
+    a_dict_of, holds_apart, keys_beside, most_keys, refinement_verdict, value_count_bounds,
+};
 use super::literals::literal_constants;
 use super::{Cx, LeafRelations, NoLeafRelations};
 
@@ -1730,6 +1734,217 @@ fn possibly(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
             .type_tag_with(walk.oracle)
             .map_or(EVERY_KIND, sharing),
     }
+}
+
+impl Schema {
+    /// `Inhabited` where every member of this meet holds one plain value of one scalar
+    /// kind among `kinds`, a value whose type is that builtin itself; `Unknown` otherwise.
+    /// A schema that is no meet is its one member.
+    ///
+    /// A witness has one kind, so a meet is read a group of one kind at a time
+    /// [ABC+22, §5.3], each member being what it keeps of the kind's plain values
+    /// ([`constraints_on_a_plain_value`]), and the group is the one refinement its bounds
+    /// make [JV20, §3.2], [HSHP20, §4.2]. No union is distributed, so the reading costs the
+    /// members where the normal form [FCB08, Def. 4.1] costs the product of the unions'
+    /// widths. A translation from JSON Schema writes a bounded `integer` as
+    /// `(Annotated[int, Ge(1)] | Annotated[float, Ge(1)]) & (int | Annotated[float,
+    /// MultipleOf(1)]) & ~bool`, whose group of `int` is `Annotated[int, Ge(1)]`.
+    ///
+    /// The value the rules name for the refinement is a plain one, an `int`, a `float` or a
+    /// word of the exact type ([`refinement_verdict`]), so `0` and not `False` for the
+    /// integers from 0 to 1, which `~bool` holds. A predicate may tell the two apart and is
+    /// in no group.
+    ///
+    /// Out of line: asked of every meet the readings before it leave open.
+    #[inline(never)]
+    pub(super) fn a_plain_value_of_one_kind(&self, kinds: Kinds, cx: &mut Cx<'_>) -> Verdict {
+        let members = match self {
+            Schema::Intersection(members) => members,
+            one => core::slice::from_ref(one),
+        };
+        if members.iter().any(keeps_no_scalar_read) {
+            return Verdict::Unknown;
+        }
+        for (kind, atom) in SCALARS.iter().filter(|(kind, _)| kinds & bit(*kind) != 0) {
+            let walk = KindWalk::new(cx.oracle, cx.defs, false);
+            let Some(constraints) = constraints_on_a_plain_value(members, *kind, walk) else {
+                continue;
+            };
+            // An atom under no bound holds a value of its kind.
+            if constraints.is_empty()
+                || refinement_verdict(atom, &constraints, cx) == Verdict::Inhabited
+            {
+                return Verdict::Inhabited;
+            }
+        }
+        Verdict::Unknown
+    }
+}
+
+/// What a set keeps of the plain values of one kind, those whose type is the builtin
+/// itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Kept<'a> {
+    /// Every one of them.
+    Every,
+    /// None of them.
+    NoValue,
+    /// Those that satisfy these constraints.
+    Under(&'a [Constraint]),
+    /// A set of them this reading does not name.
+    Unread,
+}
+
+/// The kinds a refinement bounds by a value or a length, and the two beside them that a
+/// scalar atom holds whole, each with its atom.
+static SCALARS: [(Kind, Schema); 6] = [
+    (Kind::NoneType, Schema::NoneType),
+    (Kind::Bool, Schema::Bool),
+    (Kind::Int, Schema::Int),
+    (Kind::Float, Schema::Float),
+    (Kind::Str, Schema::Str),
+    (Kind::Bytes, Schema::Bytes),
+];
+
+/// What `schema` keeps of the plain values of the scalar `kind`, read off the
+/// connectives [FCB08, Def. 4.1] and off the constructors, each holding values of one
+/// kind [FCB08, (5)].
+///
+/// A plain value has one type, so its kinds are a partition where two basic types may
+/// share values [FCB08, §4.2]. So `int` holds every plain `bool`, `~bool` every plain
+/// `int`, and `bool` none. A refinement of a set holding every plain value keeps those its
+/// constraints admit [JV20, §3.2]. A connective whose parts keep two sets under
+/// constraints keeps one that is under neither alone, and is unread, as are a predicate,
+/// a class, a literal of the kind and an attribute record, which reads what a builtin
+/// carries. A reference is its definition, and the walk ends as
+/// [`kinds_held_whole`](Schema::kinds_held_whole) says, on [`KIND_WALK`] nodes.
+fn kept_of<'a>(schema: &'a Schema, kind: Kind, walk: &mut KindWalk<'a>) -> Kept<'a> {
+    if !walk.read() {
+        return Kept::Unread;
+    }
+    if let Some(region) = schema.atom_region() {
+        return if kind.region().subset_of(region) {
+            Kept::Every
+        } else {
+            Kept::NoValue
+        };
+    }
+    match schema {
+        Schema::Anything(_) => Kept::Every,
+        // A shape holds containers alone.
+        Schema::Nothing | Schema::Seq { .. } | Schema::Coll { .. } | Schema::KeyedMap { .. } => {
+            Kept::NoValue
+        }
+        // A literal pins the exact type of its constant.
+        Schema::Literal(constant)
+            if walk
+                .oracle
+                .literal_kind(*constant)
+                .is_some_and(|theirs| theirs != kind) =>
+        {
+            Kept::NoValue
+        }
+        Schema::Refine { base, constraints } => match kept_of(base, kind, walk) {
+            Kept::NoValue => Kept::NoValue,
+            Kept::Every
+                if !constraints
+                    .iter()
+                    .any(|constraint| matches!(constraint, Constraint::Predicate(_))) =>
+            {
+                Kept::Under(constraints)
+            }
+            _ => Kept::Unread,
+        },
+        Schema::Complement(inner) => match kept_of(inner, kind, walk) {
+            Kept::Every => Kept::NoValue,
+            Kept::NoValue => Kept::Every,
+            Kept::Under(_) | Kept::Unread => Kept::Unread,
+        },
+        Schema::Union(members) => kept_between(members, kind, (Kept::NoValue, Kept::Every), walk),
+        Schema::Intersection(members) => {
+            kept_between(members, kind, (Kept::Every, Kept::NoValue), walk)
+        }
+        Schema::Ref(at) => walk
+            .defs
+            .get(at.get())
+            .map_or(Kept::Unread, |body| kept_of(body, kind, walk)),
+        _ => Kept::Unread,
+    }
+}
+
+/// What a connective of `members` keeps of the plain values of `kind`: `absorbing` where
+/// one member keeps that, and otherwise what the one member keeps that keeps other than
+/// `unit`, or `unit` where none does.
+fn kept_between<'a>(
+    members: &'a [Schema],
+    kind: Kind,
+    (unit, absorbing): (Kept<'a>, Kept<'a>),
+    walk: &mut KindWalk<'a>,
+) -> Kept<'a> {
+    let mut between = unit;
+    for member in members {
+        let theirs = kept_of(member, kind, walk);
+        if theirs == absorbing {
+            return absorbing;
+        }
+        if theirs != unit {
+            between = if between == unit {
+                theirs
+            } else {
+                Kept::Unread
+            };
+        }
+    }
+    between
+}
+
+/// Whether [`kept_of`] names no plain value of `member` at any scalar kind: a container
+/// holds none, and a class, an attribute record and a predicate are unread at every one.
+/// Asked of a meet's members once, before a kind is read.
+fn keeps_no_scalar_read(member: &Schema) -> bool {
+    match member {
+        Schema::Seq { .. }
+        | Schema::Coll { .. }
+        | Schema::KeyedMap { .. }
+        | Schema::Instance(_)
+        | Schema::AttrRecord { .. } => true,
+        Schema::Refine { base, constraints } => {
+            constraints
+                .iter()
+                .any(|constraint| matches!(constraint, Constraint::Predicate(_)))
+                || keeps_no_scalar_read(base)
+        }
+        _ => false,
+    }
+}
+
+/// The constraints a plain value of the scalar `kind` satisfies exactly where it is a
+/// value of every one of `members`, or `None` where a member keeps no such value or is
+/// one [`kept_of`] does not read: the group a meet holds of one kind, its conjuncts of
+/// other kinds dropped [ABC+22, §5.3], as one conjunction of bounds.
+///
+/// The members are read from the last: a complement sorts behind the bounds it is met
+/// with, and is what most often leaves the kind unread, before a bound is collected.
+fn constraints_on_a_plain_value<'a>(
+    members: &'a [Schema],
+    kind: Kind,
+    mut walk: KindWalk<'a>,
+) -> Option<Cow<'a, [Constraint]>> {
+    let mut constraints = Cow::Borrowed([].as_slice());
+    for member in members.iter().rev() {
+        match kept_of(member, kind, &mut walk) {
+            Kept::Every => {}
+            Kept::Under(theirs) => {
+                if constraints.is_empty() {
+                    constraints = Cow::Borrowed(theirs);
+                } else {
+                    constraints.to_mut().extend_from_slice(theirs);
+                }
+            }
+            Kept::NoValue | Kept::Unread => return None,
+        }
+    }
+    Some(constraints)
 }
 
 /// Whether a direct instance of `class` has none of the kinds `other` admits.

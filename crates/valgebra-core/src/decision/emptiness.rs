@@ -448,10 +448,10 @@ impl Schema {
     /// record exactly where a required field is [Cas23, (11)], so a component
     /// read here composes through the rules' product arm. The set reading of the
     /// whole product is refused where one component is past the build's bounds,
-    /// and read a component at a time the others are not: `("", 0)` is a value of
-    /// `tuple[Annotated[str, MaxLen(584)], M]`, for `M` the meet a translation
-    /// writes for `{"type": "integer", "minimum": 0}`, whose string is a table
-    /// past the state bound and whose meet only the sets read.
+    /// and read a component at a time the others are not: `("", "n")` is a value of
+    /// `tuple[Annotated[str, MaxLen(584)], M]`, for `M` the strings one pattern
+    /// matches and another does not, whose first string is a table past the state
+    /// bound and whose meet only the sets read.
     #[inline]
     fn a_value_the_leaves_read(&self, cx: &Cx<'_>) -> Verdict {
         if cx.reads_leaves {
@@ -1065,14 +1065,15 @@ fn density_of<'a>(bases: impl IntoIterator<Item = &'a Schema>) -> Density {
 ///
 /// Proving a meet inhabited means finding a value in *every* member, which none
 /// of the seven does. The region settles it exactly over the whole scalar
-/// fragment, and past that four shapes do: a direct instance of one class
+/// fragment, and past that five shapes do: a direct instance of one class
 /// carrying the attribute record it is met with ([`class_with_attributes`]),
 /// closed maps whose required keys meet in a value
-/// ([`keyed_map_meet_verdict`]), a table of constants whose constants are
-/// walked through the other members ([`a_meet_read_by_its_constants`]), and a
-/// reference among the members unfolded into the meet
-/// ([`meet_through_a_reference`]); the last two decide it either way. Any other
-/// meet is opaque however inhabited its members are.
+/// ([`keyed_map_meet_verdict`]), members that keep one plain value of one
+/// scalar kind between them ([`Schema::a_plain_value_of_one_kind`]), a table of
+/// constants whose constants are walked through the other members
+/// ([`a_meet_read_by_its_constants`]), and a reference among the members
+/// unfolded into the meet ([`meet_through_a_reference`]); the last two decide it
+/// either way. Any other meet is opaque however inhabited its members are.
 ///
 /// A meet holding a complement that those leave open is read for the kinds it
 /// may hold, as the relation reads it below any set (`meet_below`), before a
@@ -1126,6 +1127,8 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
             settled => settled,
         }
     };
+    // The kinds the meet may hold a value of, a bit each: every one until they are read.
+    let mut kinds = u16::MAX;
     let verdict = match verdict {
         // The complement law again, with the definitions: a reference is a set
         // where its definition is one, which a walk of the definition says, and
@@ -1144,7 +1147,10 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
             if members
                 .iter()
                 .any(|member| matches!(member, Schema::Complement(_)))
-                && meet.kinds_possibly_held(cx.oracle, cx.defs) == 0 =>
+                && {
+                    kinds = meet.kinds_possibly_held(cx.oracle, cx.defs);
+                    kinds == 0
+                } =>
         {
             Verdict::Empty
         }
@@ -1166,6 +1172,7 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
             .or_else(|| the_empty_container_in_every_member(members))
             .or_else(|| sequences_meeting_in_nothing(members, cx))
             .or_else(|| a_meet_read_by_its_constants(members, cx.oracle, cx.defs))
+            .or_else(|| meet.a_plain_value_of_one_kind(kinds, cx))
             .or_else(|| {
                 if members
                     .iter()
@@ -2232,7 +2239,11 @@ pub(super) fn class_with_attributes(members: &[Schema]) -> Option<(ClassIx, &[At
 /// holds a value where a branch under the constraints does, and none where
 /// none does. A branch that is a refinement itself is one refinement with what
 /// narrows it, `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧`, as [`Schema::refine`] folds one written so.
-fn refinement_verdict(base: &Schema, constraints: &Constraints, cx: &mut Cx<'_>) -> Verdict {
+pub(super) fn refinement_verdict(
+    base: &Schema,
+    constraints: &[Constraint],
+    cx: &mut Cx<'_>,
+) -> Verdict {
     if matches!(base, Schema::Refine { .. }) {
         return Schema::refine(base.clone(), constraints.to_vec()).verdict_rec(cx);
     }
@@ -2356,7 +2367,7 @@ fn a_union_reads_no_further(verdict: Verdict, region: Regions, last_asking: bool
 /// the looser one would name a value the tighter excludes -- sound for proving
 /// the refinement *empty*, which is what the fold above does with the same
 /// pair, and unsound for proving it has a value.
-fn bounded_integer_verdict(constraints: &Constraints, oracle: &dyn LeafRelations) -> Verdict {
+fn bounded_integer_verdict(constraints: &[Constraint], oracle: &dyn LeafRelations) -> Verdict {
     // One integer step beside integer bounds is read exactly: the set is the
     // multiples of the step between the bounds, and a range of them is empty
     // or holds a value.
@@ -2790,7 +2801,7 @@ pub(super) fn value_count_bounds(schema: &Schema, oracle: &dyn LeafRelations) ->
 /// for a reading that spends no step.
 pub(super) fn lengths_miss_the_shape(
     base: &Schema,
-    constraints: &Constraints,
+    constraints: &[Constraint],
     cx: &mut Cx<'_>,
     tail_holds_none: impl FnOnce(&Schema, &mut Cx<'_>) -> bool,
 ) -> bool {
