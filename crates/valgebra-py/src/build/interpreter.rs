@@ -2435,13 +2435,16 @@ fn a_build_begun_inside_a_build_counts_from_nought_and_gives_the_counts_back() {
 /// A class reached again while its own fields are built, with no alias opened
 /// in between, is refused where it is reached; reached inside an alias opened
 /// since, the alias ties the cycle and the class builds.
+///
+/// The module imports `typing` first: `dataclasses` reads it off `sys.modules`,
+/// where another thread's import of it may stand half made.
 #[test]
 fn a_class_reached_again_is_refused_unless_an_alias_opened_since_ties_it() {
     Python::attach(|py| {
         let module = PyModule::from_code(
             py,
             c"from __future__ import annotations\n\
-              import dataclasses\n\
+              import dataclasses, typing\n\
               @dataclasses.dataclass\n\
               class Node:\n\
               \x20   nxt: Node | None = None\n",
