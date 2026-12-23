@@ -35,6 +35,7 @@ answer of its own, or a repair to a change not yet released.
 - perf: decline a pair that turns on its predicates at once
 - fix: read a set a callback stands in at the least it holds
 - perf: read a meet of unions at a plain value of one kind
+- perf: read a union short of a kind as short of everything
 -->
 
 ### Added
@@ -101,6 +102,10 @@ answer of its own, or a repair to a change not yet released.
   spells one, holds the `int`s of `Annotated[int, Ge(1), Le(200)]`, which are read with no union
   distributed. `is_empty` of a record requiring one takes 0.6 µs against 25.6 on 0.0.42, and a
   relation refuted at another field of that record 0.9 µs against 8.5.
+- **A pair against a union builds no set to learn that the union is not everything.** A union that holds
+  no value of some kind, as one of numbers holds no `None`, is read so off its kinds. That bounded
+  `integer` from 1 to 200 is `"subset"` of the one from 0 to 900 in 4.9 µs against 18.2 on 0.0.42,
+  and the wider is `"not_subset"` of the narrower in 24 µs against 46.
 - **A relation compiles no pattern its schemas hold.** A value it tries is read by the programs the
   two validators compiled, where each question compiled its patterns again. The sixteen sets `str`
   met with four patterns makes, each pattern in or complemented, are asked below `nothing` in 5.6

@@ -2763,7 +2763,14 @@ emptiness rules settle it by kind disjointness without lowering anything.
 It is asked only of a union with a member the walk skipped: a walk that read
 every member read each exactly, and its `false` is the answer. Building the meet
 for every declined pair against a union pays for answers the walk already has,
-and `scripts/perf_gate.py --decision-matrix` is where that cost shows.
+and `scripts/perf_gate.py --decision-matrix` is where that cost shows. And it is
+asked only of a union that may hold a value of every kind (`misses_a_kind`): the
+complement of one that holds none of some kind holds that kind whole
+[FCB08, Def. 4.1], and every kind has a value. A rule that asks a member of a
+meet below a union declines wherever another member is the one to say it, and
+each decline ends at this bound. A JSON Schema `integer` from 1 to 200 is proved
+below the one from 0 to 900 in 4.9 µs with the kinds read first, against 18.0 µs
+with the set of everything but the numbers from 0 to 900 built to be read.
 `a_union_of_complements_covers_the_universe_where_their_inners_are_disjoint`
 in `decision/tests.rs` holds the pair, with a literal subject the descriptor
 cannot lower.

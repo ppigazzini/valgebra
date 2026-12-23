@@ -1076,7 +1076,8 @@ impl Schema {
     /// Whether this schema holds no value of some kind, which makes its
     /// complement inhabited: the complement holds every value of that kind
     /// [FCB08, Def. 4.1], and every kind has one. Read by the witness guard
-    /// for a complement subject, and not by emptiness.
+    /// for a complement subject and by the universe bound for a union, and not
+    /// by emptiness.
     #[inline(never)]
     pub(super) fn misses_a_kind(&self, cx: &Cx<'_>) -> bool {
         self.kinds_possibly_held(cx.oracle, cx.defs) != EVERY_KIND

@@ -19467,6 +19467,27 @@ mod readings_another_route_shadows {
         assert_eq!(read(&[tagged(Schema::Int), class]), (false, false, false));
     }
 
+    // THEORY: kinds-decompose-emptiness
+    /// A union that holds no value of some kind is not everything, and is read so for no
+    /// step: a refined number beside a text holds no `None`. A union that may hold a value
+    /// of every kind is asked its complements' meet, here a refined number.
+    #[test]
+    fn a_union_short_of_a_kind_is_not_the_universe() {
+        let numbers = refine(Schema::Int, Constraint::Ge(OperandIx::new(0)));
+        let read = |members: &[Schema]| {
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+            let empty = Schema::Union(members.into()).union_complement_is_empty(&mut cx);
+            (empty, DECISION_BUDGET - budget.left())
+        };
+        assert_eq!(read(&[numbers.clone(), Schema::Str]), (false, 0));
+        let (empty, steps) = read(&[numbers.clone().complement(), Schema::Str]);
+        assert!(!empty);
+        assert!(steps > 0);
+        let everything = [numbers.clone(), numbers.complement()];
+        assert!(read(&everything).0);
+    }
+
     /// A subject below a table is one whose meet with the table's complement is
     /// empty, and a meet that is not is no proof: `a | b` against `a` meets
     /// `¬a` in `b`.

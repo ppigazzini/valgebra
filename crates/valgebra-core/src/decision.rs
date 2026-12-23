@@ -2792,6 +2792,13 @@ impl Schema {
     /// declined, and only where the walk passed a member over, so a query
     /// that decides never builds the meet. Building it for every declined
     /// union cost the relation matrix a fifth of its instructions.
+    ///
+    /// **A union that holds no value of some kind is not everything**, its
+    /// complement holding every value of that kind [FCB08, Def. 4.1], and every
+    /// kind has one ([`misses_a_kind`](Self::misses_a_kind)). That walk spends
+    /// no step and lowers nothing, and most unions end at it: the numbers from
+    /// 0 to 900, `Annotated[int, Ge(0), Le(900)] | Annotated[float, Ge(0),
+    /// Le(900)]`, hold no `None`.
     fn union_complement_is_empty(&self, cx: &mut Cx<'_>) -> bool {
         let Schema::Union(members) = self else {
             return false;
@@ -2799,6 +2806,9 @@ impl Schema {
         // A walk that skipped no member read every one exactly, so its `false`
         // is the answer and the meet would only say it again.
         if members.iter().all(|m| m.region_set() != Regions::Unknown) {
+            return false;
+        }
+        if self.misses_a_kind(cx) {
             return false;
         }
         let complements = flat_members(members).map(|member| member.clone().complement());
