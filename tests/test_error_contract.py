@@ -17,20 +17,31 @@ sentence the page wrote the rule for.
 from __future__ import annotations
 
 import functools
+import operator
 import pickle
 import re
 import sys
 import typing
+from collections import Counter
 from typing import TYPE_CHECKING, Annotated, Literal
 
 import annotated_types as at
 import pytest
-from hypothesis import assume, given
+from hypothesis import assume, example, given
 from hypothesis import strategies as st
 
 from _reason import is_a_reason
 from _tree import ROOT
-from valgebra import Regex, ValidationError, Validator, complement, recursive, union
+from valgebra import (
+    Regex,
+    ValidationError,
+    Validator,
+    anything,
+    complement,
+    intersection,
+    recursive,
+    union,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -132,6 +143,7 @@ _TREES = st.recursive(
         st.tuples(st.just("record"), children, children),
         st.tuples(st.just("pair"), children, children),
         st.tuples(st.just("union"), children, children),
+        st.tuples(st.just("meet"), children, children),
     ),
     max_leaves=8,
 )
@@ -151,6 +163,10 @@ _SPELLED: dict[str, Callable[..., object]] = {
     "record": lambda left, right: {"a": left, "b": right},
     "pair": lambda left, right: tuple[left, right],
     "union": union,
+    # Two records that read one key alike, so a value fails both for one reason.
+    "meet": lambda left, right: intersection(
+        {"a": left, "b": right}, {"a": left, anything: anything}
+    ),
 }
 
 
@@ -176,7 +192,7 @@ def _shaped(draw: st.DrawFn, tree: tuple) -> object:
         value = draw(
             st.dictionaries(st.sampled_from("abc"), _shaped(parts[0]), max_size=3)
         )
-    elif kind == "record":
+    elif kind in {"record", "meet"}:
         record = {"a": draw(_shaped(parts[0])), "b": draw(_shaped(parts[1]))}
         for key in draw(st.lists(st.sampled_from("abc"), max_size=2)):
             if record.pop(key, None) is None and key not in "ab":
@@ -198,8 +214,10 @@ def test_a_limit_reports_the_first_failures_the_full_report_lists(
 
     Over drawn schemas whose every composite reports several failures -- a
     record's fields, a list's elements, a mapping's entries, a set's elements
-    in the order their reports sort, a pair's items -- and a union choosing a
-    branch, at every count from one to one past the report's length.
+    in the order their reports sort, a pair's items, a meet's members, which may
+    share one -- and a union choosing a branch, at every count from one to one past
+    the report's length. No two failures of a drawn value read alike in one member, so
+    no report holds one twice.
     """
     tree = data.draw(_TREES)
     validator = Validator(_schema(tree))
@@ -207,8 +225,102 @@ def test_a_limit_reports_the_first_failures_the_full_report_lists(
     full = _report(validator, value)
     assume(full is not None)
     assert full
+    assert all(row not in full[:at] for at, row in enumerate(full)), full
     for count in range(1, len(full) + 2):
         assert _report(validator, value, limit=count) == full[:count], count
+
+
+# PROMISE: Aggregation and a limit
+def test_a_failure_two_members_of_a_meet_share_is_reported_once() -> None:
+    """A key two records require is missing once, and what they do not share is kept.
+
+    The second member of each meet repeats the first one's failures ahead of its own, so
+    a limited report that counted them would end before the failure it still owes.
+    """
+    keyed = {"k": str, anything: anything}
+    meet = Validator(intersection(keyed, {"k": str, "x": int}))
+    found = _report(meet, {"x": 1})
+    assert found is not None
+    assert [(row["code"], row["path"]) for row in found] == [("missing_key", ("k",))]
+    both = _report(meet, {"x": "1"})
+    assert both is not None
+    assert [(row["code"], row["path"]) for row in both] == [
+        ("missing_key", ("k",)),
+        ("int_type", ("x",)),
+    ]
+    for count in (1, 2, 3):
+        assert _report(meet, {"x": "1"}, limit=count) == both[:count]
+    # The same place failing two sets is two failures: each names its own.
+    apart = Validator(intersection(list[int], list[Annotated[float, at.Ge(0)]]))
+    rows = _report(apart, ["a", "b"])
+    assert rows is not None
+    assert [(row["path"], row["expected"]) for row in rows] == [
+        ((0,), "int"),
+        ((1,), "int"),
+        ((0,), "float"),
+        ((1,), "float"),
+    ]
+
+
+# PROMISE: Aggregation and a limit
+def test_a_meet_reads_no_member_past_the_one_that_reaches_the_limit() -> None:
+    """The members after it could only say what the limit cuts."""
+    asked: list[object] = []
+
+    class Asked(type):
+        def __instancecheck__(cls, value: object) -> bool:
+            asked.append(value)
+            return False
+
+    named = Asked("Named", (), {})
+    meet = Validator(intersection(*({key: named, anything: anything} for key in "abc")))
+    for limit, count in ((1, 1), (2, 2), (3, 3), (4, 3)):
+        asked.clear()
+        rows = _report(meet, {"a": 1, "b": 2, "c": 3}, limit=limit)
+        assert rows is not None
+        assert (len(rows), set(asked)) == (count, set(range(1, count + 1)))
+
+
+#: Three texts a report cuts to one, and two it writes whole.
+_WORDS = (*(f"{'x' * 90}{end}" for end in "abc"), "p", "q")
+
+
+# PROMISE: Aggregation and a limit
+@given(
+    kept=st.lists(
+        st.tuples(st.sampled_from(_WORDS), st.booleans()),
+        min_size=2,
+        max_size=4,
+    ),
+    words=st.sets(st.sampled_from(_WORDS)),
+)
+@example(kept=[(_WORDS[1], False), (_WORDS[2], True)], words=set(_WORDS[:2]))
+@example(kept=[("p", False), ("q", False), ("a", True)], words=set(_WORDS))
+def test_a_meet_reports_each_failure_as_often_as_a_member_does(
+    kept: list[tuple[str, bool]], words: set[str]
+) -> None:
+    """The members' reports join as multisets: the greater count, not one and not both.
+
+    A set's failures carry no place, and a long text is cut, so two elements outside
+    one member can read alike: two failures, though another member reports one of them.
+    A limited report counts what it holds, and is the first of the full one.
+    """
+    members = [
+        {
+            "words": set[Literal[own]],  # ty: ignore[invalid-type-form]
+            f"n{at}": int if is_keyed else object,
+            object: object,
+        }
+        for at, (own, is_keyed) in enumerate(kept)
+    ]
+    value = {"words": words} | {f"n{at}": "s" for at in range(len(kept))}
+    meet = Validator(intersection(*members))
+    full = _report(meet, value) or []
+    alone = [_report(Validator(member), value) or [] for member in members]
+    counts = [Counter(str(row) for row in rows) for rows in alone]
+    assert Counter(str(row) for row in full) == functools.reduce(operator.or_, counts)
+    for count in range(1, len(full) + 2):
+        assert (_report(meet, value, limit=count) or []) == full[:count]
 
 
 # PROMISE: Aggregation and a limit

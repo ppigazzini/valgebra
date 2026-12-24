@@ -211,7 +211,8 @@ declared attributes is built as `isinstance` met with an attribute record, so a
 value of the wrong class reports `instance_type` alone, not that same value's
 missing attributes as well. A member that fails *inside* the value — an element,
 a field, an attribute — leaves the others meaningful, and they are still
-collected.
+collected. A failure two members share, as a missing key both records require,
+is reported once.
 
 ```python
 from dataclasses import dataclass

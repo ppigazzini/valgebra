@@ -307,7 +307,7 @@ impl Guarded {
 /// tuples, sets, mappings) push a segment per level as they descend. Ordered,
 /// so a report can be put in an order that is a property of what it says: a
 /// set's failing elements carry no position of their own.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PathSegment {
     /// A mapping or record key that is a string.
     ///

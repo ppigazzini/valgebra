@@ -142,6 +142,14 @@ before any element, so a list refused for its length reports that alone.
 That holds inside one refinement node; a bound that is its own member of a
 meet, from `intersection` or a validator in `Annotated`'s metadata, is read
 in the meet's turn, so the report carries the elements' violations beside it.
+A failure two members of a meet share is one violation (`Told` in
+`crates/valgebra-py/src/check/walk.rs`): `{"k": str, object: object}` met with `{"k": str, "x":
+int}` misses `k` once. Two are the same where a report writes them alike, code, path, expected set
+and value, and two that one member reports alike stay two, as for a set holding two values one
+summary writes: the meet's report holds each as often as the member that reports it most. A member
+after one that failed writes a report of its own, and each failure held stands in for one of that at
+most: cut at a limit, the member's holds the limit's count, so a limited report stays a prefix of
+the full one. `test_a_meet_reports_each_failure_as_often_as_a_member_does` draws the members.
 
 ## Rendering a schema back to an annotation
 

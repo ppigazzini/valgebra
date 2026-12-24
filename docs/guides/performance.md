@@ -1420,6 +1420,12 @@ program that builds validators per request, and to no validation call.
   past it, and the branch kept is moved into the report. A refusal under a union at
   every level of a value nested twenty thousand deep reads 403,955 instructions, where
   counting each reads 1,506,423.
+- **A meet's report is compared only past a first failure.** A member writes into the meet's
+  report while every one before it holds, so a value the meet admits, or that one member
+  refuses, pays nothing; a member after that writes its own, whose failures the report holds
+  already are dropped by their hash (`Told` in `crates/valgebra-py/src/check/walk.rs`).
+  Two records that share a missing key, over a list of 400 rows, are reported in 16% fewer
+  instructions than with it written twice, and two that miss a key each in 10% more.
 - **The explaining walk resumes where the deciding walk stopped**, as
   [the closest races](#the-closest-races) describe: a field the first walk
   passed has no violation to report (`--binding-explain`).

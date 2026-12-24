@@ -323,7 +323,7 @@ fn a_changed_container_is_a_non_member_that_names_itself() {
             &mut Frame::new(&mut Vec::new(), &mut fast_out, ctx(WalkMode::Fast)),
         );
         assert!(!held);
-        assert!(fast_out.is_empty());
+        assert_eq!(fast_out, []);
     });
 }
 
@@ -790,12 +790,31 @@ fn a_meet_stops_at_the_member_that_rejects_the_value() {
         let deep = |element| Schema::list(SeqShape::homogeneous(element));
         let both = Schema::Intersection(vec![deep(Schema::Int), deep(Schema::Bool)].into());
         let list = PyList::new(py, [PyString::new(py, "a")]).expect("list");
-        let (ok, violations) = explain(py, &both, &list.into_any(), &[], &[]);
+        let list = list.into_any();
+        let codes = |members: Vec<Schema>| {
+            let meet = Schema::Intersection(members.into());
+            let (ok, violations) = explain(py, &meet, &list, &[], &[]);
+            assert!(!ok);
+            violations.iter().map(|v| v.code).collect::<Vec<_>>()
+        };
+        let (ok, violations) = explain(py, &both, &list, &[], &[]);
         assert!(!ok);
         assert_eq!(violations.len(), 2, "{violations:?}");
 
-        // And a member that rejects the value itself stops the rest even
-        // when no class is involved.
+        // A failure two of them share is one, whatever the third says.
+        let (int, bool) = (deep(Schema::Int), deep(Schema::Bool));
+        assert_eq!(codes(vec![int.clone(), int.clone()]), ["int_type"]);
+        let three = vec![int.clone(), int.clone(), bool.clone()];
+        assert_eq!(codes(three), ["int_type", "bool_type"]);
+
+        // A member that rejects the value itself stops the ones after it, though
+        // one before it failed inside the value.
+        assert_eq!(
+            codes(vec![int, Schema::Str, bool]),
+            ["int_type", "string_type"]
+        );
+
+        // And it stops the rest even when no class is involved.
         let scalars = Schema::Intersection(vec![Schema::Int, Schema::Str].into());
         let number = PyFloat::new(py, 1.5).into_any();
         let (ok, violations) = explain(py, &scalars, &number, &[], &[]);

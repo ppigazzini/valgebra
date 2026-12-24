@@ -32,6 +32,8 @@
 //! interrupted check stops instead of being silently reported as a non-member.
 
 use std::cmp::{Ordering, Reverse};
+use std::collections::hash_map::Entry;
+use std::hash::BuildHasher;
 use std::mem::ManuallyDrop;
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -41,6 +43,7 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple, PyType};
+use rustc_hash::{FxBuildHasher, FxHashMap};
 use valgebra_core::{
     ClassIx, CollKind, ConstIx, Constraint, DefIx, Field, MapClause, OperandIx, PathSegment,
     PredIx, Schema, Violation,
@@ -1967,43 +1970,173 @@ fn made_by_type(class: &Bound<'_, PyAny>) -> bool {
 /// intersected [FCB08, Def. 4.1].
 ///
 /// An explaining walk collects each member's failure until one rejects the
-/// value itself ([`rejected_the_value`]).
+/// value itself ([`rejected_the_value`]), and one two members share once
+/// ([`Told`]).
 fn check_intersection(
     members: &[Schema],
     value: &Value<'_, '_>,
     frame: &mut Frame<'_, '_>,
 ) -> bool {
     let ctx = frame.ctx;
-    // Every member must hold; in explain mode each member's failure is collected,
-    // until one rejects the value itself. A member walked after one that
-    // entered a definition is walked again ([`member_again`]).
-    let mut ok = true;
     let entered = ctx.state.memo.entered();
-    for member_schema in members {
-        // A member running a caller's predicate is asked of no value a member
-        // before it refused: the meet refuses the value already, and the rule
-        // would read the parts the refusing member was there to guarantee. The
-        // meet's order puts every such member after the ones that run none. The
-        // fast walk stops at the first failure and never reaches one.
-        if !ok && member_schema.asks_a_predicate() {
+    let start = frame.out.len();
+    let mut rest = members.iter();
+    for member_schema in rest.by_ref() {
+        if member_of_a_meet(members, member_schema, value, entered, frame) {
             continue;
         }
-        let before = frame.out.len();
-        ok &= if ctx.state.memo.entered() == entered {
-            member(member_schema, value, frame)
-        } else {
-            member_again(members.as_ptr() as usize, member_schema, value, frame)
-        };
-        if !ok && (stop(ctx.mode, frame) || rejected_the_value(frame.out, before, frame.path.len()))
-        {
-            return false;
+        if !stop(ctx.mode, frame) && !rejected_the_value(frame.out.get(start..), frame.path.len()) {
+            explain_the_rest(members, rest.as_slice(), value, entered, start, frame);
         }
+        return false;
     }
-    ok
+    true
 }
 
-/// Whether the violations recorded since `before` include one about the value at
-/// the current path, rather than about something inside it.
+/// Walk one member of the meet of `members`: again ([`member_again`]) after one that
+/// entered a definition since the meet read `entered`.
+#[inline]
+fn member_of_a_meet(
+    members: &[Schema],
+    schema: &Schema,
+    value: &Value<'_, '_>,
+    entered: usize,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    if frame.ctx.state.memo.entered() == entered {
+        member(schema, value, frame)
+    } else {
+        member_again(members.as_ptr() as usize, schema, value, frame)
+    }
+}
+
+/// Report what the `rest` of a meet's members say of a value one before them refused
+/// inside it, from `start` on in the report, until one rejects the value itself.
+///
+/// A member running a caller's predicate is asked of no value a member before it
+/// refused: the meet refuses the value already, and the rule would read the parts the
+/// refusing member was there to guarantee. The meet's order puts every such member
+/// after the ones that run none. The fast walk stops at the first failure and never
+/// gets here.
+#[cold]
+#[inline(never)]
+fn explain_the_rest(
+    members: &[Schema],
+    rest: &[Schema],
+    value: &Value<'_, '_>,
+    entered: usize,
+    start: usize,
+    frame: &mut Frame<'_, '_>,
+) {
+    let ctx = frame.ctx;
+    let mut told = Told::since(start);
+    for schema in rest.iter().filter(|schema| !schema.asks_a_predicate()) {
+        let mut report = Vec::new();
+        let mut own = Frame::new(&mut *frame.path, &mut report, ctx);
+        member_of_a_meet(members, schema, value, entered, &mut own);
+        let rejected = rejected_the_value(Some(&report), frame.path.len());
+        told.join(frame.out, report);
+        if rejected || stop(ctx.mode, frame) {
+            return;
+        }
+    }
+}
+
+/// The failures the members of a meet have reported, for the next member's to join.
+///
+/// A value outside two sets for one reason is outside their meet for that one, and a
+/// key two records require is missing once; two failures of one member that read alike
+/// are two. So the reports join as multisets do, each failure as often as the member
+/// that reports it most.
+///
+/// The member writes a report of its own first, so one cut at a limit holds the count
+/// whatever the others reported: each failure held stands in for one of the member's at
+/// most, so what they hold and what it adds are never fewer than it reported, and a
+/// limited report stays the first of the full one.
+struct Told {
+    /// Each failure that reads apart, by its hash, or by the next number free where
+    /// another has that hash.
+    alike: FxHashMap<u64, Alike>,
+    /// How much of the report is held.
+    until: usize,
+    /// The member joining, counted from one.
+    member: usize,
+}
+
+/// The failures of a meet's report that read alike.
+struct Alike {
+    /// Where the first stands in the report.
+    first: usize,
+    times: usize,
+    /// How many the member numbered `member` has reported.
+    member: usize,
+    shared: usize,
+}
+
+impl Told {
+    /// Nothing held of a report whose failures from `start` on are the meet's.
+    fn since(start: usize) -> Self {
+        Self {
+            alike: FxHashMap::default(),
+            until: start,
+            member: 0,
+        }
+    }
+
+    /// Add to `out` the failures of one more member that no member before it reported.
+    fn join(&mut self, out: &mut Vec<Violation>, report: Vec<Violation>) {
+        if report.is_empty() {
+            return;
+        }
+        for at in self.until..out.len() {
+            if let Some(held) = out.get(at) {
+                self.is_told(held, out, at);
+            }
+        }
+        self.member += 1;
+        for violation in report {
+            if !self.is_told(&violation, out, out.len()) {
+                out.push(violation);
+            }
+        }
+        self.until = out.len();
+    }
+
+    /// Whether one of the failures held stands for `violation`, which the member
+    /// joining reports; else it is held, at the place `at` of the report `out`.
+    fn is_told(&mut self, violation: &Violation, out: &[Violation], at: usize) -> bool {
+        let mut hash = FxBuildHasher.hash_one(violation);
+        loop {
+            match self.alike.entry(hash) {
+                Entry::Vacant(free) => {
+                    free.insert(Alike {
+                        first: at,
+                        times: 1,
+                        member: self.member,
+                        shared: 1,
+                    });
+                    return false;
+                }
+                Entry::Occupied(held) if out.get(held.get().first) != Some(violation) => {
+                    hash = hash.wrapping_add(1);
+                }
+                Entry::Occupied(mut held) => {
+                    let alike = held.get_mut();
+                    if alike.member != self.member {
+                        (alike.member, alike.shared) = (self.member, 0);
+                    }
+                    alike.shared += 1;
+                    let is_told = alike.shared <= alike.times;
+                    alike.times = alike.times.max(alike.shared);
+                    return is_told;
+                }
+            }
+        }
+    }
+}
+
+/// Whether the violations a member reported include one about the value at the
+/// current path, rather than about something inside it.
 ///
 /// A member that rejects the value *itself* has settled the meet, and what the
 /// remaining members would say describes a value that is already the wrong kind
@@ -2017,11 +2150,10 @@ fn check_intersection(
 /// This is the rule [`scalar::check_refine`] already applies between a base and its
 /// constraints, said once for the meet: `Annotated[int, Gt(0)]` does not report
 /// a bound on a string.
-fn rejected_the_value(out: &[Violation], before: usize, depth: usize) -> bool {
+fn rejected_the_value(reported: Option<&[Violation]>, depth: usize) -> bool {
     // The walk only appends to `path` as it descends, so a violation whose path
     // is as long as the current one is at the current one.
-    out.get(before..)
-        .is_some_and(|since| since.iter().any(|v| v.path.len() == depth))
+    reported.is_some_and(|reported| reported.iter().any(|v| v.path.len() == depth))
 }
 
 /// Whether `value` is outside the inner schema: the negation clause of the
@@ -2448,6 +2580,9 @@ mod memo_tests;
 
 #[cfg(test)]
 mod label_tests;
+
+#[cfg(test)]
+mod meet_tests;
 
 // Noted by the readings chosen for their cost, behind `cfg(test)` at each
 // site, and read by `taken_tests`: compiled into every test build, since the

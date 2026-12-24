@@ -13,7 +13,9 @@ use crate::ir::PathSegment;
 pub const SUMMARY_CHARS: usize = 80;
 
 /// A validation failure: a value did not belong to a schema's set.
-#[derive(Debug, Clone)]
+///
+/// Two are equal where a report writes them as one line.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Violation {
     /// Stable, machine-readable code.
     pub code: &'static str,

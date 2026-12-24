@@ -21,6 +21,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: prove an object below its split by a keyword of one property
 - feat: read a pair at the bounds its predicates give it
 - feat: decide the bounds and the steps of a number together
+- feat: report a failure two members of a meet share once
 
 -->
 
@@ -83,6 +84,12 @@ answer of its own, or a repair to a change not yet released.
   records that refusal takes 21,147 instructions against 33,976 on 0.0.43, and a missing tag 8,444
   against 29,735. With twenty it takes 77,594 against 44,670, since the report names the twenty
   tags: a `Literal` of them is refused in 45,308.
+
+- **A failure two members of a meet share is reported once.** `intersection({"k": str, "y?": int},
+  {"k": str, "x": int})` reports `missing_key` at `k` once on `{"x": 1}`, where 0.0.43 reports it for
+  each record. Two failures one member writes alike, as of two long texts of a set that a report
+  cuts to one summary, stay two. `errors`, the count in the first line and `limit=n` read the shorter
+  report, which still leads with the failures the full one does.
 
 ### Fixed
 
