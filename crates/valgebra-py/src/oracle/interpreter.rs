@@ -2300,7 +2300,7 @@ rusty_fork_test! {
     /// marked by its type. Read off the table, since a relation answers alike
     /// with the reading kept or read again. A name of a `str` subclass is
     /// written into the class's dict itself: `setattr` makes a name an exact
-    /// `str`, and so does `type()` from CPython 3.16.
+    /// `str`, and so does `type()` from `CPython` 3.16.
     #[test]
     fn a_namespace_is_kept_where_its_reading_runs_no_code() {
         Python::attach(|py| {
