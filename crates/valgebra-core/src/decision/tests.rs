@@ -18676,10 +18676,15 @@ mod a_meet_holding_complements {
     /// covered, the meet is still read empty.
     #[test]
     fn a_meet_the_sets_find_a_value_in_is_not_read_a_complement_at_a_time() {
+        // Its rules leave it undecided, so the reading of the sets is reached.
         let beside_a_union = met(vec![
-            Schema::union([Schema::Int, Schema::Str]),
-            bounded(Schema::Int, 3, 3).complement(),
+            Schema::union([
+                bounded(Schema::Float, 500, 1000),
+                bounded(Schema::Int, 500, 1000),
+            ]),
+            number(450, 800).complement(),
         ]);
+        assert_eq!(beside_a_union.verdict(), Verdict::Unknown);
         // The bound, and the three it is, so a bound moved either way fails.
         let at_the_bound = cell(super::emptiness::COMPLEMENTS_READ_DEARLY, false);
         for meet in [at_the_bound, cell(3, false), cell(8, false), beside_a_union] {
