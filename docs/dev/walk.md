@@ -306,7 +306,7 @@ that decides and one that explains, resuming where the first stopped, and its
 failure lies inside the value, where a report does read it. `explain_union`
 asks each record branch's deciding pass beside the other branches, and explains
 one of them. Where the value's tag names a record it is that one
-(`named_record`): a key every record branch pins to constants or to the words of
+(`read_the_tags`): a key every record branch pins to constants or to the words of
 a pattern, whose entry in the value one record alone holds. A rule or a meet over
 a record is such a branch, since every value of `R & P` is one of `R`
 (`in_its_records`), and so is a tag met with its type (`pinned_to`). Every other record refuses that entry whatever
@@ -321,7 +321,24 @@ folded into the union's summary.
 `a_union_reports_the_record_the_tag_names` and
 `a_key_that_tells_no_record_apart_names_none` hold the two sides.
 
-With no tag it is the one whose deciding pass admitted the most before refusing --
+**A tag no record holds is the report.** The least field type a union of records
+keeps at a key is the union of its records' fields there [Cas23, (14)], so a union
+whose records all pin a key is inside the record that holds the key under all
+their constants, and a value outside that record is refused whatever its other
+fields hold. `read_the_tags` reports it as that record does: one failure at the
+key naming every constant, or `missing_key` where the value leaves out a key every
+record requires. A record's own report would hold the value to fields its tag does
+not ask for. `pydantic-core`'s tagged union reports one error naming its tags, and
+`msgspec` one at the tag. Every such key is reported, and a key that names a record
+is read before any of them. The union is inside the joined record only where every
+branch that may hold the dict is a record: beside a branch that is none and was walked,
+a definition or a nested union, the tag may be that branch's, and the report is chosen
+as with no tag. A branch refused by its kind alone, as `None` or a list refuses a
+dict, holds no tag and changes nothing. `a_key_no_record_holds_is_the_report` holds it,
+and `test_a_tag_no_record_holds_is_the_whole_report` draws unions and asks the decider
+that each is below its joined record, whose report the union's is.
+
+With no tag to read it is the one whose deciding pass admitted the most before refusing --
 fields, in the order the plan reads them, or entries where the record is read
 by scanning its entries -- then one that refused inside a structured field's
 value before one that refused at a field, the earliest on a tie

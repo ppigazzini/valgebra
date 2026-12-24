@@ -16,6 +16,7 @@ answer of its own, or a repair to a change not yet released.
 - perf: read a tag once in a record no union chooses among
 - fix: leave half the pool to the goals behind a dear one
 - feat: refute by a text of any length the search pays for
+- feat: report a tag no record of a union holds at the tag alone
 
 -->
 
@@ -28,6 +29,22 @@ answer of its own, or a repair to a change not yet released.
   it now, at half a million characters, and it writes a long text only where no short one is a
   value. Of 72,880 relations between real JSON Schemas, their edits and meets of them, 215 are
   `"undecided"` without the change and 179 with it, and every other answer is the same.
+
+### Changed
+
+- **A tag no record of a union holds is the whole report.** `{"kind": "hexagon", "side": 1.0}`
+  against a union of records tagged `circle`, `square` and `tri` fails once, at `kind`, with
+  `expected one of: the literal 'circle', the literal 'square', the literal 'tri'`. 0.0.43 reports
+  the record that admitted the most, or the first: for that value the fields `tri` lacks, `side` as
+  unexpected, and `tri` as the one tag expected. A value that leaves out a tag every record requires
+  fails once too, with `missing_key`. The code at a tag no record holds is `union_error`, as a
+  `Literal` of the tags gives it, where it was the one record's `literal_error` or
+  `string_pattern_mismatch`; it stays so where the records share one constant. Beside a member that
+  is no record and may hold a dict, as a recursive set or a nested union, the tag may be that
+  member's and the report is 0.0.43's. Which values the union admits does not change. With three
+  records that refusal takes 21,147 instructions against 33,976 on 0.0.43, and a missing tag 8,444
+  against 29,735. With twenty it takes 77,594 against 44,670, since the report names the twenty
+  tags: a `Literal` of them is refused in 45,308.
 
 ### Fixed
 

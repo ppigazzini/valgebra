@@ -2463,13 +2463,7 @@ pub(super) fn keyed_map_explain(
                     frame.path.pop();
                 }
             }
-            Ok(None) if field.required => frame.out.push(located(
-                frame.path,
-                Arc::clone(&field.name),
-                MISSING_KEY,
-                format!("required key {}", quoted(&field.name)),
-                "missing".to_owned(),
-            )),
+            Ok(None) if field.required => frame.out.push(missing_key(frame.path, &field.name)),
             Ok(None) => {}
             // A lookup that raises is a key that will not say whether it is
             // this field -- the comparison-raises rule makes the value a
@@ -2483,13 +2477,7 @@ pub(super) fn keyed_map_explain(
                     return;
                 }
                 if field.required {
-                    frame.out.push(located(
-                        frame.path,
-                        Arc::clone(&field.name),
-                        MISSING_KEY,
-                        format!("required key {}", quoted(&field.name)),
-                        "missing".to_owned(),
-                    ));
+                    frame.out.push(missing_key(frame.path, &field.name));
                 }
             }
         }
@@ -2511,9 +2499,24 @@ pub(super) fn keyed_map_explain(
     undeclared_explained(fields, defaults, dict, value, frame);
 }
 
+/// The failure of a dict at `path` that leaves out the required key `name`.
+pub(super) fn missing_key(path: &[PathSegment], name: &Arc<str>) -> Violation {
+    located(
+        path,
+        Arc::clone(name),
+        MISSING_KEY,
+        format!("required key {}", quoted(name)),
+        "missing".to_owned(),
+    )
+}
+
 /// `value`'s refusal by every one of `schemas`, each the only reading of it: the one's
 /// own failure where there is one, and otherwise what a union of them would say.
-fn refused_by_each(schemas: &[&Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) {
+pub(super) fn refused_by_each(
+    schemas: &[&Schema],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) {
     if let [schema] = schemas {
         member(schema, value, frame);
         return;

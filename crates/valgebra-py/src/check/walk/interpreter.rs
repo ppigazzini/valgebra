@@ -10083,9 +10083,11 @@ fn a_union_reports_the_record_the_tag_names() {
     });
 }
 
+// THEORY: a-tag-no-record-holds
 /// A key names a record only where every record pins it and one alone holds the
-/// value's entry: otherwise the record that admitted the most is reported, the
-/// earliest on a tie. A later key that does name one is read.
+/// value's entry. Where two hold it, a record leaves it free, or one may leave out
+/// the key the value leaves out, the record that admitted the most is reported,
+/// the earliest on a tie. A later key that does name one is read.
 #[test]
 fn a_key_that_tells_no_record_apart_names_none() {
     Python::attach(|py| {
@@ -10098,18 +10100,34 @@ fn a_key_that_tells_no_record_apart_names_none() {
         let first = [at("int_type", "a"), at("literal_error", "t")];
         let tagged = |a: Schema, t: Schema| record(vec![field("a", a, true), field("t", t, true)]);
 
-        // No record holds the tag, or the value carries none.
-        let two = || {
-            vec![
-                tagged(Schema::Int, literal(0)),
-                tagged(Schema::Int, literal(1)),
-            ]
+        // The value carries no tag, and one record may leave it out.
+        let mut leaves_out = record(vec![
+            field("a", Schema::Int, true),
+            field("t", literal(1), false),
+        ]);
+        let absent = |second: &Schema| {
+            let branches = vec![tagged(Schema::Int, literal(0)), second.clone()];
+            union_report(py, branches, "{'a': 'x'}", &pool)
         };
-        assert_eq!(union_report(py, two(), "{'a': 'x', 't': 3}", &pool), first);
         assert_eq!(
-            union_report(py, two(), "{'a': 'x'}", &pool),
+            absent(&leaves_out),
             [at("int_type", "a"), at("missing_key", "t")]
         );
+        // So may both, and then the first admits as much as the second.
+        let either = vec![
+            leaves_out.clone(),
+            record(vec![
+                field("a", Schema::Int, true),
+                field("t", literal(0), false),
+            ]),
+        ];
+        assert_eq!(
+            union_report(py, either, "{'a': 'x'}", &pool),
+            [at("int_type", "a")]
+        );
+        // Every record requires it, so its absence is the failure.
+        leaves_out = tagged(Schema::Int, literal(1));
+        assert_eq!(absent(&leaves_out), [at("missing_key", "t")]);
         // One record reads the key as any integer, so it may be the one meant.
         let free = vec![
             tagged(Schema::Int, literal(0)),
@@ -10140,6 +10158,129 @@ fn a_key_that_tells_no_record_apart_names_none() {
             ),
             [at("int_type", "a")]
         );
+    });
+}
+
+// THEORY: a-tag-no-record-holds
+/// A key every record pins and none holds the value's entry at is the report, in
+/// place of a record's: one failure naming the constants of all, in the order a
+/// union of them holds, each such key once, up to a limit. A key that names a
+/// record is read before one no record holds.
+#[test]
+fn a_key_no_record_holds_is_the_report() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = (0..4)
+            .map(|tag| PyInt::new(py, tag).into_any().unbind())
+            .collect();
+        let literal = |at: usize| Schema::Literal(ConstIx::new(at));
+        let of = |tags: &[usize]| Schema::union(tags.iter().map(|&at| literal(at)));
+        let record = |fields| Schema::record(fields, Openness::Closed);
+        let at = |code: &'static str, location: &str| (code, location.to_owned());
+        let tagged = |tags: &[usize], extra: &str| {
+            record(vec![
+                field("t", of(tags), true),
+                field(extra, Schema::Int, true),
+            ])
+        };
+        let walked = |branches: Vec<Schema>, value: &str, mode| {
+            let union = Schema::Union(branches.into());
+            let (admitted, violations) = explain_in(py, &union, &eval(py, value), &pool, &[], mode);
+            assert!(!admitted, "{union:?} refuses {value}");
+            violations
+        };
+
+        // The second record admits `b`, and the tag refuses the value alone.
+        let two = || vec![tagged(&[2, 0], "a"), tagged(&[1, 0], "b")];
+        let report = walked(two(), "{'t': 3, 'b': 1}", WalkMode::Explain);
+        assert_eq!(codes_at(&report), [at("union_error", "t")]);
+        assert_eq!(
+            report[0].expected,
+            "one of: the literal 0, the literal 1, the literal 2"
+        );
+        assert_eq!(report[0].value_summary, "3");
+        // One constant the records share is named as it names itself.
+        let shared = || {
+            record(vec![
+                field("t", literal(0), true),
+                field("u", literal(1), true),
+            ])
+        };
+        let twice = vec![shared(), Schema::NoneType, shared()];
+        let report = walked(twice.clone(), "{'t': 3, 'u': 2}", WalkMode::Explain);
+        let both = [at("literal_error", "t"), at("literal_error", "u")];
+        assert_eq!(codes_at(&report), both);
+        assert_eq!(report[0].expected, "the literal 0");
+        let first = walked(twice.clone(), "{'t': 3, 'u': 2}", WalkMode::ExplainFailFast);
+        assert_eq!(codes_at(&first), both[..1]);
+        let absent = walked(twice, "{'t': 3}", WalkMode::Explain);
+        assert_eq!(
+            codes_at(&absent),
+            [at("literal_error", "t"), at("missing_key", "u")]
+        );
+        // `u` names the second record, which refuses `t`.
+        let telling = |u: usize| {
+            record(vec![
+                field("t", literal(0), true),
+                field("u", literal(u), true),
+            ])
+        };
+        let named = vec![telling(1), telling(2)];
+        assert_eq!(
+            codes_at(&walked(
+                named,
+                "{'t': 3, 'u': 2, 'w': 1}",
+                WalkMode::Explain
+            )),
+            [at("literal_error", "t"), at("extra_forbidden", "w")]
+        );
+        // A meet of two records pins the key twice, and it is reported once.
+        let open = Schema::record(vec![field("t", of(&[0, 1]), true)], Openness::Open);
+        let meet = Schema::Intersection(vec![open, tagged(&[0], "a")].into());
+        assert_eq!(
+            codes_at(&walked(
+                vec![meet, tagged(&[2], "a")],
+                "{'t': 3, 'a': 1}",
+                WalkMode::Explain
+            )),
+            [at("union_error", "t")]
+        );
+    });
+}
+
+// THEORY: a-tag-no-record-holds
+/// No constant is asked where no level is free under the record, so the tags tell
+/// nothing there, and the record's own walk reports the bound.
+#[test]
+fn a_tag_is_not_read_past_the_depth_bound() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = (0..3)
+            .map(|tag| PyInt::new(py, tag).into_any().unbind())
+            .collect();
+        let tagged = |tag: usize| {
+            let tag = Schema::Literal(ConstIx::new(tag));
+            Schema::record(vec![field("t", tag, true)], Openness::Closed)
+        };
+        let union = Schema::Union(vec![tagged(0), tagged(1)].into());
+        let index = build_index(py, &union, &[], &pool);
+        let state = WalkState::new();
+        let ctx = Ctx {
+            pool: &pool,
+            defs: &[],
+            index: &index,
+            state: &state,
+            mode: WalkMode::Explain,
+        };
+        let value = eval(py, "{'t': 2}");
+        // The union, its record and the constant each take a level.
+        for (free, code) in [(3, "union_error"), (2, "recursion_limit")] {
+            state.depth.set(MAX_WALK_DEPTH - free);
+            let mut out = Vec::new();
+            let mut path = Vec::new();
+            let mut frame = Frame::new(&mut path, &mut out, ctx);
+            assert!(!member(&union, &Value::Py(&value), &mut frame));
+            assert_eq!(codes_at(&out), [(code, "t".to_owned())]);
+        }
+        state.depth.set(0);
     });
 }
 

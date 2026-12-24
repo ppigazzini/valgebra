@@ -284,8 +284,46 @@ except ValidationError as err:
 assert raised
 ```
 
-Where no key tells the records apart that way — the tag is missing, no record
-holds it, or a record leaves the key free — it is the record that admitted the
+Where no record's constants hold the entry, no record is reported: the tag alone
+refuses the value, and which record was meant is not known. The failure is at the
+tag, and names the tags of every record, as a `Literal` of them would. A value that
+leaves out a tag every record requires fails there too, with `missing_key`:
+
+```python
+from typing import Literal
+
+from valgebra import ValidationError, union
+
+shapes = union(
+    {"kind": Literal["circle"], "r": float},
+    {"kind": Literal["square"], "side": float},
+)
+told = [
+    (
+        {"kind": "hexagon", "side": 1.0},
+        "union_error",
+        "one of: the literal 'circle', the literal 'square'",
+    ),
+    ({"side": 1.0}, "missing_key", "required key 'kind'"),
+]
+for shape, code, expected in told:
+    try:
+        shapes.validate(shape)
+    except ValidationError as err:
+        (failure,) = err.errors
+        assert (failure["path"], failure["code"]) == (("kind",), code)
+        assert failure["expected"] == expected
+    else:
+        raise AssertionError("a tag no record holds is refused")
+```
+
+The other fields are reported once the tag names a record. Where every record pins
+several keys, one that names a record is read first, and with none that does, each
+key no record holds is a failure.
+
+Where the keys tell nothing — a record leaves the tag free, or may leave it out of
+a value that has none, or two records hold it, or a member that is no record and may
+hold a dict stands beside them, a nested union or a recursive set — it is the record that admitted the
 most of the value before refusing it: the most fields, read with the fields
 decided by their own value first, or the most entries where a record is read by
 its entries. Then one refused inside a field's nested value comes before one
@@ -389,7 +427,7 @@ branches (`CLOSEST_BRANCH_PROBE_LIMIT` in
 `crates/valgebra-py/src/check/walk.rs`). A union wider than that still reports
 correctly — the membership decision always considers every branch — but its
 error may fall back to the `union_error` summary rather than pinpointing a
-branch past the cap, unless that branch is the record the value's tag names.
+branch past the cap, unless the value's tag names a record or no member holds it.
 This keeps
 building an error for a pathologically wide union (a large `Literal[...]`, say)
 bounded; the successful path is unaffected.
@@ -677,7 +715,9 @@ Messages and codes follow a fixed style so they stay predictable:
   its value, and a key none holds is the failure alone.
 - A `complement`, and a `union` on which no branch makes progress, report at the
   location of the combinator. A union whose closest branch descended into the
-  value reports that branch's failures, never a discarded branch's.
+  value reports that branch's failures, never a discarded branch's, and a union
+  of records none of which holds the value's tag, with no other member a dict may be
+  in, reports at the tag.
 
 ## What a union's `expected` says
 

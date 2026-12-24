@@ -371,6 +371,21 @@ IMPLEMENTED-BY: decision.rs::Schema::holds_a_value_shallowly, decision.rs::Schem
 
 HELD-BY: the_lattice_laws_hold_of_the_dicts, the_lattice_laws_hold_of_the_dicts_over_drawn_dicts, test_a_chain_of_typeddicts_forgets_no_key, test_a_record_is_proved_below_a_split_by_languages_only_where_the_walk_agrees, a_meet_of_maps_holds_only_the_dicts_of_both, a_meet_holds_the_dicts_of_both_over_drawn_dicts, an_emptiness_holds_no_drawn_dict, a_map_constrains_one_part_of_the_key_partition, a_key_of_whole_kinds_opens_the_parts_it_holds, a_product_beside_a_component_past_the_bounds_holds_a_value_by_its_components, a_product_beside_a_component_past_the_bounds_is_empty_by_its_components, a_meet_among_a_key_s_types_is_spliced_into_theirs
 
+**A union of records keeps at a key the union of their fields.** The projection
+of a record type on a label is the least field type it keeps there, and over a
+union it is the union of the projections [Cas23, (14)]. So where every record of a
+union pins a key to constants, the union is below the record that holds the key
+under all of them, and a value whose entry is none of them, or that leaves out a
+key every record requires, is refused by that key alone. The walk reports the key
+and no record's other fields, which the theorem says nothing of. It is of record
+types alone, so a member that is none and may hold a dict leaves the union outside
+that record, and the walk reports no key there.
+**[LOAD-BEARING: a-tag-no-record-holds]**
+
+IMPLEMENTED-BY: valgebra-py/src/check/walk.rs::read_the_tags
+
+HELD-BY: a_key_no_record_holds_is_the_report, a_key_that_tells_no_record_apart_names_none, a_tag_is_not_read_past_the_depth_bound, test_a_tag_no_record_holds_is_the_whole_report, test_a_tag_is_reported_only_where_no_other_branch_may_hold_it, test_every_key_no_record_holds_is_reported
+
 **A clause over the complement of the other keys is their refusals.** A key is
 outside a union of key types exactly where it is outside each, and in a type or
 in its complement and never in both [FCB08, Def. 4.1]. The wildcard's field gives

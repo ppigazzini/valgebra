@@ -26,6 +26,7 @@ from valgebra import (
     Regex,
     ValidationError,
     Validator,
+    anything,
     complement,
     intersection,
     recursive,
@@ -183,7 +184,7 @@ def test_the_record_branch_that_admitted_the_most_is_reported() -> None:
     assert [(e["code"], e["path"]) for e in errors] == [("string_type", ("z",))]
 
 
-def _ruled(schema: object, rule: at.Predicate) -> object:
+def _ruled(schema: object, rule: at.BaseMetadata) -> object:
     """Spell `schema` under `rule`, as `Annotated[schema, rule]` does."""
     annotated: Any = Annotated
     return annotated[Validator(schema), rule]
@@ -276,6 +277,119 @@ def test_a_tagged_value_is_reported_by_the_record_its_tag_names(
     assert parsed.value.errors == expected.value.errors
 
 
+#: How the joined tag is written for each of `_TAGS`: a type or a rule beside a
+#: constant narrows it, and the constants are what the report names.
+_JOINED = (_TAGS[0], _TAGS[1], _TAGS[0], _TAGS[0])
+
+#: What stands beside the records of a union: sets of no dict, then sets of some,
+#: which may hold a tag no record does.
+_DICTLESS = (None, list[int], _ruled(list[int], at.MinLen(1)), bytes)
+_LINKED = recursive(
+    lambda link: union(
+        *({key: "link", "of": link} for key in ("a_kind", "kind", "zz_kind")),
+        *({key: "end", "v": int} for key in ("a_kind", "kind", "zz_kind")),
+    )
+)
+_BESIDE = (
+    *_DICTLESS,
+    _LINKED,
+    dict[str, int],
+    _ruled(union({"kind": "one", "v": int}, {"kind": "two", "v": int}), at.MinLen(2)),
+    complement({"v": str, object: object}),
+)
+
+
+# THEORY: a-tag-no-record-holds
+@given(
+    shapes=st.lists(
+        st.tuples(
+            st.sampled_from(_BRANCHES),
+            st.dictionaries(
+                st.sampled_from(("a", "b", "y", "z")), st.sampled_from(_FIELD_TYPES)
+            ),
+        ),
+        min_size=2,
+        max_size=5,
+    ),
+    fields=st.dictionaries(
+        st.sampled_from(("a", "b", "y", "z")),
+        st.sampled_from((1, "x", "xxx", 1.5, [1], ["x"], None)),
+    ),
+    tag=st.tuples(
+        st.sampled_from(("a_kind", "kind", "zz_kind")),
+        st.integers(min_value=0, max_value=len(_TAGS) - 1),
+    ),
+    carried=st.sampled_from(("k9", "", 1, None, ["k0"], ...)),
+    beside=st.sampled_from((..., *_BESIDE)),
+)
+def test_a_tag_no_record_holds_is_the_whole_report(
+    shapes: list[tuple[Callable[[dict], object], dict]],
+    fields: dict,
+    tag: tuple[str, int],
+    carried: object,
+    beside: object,
+) -> None:
+    """The union reports what the record of its joined tags reports alone.
+
+    A union of records is inside the record whose field is the union of theirs, so
+    a value outside that record is outside the union whatever its other fields
+    hold. Nothing else is known wrong with it: another tag would hold it to other
+    fields. A value without the key is outside that record too. A union that holds a
+    dict outside that record, beside its records, names no tags: they are not all.
+    """
+    key, spelling = tag
+    records = [
+        write({key: _TAGS[spelling](f"k{number}")} | shape)
+        for number, (write, shape) in enumerate(shapes)
+    ]
+    tags = union(*(_JOINED[spelling](f"k{number}") for number in range(len(records))))
+    joined = Validator({key: tags, anything: anything})
+    assert Validator(union(*records)).relation_to(joined) == "subset"
+    schema = union(*records) if beside is ... else union(*records, beside)
+    value = fields if carried is ... else {key: carried, **fields}
+    expected = _errors(joined, value)
+    assert [item["path"] for item in expected] == [(key,)]
+    if intersection(schema, dict).relation_to(joined) != "subset":
+        assert beside not in (..., *_DICTLESS)
+        assert Validator(schema).is_valid(value) or (
+            carried is ... or _errors(schema, value) != expected
+        )
+        return
+    assert _errors(schema, value) == expected
+    with pytest.raises(ValidationError) as first:
+        Validator(schema).validate(value, limit=1)
+    assert list(first.value.errors) == expected
+
+
+# THEORY: a-tag-no-record-holds
+def test_every_key_no_record_holds_is_reported() -> None:
+    """Two tags are two failures, and `limit` reports the first of them."""
+    schema = union(
+        {"version": Literal[1], "kind": Literal["a"], "x": int},
+        {"version": Literal[1], "kind": Literal["b"], "y": int},
+    )
+    errors = _errors(schema, {"version": 2, "kind": "c"})
+    assert [(e["path"], e["expected"]) for e in errors] == [
+        (("kind",), "one of: the literal 'a', the literal 'b'"),
+        (("version",), "the literal 1"),
+    ]
+    with pytest.raises(ValidationError) as first:
+        Validator(schema).validate({"version": 2, "kind": "c"}, limit=1)
+    assert list(first.value.errors) == errors[:1]
+    # A tag one record holds is read first, and that record's failures are told.
+    errors = _errors(schema, {"version": 2, "kind": "b"})
+    assert [e["path"] for e in errors] == [("version",), ("y",)]
+
+
+def test_a_wide_union_names_a_bounded_number_of_tags() -> None:
+    """The tags are named as a union names its branches, cut at the same width."""
+    records = [{"kind": f"k{number}", "a": int} for number in range(100)]
+    (error,) = _errors(union(*records), {"kind": "k100", "a": 1})
+    assert error["path"] == ("kind",)
+    assert error["expected"].startswith("one of: the literal 'k0', the literal 'k1', ")
+    assert error["expected"].endswith("the literal 'k63', ...")
+
+
 def test_a_tag_past_the_probe_names_its_record() -> None:
     """The probe bounds the search for a closest branch, and a tag is no search."""
     records = [{"kind": f"k{number}", "a": int} for number in range(100)]
@@ -300,7 +414,7 @@ def test_a_rule_over_the_record_a_tag_names_reports_where_it_refuses(
     errors = _errors(union(*records), {"kind": f"k{number}", "a": 1})
     assert [(e["code"], e["path"]) for e in errors] == [("predicate_failed", ())]
     errors = _errors(union(*records), {"kind": "k100", "a": 1})
-    assert [(e["code"], e["path"]) for e in errors] == [("literal_error", ("kind",))]
+    assert [(e["code"], e["path"]) for e in errors] == [("union_error", ("kind",))]
 
 
 @pytest.mark.parametrize("is_ruled", [False, True])
@@ -317,6 +431,27 @@ def test_a_branch_that_is_no_record_is_reported_where_it_goes_further(
     assert errors[0]["path"] == ("n", "m", "o")
     errors = _errors(schema, {"kind": "x", "n": 1})
     assert errors[0]["path"] == ("n",)
+
+
+# THEORY: a-tag-no-record-holds
+@pytest.mark.parametrize("width", [2, 64, 70])
+def test_a_tag_is_reported_only_where_no_other_branch_may_hold_it(width: int) -> None:
+    """A branch that is no record may hold the tag, so the records' are not all.
+
+    The value is one of the other branch's but for `v`, and blaming its tag would
+    send a reader to the one field that is right. Beside a branch that holds no dict
+    the records' tags are all, and the report names them. A union wide enough to
+    leave the branch unexplained reads it the same.
+    """
+    records = [{"kind": f"k{number}", "a": int} for number in range(width)]
+    named = "one of: the literal 'k0', the literal 'k1'"
+    for beside in _BESIDE:
+        for value in ({"kind": "end", "v": "x"}, {"kind": "one", "v": "x"}):
+            errors = _errors(union(*records, beside), value)
+            told = [e["path"] for e in errors if e["expected"].startswith(named)]
+            assert told == ([("kind",)] if beside in _DICTLESS else []), beside
+    first = _errors(union(*records[:2], _LINKED), {"kind": "k0", "a": "x"})
+    assert [(e["code"], e["path"]) for e in first] == [("int_type", ("a",))]
 
 
 def test_a_class_beside_the_record_a_tag_names_is_reported() -> None:
