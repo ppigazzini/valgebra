@@ -28,7 +28,7 @@ use super::emptiness::{
     a_dict_of, holds_apart, keys_beside, most_keys, refinement_verdict, value_count_bounds,
 };
 use super::literals::literal_constants;
-use super::{Cx, LeafRelations, NoLeafRelations};
+use super::{Cx, LeafRelations, NoLeafRelations, denotes_a_set_within};
 
 impl Schema {
     /// [`disjoint_with`](Self::disjoint_with) with no oracle: the reading the
@@ -749,16 +749,27 @@ impl Schema {
 
     /// Whether this is a meet holding the complements of two sets of one container
     /// ([`two_of_one_container`]), which the asking by leaves reads as its other members
-    /// below the union of the two (`a_meet_below_what_it_leaves_out`).
-    pub(super) fn leaves_out_two_of_one_container(&self, defs: &[Schema]) -> bool {
+    /// below the union of the two (`a_meet_below_what_it_leaves_out`). A complement of what
+    /// runs a callback is no set's and stays beside the other members there, so it is not
+    /// counted: with fewer than two that move, that asking reads what the ones before it read.
+    pub(super) fn leaves_out_two_of_one_container(
+        &self,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> bool {
         let Schema::Intersection(members) = self else {
             return false;
         };
-        let left_out = members.iter().filter_map(|member| match member {
-            Schema::Complement(inner) => Some(&**inner),
-            _ => None,
-        });
-        two_of_one_container(&left_out, defs)
+        let left_out: Vec<&Schema> = members
+            .iter()
+            .filter_map(|member| match member {
+                Schema::Complement(inner) if denotes_a_set_within(inner, oracle, defs) => {
+                    Some(&**inner)
+                }
+                _ => None,
+            })
+            .collect();
+        two_of_one_container(&left_out.iter().copied(), defs)
     }
 
     /// Whether `guard` is the complement of a container of anything

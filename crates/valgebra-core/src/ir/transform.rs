@@ -546,48 +546,53 @@ impl Schema {
         side: Polarity,
         known: &impl Fn(Atom<'_>) -> bool,
     ) -> Option<Schema> {
-        self.cut_at_the_unknown(side, true, known)
+        self.cut_at_the_unknown(false, &|atom, under_a_complement| {
+            let side = if under_a_complement {
+                side.flipped()
+            } else {
+                side
+            };
+            (!known(atom)).then_some(side)
+        })
     }
 
-    /// The set this schema denotes under the assignment giving each atom `known` declines
-    /// every value, or none where `takes_all` is `false` [CX11, (7)]. `None` where every
-    /// atom is known.
+    /// The set this schema denotes under the assignment `takes_all` gives its atoms, each
+    /// of them every value or none, and `None` where it gives one no set and the atom stays
+    /// what it is [CX11, (7)]. `None` where it gives no atom of the schema a set.
     ///
     /// An atom is one set wherever it stands, whatever complements are above it, where
     /// [`materialized`](Self::materialized) reads two places of one atom apart.
-    pub fn assigned(&self, takes_all: bool, known: &impl Fn(Atom<'_>) -> bool) -> Option<Schema> {
-        let side = if takes_all {
-            Polarity::Widen
-        } else {
-            Polarity::Narrow
-        };
-        self.cut_at_the_unknown(side, false, known)
+    pub fn assigned(&self, takes_all: &impl Fn(Atom<'_>) -> Option<bool>) -> Option<Schema> {
+        self.cut_at_the_unknown(false, &|atom, _| {
+            takes_all(atom).map(|all| {
+                if all {
+                    Polarity::Widen
+                } else {
+                    Polarity::Narrow
+                }
+            })
+        })
     }
 
-    /// The schema with each atom `known` declines cut to the bound `side` names, turned
-    /// over by each complement above it where the cut `turns`.
+    /// The schema with each atom cut to the bound `cut` names for it, an atom it names none
+    /// for kept, which is told whether the atom stands under an odd number of complements.
     fn cut_at_the_unknown(
         &self,
-        side: Polarity,
-        turns: bool,
-        known: &impl Fn(Atom<'_>) -> bool,
+        under_a_complement: bool,
+        cut: &impl Fn(Atom<'_>, bool) -> Option<Polarity>,
     ) -> Option<Schema> {
-        let read = |child: &Schema| child.cut_at_the_unknown(side, turns, known);
+        let read = |child: &Schema| child.cut_at_the_unknown(under_a_complement, cut);
         match self {
             Schema::Literal(_)
             | Schema::Instance(_)
             | Schema::AttrRecord { .. }
             | Schema::Ref(_)
-            | Schema::SelfRef(_)
-                if !known(Atom::Node(self)) =>
-            {
-                Some(side.cut())
-            }
-            Schema::Complement(inner) => {
-                let within = if turns { side.flipped() } else { side };
-                let read = inner.cut_at_the_unknown(within, turns, known);
-                read.map(Schema::complement)
-            }
+            | Schema::SelfRef(_) => cut(Atom::Node(self), under_a_complement)
+                .map(Polarity::cut)
+                .or_else(|| self.mapped_children(&read)),
+            Schema::Complement(inner) => inner
+                .cut_at_the_unknown(!under_a_complement, cut)
+                .map(Schema::complement),
             Schema::Union(members) => {
                 mapped_members(members, &read).map(|read| Schema::union(read.iter().cloned()))
             }
@@ -595,17 +600,29 @@ impl Schema {
                 mapped_members(members, &read).map(|read| Schema::meet(read.iter().cloned()))
             }
             Schema::Refine { base, constraints } => {
-                let is_known = |constraint: &&Constraint| known(Atom::Constraint(constraint));
-                if constraints.iter().all(|constraint| is_known(&constraint)) {
+                let cut = |constraint: &&Constraint| {
+                    cut(Atom::Constraint(constraint), under_a_complement)
+                };
+                if constraints
+                    .iter()
+                    .all(|constraint| cut(&constraint).is_none())
+                {
                     return read(base).map(|base| Schema::refine(base, constraints.to_vec()));
                 }
-                Some(match side {
-                    Polarity::Narrow => Schema::Nothing,
-                    Polarity::Widen => Schema::refine(
-                        read(base).unwrap_or_else(|| (**base).clone()),
-                        constraints.iter().filter(is_known).cloned().collect(),
-                    ),
-                })
+                if constraints
+                    .iter()
+                    .any(|constraint| cut(&constraint) == Some(Polarity::Narrow))
+                {
+                    return Some(Schema::Nothing);
+                }
+                Some(Schema::refine(
+                    read(base).unwrap_or_else(|| (**base).clone()),
+                    constraints
+                        .iter()
+                        .filter(|constraint| cut(constraint).is_none())
+                        .cloned()
+                        .collect(),
+                ))
             }
             _ => self.mapped_children(&read).map(|read| {
                 if read.lacks_a_part() {

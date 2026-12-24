@@ -1741,13 +1741,24 @@ as a list against a length-bounded list of the same element.
   record's tag to the constants every record leaves it. Two unions of 1,500 tagged
   records that share one are refuted below `nothing` in 3.2 ms, where a record of one
   tried against each of the other is 2.25 million pairs.
-- **A pair that turns on its predicates is declined at once.** A decider knows nothing of
-  what a predicate takes, so a pair that holds where each takes no value and fails where
-  each takes every one is one no reading decides. Both are asked first, and neither holds
-  a predicate, so they are cheap (`turns_on_its_predicates` in
-  `crates/valgebra-py/src/finite.rs`). The dicts of a start, an end and a note that is not
-  empty, under a predicate, are left open below `int` in 5.1 us, where the readings past
-  the values take 770 us to decline them.
+- **A pair holding predicates is read at two bounds that hold none.** A decider knows
+  nothing of what a predicate takes, so a pair that fails where its predicates leave the
+  most values outside, and holds where they leave the least, is one no reading decides.
+  Both are asked first, and neither holds a predicate, so they are cheap
+  (`read_at_its_predicates_bounds` in `crates/valgebra-py/src/finite.rs`). The dicts of a
+  start, an end and a note that is not empty, under a predicate, are left open below `int`
+  in 5.1 us, where the readings past the values take 770 us to decline them.
+- **A half is asked only for the answer it can give.** Where a pair holds at the least and
+  the rules leave it open at the most, a refutation there ends the question, so the
+  readings that may give one are asked and the ones that only prove a pair are not: they
+  are three fifths of what such a half costs. Over 2,400 drawn pairs holding functions the
+  asking adds 6 to 8% to the instructions of the pairs, and decides 116 of 36,000 that no
+  reading of the pair as it stands does.
+- **A reading is not asked of what it cannot move.** The asking of a meet by its leaves
+  proves it by moving two complements of one container across, and the complement of a set
+  that runs a callback moves nowhere. Counted before the asking, such a meet asks it
+  nothing: 298 of those askings over the meets of real JSON Schemas and their edits take
+  9.2 seconds and answer none.
 - **A leaf is read by the sets in an asking of its own.** A goal the rules decline, with
   no reference on either side, is the sets' to answer where the pair's own reading
   stopped at a reference beside it. Asked of every such goal, it costs the relation

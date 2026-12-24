@@ -21180,8 +21180,9 @@ fn a_union_a_complement_hides_is_asked_further() {
     };
     for spelled in beside(&values) {
         assert!(!a_meet_holding_a_union(&spelled), "{spelled:?}");
-        assert!(
-            spelled.empty_asked_further(&NoLeafRelations, &defs),
+        assert_eq!(
+            spelled.emptiness_asked_further(&NoLeafRelations, &defs),
+            Verdict::Empty,
             "{spelled:?}"
         );
         assert!(
@@ -21195,6 +21196,79 @@ fn a_union_a_complement_hides_is_asked_further() {
             "{spelled:?}"
         );
     }
+}
+
+/// A value a further asking finds in a set refutes it below `nothing`, as it refutes it
+/// below any set apart from it: a record of a class and an integer, under two rules
+/// admitting what is not the empty dict and a third asking the integer to be a `bool` there,
+/// holds a dict of an instance and `False`, and every asking before that one leaves it open.
+#[test]
+fn a_value_a_further_asking_finds_refutes_its_set_below_nothing() {
+    let record = |fields: Vec<(&str, Schema)>, openness| {
+        let fields = fields
+            .into_iter()
+            .map(|(name, read)| field(name, read, true));
+        Schema::record(fields.collect(), openness)
+    };
+    let closed = |name| record(vec![(name, Schema::Int)], Openness::Closed);
+    let empty = record(vec![], Openness::Closed);
+    let not_empty = empty.clone().complement();
+    let class = Schema::Instance(ClassIx::new(0));
+    let set = Schema::meet([
+        record(vec![("at", class), ("gone", Schema::Int)], Openness::Closed),
+        Schema::union([not_empty.clone(), closed("yellow")]),
+        Schema::union([not_empty.clone(), closed("green")]),
+        Schema::union([
+            Schema::meet([empty, closed("tasks")]),
+            Schema::meet([
+                not_empty,
+                record(vec![("gone", Schema::Bool)], Openness::Open),
+            ]),
+        ]),
+    ]);
+    assert!(!set.is_empty_with(&Pure, &[]));
+    for apart in [Schema::Str, Schema::Nothing] {
+        let below = set.subtype_relation_under(&apart, &Pure, &[]);
+        assert_eq!(below, Relation::Fails, "{apart:?}");
+    }
+    let past_the_rules = set.relation_past_the_rules(&Schema::Nothing, &Pure, &[]);
+    assert_eq!(past_the_rules, Relation::Fails);
+}
+
+/// A pair the rules leave open is refuted past them where a reading there finds a value:
+/// `list[int | str]` holds one outside `list[int] | list[str]`.
+#[test]
+fn a_pair_the_rules_leave_open_is_refuted_past_them_by_a_value() {
+    let lists_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let either = Schema::union([Schema::Int, Schema::Str]);
+    let apart = Schema::union([lists_of(Schema::Int), lists_of(Schema::Str)]);
+    let mixed = lists_of(either);
+    let budget = Budget::new(DECISION_BUDGET);
+    let by_the_rules = mixed.is_subtype_rec(&apart, &mut Cx::new(&NoLeafRelations, &[], &budget));
+    assert_eq!(by_the_rules, Relation::Unknown);
+    let past_them = mixed.relation_past_the_rules(&apart, &NoLeafRelations, &[]);
+    assert_eq!(past_them, Relation::Fails);
+}
+
+/// The asking by leaves is given a meet for two sets of one container it leaves out where
+/// each can move across it, which the complement of what runs a callback cannot, being no
+/// set's: `list[object]` less the lists of integers and those of texts, and not less those
+/// of the integers a predicate takes. A predicate among the other members changes nothing.
+#[test]
+fn a_meet_is_asked_by_its_leaves_for_two_complements_that_move() {
+    let ruled =
+        |schema: Schema| Schema::refine(schema, vec![Constraint::Predicate(PredIx::new(0))]);
+    let lists_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let less = |held: Schema, left_out: [Schema; 2]| {
+        let meet = Schema::meet([held].into_iter().chain(left_out.map(Schema::complement)));
+        meet.leaves_out_two_of_one_container(&NoLeafRelations, &[])
+    };
+    let [ints, texts] = [Schema::Int, Schema::Str].map(lists_of);
+    let any_list = || lists_of(Schema::ANYTHING);
+    assert!(less(any_list(), [ints.clone(), texts.clone()]));
+    assert!(less(ruled(any_list()), [ints.clone(), texts.clone()]));
+    assert!(!less(any_list(), [lists_of(ruled(Schema::Int)), texts]));
+    assert!(!less(any_list(), [ints, Schema::Str]));
 }
 
 /// A meet is read by the branches of [`UNIONS_BRANCHED`] of its unions, one inside a clause
@@ -21242,7 +21316,10 @@ fn a_union_of_such_meets_is_asked_no_further_asking() {
         ]),
     ]);
     assert!(matches!(&union, Schema::Union(_)));
-    assert!(!union.empty_asked_further(&NoLeafRelations, &[]));
+    assert_ne!(
+        union.emptiness_asked_further(&NoLeafRelations, &[]),
+        Verdict::Empty
+    );
     assert!(union.is_empty_with(&NoLeafRelations, &[]));
     let outside = union.clone().complement();
     for (sub, sup) in [(&union, &Schema::Nothing), (&Schema::ANYTHING, &outside)] {
@@ -21954,8 +22031,10 @@ mod the_asking_by_leaves {
     /// A meet holding the complements of two lists is asked by its leaves whether it is empty,
     /// as the relation asks whether what one leaves out lies in the other: three items under a
     /// length, the first a text of either of two patterns, less the two lists of one each.
+    /// Less a list of one and a list of a text of the other, it holds a value, which refutes
+    /// it below `nothing`.
     #[test]
-    fn a_meet_less_two_lists_is_read_empty_by_its_leaves() {
+    fn a_meet_less_two_lists_is_read_by_its_leaves() {
         let word = |text: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(text.into())]);
         let some = |first: Schema, second: Schema| {
             let items = Schema::list(SeqShape::fixed([first, second, Schema::Int]));
@@ -21972,6 +22051,10 @@ mod the_asking_by_leaves {
         let read = |set: &Schema| set.is_empty_with(&NoLeafRelations, &[]);
         assert!(read(&left(&[&one, &other])));
         assert!(!read(&left(&[&one])) && !read(&left(&[&other])));
+        let one_text = some(word("ab"), either.clone());
+        let held = left(&[&one, &one_text]);
+        let below = held.subtype_relation_under(&Schema::Nothing, &NoLeafRelations, &[]);
+        assert_eq!(below, Relation::Fails);
         let below = left(&[&one]).subtype_relation_under(&other, &NoLeafRelations, &[]);
         assert_eq!(below, Relation::Holds);
     }

@@ -25,7 +25,7 @@ use crate::check::{
     compile_patterns, member, root_scalar,
 };
 use crate::errors::{into_pyerr, refused_memory_is_memory_error};
-use crate::finite::turns_on_its_predicates;
+use crate::finite::read_at_its_predicates_bounds;
 use crate::input::{JsonInput, Value, decode_json_input, parse_json};
 use crate::oracle::PoolRelations;
 use crate::render::render;
@@ -1108,8 +1108,9 @@ mod tests;
 /// ([`read_by_values`]): the membership of each value of a subject of finitely
 /// many ([`finite`](crate::finite)), and failing that, a value the subject admits
 /// and the supertype refuses, searched for in the two spellings
-/// ([`difference`](crate::difference)), which refutes and proves nothing. A pair that
-/// turns on what its predicates take is left at that ([`turns_on_its_predicates`]).
+/// ([`difference`](crate::difference)), which refutes and proves nothing. A pair holding
+/// predicates is then read where they make its difference the most it can be and the least
+/// ([`read_at_its_predicates_bounds`]).
 ///
 /// The value readings ask the walks, which run in Python and spend no decision
 /// step, so the finite one is asked only of a subject of at most
@@ -1133,17 +1134,14 @@ fn relation_between(
     let relation = subject.subtype_relation_beside(supertype, oracle, definitions, || {
         let read = read_by_values(py, oracle, subject, supertype, literals, definitions);
         read.and_then(|read| match read {
-            Relation::Unknown => {
-                let turns = turns_on_its_predicates(
-                    py,
-                    oracle,
-                    [subject, supertype],
-                    literals,
-                    definitions,
-                    |below, above| read_by_values(py, oracle, below, above, literals, definitions),
-                );
-                turns.map(|turns| turns.then_some(Relation::Unknown))
-            }
+            Relation::Unknown => read_at_its_predicates_bounds(
+                py,
+                oracle,
+                [subject, supertype],
+                literals,
+                definitions,
+                |below, above| read_by_values(py, oracle, below, above, literals, definitions),
+            ),
             read => Ok(Some(read)),
         })
         .unwrap_or_else(|err| {

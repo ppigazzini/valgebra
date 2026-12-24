@@ -19,6 +19,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: report a tag no record of a union holds at the tag alone
 - feat: prove what is left of a set below the rest of its cover
 - feat: prove an object below its split by a keyword of one property
+- feat: read a pair at the bounds its predicates give it
 
 -->
 
@@ -49,6 +50,14 @@ answer of its own, or a repair to a change not yet released.
   even length and those of an odd one, and of the chains by their length modulo three and four. Such
   a union was `"undecided"` wherever no one branch holds the set. Modulo five the question runs out
   of steps and stays so.
+
+- **A pair holding predicates is decided at the bounds they give it.** For a predicate `f`,
+  `{"k": int, "n": str}` met with `union({"n": int, object: object}, complement({"k": int}))`, under
+  `f`, is `"subset"` of `complement({"other": int})`, since it is with `f` taking every value, and
+  `{"n": Item, object: object}` for a class `Item`, less `{"k": Annotated[float, f], "n": int}`, is
+  `"not_subset"` of `nothing`, since it holds a value whatever `f` takes. 0.0.43 reads `"undecided"`
+  of both. Of 36,000 drawn pairs holding functions 116 are decided that are left open without
+  the change, and no answer is lost. No predicate is called for it.
 
 ### Changed
 

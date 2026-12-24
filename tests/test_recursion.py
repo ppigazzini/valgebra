@@ -654,6 +654,66 @@ def test_a_predicate_asked_of_a_value_decides_its_pair(
     assert Validator(subject).relation_to(supertype) == relation
 
 
+# THEORY: a-predicate-is-a-variable
+def test_a_pair_is_decided_where_its_predicates_bound_the_difference() -> None:
+    """A pair is what it is where its predicate leaves the most outside, or the least.
+
+    A record under a rule lies where the record does, whatever the rule takes, and a
+    record of a class is outside one of an `int` beside a key the rule reads. Under a
+    rule standing on both sides, or where the rule alone holds the pair, no bound
+    answers. No question asks the rule.
+    """
+    asked: list[object] = []
+
+    def rule(value: object) -> bool:
+        asked.append(value)
+        return True
+
+    class Item:
+        pass
+
+    ruled = at.Predicate(rule)
+    keyed = {anything: anything}
+    either = union({"n": int, **keyed}, complement({"k": int}))
+    record = intersection({"k": int, "n": str}, either)
+    under_a_rule = intersection(record, Annotated[Any, ruled])
+    unlike = complement({"k": Annotated[float, ruled], "n": int})
+    of_item = intersection({"n": Item, **keyed}, unlike)
+    pairs: list[tuple[object, object, str]] = [
+        (under_a_rule, complement({"other": int}), "subset"),
+        (of_item, nothing, "not_subset"),
+        (under_a_rule, int, "undecided"),
+        (record, Annotated[dict[Any, Any], ruled], "undecided"),
+    ]
+    for subject, supertype, relation in pairs:
+        pair = (Validator(subject), Validator(supertype))
+        assert pair[0].relation_to(pair[1]) == relation, pair
+    assert not asked
+
+
+def test_a_record_under_rules_that_holds_a_value_is_below_no_empty_set() -> None:
+    """A record three rules leave a value of is outside `nothing` as it is `str`.
+
+    The value is found past the rules, by the clauses of the meet, and no search for one
+    builds a `datetime`.
+    """
+    no_dict = Validator({})
+    some = complement(no_dict)
+    gone = {"gone": False, anything: anything}
+    record = intersection(
+        {"at": dt.datetime, "gone": int},
+        union(some, {"yellow": int}),
+        union(some, {"green": int}),
+        union(intersection(no_dict, {"tasks": [{}]}), intersection(some, gone)),
+    )
+    assert record.is_valid(
+        {"at": dt.datetime(2026, 1, 1, tzinfo=dt.UTC), "gone": False}
+    )
+    assert record.relation_to(str) == "not_subset"
+    assert record.relation_to(nothing) == "not_subset"
+    assert not record.is_empty()
+
+
 def test_a_pair_the_deciders_decline_is_refuted_on_a_value_found() -> None:
     """A value of the subject outside the other side, which neither decider finds.
 

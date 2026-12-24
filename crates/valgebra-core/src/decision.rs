@@ -1528,6 +1528,24 @@ impl Schema {
         answer
     }
 
+    /// The answer of a pair the rules leave open, by the readings past them and then by its
+    /// clauses, for a caller that wants a refutation the most.
+    ///
+    /// The readings of [`subtype_relation_beside`](Self::subtype_relation_beside) that only
+    /// prove a pair, its difference read empty last among them, are asked nothing. A pair
+    /// nothing decides spends the most of its time there.
+    #[must_use]
+    pub fn relation_past_the_rules(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Relation {
+        let budget = Budget::new(DECISION_BUDGET);
+        self.read_past_the_rules(other, &mut Cx::new(oracle, defs, &budget))
+            .or_else(|| self.asked_by_its_clauses(other, oracle, defs))
+    }
+
     /// A root question the rules decline, asked first with its complements read against
     /// each other ([`Schema::complements_canceled`]) where they can be: the rules again,
     /// and then the readings past them.
@@ -1706,7 +1724,7 @@ impl Schema {
         defs: &[Schema],
     ) -> Relation {
         if matches!(other, Schema::Nothing) {
-            return Relation::proven(self.empty_asked_further(oracle, defs));
+            return Relation::of_difference(self.emptiness_asked_further(oracle, defs));
         }
         let holds_a_union = a_meet_holding_a_union(self)
             || matches!(other, Schema::Complement(inner) if a_meet_holding_a_union(inner));

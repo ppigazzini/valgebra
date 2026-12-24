@@ -987,17 +987,34 @@ decision and meet none of its bounds, so the askings after them read the budget 
 rules left it, and a pair the values leave open is asked as it would be with no values
 at all.
 
-**A pair that turns on its predicates is asked nothing past the values.** A decider
-knows which predicate it reads and nothing of what it takes, so an inclusion it proves
-holds whatever sets the predicates are, as one between types with variables does
-[CX11, (7)], and one it refutes fails whatever they are. So where the pair fails with
-every predicate of it taking every value and holds with every one taking none, or the
-other way round, no reading decides it, and it is `"undecided"` at once
-(`turns_on_its_predicates` in `finite.rs`, over `Schema::assigned`). Each of the two
-is asked the rules and the values. A record of a start and an end met with a rule on a
-third key, under a predicate comparing the two, fails to be an `int` where the predicate
-takes every record and is one where it takes none: read so in 5.1 µs, against the 0.77 ms
-the readings past the values spend to decline it.
+**A pair holding predicates is read at the two bounds they give its difference.** A
+decider knows which predicate it reads and nothing of what it takes, so an inclusion it
+proves holds whatever sets the predicates are, as one between types with variables does
+[CX11, (7)], and one it refutes fails whatever they are. A difference is empty under every
+assignment only where it is with each predicate that grows it, standing under an even number
+of complements, taking every value and each that shrinks it taking none [LN26, §5.1], and
+that assignment leaves the most of it, the one the other way round the least. So a pair
+that holds at the most holds, one that fails at the least fails, and one that fails at the
+most and holds at the least is `"undecided"` at once, since no reading decides it
+(`read_at_its_predicates_bounds` in `finite.rs`, over `Schema::assigned`). A predicate that
+stands both ways bounds nothing: the two are two assignments then, and a pair they part is
+undecided all the same.
+
+Each of the two is asked the rules and the values. Where the pair holds at the least and
+these leave it open at the most, the readings past the rules that may refute it are asked
+there (`Schema::relation_past_the_rules`), and the ones that only prove are not: three
+fifths of the time a half left open takes over 12,000 drawn pairs holding functions is
+spent in those, for proofs the pair's own readings mostly reach. Asking every reading there
+in place of the pair's own reads a twentieth more instructions over such pairs, and leaves
+ten open that the two together prove, against three the other way.
+
+A record of a start and an end met with a rule on a third key, under a predicate comparing
+the two, fails to be an `int` where the predicate takes every record and is one where it
+takes none: read so in 5.1 µs, against the 0.77 ms the readings past the values spend to
+decline it.
+`an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment` holds the three
+answers to every assignment of two predicates, and
+`a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there` the reading past the rules.
 
 The predicates given an assignment are the ones no reading asks of a value
 (`opaque_predicates` in `finite.rs`). A decider asks one of a constant the pair names and
@@ -1468,9 +1485,15 @@ others kept beside the rest: `a & ~b & ~c` is `a & ~b <= c` and `a & ~c <= b`
 because the rules prove `list[J] & ~list[int]` below `J`, a fixpoint's relation
 its emptiness alone does not settle. The union `b | c` the same meet is below
 is a term no member wrote, so it is asked last, once a question and under steps of its
-own, where `b` and `c` are of one container (`empty_asked_further`): `a & ~b & ~c` is empty
+own, where `b` and `c` are of one container (`emptiness_asked_further`): `a & ~b & ~c` is empty
 where `a <= b | c`, which a product or a record proves by its parts and neither reading of
-one complement does. `a_meet_less_two_lists_is_read_empty_by_its_leaves` holds it. That
+one complement does. `a_meet_less_two_lists_is_read_by_its_leaves` holds it. Only a `b` and a
+`c` that run no callback are counted (`leaves_out_two_of_one_container`): the complement of
+one that does is no set's and never moves across, so asked for it that reading repeats the
+ones before it, 298 times for no answer over 16,920 questions about real JSON Schemas and
+their edits, each in six spellings. A value the further asking finds refutes the pair below
+`nothing` as it leaves `is_empty` `False`
+(`a_value_a_further_asking_finds_refutes_its_set_below_nothing`). That
 reading of a complement at a time asks the
 relation's rules under an allowance of its own, the asking's respelling
 allowance a complement it takes (`complements_allowance`), never more than the

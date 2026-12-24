@@ -10551,14 +10551,12 @@ proptest! {
         let relation = |left: &Schema, right: &Schema| {
             left.subtype_relation_under(right, &NoLeafRelations, &defs)
         };
-        let assigned = |schema: &Schema| {
-            (0..).zip(takes_all).fold(schema.clone(), |read, (at, takes_all)| {
-                read.assigned(takes_all, &|atom| {
-                    !matches!(atom, Atom::Constraint(Constraint::Predicate(one)) if one.get() == at)
-                })
-                .unwrap_or(read)
-            })
+        let assignment = |atom: Atom<'_>| match atom {
+            Atom::Constraint(Constraint::Predicate(at)) => takes_all.get(at.get()).copied(),
+            _ => None,
         };
+        let assigned =
+            |schema: &Schema| schema.assigned(&assignment).unwrap_or_else(|| schema.clone());
         let open = relation(&left, &supertype);
         let closed = relation(&assigned(&left), &assigned(&supertype));
         prop_assert!(

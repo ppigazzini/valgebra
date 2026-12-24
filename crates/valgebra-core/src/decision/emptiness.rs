@@ -109,13 +109,13 @@ impl Schema {
             first
         };
         match answer {
-            Verdict::Unknown => self.empty_asked_further(oracle, defs),
+            Verdict::Unknown => self.emptiness_asked_further(oracle, defs) == Verdict::Empty,
             answer => answer == Verdict::Empty,
         }
     }
 
-    /// Whether a set every asking left undecided is empty, asked once more
-    /// ([`asked_distributed`]) where it is a meet holding a union; `false` for any
+    /// Whether a set every asking left undecided is empty or holds a value, asked once
+    /// more ([`asked_distributed`]) where it is a meet holding a union; `Unknown` for any
     /// other set. A union a complement hides is one the meet holds:
     /// `R ∧ ¬(¬(A ∪ B) ∪ C)` is read as `R ∧ (A ∪ B) ∧ ¬C`
     /// ([`Schema::complements_pushed_to_ask`]).
@@ -130,30 +130,43 @@ impl Schema {
     /// test for it.
     #[cold]
     #[inline(never)]
-    pub(super) fn empty_asked_further(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
+    pub(super) fn emptiness_asked_further(
+        &self,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Verdict {
         let pushed = if a_meet_holding_a_union(self) {
             None
         } else {
             self.complements_pushed_to_ask()
         };
         let read = pushed.as_ref().unwrap_or(self);
-        if read.leaves_out_two_of_one_container(defs)
-            && asked_distributed(|budget| {
+        if read.leaves_out_two_of_one_container(oracle, defs) {
+            let verdict = asked_distributed(|budget| {
                 let mut cx = Cx::asked_further(oracle, defs, budget);
                 cx.reads_leaves = true;
                 read.emptiness_on(&mut cx)
-            }) == Verdict::Empty
-        {
-            return true;
+            });
+            if verdict != Verdict::Unknown {
+                return verdict;
+            }
         }
         if !a_meet_holding_a_union(read) {
-            return false;
+            return Verdict::Unknown;
         }
-        asked_distributed(|budget| read.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)))
-            == Verdict::Empty
-            || asked_distributed(|budget| {
-                read.empty_a_branch_at_a_time(UNIONS_BRANCHED, oracle, defs, budget)
-            })
+        let verdict = asked_distributed(|budget| {
+            read.emptiness_on(&mut Cx::asked_further(oracle, defs, budget))
+        });
+        if verdict != Verdict::Unknown {
+            return verdict;
+        }
+        if asked_distributed(|budget| {
+            read.empty_a_branch_at_a_time(UNIONS_BRANCHED, oracle, defs, budget)
+        }) {
+            Verdict::Empty
+        } else {
+            Verdict::Unknown
+        }
     }
 
     /// Whether this meet is empty with each branch of one of its unions, the one of the
@@ -313,7 +326,7 @@ impl Schema {
     /// the same terms, a meet of the members against one of their inner sets,
     /// and a query's goals stay drawn from its own terms: the union of the
     /// inner sets, which `R ∩ ¬I ∩ ¬J ⊆ ∅` is too as `R ⊆ I ∪ J`, is a term
-    /// none of them wrote, and the last asking's ([`Schema::empty_asked_further`]).
+    /// none of them wrote, and the last asking's ([`Schema::emptiness_asked_further`]).
     /// `I` must denote a set: a callback, or a class whose
     /// `isinstance` is code, may answer its two occurrences apart, so `P ∩ ¬P`
     /// holds a value the relation `P ⊆ P` says nothing about. A complement of

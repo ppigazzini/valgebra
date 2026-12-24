@@ -1497,19 +1497,24 @@ fn an_unknown_atom_is_cut_to_the_bound_its_place_asks() {
 }
 
 // THEORY: a-predicate-is-a-variable
-/// An assignment gives an unknown atom one set wherever it stands: every value or none,
-/// with no complement above it turning the one into the other.
+/// An assignment gives an atom one set wherever it stands: every value or none, with no
+/// complement above it turning the one into the other, and each atom its own. One it gives
+/// no set stays as it is.
 #[test]
 fn an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands() {
-    let known = |atom: Atom<'_>| !matches!(atom, Atom::Constraint(Constraint::Predicate(at)) if at.get() == 0);
-    let ruled = |at: usize| {
-        let rule = Constraint::Predicate(PredIx::new(at));
-        Schema::refine(Schema::Str, vec![Constraint::MinLen(1), rule])
-    };
-    let long = Schema::refine(Schema::Str, vec![Constraint::MinLen(1)]);
+    let rule = |at: usize| Constraint::Predicate(PredIx::new(at));
+    let long = || Schema::refine(Schema::Str, vec![Constraint::MinLen(1)]);
+    let ruled = |at: usize| Schema::refine(Schema::Str, vec![Constraint::MinLen(1), rule(at)]);
     let list_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
-    for (takes_all, read) in [(true, long), (false, Schema::Nothing)] {
-        let assigned = |schema: &Schema| schema.assigned(takes_all, &known);
+    let beside = |schema: Schema| Schema::Union(vec![schema, Schema::Int].into());
+    let of = |schema: &Schema, sets: [Option<bool>; 2]| {
+        schema.assigned(&|atom| match atom {
+            Atom::Constraint(Constraint::Predicate(at)) => sets.get(at.get()).copied().flatten(),
+            _ => None,
+        })
+    };
+    for (takes_all, read) in [(true, long()), (false, Schema::Nothing)] {
+        let assigned = |schema: &Schema| of(schema, [Some(takes_all), None]);
         assert_eq!(assigned(&ruled(0)), Some(read.clone()));
         let outside = read.clone().complement();
         assert_eq!(assigned(&ruled(0).complement()), Some(outside.clone()));
@@ -1517,7 +1522,6 @@ fn an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands() {
             assigned(&list_of(list_of(ruled(0)).complement()).complement()),
             Some(list_of(list_of(read.clone()).complement()).complement())
         );
-        let beside = |schema: Schema| Schema::Union(vec![schema, Schema::Int].into());
         assert_eq!(
             assigned(&beside(ruled(0).complement())),
             Some(Schema::union([outside, Schema::Int]))
@@ -1525,6 +1529,17 @@ fn an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands() {
         for no_atom_is_unknown in [ruled(1), ruled(1).complement(), list_of(Schema::Int)] {
             assert_eq!(assigned(&no_atom_is_unknown), None);
         }
+        let either = Schema::union([ruled(0), list_of(ruled(1))]);
+        let apart = [Some(takes_all), Some(!takes_all)];
+        let other = if takes_all { Schema::Nothing } else { long() };
+        assert_eq!(
+            of(&either, apart),
+            Some(Schema::union([read.clone(), list_of(other)]))
+        );
+        let both = Schema::refine(Schema::Str, vec![rule(0), rule(1), Constraint::MinLen(1)]);
+        assert_eq!(of(&both, apart), Some(Schema::Nothing));
+        let one_left = if takes_all { ruled(1) } else { Schema::Nothing };
+        assert_eq!(assigned(&both), Some(one_left));
     }
 }
 

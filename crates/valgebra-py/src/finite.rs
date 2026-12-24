@@ -390,42 +390,56 @@ pub(crate) fn bounded_by_facts(
         .unwrap_or_else(|| schema.clone())
 }
 
-/// Whether a pair is one no decider answers: it holds where its predicates take every
-/// value and fails where they take none, or the other way round.
+/// The answer of a pair read where its predicates make its difference the most it can be
+/// and the least; `None` where the two leave it open.
 ///
 /// A decider knows which predicate it reads and nothing of what it takes, as a type
 /// variable is read, so an inclusion it proves holds under every assignment of sets to
-/// them [CX11, (7)], and one it refutes fails under every assignment. Of a pair that two
-/// assignments part it answers nothing. Under either assignment the pair holds none of
-/// those predicates, so the rules and the values mostly answer it, for less than the
-/// readings past the rules spend to decline the pair as it stands. A predicate a decider
-/// may ask of a value is no variable and stays as it is ([`opaque_predicates`]).
-/// `by_values` reads a pair by its values, where the rules decline it.
-pub(crate) fn turns_on_its_predicates(
+/// them [CX11, (7)], and one it refutes fails under every assignment. A difference is empty
+/// under every one only where it is with each predicate that grows it taking every value
+/// and each that shrinks it taking none [LN26, §5.1], and no assignment leaves it more than
+/// that one, or less than the one the other way round. So a pair that holds at the most
+/// holds, one that fails at the least fails, and one that fails at the most and holds at
+/// the least is one no reading decides, `Unknown` with nothing more asked.
+///
+/// A predicate that grows the difference in one place and shrinks it in another takes every
+/// value at the first and none at the second, which are then two assignments and no bounds:
+/// a pair they part is `Unknown` all the same, and one they do not is left open.
+///
+/// Neither pair holds one of those predicates, so the rules and the values mostly answer
+/// it, for less than the readings past the rules spend to decline the pair as it stands. A
+/// pair that holds at the least and is open at the most is asked past the rules there, by the
+/// readings that may refute it ([`Schema::relation_past_the_rules`]): a refutation ends the
+/// question, where a proof is mostly one the pair's own readings reach. A predicate a decider
+/// may ask of a value is no variable and stays as it is ([`opaque_predicates`]). `by_values`
+/// reads a pair by its values, where the rules decline it.
+pub(crate) fn read_at_its_predicates_bounds(
     py: Python<'_>,
     oracle: &PoolRelations<'_, '_>,
-    [subject, supertype]: [&Schema; 2],
+    pair: [&Schema; 2],
     literals: &[Py<PyAny>],
     definitions: &[Schema],
     by_values: impl Fn(&Schema, &Schema) -> PyResult<Relation>,
-) -> PyResult<bool> {
-    let opaque = opaque_predicates(py, oracle, [subject, supertype], literals, definitions);
+) -> PyResult<Option<Relation>> {
+    let opaque = opaque_predicates(py, oracle, pair, literals, definitions);
     if opaque.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
-    let known = |atom: Atom<'_>| match atom {
-        Atom::Constraint(Constraint::Predicate(at)) => !opaque.contains(at),
-        _ => true,
-    };
-    let relation_where_they = |take_all: bool| {
-        let assigned = |side: &Schema| {
-            side.assigned(take_all, &known)
-                .unwrap_or_else(|| side.clone())
+    let [grow, shrink] = standing_in_the_difference(pair, &opaque);
+    let are_bounds = grow.is_disjoint(&shrink);
+    let pair_at = |the_most: bool| {
+        let takes_all = |atom: Atom<'_>| match atom {
+            Atom::Constraint(Constraint::Predicate(at)) if opaque.contains(at) => {
+                Some(grow.contains(at) == the_most)
+            }
+            _ => None,
         };
-        let (below, above) = (assigned(subject), assigned(supertype));
+        pair.map(|side| side.assigned(&takes_all).unwrap_or_else(|| side.clone()))
+    };
+    let answer_of = |[below, above]: &[Schema; 2]| {
         let mut read = Ok(Relation::Unknown);
-        let by_the_rules = below.subtype_relation_beside(&above, oracle, definitions, || {
-            read = by_values(&below, &above);
+        let by_the_rules = below.subtype_relation_beside(above, oracle, definitions, || {
+            read = by_values(below, above);
             Some(Relation::Unknown)
         });
         match by_the_rules {
@@ -433,12 +447,48 @@ pub(crate) fn turns_on_its_predicates(
             answer => oracle.answer(answer),
         }
     };
-    let taking_none = relation_where_they(false)?;
-    if taking_none == Relation::Unknown {
-        return Ok(false);
+    let at_the_least = answer_of(&pair_at(false))?;
+    if are_bounds && at_the_least == Relation::Fails {
+        return Ok(Some(Relation::Fails));
     }
-    let taking_all = relation_where_they(true)?;
-    Ok(taking_all != Relation::Unknown && taking_all != taking_none)
+    let widest = pair_at(true);
+    let at_the_most = answer_of(&widest)?;
+    let at_the_most = match (at_the_least, at_the_most) {
+        (Relation::Holds, Relation::Unknown) => {
+            let [below, above] = &widest;
+            oracle.answer(below.relation_past_the_rules(above, oracle, definitions))?
+        }
+        (_, read) => read,
+    };
+    Ok(match (at_the_least, at_the_most) {
+        (_, Relation::Holds) if are_bounds => Some(Relation::Holds),
+        (Relation::Holds, Relation::Fails) | (Relation::Fails, Relation::Holds) => {
+            Some(Relation::Unknown)
+        }
+        _ => None,
+    })
+}
+
+/// The predicates of `opaque` that grow the difference of `pair`, `subject ∧ ¬supertype`,
+/// as they take more values, and those that shrink it: the ones standing in it under an
+/// even number of complements, and under an odd number. One may stand both ways.
+fn standing_in_the_difference(
+    [subject, supertype]: [&Schema; 2],
+    opaque: &FxHashSet<PredIx>,
+) -> [FxHashSet<PredIx>; 2] {
+    let [mut grow, mut shrink] = [FxHashSet::default(), FxHashSet::default()];
+    let mut pending = vec![(subject, true), (supertype, false)];
+    let mut children = Vec::new();
+    while let Some((node, grows)) = pending.pop() {
+        if let Schema::Refine { constraints, .. } = node {
+            let standing = if grows { &mut grow } else { &mut shrink };
+            standing.extend(predicates_of(constraints).filter(|at| opaque.contains(at)));
+        }
+        let grows = grows != matches!(node, Schema::Complement(_));
+        pushed_children(node, &mut children);
+        pending.extend(children.drain(..).map(|child| (child, grows)));
+    }
+    [grow, shrink]
 }
 
 /// The predicates of `pair` no reading of it asks of a value, so that a decider knows
