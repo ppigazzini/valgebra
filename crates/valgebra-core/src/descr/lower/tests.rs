@@ -5,7 +5,7 @@ use proptest::prelude::*;
 
 use super::{
     BUDGET, Bounds, Constants, DEPTH, Operand, Room, WORK, an_empty_reading_stands, descend,
-    floats_meet, lower, lower_widened, lower_within, narrowed_cover, nests_past_the_depth,
+    float_multiples, lower, lower_widened, lower_within, narrowed_cover, nests_past_the_depth,
     read_widened, reads_as_words, unanswered,
 };
 use crate::descr::budget;
@@ -4042,7 +4042,7 @@ proptest! {
     }
 }
 
-/// The operands [`floats_meet`]'s rows read, by slot: `0.5` and the float above it,
+/// The operands [`float_multiples`]'s rows read, by slot: `0.5` and the float above it,
 /// both infinities, `nan`, an integer no float equals, the integer `2`, `-1.0`,
 /// `1.5`, a step past the sets' tables, a word, and `2.0`.
 fn edges_pool() -> Pool {
@@ -4062,14 +4062,14 @@ fn edges_pool() -> Pool {
     ])
 }
 
-/// Each row's constraints, [`floats_meet`]'s answer over [`edges_pool`], and why.
+/// Each row's constraints, [`float_multiples`]'s answer over [`edges_pool`], and why.
 type EdgeRow = (Vec<Constraint>, Option<bool>, &'static str);
 
 fn the_rows_meet_as_written(rows: Vec<EdgeRow>) {
     let pool = edges_pool();
     for (constraints, answer, why) in rows {
         assert_eq!(
-            floats_meet(&constraints, &pool),
+            float_multiples(&constraints, &pool).map(|floats| !floats.is_empty()),
             answer,
             "{why}: {constraints:?}"
         );
@@ -4144,17 +4144,18 @@ fn the_floats_a_list_of_bounds_meets_are_read_at_its_edges() {
             None,
             "a callback is read by no one",
         ),
+        (vec![], None, "no constraint, and nan is a value"),
     ]);
 }
 
-/// A step is read through the sets beside an interval clear of zero, and not at all
-/// beside one holding it: zero is a multiple of every step, so a step past the
-/// sets' tables holds a value there and declines elsewhere.
+/// Zero is a multiple of every step, so an interval holding it holds a value, and one
+/// clear of zero holds one where a multiple of the steps' common one lies in it, whatever
+/// the step's size and whether or not it is whole.
 #[test]
 fn the_floats_a_list_with_a_step_meets_are_read_past_zero() {
     let o = OperandIx::new;
-    let (half, two, minus_one, one_half, vast, word, two_f) =
-        (o(0), o(6), o(7), o(8), o(9), o(10), o(11));
+    let (half, inf, nan, two, minus_one, one_half, vast, word, two_f) =
+        (o(0), o(2), o(4), o(6), o(7), o(8), o(9), o(10), o(11));
     the_rows_meet_as_written(vec![
         (
             vec![
@@ -4180,19 +4181,61 @@ fn the_floats_a_list_with_a_step_meets_are_read_past_zero() {
             "a multiple past a bound clear of zero",
         ),
         (
-            vec![Constraint::MultipleOf(vast), Constraint::Le(half)],
-            Some(true),
-            "zero holds where the sets read no table for the step",
-        ),
-        (
             vec![Constraint::MultipleOf(vast), Constraint::Ge(half)],
-            None,
-            "past zero, a step the sets cannot read declines",
+            Some(true),
+            "a step past the sets' tables",
         ),
         (
-            vec![Constraint::MultipleOf(half)],
+            vec![
+                Constraint::MultipleOf(vast),
+                Constraint::Ge(half),
+                Constraint::Le(two),
+            ],
+            Some(false),
+            "no multiple of it between a half and two",
+        ),
+        (
+            vec![
+                Constraint::MultipleOf(half),
+                Constraint::Gt(half),
+                Constraint::Lt(two),
+            ],
+            Some(true),
+            "a step no integer equals, at one",
+        ),
+        (
+            vec![
+                Constraint::MultipleOf(half),
+                Constraint::MultipleOf(one_half),
+                Constraint::Gt(half),
+                Constraint::Lt(one_half),
+            ],
+            Some(false),
+            "two steps, whose least common multiple is past the bounds",
+        ),
+        (
+            vec![
+                Constraint::MultipleOf(minus_one),
+                Constraint::Gt(half),
+                Constraint::Lt(one_half),
+            ],
+            Some(true),
+            "a negative step has the multiples of the positive one",
+        ),
+        (
+            vec![Constraint::MultipleOf(inf), Constraint::Lt(half)],
+            Some(true),
+            "zero is a multiple of infinity",
+        ),
+        (
+            vec![Constraint::MultipleOf(inf), Constraint::Ge(half)],
+            Some(false),
+            "and the only one",
+        ),
+        (
+            vec![Constraint::MultipleOf(nan)],
             None,
-            "a step no integer equals declines",
+            "nan divides nothing and is read by the walk alone",
         ),
         (
             vec![Constraint::MultipleOf(word)],
@@ -4208,7 +4251,7 @@ fn the_floats_a_list_with_a_step_meets_are_read_past_zero() {
 }
 
 proptest! {
-    /// Where `floats_meet` answers, it answers what the lowering's set does: a float
+    /// Where `float_multiples` answers, it answers what the lowering's set does: a float
     /// base under the same constraints holds a value exactly where it says one meets
     /// them, over bounds at, beside and past the floats, both infinities, `-0.0`,
     /// integers no float equals, and the steps the sets read.
@@ -4242,7 +4285,7 @@ proptest! {
             })
             .collect();
         let pool = Pool(operands);
-        let Some(meets) = floats_meet(&constraints, &pool) else {
+        let Some(meets) = float_multiples(&constraints, &pool).map(|floats| !floats.is_empty()) else {
             return Ok(());
         };
         let set = lower(

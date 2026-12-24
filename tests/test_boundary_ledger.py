@@ -233,6 +233,11 @@ ROWS: dict[str, Row] = {
         Annotated[int, at.MultipleOf(2500)],
         "subset",
     ),
+    "Bounds and steps of a number, together and both ways.": Decides(
+        Annotated[int, at.MultipleOf(5000), at.Ge(-1)],
+        Annotated[int, at.Ge(0)],
+        "subset",
+    ),
     "Refinements.": Decides(
         Annotated[int, at.Ge(1)],
         Annotated[int, at.Ge(0)],
@@ -435,15 +440,21 @@ ROWS: dict[str, Row] = {
             "subset",
         ),
     ),
-    "A fractional step over floats.": Declines(
-        Annotated[float, at.MultipleOf(0.5), at.Gt(0), at.Lt(0.5)],
-        nothing,
+    "A fractional step over floats, in a union or a complement.": Declines(
+        Annotated[float, at.MultipleOf(0.5)],
+        union(
+            Annotated[float, at.MultipleOf(0.5), at.Ge(0)],
+            Annotated[float, at.MultipleOf(0.5), at.Lt(0)],
+        ),
         "a float component reading a grid finer than the whole floats, which "
         "`0.1` puts past any table: it is an odd number times 2**-55",
-        # The pair the page decides beside it: the meet over a whole step.
+        # The pair the page decides beside it: the split of a whole step.
         beside=(
-            Annotated[float, at.MultipleOf(1), at.Gt(0), at.Lt(1)],
-            nothing,
+            Annotated[float, at.MultipleOf(1)],
+            union(
+                Annotated[float, at.MultipleOf(1), at.Ge(0)],
+                Annotated[float, at.MultipleOf(1), at.Lt(0)],
+            ),
             "subset",
         ),
     ),
@@ -472,19 +483,22 @@ ROWS: dict[str, Row] = {
             "subset",
         ),
     ),
-    "A meet of two moduli the representation cannot hold.": Declines(
-        intersection(
-            Annotated[int, at.MultipleOf(64)], Annotated[int, at.MultipleOf(81)]
+    "A step past the period, in a union or a complement.": Declines(
+        Annotated[int, at.MultipleOf(5000)],
+        union(
+            Annotated[int, at.MultipleOf(5000), at.Ge(0)],
+            Annotated[int, at.MultipleOf(5000), at.Lt(0)],
         ),
-        Annotated[int, at.MultipleOf(5184)],
-        "a residue representation whose period is the one two steps share, "
-        "rather than one materialized up to a recorded bound",
-        # The refutation the residues do reach, which is the one the entry
-        # contrasts the declining pair with.
+        "a residue representation whose period is the step's, rather than one "
+        "materialized up to a recorded bound",
+        # The split the residues do reach, which the entry contrasts it with.
         beside=(
-            Annotated[int, at.MultipleOf(2)],
-            Annotated[int, at.MultipleOf(4)],
-            "not_subset",
+            Annotated[int, at.MultipleOf(50)],
+            union(
+                Annotated[int, at.MultipleOf(50), at.Ge(0)],
+                Annotated[int, at.MultipleOf(50), at.Lt(0)],
+            ),
+            "subset",
         ),
     ),
     "A schema too large to build.": Declines(

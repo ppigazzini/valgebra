@@ -61,7 +61,7 @@ preprint and the published version can number a result apart.
 | `CX11` | Castagna & Xu, "Set-theoretic Foundation of Parametric Polymorphism and Subtyping", ICFP 2011 | a predicate as a type variable: a relation under every assignment of sets | the published paper | [doi:10.1145/2034773.2034788](https://doi.org/10.1145/2034773.2034788) |
 | `DV14` | D'Antoni & Veanes, "Minimization of Symbolic Automata", POPL 2014 | the word and sequence automata: guards, minimality, partition refinement | the published paper | [doi:10.1145/2535838.2535849](https://doi.org/10.1145/2535838.2535849) |
 | `FCB08` | Frisch, Castagna & Benzaken, "Semantic Subtyping: Dealing Set-Theoretically with Function, Union, Intersection, and Negation Types", *JACM* 55(4), 2008 | the model: interpretation, normal forms, kinds, products, simulations | the published article | [doi:10.1145/1391289.1391293](https://doi.org/10.1145/1391289.1391293) |
-| `HSHP20` | Habib, Shinnar, Hirzel & Pradel, "Type Safety with JSON Subschema" | a step entailed by a step it divides | the preprint, v2, of the ISSTA 2021 paper | [arXiv:1911.12651v2](https://arxiv.org/abs/1911.12651v2) |
+| `HSHP20` | Habib, Shinnar, Hirzel & Pradel, "Type Safety with JSON Subschema" | a step entailed by a step it divides, and a number's bounds rounded to its multiples | the preprint, v2, of the ISSTA 2021 paper | [arXiv:1911.12651v2](https://arxiv.org/abs/1911.12651v2) |
 | `HVP05` | Hosoya, Vouillon & Pierce, "Regular Expression Types for XML", *TOPLAS* 27(1), 2005 | sequences as regular expression types, the classical algorithm, hash consing | the published article | [doi:10.1145/1053468.1053470](https://doi.org/10.1145/1053468.1053470) |
 | `JV20` | Jhala & Vazou, "Refinement Types: A Tutorial" | refined base types and their subtyping | the preprint, v1 | [arXiv:2010.07763v1](https://arxiv.org/abs/2010.07763v1) |
 | `LN26` | Laurent & Nguyễn, "Implementing Set-Theoretic Types", *PACMPL* 10(OOPSLA2), Article 334, 2026 | a node met during its own traversal read as empty, the assignment a type's emptiness turns on | the HAL copy, hal-05369012 | [doi:10.1145/3839466](https://doi.org/10.1145/3839466) |
@@ -740,11 +740,14 @@ the required names alone where a greatest length counts those.
 A sized base written bare is its refinement under no bound, every length being
 at least zero, and is read as one.
 The other direction needs a value: where a
-refinement of `int` is narrowed by one integer step and integer bounds alone,
-its values are the multiples of the step between the bounds, so its emptiness
-is read exactly and one of those multiples that the other's step does not
-divide refutes the pair. Refinements of one base met are the base under the
-constraints of all, as two JSON Schema numbers meet in one [HSHP20, §4.2]. A
+refinement of `int` or of `float` is narrowed by steps and order bounds alone,
+its values are the multiples of one step between a least and a greatest of them,
+the bounds rounded in to the nearest multiple [HSHP20, §4.3], so its emptiness
+is read exactly, a bound of the other holds of it where it holds of an end, and a
+multiple the other's step does not divide refutes the pair. Refinements of one base
+met are the base under the
+constraints of all, as two JSON Schema numbers meet in one [HSHP20, §4.2], and a meet
+holding members beside them lies inside that. A
 constraint is asked of one value at a time, so over a union base a refinement is
 the union of its refined branches, the meet distributing over the union
 [FCB08, Def. 4.1]; and a constraint is Python's own operation, whose error the
@@ -762,9 +765,9 @@ complete table [DV14, §2] the set representation reads as it reads a pattern.
 
 SOURCE: §10 "the runtime check; the static/SMT side is"
 
-IMPLEMENTED-BY: decision.rs::refinement_subtype, decision/emptiness.rs::one_refinement_of, decision/records.rs::the_record_a_length_leaves, decision/constraints.rs::constraint_entailed, decision/readings.rs::Schema::lengths_held, decision/readings.rs::Schema::length_refused, decision/readings.rs::refuted_by_a_multiple, decision/constraints.rs::Multiples, ir.rs::Schema::refine, valgebra-py/src/check/walk/scalar.rs::check_refine, carries.rs, valgebra-py/src/build/refine.rs::check_constraint_fits, descr/lower.rs::refine, descr/lower.rs::refinements_within_the_rest, descr/regular.rs::Dfa::ordered_from, decision/emptiness.rs::a_member_shaped_past_the_bounds_beside_it, decision/readings.rs::Schema::a_refined_branch_refused, decision/emptiness.rs::refinement_verdict, decision/readings.rs::Schema::a_plain_value_of_one_kind, decision/readings.rs::kept_of
+IMPLEMENTED-BY: decision.rs::refinement_subtype, decision/emptiness.rs::one_refinement_of, decision/records.rs::the_record_a_length_leaves, decision/constraints.rs::constraint_entailed, decision/readings.rs::Schema::lengths_held, decision/readings.rs::Schema::length_refused, decision/emptiness.rs::the_refinements_of_one_base, decision/constraints.rs::numbers_keep_to, decision/constraints.rs::Multiples, descr/floats.rs::FloatMultiples, ir.rs::Schema::refine, valgebra-py/src/check/walk/scalar.rs::check_refine, carries.rs, valgebra-py/src/build/refine.rs::check_constraint_fits, descr/lower.rs::refine, descr/lower.rs::refinements_within_the_rest, descr/regular.rs::Dfa::ordered_from, decision/emptiness.rs::a_member_shaped_past_the_bounds_beside_it, decision/readings.rs::Schema::a_refined_branch_refused, decision/emptiness.rs::refinement_verdict, decision/readings.rs::Schema::a_plain_value_of_one_kind, decision/readings.rs::kept_of
 
-HELD-BY: test_two_set_bounds_are_related_as_the_sets_they_admit, a_set_is_as_long_as_the_values_its_element_holds_apart, a_record_is_as_long_as_its_fields, a_length_bound_beside_a_record_leaves_the_record_it_counts, a_record_refined_by_lengths_is_the_record_they_leave, a_bound_beside_a_mapping_of_words_counts_its_words, test_a_length_bound_beside_a_record_leaves_the_record_it_counts, the_record_a_length_bound_leaves_holds_the_values_of_its_meet, a_length_the_supertype_leaves_out_refutes_at_any_size, a_sized_base_written_bare_reads_as_its_refinement, an_ordered_language_holds_the_words_python_orders_so, an_order_bound_over_words_lowers_to_the_words_it_admits, test_an_order_bound_over_words_is_decided_as_the_words_it_admits, test_a_refinement_is_its_base_narrowed_and_a_predicate_is_opaque, test_predicate_marker, test_every_cell_narrows_its_base_or_is_refused, a_step_is_refuted_where_one_of_its_multiples_is_outside, a_bound_over_a_union_is_asked_of_each_branch, a_meet_of_refinements_of_one_base_is_one_refinement, none_under_a_constraint_is_empty, test_a_bound_and_a_step_read_what_a_value_of_a_subclass_holds, a_bound_empties_the_kinds_its_operand_is_not_asked_of, a_meet_of_unions_is_read_at_a_plain_value_of_one_kind, a_meet_of_unions_of_scalars_answers_as_its_plain_values_do
+HELD-BY: test_two_set_bounds_are_related_as_the_sets_they_admit, a_set_is_as_long_as_the_values_its_element_holds_apart, a_record_is_as_long_as_its_fields, a_length_bound_beside_a_record_leaves_the_record_it_counts, a_record_refined_by_lengths_is_the_record_they_leave, a_bound_beside_a_mapping_of_words_counts_its_words, test_a_length_bound_beside_a_record_leaves_the_record_it_counts, the_record_a_length_bound_leaves_holds_the_values_of_its_meet, a_length_the_supertype_leaves_out_refutes_at_any_size, a_sized_base_written_bare_reads_as_its_refinement, an_ordered_language_holds_the_words_python_orders_so, an_order_bound_over_words_lowers_to_the_words_it_admits, test_an_order_bound_over_words_is_decided_as_the_words_it_admits, test_a_refinement_is_its_base_narrowed_and_a_predicate_is_opaque, test_predicate_marker, test_every_cell_narrows_its_base_or_is_refused, a_step_is_refuted_where_one_of_its_multiples_is_outside, a_number_refinement_is_below_another_where_each_of_its_numbers_is, floats_between_two_keep_to_others_where_each_does, a_bound_over_a_union_is_asked_of_each_branch, a_meet_of_refinements_of_one_base_is_one_refinement, none_under_a_constraint_is_empty, test_a_bound_and_a_step_read_what_a_value_of_a_subclass_holds, a_bound_empties_the_kinds_its_operand_is_not_asked_of, a_meet_of_unions_is_read_at_a_plain_value_of_one_kind, a_meet_of_unions_of_scalars_answers_as_its_plain_values_do
 
 ## Decision procedures, for widening the decided fragment
 
@@ -973,7 +976,21 @@ range of multiples is refuted below another step.
 
 IMPLEMENTED-BY: descr/floats.rs::in_stretch, descr/floats.rs::inverse, decision/constraints.rs::Multiples::one_outside
 
-HELD-BY: an_inverse_is_the_inverse, a_class_search_is_the_floats_a_walk_finds, a_step_is_refuted_where_one_of_its_multiples_is_outside
+HELD-BY: an_inverse_is_the_inverse, a_class_search_is_the_floats_a_walk_finds, a_step_is_refuted_where_one_of_its_multiples_is_outside, a_number_refinement_is_below_another_where_each_of_its_numbers_is, floats_between_two_keep_to_others_where_each_does
+
+**The multiples two steps of the floats share are one step's.** A finite float is an
+integer times a power of two, so two of them are integers times one such power, and
+their common multiples are the multiples of the least [Alu21, §5.6, p. 95], which `%` names
+through Euclid without rounding. The least one is a float or no common multiple but zero is:
+a float past it holds its odd part, which 53 bits do not, or lies past the largest. The floats
+from one power of two to the next are the multiples of a power of two themselves, so the ones a
+step divides there are again one step's, and the nearest to a bound is found by a remainder.
+The arithmetic is proved here and not cited: the work states it of the integers.
+**[LOAD-BEARING: the-multiples-two-float-steps-share-are-one-steps]**
+
+IMPLEMENTED-BY: descr/floats.rs::common_step, decision/constraints.rs::Multiples, descr/floats.rs::least_multiple_from, descr/floats.rs::greatest_multiple_to
+
+HELD-BY: two_steps_of_the_floats_have_one_in_common, the_multiples_beside_a_point_are_the_nearest
 
 ## One representation with no paper here
 

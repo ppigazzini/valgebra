@@ -1506,6 +1506,8 @@ _FLOATS = [
             ),
             1.7976931348623157e308,
             -1.7976931348623157e308,
+            *(sign * n * 5000 for sign in (1.0, -1.0) for n in (1, 2, 1024)),
+            *(sign * n * 0.375 for sign in (1.0, -1.0) for n in (1, 2, 3, 2**51)),
         }
     ),
     math.inf,
@@ -1586,12 +1588,92 @@ _FLOATS = [
             "not_subset",
             id="both-kinds-refuted-together",
         ),
+        # Steps no table of residues holds: past 4096, or not whole.
+        pytest.param(
+            Annotated[float, at.MultipleOf(0.5), at.Gt(0), at.Lt(0.5)],
+            nothing,
+            "subset",
+            id="no-half-between-zero-and-one-half",
+        ),
+        pytest.param(
+            Annotated[float, at.MultipleOf(0.3), at.Gt(1), at.Lt(1.3)],
+            nothing,
+            "not_subset",
+            id="a-step-binary-rounds-has-a-multiple-that-is-a-float",
+        ),
+        pytest.param(
+            Annotated[float, at.MultipleOf(0.1), at.MultipleOf(0.3)],
+            Annotated[float, at.Ge(0), at.Le(0)],
+            "subset",
+            id="two-steps-whose-least-common-multiple-is-no-float",
+        ),
+        pytest.param(
+            Annotated[float, at.MultipleOf(5000), at.Gt(-5000), at.Lt(0)],
+            nothing,
+            "subset",
+            id="no-multiple-of-5000-just-under-zero",
+        ),
+        pytest.param(
+            Annotated[float, at.MultipleOf(5000), at.MultipleOf(8192)],
+            Annotated[float, at.MultipleOf(5120000)],
+            "subset",
+            id="two-steps-below-their-least-common-multiple",
+        ),
+        pytest.param(
+            Annotated[float, at.MultipleOf(5000), at.MultipleOf(8192)],
+            Annotated[float, at.MultipleOf(10240000)],
+            "not_subset",
+            id="and-outside-twice-it",
+        ),
+        pytest.param(
+            Annotated[float, at.MultipleOf(math.inf)],
+            Annotated[float, at.Ge(0), at.Le(0)],
+            "subset",
+            id="zero-is-the-one-multiple-of-infinity",
+        ),
     ],
 )
 def test_a_step_over_floats_is_decided_as_a_set(
     narrow: object, wide: object, expected: str
 ) -> None:
     assert Validator(narrow).relation_to(wide) == expected
+
+
+@pytest.mark.parametrize(
+    "spelled",
+    [
+        pytest.param(lambda held: Annotated[(int, *held)], id="int"),
+        pytest.param(lambda held: Annotated[(float, *held)], id="float"),
+        pytest.param(lambda held: Annotated[(int | float, *held)], id="both"),
+    ],
+)
+def test_a_bound_is_read_at_the_multiple_beside_it(
+    spelled: Callable[[tuple[object, ...]], object],
+) -> None:
+    """A bound beside a step holds of the least or the greatest multiple inside it."""
+
+    def number(*constraints: object) -> Validator[Any]:
+        return Validator(spelled(constraints))
+
+    rows = [
+        (number(at.MultipleOf(5000), at.Ge(-1)), number(at.Ge(0)), "subset"),
+        (number(at.MultipleOf(5000), at.Ge(-1)), number(at.Gt(0)), "not_subset"),
+        (number(at.MultipleOf(5000), at.Le(4999.5)), number(at.Le(0)), "subset"),
+        (number(at.MultipleOf(5000), at.Le(5000)), number(at.Lt(5000)), "not_subset"),
+        (number(at.MultipleOf(7), at.Gt(1)), number(at.Ge(7)), "subset"),
+        (number(at.MultipleOf(7000), at.Gt(0), at.Lt(7000)), nothing, "subset"),
+        (number(at.MultipleOf(64), at.MultipleOf(81)), number(at.Ge(0)), "not_subset"),
+        # The least number 128 bits hold, whose negation they do not.
+        (number(at.MultipleOf(2), at.Ge(-(2.0**127)), at.Le(0)), nothing, "not_subset"),
+    ]
+    for narrow, wide, answer in rows:
+        assert narrow.relation_to(wide) == answer, (narrow, wide)
+    # A meet of the refinements beside another member, as JSON Schema's numbers are.
+    apart = intersection(
+        number(at.Le(1)), number(at.MultipleOf(5000)), complement(bool)
+    )
+    assert apart.relation_to(number(at.Le(0))) == "subset"
+    assert apart.relation_to(number(at.Lt(0))) == "not_subset"
 
 
 def test_the_integers_of_json_are_decided_against_their_complement() -> None:
@@ -1623,7 +1705,7 @@ def test_the_integers_of_json_are_decided_against_their_complement() -> None:
     assert intersection(between(1, 30), between(31, 40)).is_empty()
 
 
-_step = st.sampled_from([1, 2, 3, 4, 6, 7, 16, -3])
+_step = st.sampled_from([1, 2, 3, 4, 6, 7, 16, -3, 5000, 8192.0, 0.375, -0.5])
 _bound = st.sampled_from([-3, 0, 0.5, 4, 2.0**52, 2.0**53, 2.0**63])
 
 

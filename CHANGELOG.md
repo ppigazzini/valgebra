@@ -20,6 +20,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: prove what is left of a set below the rest of its cover
 - feat: prove an object below its split by a keyword of one property
 - feat: read a pair at the bounds its predicates give it
+- feat: decide the bounds and the steps of a number together
 
 -->
 
@@ -58,6 +59,14 @@ answer of its own, or a repair to a change not yet released.
   `"not_subset"` of `nothing`, since it holds a value whatever `f` takes. 0.0.43 reads `"undecided"`
   of both. Of 36,000 drawn pairs holding functions 116 are decided that are left open without
   the change, and no answer is lost. No predicate is called for it.
+- **A number's bounds and steps are decided together, whatever the size of the steps.**
+  `Annotated[int, MultipleOf(5000), Ge(-1)]` is `"subset"` of `Annotated[int, Ge(0)]`, since 0 is
+  the least such multiple, and `Annotated[float, MultipleOf(0.5), Gt(0), Lt(0.5)]` is `"subset"`
+  of `nothing`, where 0.0.43 reads `"undecided"` of both. Steps past 4096 and, over `float`,
+  steps that are not whole are read so, several of them as their least common multiple, and
+  bounds written as an `int`, a `float`, a `Fraction` or a `Decimal`. Of 20,000 drawn pairs of
+  JSON Schema numbers with a `multipleOf` and bounds, 0.0.43 leaves 384 undecided and this leaves
+  none.
 
 ### Changed
 

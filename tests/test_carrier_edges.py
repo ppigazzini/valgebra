@@ -267,11 +267,8 @@ def test_a_step_past_the_period_bound_declines() -> None:
     A **refutation** needs a value, and where the subject is narrowed by its
     step alone the steps name one too: `2500` is a multiple of 2,500 and of no
     5,000, so the larger pair is refuted at any size, as `MultipleOf(2)` is
-    below `MultipleOf(4)`. Where the subject's other constraints take part, the
-    value has to satisfy them as well: the period bounds the residues that name
-    it, and past it the search builds the least number every step divides. What
-    stays undecided is the inclusion of a *meet* of two steps in the period they
-    share.
+    below `MultipleOf(4)`. Other steps and bounds of the subject leave the multiples
+    of one step between two of them, which are read at any size too.
     """
     assert (
         Validator(Annotated[int, at.MultipleOf(5000)]).relation_to(
@@ -293,12 +290,11 @@ def test_a_step_past_the_period_bound_declines() -> None:
     )
     # Two steps whose least common multiple is past the bound are not rounded to
     # a period that is not theirs: 5,184 is the meet's least member, so the meet
-    # is below `MultipleOf(5184)`, which no residue proves, and outside
-    # `MultipleOf(10368)`, which 5,184 refutes once the search builds it.
+    # is below `MultipleOf(5184)`, and outside `MultipleOf(10368)`.
     meet = intersection(
         Annotated[int, at.MultipleOf(64)], Annotated[int, at.MultipleOf(81)]
     )
-    assert meet.relation_to(Annotated[int, at.MultipleOf(5184)]) == "undecided"
+    assert meet.relation_to(Annotated[int, at.MultipleOf(5184)]) == "subset"
     assert meet.relation_to(Annotated[int, at.MultipleOf(10368)]) == "not_subset"
     # And a step inside the bound is decided, in the direction that holds.
     assert (

@@ -1759,6 +1759,16 @@ as a list against a length-bounded list of the same element.
   that runs a callback moves nowhere. Counted before the asking, such a meet asks it
   nothing: 298 of those askings over the meets of real JSON Schemas and their edits take
   9.2 seconds and answer none.
+- **A number's bounds and steps are read as three numbers.** The least and the greatest
+  number a refinement admits and the one step they are multiples of answer every bound and
+  every step asked of it, and its emptiness, with no set built (`Multiples` in
+  `crates/valgebra-core/src/decision/constraints.rs`, `FloatMultiples` in
+  `crates/valgebra-core/src/descr/floats.rs`). Over 4,500 questions between drawn number
+  refinements with steps of 50 at most, the sets asked in its place take 34% more
+  instructions, and past steps of 4096 they answer nothing. Bounds with no step are left to
+  the sets, which hold them whole: 20 ranges below 20 wider ones take a third of the time
+  they take with the rules refuting each range, since a branch refuted has the range asked
+  beside every branch it meets.
 - **A leaf is read by the sets in an asking of its own.** A goal the rules decline, with
   no reference on either side, is the sets' to answer where the pair's own reading
   stopped at a reference beside it. Asked of every such goal, it costs the relation

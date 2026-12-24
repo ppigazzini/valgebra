@@ -23,16 +23,18 @@ use rustc_hash::FxHashMap;
 
 use crate::descr::classes::Reach;
 use crate::descr::lower::{
-    Constants, Operand, an_empty_reading_stands, floats_meet, read_widened, words_narrowed_to,
+    Constants, Operand, an_empty_reading_stands, float_multiples, read_widened, words_narrowed_to,
 };
 use crate::ir::{
     Attribute, ClassIx, ConstIx, Constraint, Constraints, Field, MapClause, REACHED, Schema,
 };
 use crate::kind::{Kind, Region, Regions};
+use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
 
 use super::constraints::{
-    Density, Multiples, a_word_of, bounds_unsatisfiable, longest, shortest, tightest_bounds,
+    Density, Multiples, a_word_of, bounds_unsatisfiable, is_a_step, longest, shortest,
+    tightest_bounds,
 };
 use super::held::{Hypotheses, Keyed};
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
@@ -2302,11 +2304,12 @@ pub(super) fn refinement_verdict(
     if matches!(base, Schema::Int) {
         return bounded_integer_verdict(constraints, cx.oracle);
     }
-    // The floats are read as the sets read them, the bounds at their edges.
+    // The floats are read by the least and the most of them the steps divide.
     if matches!(base, Schema::Float) {
-        return match floats_meet(constraints, cx.oracle) {
-            Some(true) => Verdict::Inhabited,
-            _ => Verdict::Unknown,
+        return match float_multiples(constraints, cx.oracle) {
+            Some(floats) if floats.is_empty() => Verdict::Empty,
+            Some(_) => Verdict::Inhabited,
+            None => Verdict::Unknown,
         };
     }
     let lengths_only = constraints
@@ -2399,9 +2402,8 @@ fn a_union_reads_no_further(verdict: Verdict, region: Regions, last_asking: bool
 /// the refinement *empty*, which is what the fold above does with the same
 /// pair, and unsound for proving it has a value.
 fn bounded_integer_verdict(constraints: &[Constraint], oracle: &dyn LeafRelations) -> Verdict {
-    // One integer step beside integer bounds is read exactly: the set is the
-    // multiples of the step between the bounds, and a range of them is empty
-    // or holds a value.
+    // Integer steps and bounds are read exactly: the set is the multiples of
+    // one step between two bounds, and a range of them is empty or holds a value.
     if let Some(multiples) = Multiples::of(constraints, oracle) {
         return if multiples.is_empty() {
             Verdict::Empty
@@ -2489,6 +2491,36 @@ pub(super) fn one_refinement_of(members: &[Schema]) -> Option<Schema> {
         base.clone(),
         constraints.flatten().collect(),
     ))
+}
+
+/// The refinements of one base a meet holds beside members of another shape, as the one
+/// refinement they are ([`one_refinement_of`]), `None` where no two are of one base or
+/// neither they nor `other`, the set the meet is asked below, holds a step ([`is_a_step`]).
+/// The meet lies inside each [FCB08, Def. 4.1] and so inside the one, which proves the meet
+/// below a set and refutes nothing.
+///
+/// A number of JSON Schema is written so, its bounds and its step beside the complement of
+/// `bool`: `Le(1)` and `MultipleOf(5000)` are below `Le(0)` read together, and neither is.
+pub(super) fn the_refinements_of_one_base(members: &[Schema], other: &Schema) -> Option<Schema> {
+    let shared = unordered_pairs(members).find_map(|pair| match pair {
+        (Schema::Refine { base, .. }, Schema::Refine { base: theirs, .. }) => {
+            (base == theirs).then_some(base)
+        }
+        _ => None,
+    })?;
+    let of_the_base = |member: &&Schema| match member {
+        Schema::Refine { base, .. } => base == shared,
+        _ => false,
+    };
+    let kept: Vec<Schema> = members.iter().filter(of_the_base).cloned().collect();
+    let holds_a_step = |member: &Schema| match member {
+        Schema::Refine { constraints, .. } => constraints.iter().any(is_a_step),
+        _ => false,
+    };
+    if !kept.iter().chain([other]).any(holds_a_step) {
+        return None;
+    }
+    one_refinement_of(&kept)
 }
 
 /// `Empty` where the sequences of a meet meet in nothing at a position each of their

@@ -11684,15 +11684,14 @@ fn stepped(step: i64, bounds: &[Constraint]) -> Schema {
 /// divide: 30 below 7 at 30, 6 below 25 at 6, and between 4 and 6 the multiples
 /// of 2 are 4 and 6, and 6 is no multiple of 4. One multiple between the
 /// bounds is asked alone: 4 is a multiple of 4, so nothing refutes it, and 6
-/// is not. A float bound narrows by what the arithmetic cannot read, and the
-/// pair is left to the other rules, as are two steps on one subject: no
-/// multiple of 3 and 2 lies at 2, which 2 alone would read as a value.
+/// is not. Two steps on one subject are their least common multiple: no
+/// multiple of 3 and 2 lies at 2.
 ///
 /// The emptiness of the same refinements is read exactly: no multiple of 10
 /// lies strictly between 0 and 10, and 10 lies at or under it.
 ///
-/// And against an oracle that divides nothing, where no proof comes first: a
-/// step dividing the other's is no refutation, and `True` is the step 1.
+/// And against an oracle that divides nothing: a multiple of 3 from 0.5 up is 3, which
+/// is odd, a step the other divides is proved, and `True` is the step 1.
 #[test]
 fn a_step_is_refuted_by_one_of_its_multiples() {
     /// Operand 0 is the float 0.5 and operand 1 is `True`, and the oracle
@@ -11760,14 +11759,14 @@ fn a_step_is_refuted_by_one_of_its_multiples() {
             .collect::<Vec<_>>()
             .into(),
     };
-    assert_ne!(two_steps.verdict_under(&Shifted), Verdict::Inhabited);
+    assert_eq!(two_steps.verdict_under(&Shifted), Verdict::Empty);
 
     let mixed = |sub: &Schema, sup: &Schema| {
         sub.subtype_relation(sup, &Mixed, &[], &Budget::new(DECISION_BUDGET))
     };
     let above_a_half = stepped(3, &[Constraint::Ge(at(0))]);
-    assert_eq!(mixed(&above_a_half, &stepped(2, &[])), Relation::Unknown);
-    assert_eq!(mixed(&stepped(4, &[]), &stepped(2, &[])), Relation::Unknown);
+    assert_eq!(mixed(&above_a_half, &stepped(2, &[])), Relation::Fails);
+    assert_eq!(mixed(&stepped(4, &[]), &stepped(2, &[])), Relation::Holds);
     assert_eq!(mixed(&stepped(1, &[]), &stepped(2, &[])), Relation::Fails);
 }
 
@@ -11807,6 +11806,336 @@ proptest! {
         prop_assert_eq!(verdict == Verdict::Empty, held.is_empty(), "{:?}", verdict);
         prop_assert_ne!(verdict, Verdict::Unknown);
     }
+}
+
+/// The numbers the law below draws its bounds and steps from: a half for each, by its
+/// index, an `int` where it is whole and the index is even and a `float` elsewhere, and past
+/// a hundred on either side the infinity there.
+struct Halves;
+
+impl Halves {
+    fn index(halves: i64, as_float: bool) -> OperandIx {
+        OperandIx::new(usize::try_from((halves + 200) * 2 + i64::from(as_float)).unwrap())
+    }
+
+    fn value(index: OperandIx) -> (f64, bool) {
+        let halves = i32::try_from(index.get() / 2).unwrap() - 200;
+        if halves.abs() == 200 {
+            return (f64::from(halves) * f64::INFINITY, true);
+        }
+        let is_float = index.get() % 2 == 1 || halves % 2 != 0;
+        (f64::from(halves) / 2.0, is_float)
+    }
+}
+
+impl Constants for Halves {
+    fn operand(&self, index: OperandIx) -> Option<Operand> {
+        Some(match Halves::value(index) {
+            (value, true) => Operand::Float(value),
+            #[expect(clippy::cast_possible_truncation, reason = "a whole number under 200")]
+            (value, false) => Operand::Integer(value as i64),
+        })
+    }
+}
+
+impl LeafRelations for Halves {
+    fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
+        None
+    }
+}
+
+/// One bound or step, beside up to two bounds and one step more, the steps whole where
+/// `whole`.
+fn number_constraints(whole: bool) -> impl Strategy<Value = Vec<Constraint>> {
+    let bound = (0..4, -30i64..=30, any::<bool>()).prop_map(|(which, halves, as_float)| {
+        let at = Halves::index(halves, as_float);
+        match which {
+            0 => Constraint::Ge(at),
+            1 => Constraint::Gt(at),
+            2 => Constraint::Le(at),
+            _ => Constraint::Lt(at),
+        }
+    });
+    let step = (1i64..=9).prop_map(move |step| {
+        let halves = if whole { step * 2 } else { step };
+        Constraint::MultipleOf(Halves::index(halves, !whole))
+    });
+    (
+        prop_oneof![bound.clone(), step.clone()],
+        proptest::collection::vec(bound, 0..3),
+        proptest::option::of(step),
+    )
+        .prop_map(|(first, bounds, step)| {
+            let mut constraints = vec![first];
+            constraints.extend(bounds);
+            constraints.extend(step);
+            constraints
+        })
+}
+
+fn meets_every(value: f64, constraints: &[Constraint]) -> bool {
+    constraints.iter().all(|constraint| match constraint {
+        Constraint::Ge(at) => value >= Halves::value(*at).0,
+        Constraint::Gt(at) => value > Halves::value(*at).0,
+        Constraint::Le(at) => value <= Halves::value(*at).0,
+        Constraint::Lt(at) => value < Halves::value(*at).0,
+        Constraint::MultipleOf(at) => value.rem_euclid(Halves::value(*at).0) == 0.0,
+        _ => false,
+    })
+}
+
+proptest! {
+    // THEORY: a-refinement-narrows-its-base, a-multiple-is-found-through-the-gcd
+    /// A refinement of `int`, of `float` or of both by bounds and steps is below another
+    /// exactly where each of its numbers is, and empty exactly where it holds none, with no
+    /// answer left open: alone, and beside the complement of a kind of no number, where a
+    /// pair that fails is left open and no wrong one is given.
+    ///
+    /// The numbers are read a quarter apart in a window past every bound drawn and two of
+    /// the greatest common multiples, and at the floats beside each half, which tell a list
+    /// of no step from one of some.
+    #[test]
+    fn a_number_refinement_is_below_another_where_each_of_its_numbers_is(
+        base in 0usize..3,
+        narrow in number_constraints(true),
+        of_halves in number_constraints(false),
+        wide in number_constraints(true),
+        by_halves in number_constraints(false),
+        whole in any::<bool>(),
+    ) {
+        let whole = whole || base != 1;
+        let (narrow, wide) = if whole { (narrow, wide) } else { (of_halves, by_halves) };
+        let both = Schema::union([Schema::Int, Schema::Float]);
+        let base = [Schema::Int, Schema::Float, both][base].clone();
+        let mut held = Vec::new();
+        for quarters in -1200i32..=1200 {
+            let value = f64::from(quarters) / 4.0;
+            if quarters % 4 == 0 || base != Schema::Int {
+                held.push(value);
+            }
+            if quarters % 2 == 0 && base != Schema::Int {
+                held.extend([value.next_up(), value.next_down()]);
+            }
+        }
+        held.retain(|value| meets_every(*value, &narrow));
+        let below = held.iter().all(|value| meets_every(*value, &wide));
+        let of = |constraints: &Vec<Constraint>| Schema::Refine {
+            base: Arc::new(base.clone()),
+            constraints: constraints.clone().into(),
+        };
+        let ask = |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, &Halves, &[]);
+        let (sub, sup) = (of(&narrow), of(&wide));
+        prop_assert_eq!(ask(&sub, &sup), Relation::decided(below), "{:?} {:?}", sub, sup);
+        prop_assert_eq!(
+            sub.verdict_under(&Halves),
+            if held.is_empty() { Verdict::Empty } else { Verdict::Inhabited },
+            "{:?}",
+            sub,
+        );
+        let apart: Vec<Schema> = narrow
+            .iter()
+            .map(|constraint| of(&vec![constraint.clone()]))
+            .chain([Schema::Str.complement()])
+            .collect();
+        let beside = ask(&Schema::Intersection(apart.into()), &sup);
+        prop_assert!(beside == Relation::decided(below) || !below, "{:?} {:?}", sub, sup);
+        prop_assert_ne!(beside, Relation::decided(!below), "{:?} {:?}", sub, sup);
+    }
+}
+
+/// The constraints of a pair of number refinements answer for its bases only where one lies
+/// within the other, and refute it by a number whatever they are: `Annotated[float,
+/// MultipleOf(2)]` meets `MultipleOf(1)` everywhere and no `float` is an `int`, and the 2 of
+/// `int` is outside `MultipleOf(4)` over `object`. A constraint of the supertype that is not
+/// read leaves a refutation by one that is, and no proof. An infinity bounds nothing from one
+/// side and leaves no number of a step on the other.
+#[test]
+fn the_numbers_of_a_pair_answer_for_its_constraints_alone() {
+    let of = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(base),
+        constraints: constraints.into(),
+    };
+    let ask = |sub: &Schema, sup: &Schema| {
+        sub.subtype_relation(sup, &Halves, &[], &Budget::new(DECISION_BUDGET))
+    };
+    let step = |whole: i64| Constraint::MultipleOf(Halves::index(whole * 2, false));
+    let floats = of(Schema::Float, vec![step(2)]);
+    assert_eq!(
+        ask(&floats, &of(Schema::Float, vec![step(1)])),
+        Relation::Holds
+    );
+    assert_ne!(
+        ask(&floats, &of(Schema::Int, vec![step(1)])),
+        Relation::Holds
+    );
+    let ints = of(Schema::Int, vec![step(2)]);
+    assert_eq!(
+        ask(&ints, &of(Schema::ANYTHING, vec![step(4)])),
+        Relation::Fails
+    );
+    let unread = Constraint::Predicate(PredIx::new(0));
+    let beside = |whole| of(Schema::Int, vec![step(whole), unread.clone()]);
+    assert_eq!(ask(&ints, &beside(4)), Relation::Fails);
+    assert_eq!(ask(&ints, &beside(1)), Relation::Unknown);
+    assert_eq!(
+        ask(&beside(2), &of(Schema::Int, vec![step(4)])),
+        Relation::Unknown
+    );
+    // No integer is over 0 and under 1, so each of them is a multiple of 4.
+    let between = |low: i64, high: i64| {
+        let at = |whole: i64| Halves::index(whole * 2, false);
+        vec![Constraint::Gt(at(low)), Constraint::Lt(at(high))]
+    };
+    let kept = super::constraints::numbers_keep_to;
+    // Every integer from a half up is from 1 up, and a half is not.
+    let both = Schema::union([Schema::Int, Schema::Float]);
+    let from = |halves: i64| [Constraint::Ge(Halves::index(halves, true))];
+    assert_eq!(
+        kept(&Schema::Int, &from(1), &from(2), &Halves),
+        Relation::Holds
+    );
+    assert_eq!(kept(&both, &from(1), &from(2), &Halves), Relation::Fails);
+    let four = [step(4)];
+    assert_eq!(
+        kept(&Schema::Int, &between(0, 1), &four, &Halves),
+        Relation::Holds
+    );
+    assert_eq!(
+        kept(&Schema::Int, &between(0, 2), &four, &Halves),
+        Relation::Fails
+    );
+    let (none, every) = (Halves::index(-200, true), Halves::index(200, true));
+    for base in [Schema::Int, Schema::Float] {
+        let beside = |bound| of(base.clone(), vec![step(4), bound]).verdict_under(&Halves);
+        assert_eq!(beside(Constraint::Ge(every)), Verdict::Empty);
+        assert_eq!(beside(Constraint::Lt(none)), Verdict::Empty);
+        assert_eq!(beside(Constraint::Le(every)), Verdict::Inhabited);
+        assert_eq!(beside(Constraint::Gt(none)), Verdict::Inhabited);
+    }
+}
+
+/// A bound at the least `i128`, whose negation is none: the least even number from it up is
+/// it, and the least multiple of 3 is the one after it, so the ones to 0 are some.
+#[test]
+fn a_step_is_read_from_the_least_bound_the_arithmetic_holds() {
+    struct Least;
+    impl Constants for Least {
+        fn operand(&self, index: OperandIx) -> Option<Operand> {
+            Some(match index.get() {
+                0 => Operand::Float((-2f64).powi(127)),
+                step => Operand::Integer(i64::try_from(step).unwrap() - 1),
+            })
+        }
+    }
+    impl LeafRelations for Least {
+        fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
+            None
+        }
+    }
+    let kept = super::constraints::numbers_keep_to;
+    let least = Constraint::Ge(OperandIx::new(0));
+    let past = Constraint::Gt(OperandIx::new(0));
+    let to_zero = Constraint::Le(OperandIx::new(1));
+    for (step, is_a_multiple) in [(1, true), (2, true), (3, false)] {
+        let step = Constraint::MultipleOf(OperandIx::new(step + 1));
+        let from_it = [step.clone(), least.clone()];
+        let ask =
+            |wide: &Constraint| kept(&Schema::Int, &from_it, std::slice::from_ref(wide), &Least);
+        assert_eq!(ask(&least), Relation::Holds);
+        assert_eq!(ask(&past), Relation::decided(!is_a_multiple));
+        assert_eq!(ask(&to_zero), Relation::Fails);
+        let some = Schema::refine(Schema::Int, vec![step, least.clone(), to_zero.clone()]);
+        assert_eq!(some.verdict_under(&Least), Verdict::Inhabited);
+    }
+}
+
+/// The refinements of one base a meet holds beside members of another shape are read as one:
+/// the first base two of them refine, whichever members stand between, and nothing where no
+/// two are of one base or no step stands on either side. `-4.5` and no other float is at
+/// least and at most `-4.5`, and it is a multiple of `1.5`.
+#[test]
+fn the_refinements_of_one_base_are_read_together_beside_other_members() {
+    let below = super::emptiness::the_refinements_of_one_base;
+    let read = |members: &[Schema]| below(members, &Schema::Int);
+    let (low, step) = (
+        Constraint::Ge(OperandIx::new(0)),
+        Constraint::MultipleOf(OperandIx::new(1)),
+    );
+    let over =
+        |base: Schema, constraint: &Constraint| Schema::refine(base, vec![constraint.clone()]);
+    let beside = Schema::Bool.complement();
+    let (first, second) = (over(Schema::Int, &low), over(Schema::Int, &step));
+    let one = Schema::refine(Schema::Int, vec![low.clone(), step]);
+    let other = over(Schema::Float, &low);
+    assert_eq!(
+        read(&[other.clone(), first.clone(), beside.clone(), second]),
+        Some(one)
+    );
+    assert_eq!(read(&[other, first.clone(), beside.clone()]), None);
+    let high = over(Schema::Int, &Constraint::Le(OperandIx::new(1)));
+    let bounded = [first, beside.clone(), high];
+    assert_eq!(read(&bounded), None);
+    let steps = over(Schema::Int, &Constraint::MultipleOf(OperandIx::new(1)));
+    assert!(below(&bounded, &steps).is_some());
+    let at = |halves| Halves::index(halves, true);
+    let float = |constraint| over(Schema::Float, &constraint);
+    let point = [float(Constraint::Ge(at(-9))), float(Constraint::Le(at(-9)))];
+    let point = Schema::Intersection([point.to_vec(), vec![beside]].concat().into());
+    let below = |step| {
+        let steps = float(Constraint::MultipleOf(at(step)));
+        point.subtype_relation_under(&steps, &Halves, &[])
+    };
+    assert_eq!(below(3), Relation::Holds);
+    assert_ne!(below(4), Relation::Holds);
+}
+
+/// Bounds alone are left to the sets, which hold a bound whole, and the numbers are read
+/// where a step stands on either side: refuted by the rules, a range is asked beside every
+/// branch of a union it meets. The question answers both either way.
+#[test]
+fn the_rules_read_the_numbers_of_a_pair_where_it_holds_a_step() {
+    let at = |whole: i64| Halves::index(whole * 2, false);
+    let of = |constraints: &[Constraint]| Schema::refine(Schema::Int, constraints.to_vec());
+    let (low, high) = (Constraint::Ge(at(0)), Constraint::Ge(at(1)));
+    let step = Constraint::MultipleOf(at(1));
+    let by_the_rules = |sub: &Schema, sup: &Schema| {
+        sub.subtype_relation(sup, &Halves, &[], &Budget::new(DECISION_BUDGET))
+    };
+    for (narrow, wide, read) in [
+        (vec![low.clone()], vec![high.clone()], Relation::Unknown),
+        (
+            vec![low.clone(), step.clone()],
+            vec![high.clone()],
+            Relation::Fails,
+        ),
+        (vec![low], vec![high, step], Relation::Fails),
+    ] {
+        let (sub, sup) = (of(&narrow), of(&wide));
+        assert_eq!(by_the_rules(&sub, &sup), read, "{sub:?} {sup:?}");
+        assert_eq!(
+            sub.subtype_relation_under(&sup, &Halves, &[]),
+            Relation::Fails
+        );
+    }
+}
+
+/// The one refinement of some members of a meet is wider than the meet, so a number of it
+/// outside a set refutes nothing: 0 is a multiple of 60 from -1 up, and the meet with the
+/// integers over 0 leaves it out.
+#[test]
+fn the_refinements_of_one_base_prove_a_meet_and_refute_none() {
+    let at = |whole: i64| Halves::index(whole * 2, false);
+    let over = |constraint: Constraint| Schema::refine(Schema::Int, vec![constraint]);
+    let some = [Constraint::MultipleOf(at(60)), Constraint::Ge(at(-1))].map(over);
+    let rest = over(Constraint::Le(at(0))).complement();
+    let members: Members = [some.to_vec(), vec![rest]].concat().into();
+    let budget = Budget::new(DECISION_BUDGET);
+    let ask = |wide: Constraint| {
+        let mut cx = Cx::new(&Halves, &[], &budget);
+        a_meet_rewritten_below(&members, &over(wide), &mut cx)
+    };
+    assert_eq!(ask(Constraint::Ge(at(0))), Relation::Holds);
+    assert_ne!(ask(Constraint::Ge(at(1))), Relation::Fails);
 }
 
 /// A supertype union holding a complement is read as one union holds its

@@ -338,7 +338,7 @@ gained. It also breaks the associativity of the meet's own normal form,
 complementary-pair law reads a constraint subset. Read as a further reading in
 `intersection_verdict` it gains 54 and loses none, so that is what stands
 (`one_refinement_of`), and a relation asks the one refinement after its other readings of
-the meet.
+the meet, and the one that some of its members are for a proof.
 
 **Records keyed by a non-string.** Refused. A record's fields are named by
 strings, and arbitrary keys are a different labeling than the record model

@@ -15,8 +15,7 @@
 
 use std::rc::Rc;
 
-use crate::descr::integers::gcd;
-use crate::descr::lower::{Operand, a_pattern_keeps_to};
+use crate::descr::lower::{Operand, WholeBound, a_pattern_keeps_to, float_multiples, whole_bound};
 use crate::descr::regular::{Alphabet, RegularSet};
 use crate::ir::{Constraint, OperandIx, Schema};
 use crate::kind::Kind;
@@ -164,64 +163,61 @@ pub(super) fn bounds_unsatisfiable<'a>(
     false
 }
 
-/// The values of a refinement of `int` whose constraints are one integer step
-/// and order bounds at integers: the multiples `k * step` for `k` from `first`
-/// to `last`, an end that no bound closes being `None`.
+/// The values of a refinement of `int` whose constraints are integer steps and order
+/// bounds: the multiples `k * step` for `k` from `first` to `last`, an end that no bound
+/// closes being `None`.
 ///
-/// Read only where every constraint is one of those and every operand is an
-/// integer the pool carries, because then the set the refined base type
-/// denotes [JV20, §3.2] is exactly this: `%` divides an `int` by an `int`
-/// without rounding, and an integer bound cuts the integers at a point this
-/// arithmetic names. Any other constraint -- a second
-/// step, a float bound, a predicate -- narrows the set by what this cannot
-/// read, and the reading declines.
+/// Read only where every constraint is one of those and its operand one the integers are
+/// read by, because then the set the refined base type denotes [JV20, §3.2] is exactly this.
+/// `%` divides an `int` by an `int` without rounding, so two steps are their least common
+/// multiple [Alu21, §5.6, p. 95], and Python compares an `int` with a `float`, a `Fraction`
+/// or a `Decimal` exactly, so a bound at one is a bound at the integer beside it
+/// ([`whole_bound`]). Any other constraint -- a fractional step, a predicate -- narrows the
+/// set by what this cannot read, and the reading declines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Multiples {
-    step: i64,
+    step: i128,
     first: Option<i128>,
     last: Option<i128>,
 }
 
 impl Multiples {
-    /// The multiples `constraints` admit, or `None` where they are not one
-    /// integer step and integer bounds.
-    ///
-    /// A list holding no step is passed over before any operand is read: the
-    /// bounds alone are the common refinement, and reading one is a call into
-    /// the pool.
+    /// The integers `constraints` admit, or `None` where one of them is not read here.
     pub(super) fn of(constraints: &[Constraint], oracle: &dyn LeafRelations) -> Option<Multiples> {
-        if !constraints
-            .iter()
-            .any(|c| matches!(c, Constraint::MultipleOf(_)))
-        {
-            return None;
-        }
-        let mut step = None;
+        let mut step = 1;
         let mut lowest: Option<i128> = None;
         let mut highest: Option<i128> = None;
         for constraint in constraints {
-            let (value, end) = match constraint {
-                Constraint::MultipleOf(index) if step.is_none() => {
-                    step = Some(integer(*index, oracle)?);
-                    continue;
-                }
-                Constraint::Ge(index) => (integer(*index, oracle)?.into(), End::Lower),
-                Constraint::Gt(index) => (i128::from(integer(*index, oracle)?) + 1, End::Lower),
-                Constraint::Le(index) => (integer(*index, oracle)?.into(), End::Upper),
-                Constraint::Lt(index) => (i128::from(integer(*index, oracle)?) - 1, End::Upper),
-                _ => return None,
+            let (Constraint::Ge(index)
+            | Constraint::Gt(index)
+            | Constraint::Le(index)
+            | Constraint::Lt(index)) = constraint
+            else {
+                let Constraint::MultipleOf(index) = constraint else {
+                    return None;
+                };
+                let next = step_of_integers(*index, oracle)?;
+                step = (step / gcd(step, next)).checked_mul(next)?;
+                continue;
             };
-            match end {
-                End::Lower => lowest = Some(lowest.map_or(value, |low| low.max(value))),
-                End::Upper => highest = Some(highest.map_or(value, |high| high.min(value))),
+            match whole_bound(constraint, &oracle.operand(*index)?)? {
+                WholeBound::From(least) => {
+                    let least = least.to_i128()?;
+                    lowest = Some(lowest.map_or(least, |low| low.max(least)));
+                }
+                WholeBound::To(most) => {
+                    let most = most.to_i128()?;
+                    highest = Some(highest.map_or(most, |high| high.min(most)));
+                }
+                WholeBound::Every => {}
+                // No integer meets this one, whatever the others admit.
+                WholeBound::None => (lowest, highest) = (Some(1), Some(0)),
             }
         }
-        let step = step?.checked_abs().filter(|&step| step != 0)?;
-        let wide = i128::from(step);
         Some(Multiples {
             step,
-            first: lowest.map(|low| -(-low).div_euclid(wide)),
-            last: highest.map(|high| high.div_euclid(wide)),
+            first: lowest.map(|low| low.div_euclid(step) + i128::from(low.rem_euclid(step) > 0)),
+            last: highest.map(|high| high.div_euclid(step)),
         })
     }
 
@@ -230,34 +226,104 @@ impl Multiples {
         matches!((self.first, self.last), (Some(first), Some(last)) if first > last)
     }
 
-    /// Whether one of these multiples is no multiple of `other`.
+    /// Whether every one of these is one of `wide`, and `None` where an end is past the
+    /// arithmetic. The least and the greatest answer for the bounds, and the step for the
+    /// step.
+    fn keep_to(self, wide: Multiples) -> Option<bool> {
+        if self.is_empty() {
+            return Some(true);
+        }
+        let ([least, most], [from, to]) = (self.ends()?, wide.ends()?);
+        let is_past = |from: i128| least.is_some_and(|least| least >= from);
+        let is_short = |to: i128| most.is_some_and(|most| most <= to);
+        Some(from.is_none_or(is_past) && to.is_none_or(is_short) && !self.one_outside(wide.step))
+    }
+
+    /// The least and the greatest of these, each `None` where no bound closes that end, and
+    /// `None` for the two where one is past an `i128`.
+    fn ends(self) -> Option<[Option<i128>; 2]> {
+        let at = |k: Option<i128>| match k {
+            Some(k) => k.checked_mul(self.step).map(Some),
+            None => Some(None),
+        };
+        Some([at(self.first)?, at(self.last)?])
+    }
+
+    /// Whether one of these multiples, of which there is one, is no multiple of `other`,
+    /// a positive step.
     ///
     /// `other` divides `k * step` exactly where `other / gcd(step, other)`
     /// divides `k` [Alu21, Cor. 1.11]. Of two consecutive `k`, a divisor past one
     /// divides at most one, so a range of two `k` or more holds a multiple outside,
     /// and a range of one is asked at its one `k`.
-    pub(super) fn one_outside(self, other: i64) -> bool {
-        let Some(other) = other.checked_abs().filter(|&other| other != 0) else {
-            return false;
-        };
-        let period = i128::from(other / gcd(self.step, other));
+    fn one_outside(self, other: i128) -> bool {
+        let period = other / gcd(self.step, other);
         period > 1
             && match (self.first, self.last) {
-                (Some(first), Some(last)) => {
-                    first < last || (first == last && first.rem_euclid(period) != 0)
-                }
+                (Some(first), Some(last)) => first < last || first.rem_euclid(period) != 0,
                 _ => true,
             }
     }
 }
 
-/// An operand the pool carries as an integer, a `bool` read as the integer it
-/// is.
-pub(super) fn integer(index: OperandIx, oracle: &dyn LeafRelations) -> Option<i64> {
-    match oracle.operand(index)? {
-        Operand::Integer(value) => Some(value),
-        Operand::Boolean(value) => Some(i64::from(value)),
-        _ => None,
+/// A step the pool carries as an integer, a `bool` read as the integer it is, as the
+/// positive one of the same multiples.
+fn step_of_integers(index: OperandIx, oracle: &dyn LeafRelations) -> Option<i128> {
+    let step = match oracle.operand(index)? {
+        Operand::Integer(step) => i128::from(step).abs(),
+        Operand::Boolean(step) => i128::from(step),
+        _ => return None,
+    };
+    (step > 0).then_some(step)
+}
+
+/// The greatest common divisor of two positive integers, by Euclid.
+fn gcd(a: i128, b: i128) -> i128 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Whether this constraint is a step, which has the numbers of a refinement read together
+/// ([`numbers_keep_to`]).
+///
+/// **This choice is cost.** The sets hold a bound whole and answer bounds alone. The rules
+/// refuting one range below a branch of a union ask it beside every branch it meets, a meet
+/// built for each, and 20 ranges below 20 wider ones take three times as long. A step the
+/// sets hold to 4096 and no further, and past it only the numbers answer.
+pub(super) fn is_a_step(constraint: &Constraint) -> bool {
+    matches!(constraint, Constraint::MultipleOf(_))
+}
+
+/// Whether every number `base` holds under `narrow` meets `wide`, for a base of `int`, of
+/// `float` or of both: `Holds` where each does, and `Fails` where one does not, a value of
+/// the refinement outside every one `wide` narrows. Nothing is found where a constraint of
+/// `narrow` is not read, a predicate or a step `%` reads its own way, and nothing is proved
+/// where one of `wide` is not.
+///
+/// `narrow` is read as the numbers it admits [JV20, §3.2], by their ends and their step, so a constraint
+/// of `wide` is asked of the least and the most of them, which are numbers of the set, and
+/// not of the bounds written: `Annotated[int, Ge(-1), MultipleOf(5000)]` is below `Ge(0)`.
+pub(super) fn numbers_keep_to(
+    base: &Schema,
+    narrow: &[Constraint],
+    wide: &[Constraint],
+    oracle: &dyn LeafRelations,
+) -> Relation {
+    let each = |keep_to: &dyn Fn(&[Constraint]) -> Option<bool>| {
+        let read = |one| keep_to(one).map_or(Relation::Unknown, Relation::decided);
+        Relation::all(wide.chunks(1).map(read))
+    };
+    match base {
+        Schema::Int => Multiples::of(narrow, oracle).map_or(Relation::Unknown, |narrow| {
+            each(&|one| narrow.keep_to(Multiples::of(one, oracle)?))
+        }),
+        Schema::Float => float_multiples(narrow, oracle).map_or(Relation::Unknown, |narrow| {
+            each(&|one| Some(narrow.keep_to(float_multiples(one, oracle)?)))
+        }),
+        Schema::Union(members) => {
+            let read = |member| numbers_keep_to(member, narrow, wide, oracle);
+            Relation::all(members.iter().map(read))
+        }
+        _ => Relation::Unknown,
     }
 }
 

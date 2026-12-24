@@ -1,8 +1,10 @@
 use super::{
-    FloatSet, MAX_PERIOD, Part, STRETCHES, Span, ceiling, fitted, gcd, inverse, is_either,
-    normalize, stepless_at_or_above, whole_at_or_above,
+    FloatMultiples, FloatSet, LEAST_FLOAT, MAX_PERIOD, Part, STRETCHES, Span, ceiling, common_step,
+    fitted, gcd, greatest_multiple_to, inverse, is_either, least_multiple_from, normalize, spacing,
+    stepless_at_or_above, whole_at_or_above,
 };
 use crate::descr::lattice_tests::Algebra;
+use num_bigint::BigInt;
 use proptest::prelude::*;
 
 /// The endpoints the generator writes, the float after `1.0` among them, so an
@@ -861,4 +863,174 @@ fn a_result_is_either_list_it_was_made_from() {
     assert!(is_either(&mine, &mine, &theirs));
     assert!(is_either(&theirs, &mine, &theirs));
     assert!(!is_either(&other, &mine, &theirs));
+}
+
+/// A positive float as an integer, by the power of two under it: `value` is the integer
+/// times two to the least exponent a float has.
+fn in_least_floats(value: f64) -> BigInt {
+    let bits = value.to_bits();
+    let (exponent, fraction) = (bits >> 52, bits & ((1 << 52) - 1));
+    if exponent == 0 {
+        return BigInt::from(fraction);
+    }
+    BigInt::from(fraction | 1 << 52) << (exponent - 1)
+}
+
+/// The least common multiple of two positive floats, exactly, and infinity where no float
+/// is it.
+fn exact_common_step(a: f64, b: f64) -> f64 {
+    let (a, b) = (in_least_floats(a), in_least_floats(b));
+    let (mut divisor, mut rest) = (a.clone(), b.clone());
+    while rest != BigInt::ZERO {
+        let next = &divisor % &rest;
+        divisor = core::mem::replace(&mut rest, next);
+    }
+    let common = a / divisor * b;
+    let twos = common.trailing_zeros().unwrap_or(0);
+    let odd = &common >> twos;
+    if odd.bits() > 53 || common.bits() > in_least_floats(f64::MAX).bits() {
+        return f64::INFINITY;
+    }
+    let mut value: f64 = odd.to_string().parse().unwrap();
+    // A power of two at a time, each a product no float rounds.
+    value *= LEAST_FLOAT;
+    for _ in 0..twos {
+        value *= 2.0;
+    }
+    value
+}
+
+/// Whether `value % step` is a zero of either sign.
+fn divides(step: f64, value: f64) -> bool {
+    (value % step).to_bits() << 1 == 0
+}
+
+/// A step or a point of the laws below: a small integer times a power of two, or an integer
+/// of any 53 bits, from the least float to the largest.
+fn any_positive_float() -> impl Strategy<Value = f64> {
+    let least = f64::MIN_EXP - f64::MANTISSA_DIGITS.cast_signed();
+    let scaled = |(mantissa, exponent): (u64, i32)| {
+        #[expect(clippy::cast_precision_loss, reason = "the mantissas are of 53 bits")]
+        let mut value = mantissa as f64;
+        for _ in 0..exponent.abs() {
+            value *= if exponent < 0 { 0.5 } else { 2.0 };
+        }
+        value
+    };
+    prop_oneof![
+        4 => (1u64..64, -60i32..60).prop_map(scaled),
+        2 => (1u64..1 << 53, -60i32..60).prop_map(scaled),
+        1 => (1u64..64, least..=1018).prop_map(scaled),
+        1 => prop_oneof![Just(f64::MAX), Just(LEAST_FLOAT), Just(f64::MIN_POSITIVE)],
+    ]
+    .prop_filter("a positive float", |value| {
+        *value > 0.0 && value.is_finite()
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_shrink_time: 2_000,
+        ..ProptestConfig::default()
+    })]
+
+    // THEORY: the-multiples-two-float-steps-share-are-one-steps
+    /// Two steps have the multiples of one float in common, their least common multiple,
+    /// and none but zero where it is no float.
+    #[test]
+    fn two_steps_of_the_floats_have_one_in_common(
+        a in any_positive_float(),
+        b in any_positive_float(),
+    ) {
+        let common = common_step(a, b);
+        prop_assert_eq!(common.to_bits(), exact_common_step(a, b).to_bits());
+        prop_assert_eq!(common_step(b, a).to_bits(), common.to_bits());
+        prop_assert!(common_step(a, f64::INFINITY).is_infinite());
+        prop_assert!(common_step(f64::INFINITY, b).is_infinite());
+    }
+
+    // THEORY: the-multiples-two-float-steps-share-are-one-steps
+    /// The multiple beside a point is one of the step's, on its side of the point, and no
+    /// other lies between the two: the search the other way from the float before it lands
+    /// past the point, and a walk of the floats beside the point meets no other first.
+    #[test]
+    fn the_multiples_beside_a_point_are_the_nearest(
+        step in any_positive_float(),
+        point in any_positive_float(),
+        beside_a_power in any::<bool>(),
+        off in 0u64..40,
+    ) {
+        let point = if beside_a_power {
+            let power = f64::from_bits(point.to_bits() & f64::INFINITY.to_bits());
+            f64::from_bits(power.to_bits().saturating_sub(off)).max(LEAST_FLOAT)
+        } else {
+            point
+        };
+        let up = least_multiple_from(step, point);
+        prop_assert!(up >= point);
+        if up.is_finite() {
+            prop_assert!(divides(step, up));
+            prop_assert_eq!(greatest_multiple_to(step, up).to_bits(), up.to_bits());
+            prop_assert!(greatest_multiple_to(step, up.next_down()) < point);
+        }
+        let down = greatest_multiple_to(step, point);
+        prop_assert!(down <= point);
+        prop_assert!(divides(step, down));
+        prop_assert!(least_multiple_from(step, down.next_up()) > point || down.to_bits() == point.to_bits());
+        let (mut above, mut below) = (point, point);
+        for _ in 0..64 {
+            prop_assert!(above % step != 0.0 || up <= above, "{above}");
+            prop_assert!(below % step != 0.0 || down >= below, "{below}");
+            above = above.next_up().min(f64::MAX);
+            below = below.next_down().max(0.0);
+        }
+    }
+
+    // THEORY: a-refinement-narrows-its-base, a-multiple-is-found-through-the-gcd
+    /// The floats a step divides between two are the ones a walk finds, and they keep to
+    /// another list exactly where each does: over a run of floats at a power of two, at zero,
+    /// where the least floats are, and at the largest, under steps of the spacing there.
+    #[test]
+    fn floats_between_two_keep_to_others_where_each_does(
+        around in 0usize..8,
+        ends in (-24i32..24, 0i32..40),
+        others in (-28i32..24, 0i32..52),
+        step in proptest::option::of(1u32..14),
+        by in proptest::option::of(1u32..14),
+        closer in 0i32..3,
+    ) {
+        let power = 2.0_f64.powi(53);
+        let center = [0.0, 1.0, power, power * 2.0, -power, -1.0, f64::MAX, -f64::MAX][around];
+        let walked = |by: i32| {
+            (0..by.abs()).fold(center, |at, _| if by < 0 { at.next_down() } else { at.next_up() })
+        };
+        let unit = spacing(center.abs()) / f64::from(1 << closer);
+        let unit = if unit > 0.0 { unit } else { LEAST_FLOAT };
+        let list = |(from, wide): (i32, i32), step: Option<u32>| {
+            let step = step.map(|step| f64::from(step) * unit);
+            (walked(from), walked(from + wide), step)
+        };
+        let holds = |(least, most, step): (f64, f64, Option<f64>), value: f64| {
+            least <= value && value <= most && step.is_none_or(|step| value % step == 0.0)
+        };
+        let (narrow, wide) = (list(ends, step), list(others, by));
+        let mut held = Vec::new();
+        let mut at = narrow.0;
+        loop {
+            if holds(narrow, at) {
+                held.push(at);
+            }
+            if at >= narrow.1 {
+                break;
+            }
+            at = at.next_up();
+        }
+        let read = FloatMultiples::between(narrow.0, narrow.1, narrow.2);
+        prop_assert_eq!(read.is_empty(), held.is_empty());
+        if let (Some(first), Some(last)) = (held.first(), held.last()) {
+            prop_assert_eq!((read.least, read.most), (*first, *last));
+        }
+        let kept = read.keep_to(FloatMultiples::between(wide.0, wide.1, wide.2));
+        prop_assert_eq!(kept, held.iter().all(|&value| holds(wide, value)));
+    }
 }

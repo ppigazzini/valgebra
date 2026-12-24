@@ -16,7 +16,7 @@
 
 use super::budget;
 use super::classes::Class;
-use super::floats::FloatSet;
+use super::floats::{FloatMultiples, FloatSet};
 use super::maps::{KEY_KINDS, Label};
 use super::regular::{Alphabet, RegularSet};
 use super::wide::WideInt;
@@ -1961,6 +1961,29 @@ fn straddle(value: i64, lower: bool) -> Straddle {
 /// is. An infinite operand admits every integer or none, and `nan`, which
 /// orders nothing, declines, as does a bound past [`WIDE_BITS`].
 fn integer_bound(constraint: &Constraint, operand: &Operand) -> Option<IntSet> {
+    Some(match whole_bound(constraint, operand)? {
+        WholeBound::From(least) => IntSet::between(Some(least), None),
+        WholeBound::To(most) => IntSet::between(None, Some(most)),
+        WholeBound::Every => IntSet::all(),
+        WholeBound::None => IntSet::empty(),
+    })
+}
+
+/// The integers an order bound admits.
+pub(crate) enum WholeBound {
+    /// Those from this one up.
+    From(WideInt),
+    /// Those from this one down.
+    To(WideInt),
+    /// Every one, the bound being an infinity past them all.
+    Every,
+    /// None of them, the bound being the other infinity.
+    None,
+}
+
+/// The integers `constraint`, an order bound at `operand`, admits: read as
+/// [`integer_bound`] says, and `None` where that declines.
+pub(crate) fn whole_bound(constraint: &Constraint, operand: &Operand) -> Option<WholeBound> {
     let lower = matches!(constraint, Constraint::Ge(_) | Constraint::Gt(_));
     let strict = matches!(constraint, Constraint::Gt(_) | Constraint::Lt(_));
     let bound = match operand {
@@ -1968,9 +1991,9 @@ fn integer_bound(constraint: &Constraint, operand: &Operand) -> Option<IntSet> {
         Operand::Boolean(value) => WideInt::from(*value),
         Operand::Float(value) if value.is_infinite() => {
             return Some(if value.is_sign_positive() == lower {
-                IntSet::empty()
+                WholeBound::None
             } else {
-                IntSet::all()
+                WholeBound::Every
             });
         }
         // `nan` is no integer, and declines here.
@@ -1992,10 +2015,10 @@ fn integer_bound(constraint: &Constraint, operand: &Operand) -> Option<IntSet> {
         return None;
     }
     Some(match (lower, strict) {
-        (true, false) => IntSet::between(Some(bound), None),
-        (true, true) => IntSet::between(Some(bound.succ()), None),
-        (false, false) => IntSet::between(None, Some(bound)),
-        (false, true) => IntSet::between(None, Some(bound.pred())),
+        (true, false) => WholeBound::From(bound),
+        (true, true) => WholeBound::From(bound.succ()),
+        (false, false) => WholeBound::To(bound),
+        (false, true) => WholeBound::To(bound.pred()),
     })
 }
 
@@ -2064,17 +2087,22 @@ fn float_edge(lower: bool, operand: &Operand) -> Option<Straddle> {
     })
 }
 
-/// Whether a float meets every constraint, each read as the lowering reads it over a
-/// base of floats: `None` where one is neither an order bound nor a step
-/// [`step_over_floats`] reads, or its operand is one the floats do not order.
+/// The floats a list of order bounds and steps admits, each read as Python reads it of a
+/// `float`: `None` where one is neither, or its operand is one the floats do not order or
+/// `%` does not read as a float, and for an empty list, which admits `nan`.
 ///
-/// The bounds are read at their two edges, a strict one at the float beside it, with
-/// no set built. Zero is a multiple of every step, `0.0 % k` being `0.0`, so an
-/// interval holding it holds a value whatever the steps; only steps beside an
-/// interval clear of zero are read as the sets the lowering builds.
-pub(crate) fn floats_meet(constraints: &[Constraint], pool: &dyn Constants) -> Option<bool> {
+/// A bound is read at its edge, a strict one at the float beside it, and the steps as the
+/// one whose multiples they share, with no set built. So a step of any size is read, whole or
+/// not, where the sets hold a whole one to [`MAX_PERIOD`](super::integers::MAX_PERIOD).
+pub(crate) fn float_multiples(
+    constraints: &[Constraint],
+    pool: &dyn Constants,
+) -> Option<FloatMultiples> {
+    if constraints.is_empty() {
+        return None;
+    }
     let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
-    let mut stepped = false;
+    let mut step = None;
     for constraint in constraints {
         let (Constraint::Ge(index)
         | Constraint::Gt(index)
@@ -2084,8 +2112,8 @@ pub(crate) fn floats_meet(constraints: &[Constraint], pool: &dyn Constants) -> O
             let Constraint::MultipleOf(index) = constraint else {
                 return None;
             };
-            step_over_floats(&pool.operand(*index)?)?;
-            stepped = true;
+            let next = step_read_as_a_float(&pool.operand(*index)?)?;
+            step = Some(FloatMultiples::step_beside(step, next));
             continue;
         };
         let lower = matches!(constraint, Constraint::Ge(_) | Constraint::Gt(_));
@@ -2094,13 +2122,21 @@ pub(crate) fn floats_meet(constraints: &[Constraint], pool: &dyn Constants) -> O
             // No float lies past an infinity, so a strict bound on one holds none.
             Straddle::Exact(bound) if matches!(constraint, Constraint::Gt(_)) => {
                 if bound == f64::INFINITY {
-                    return Some(false);
+                    return Some(FloatMultiples::between(
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        None,
+                    ));
                 }
                 bound.next_up()
             }
             Straddle::Exact(bound) if matches!(constraint, Constraint::Lt(_)) => {
                 if bound == f64::NEG_INFINITY {
-                    return Some(false);
+                    return Some(FloatMultiples::between(
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        None,
+                    ));
                 }
                 bound.next_down()
             }
@@ -2112,24 +2148,25 @@ pub(crate) fn floats_meet(constraints: &[Constraint], pool: &dyn Constants) -> O
             most = most.min(edge);
         }
     }
-    if !stepped || (least <= 0.0 && 0.0 <= most) {
-        return Some(least <= most);
-    }
-    let mut floats = FloatSet::all();
-    for constraint in constraints {
-        let set = match constraint {
-            Constraint::MultipleOf(index) => {
-                FloatSet::multiples_of(step_over_floats(&pool.operand(*index)?)?)?
-            }
-            Constraint::Ge(index)
-            | Constraint::Gt(index)
-            | Constraint::Le(index)
-            | Constraint::Lt(index) => float_bound(constraint, &pool.operand(*index)?)?,
-            _ => return None,
-        };
-        floats = floats.intersect(&set)?;
-    }
-    Some(!floats.is_empty())
+    Some(FloatMultiples::between(least, most, step))
+}
+
+/// The positive float `%` reads a step of a `float` as: an `int` or a `bool` at the float
+/// nearest it, as Python converts it, and a `float` as itself. The multiples of a negative
+/// step are its positive one's. A step of another type answers for itself, a `Decimal` by
+/// raising, and is not read.
+fn step_read_as_a_float(operand: &Operand) -> Option<f64> {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "`%` rounds an integer beside a float to the nearest one, as the cast does"
+    )]
+    let step = match *operand {
+        Operand::Integer(step) => step as f64,
+        Operand::Boolean(step) => f64::from(u8::from(step)),
+        Operand::Float(step) => step,
+        _ => return None,
+    };
+    (step.abs() > 0.0).then_some(step.abs())
 }
 
 /// The values of the base's kinds whose length the bound admits.

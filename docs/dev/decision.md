@@ -1622,16 +1622,23 @@ These are the readings that refute, each with the value it stands on:
   class or a tuple, declines. A sequence of one item type asks for no count, one
   item repeated being a sequence of every length [HVP05, §2.1], and one with a
   position of its own on either side is left to the set representation.
-- `refuted_by_a_multiple` — the subject is a refinement of `int` by one
-  integer step and integer bounds, which holds exactly the multiples of the step
-  between the bounds (`Multiples`), and one of them is no multiple of an integer
-  step the supertype carries. Of two consecutive multiples of `a`, a step that
-  does not divide `a` divides at most one, so two in range are enough and one is
-  asked at itself. The same reading answers the subject's emptiness exactly,
-  which is what the witness guard reads. A float bound, a second step or a
-  predicate narrows the subject by what the arithmetic cannot read, and the
-  pair declines. `a_step_is_refuted_where_one_of_its_multiples_is_outside`
-  holds both readings to the multiples drawn steps and bounds admit.
+- `numbers_keep_to` in `decision/constraints.rs` — the subject is a refinement of `int`,
+  of `float` or of both by steps and order bounds, which holds exactly the multiples of one step between two
+  bounds (`Multiples`, `FloatMultiples`), and each constraint of the supertype is asked of
+  those. A bound beside a step is rounded to the nearest multiple inside it, the canonical
+  form of a number in [HSHP20, §4.3], so each end is a value and a bound of the supertype
+  holds of the set where it holds of an end. A step is asked of the multiples themselves: of
+  two in a row, one that does not divide the subject's divides at most one, so two in
+  range are enough and one is asked at itself. So the reading proves what it does not refute,
+  `Annotated[int, Ge(-1), MultipleOf(5000)]` below `Ge(0)` included, and answers the subject's
+  emptiness exactly, which is what the witness guard reads. A predicate, or a step over `int`
+  that is no `int`, narrows the subject by what the arithmetic cannot read, and the
+  pair declines. It is asked where either side holds a step (`is_a_step`): the set
+  representation holds bounds whole and answers them alone, and a range the rules refute
+  is asked beside every branch of a union it meets, a meet built for each.
+  `a_number_refinement_is_below_another_where_each_of_its_numbers_is` holds the
+  question's answer to the numbers drawn steps and bounds admit, and
+  `the_rules_read_the_numbers_of_a_pair_where_it_holds_a_step` which reading gives it.
 - `outside_every_kind` — the meet of a class and its attributes holds a *direct*
   instance of the class, where the class leaves room for the attributes
   (`Attributes::reach`; the meet is unknown where it does not, and the witness
@@ -1826,15 +1833,22 @@ holds such a word with no set built, the words being without end: read by the se
 complement of a table holds every key equal to a name it leaves out, a literal pinning its
 text, so `{"b": str}` is below `{~Literal["a"]: anything}`.
 
-**A float refinement is read by the rules at its edges.** An order bound over a float is
-one interval, and a refutation over it stands on its value: `Annotated[float, Ge(Fraction(1,
-2))]` below `Literal[2**63]` declined. `refinement_verdict` reads a float base as the sets
-read it (`floats_meet`), in every asking and for no step: the bounds at their two edges, a
-strict one at the float beside it, and a bound no float equals at its neighbor on the side it
-keeps (`float_edge`, which `float_bound` reads too). Zero is a multiple of every step, so a
-step a lowering reads (`step_over_floats`) is read through the sets only beside an interval
-clear of zero. Asked of the sets in every asking, a step a lowering, the same answers cost a
-JSON value's declines ten times the time on twenty of 60,000 drawn pairs.
+**A float refinement is read by the rules as the floats it admits** (`float_multiples`), in
+every asking and for no step of the query: the bounds at their two edges, a strict one at the
+float beside it, and a bound no float equals at its neighbor on the side it keeps (`float_edge`,
+which `float_bound` reads too), and the steps as one. A refutation stands on such a value, as
+`Annotated[float, Ge(Fraction(1, 2))]` below `Literal[2**63]` does.
+
+Every finite float is an integer times a power of two, so any two steps, whole or not, have the
+multiples of one float in common, their least common multiple [Alu21, §5.6, p. 95], and `%`,
+which is exact on floats, names it by Euclid (`common_step`). Where that is no float, zero is the
+one multiple they share, which infinity stands for, `x % inf` being `x`. The floats from one power
+of two to the next are themselves the multiples of a power of two, so the ones a step divides
+there are the multiples of the common step of the two, which gives the nearest to a bound in two
+rounds at most (`least_multiple_from`, `greatest_multiple_to`). So a step is read whatever its
+size, where the sets hold a whole one to `MAX_PERIOD`, and `0.1` and `0.3` as `5000` and `7000`
+are. Asked of the sets instead, a step a lowering, the same answers cost a JSON value's declines ten
+times the time on twenty of 60,000 drawn pairs.
 
 **Bounds past what a carrier reads are refused.** `Annotated[int, Ge(Decimal("Infinity"))]`
 holds no integer, and `Annotated[bool, Ge(10**400)]` no boolean, `Annotated[float, Ge(10**40)]`
@@ -2993,9 +3007,13 @@ one declined in 2.5 ms.
 
 **A meet of refinements of one base is read as the one they are**
 (`one_refinement_of`): first in the readings a meet left undecided hands
-on, and in a relation after the meet's members and its own readings, only where every
-member is that base or a refinement of it, so a meet beside anything else pays one
-comparison. `refinement_verdict` reads a union's refined branch the same
+on, and in a relation after the meet's members and its own readings, where every
+member is that base or a refinement of it. A relation reads the refinements of one base
+beside members of another shape as one too, where one of them holds a step or the set
+they are asked below does (`the_refinements_of_one_base`), for a proof alone, the meet
+lying inside them: JSON Schema's numbers stand beside the complement of `bool`, and
+`Le(1)` and `MultipleOf(5000)` are below `Le(0)` together where neither is. `refinement_verdict`
+reads a union's refined branch the same
 way, with what narrows the union. Neither folds a term, and
 [the schema IR page](schema-ir.md) says why the constructor does not.
 

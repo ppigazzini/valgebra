@@ -336,6 +336,170 @@ fn inverse(a: i64, period: i64) -> i64 {
     coefficient.rem_euclid(period)
 }
 
+/// The least positive float, which every finite float is a multiple of.
+const LEAST_FLOAT: f64 = f64::from_bits(1);
+
+/// The step whose multiples among the floats are the common multiples of two positive ones;
+/// infinity where zero is the only one, as it is infinity's, `x % inf` being `x`.
+///
+/// Two floats are integers times one power of two, so their common multiples are the
+/// multiples of the least one [Alu21, §5.6, p. 95]. `%` is exact on floats, so Euclid names
+/// the divisor and the product alone is rounded. A product both steps divide is the least
+/// common multiple, a rounding being shorter than a step from one multiple to the next. One
+/// they do not divide is no float, its odd part past `2^53` or itself past the largest, and
+/// neither is any multiple of it but zero. `inf % x` is `nan`, so a step that is infinite
+/// answers so too.
+fn common_step(a: f64, b: f64) -> f64 {
+    let (mut divisor, mut rest) = (a, b);
+    while rest > 0.0 {
+        (divisor, rest) = (rest, divisor % rest);
+    }
+    let common = a.max(b) * (a.min(b) / divisor);
+    if common % a == 0.0 && common % b == 0.0 {
+        common
+    } else {
+        f64::INFINITY
+    }
+}
+
+/// How far apart the floats from a power of two to the next are, at the ones `at`, which is
+/// not negative, lies among. Each of them is a multiple of it.
+fn spacing(at: f64) -> f64 {
+    let power = f64::from_bits(at.to_bits() & f64::INFINITY.to_bits());
+    (power * f64::EPSILON).max(LEAST_FLOAT)
+}
+
+/// The least float at or above a positive `from` that `step` divides, and infinity where
+/// there is none.
+///
+/// From one power of two to the next the floats are the multiples of their spacing, so the
+/// ones the step divides are the multiples of the common step of the two [Alu21, §5.6, p. 95].
+/// One past the next power may be no float, where they are twice as far apart, and the least
+/// from that power on then is one: the common step there is at most twice the power, the odd
+/// part of a step holding 53 bits.
+fn least_multiple_from(step: f64, from: f64) -> f64 {
+    let least_of = |common: f64, from: f64| {
+        let past = from % common;
+        if past > 0.0 {
+            from - past + common
+        } else {
+            from
+        }
+    };
+    let apart = spacing(from);
+    let found = least_of(common_step(step, apart), from);
+    if found % step == 0.0 {
+        return found;
+    }
+    least_of(common_step(step, 2.0 * apart), apart * EVERY_INTEGER)
+}
+
+/// The greatest float at or below `to`, which is not negative, that `step` divides: zero
+/// where no positive one is.
+///
+/// The ones between two powers of two are one step's multiples, as in
+/// [`least_multiple_from`] [Alu21, §5.6, p. 95]. Where none lies between `to` and the power
+/// under it, the greatest is among the floats below that power, which are half as far apart.
+fn greatest_multiple_to(step: f64, to: f64) -> f64 {
+    let to = to.min(f64::MAX);
+    if to < step {
+        return 0.0;
+    }
+    let apart = spacing(to);
+    let common = common_step(step, apart);
+    let found = to - to % common;
+    let power = apart * ALL_WHOLE;
+    if found >= power || common <= step {
+        return found;
+    }
+    let below = power.next_down();
+    below - below % common_step(step, spacing(below))
+}
+
+/// The floats between two of them, or the ones of those a step divides: what a list of
+/// order bounds and steps admits of a `float` [JV20, §3.2]. `nan` is never one of them, as
+/// it meets neither an order bound nor a step.
+///
+/// Each end is a float of the set, a bound beside a step being rounded to the nearest number
+/// inside it that the step divides [HSHP20, §4.3]. So an order bound holds of every one of
+/// them where it holds of an end, and the set is empty where the ends have crossed.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FloatMultiples {
+    least: f64,
+    most: f64,
+    step: Option<f64>,
+}
+
+impl FloatMultiples {
+    /// The floats from `least` to `most`, the ones `step` divides where it is given.
+    pub(crate) fn between(least: f64, most: f64, step: Option<f64>) -> FloatMultiples {
+        let Some(step) = step else {
+            return FloatMultiples {
+                least,
+                most,
+                step: None,
+            };
+        };
+        FloatMultiples {
+            least: if least > 0.0 {
+                least_multiple_from(step, least)
+            } else {
+                -greatest_multiple_to(step, -least)
+            },
+            most: if most < 0.0 {
+                -least_multiple_from(step, -most)
+            } else {
+                greatest_multiple_to(step, most)
+            },
+            step: Some(step),
+        }
+    }
+
+    /// The step of a list of two: the common step of `step` and the one before it.
+    pub(crate) fn step_beside(held: Option<f64>, step: f64) -> f64 {
+        held.map_or(step, |held| common_step(held, step))
+    }
+
+    /// Whether no float is one of these.
+    pub(crate) fn is_empty(self) -> bool {
+        self.least > self.most
+    }
+
+    /// Whether every one of these is one of `wide`.
+    ///
+    /// The ends answer for the bounds. The step of `wide` is asked of them one at a time,
+    /// from the nearest zero out, until it divides the common step of theirs and of the
+    /// spacing there: the ones farther out are multiples of that, the floats being no closer.
+    /// Two in a row between two powers of two are that step apart, so where it does not divide
+    /// it, it misses one of the two, and few are asked.
+    pub(crate) fn keep_to(self, wide: FloatMultiples) -> bool {
+        if self.is_empty() {
+            return true;
+        }
+        if self.least < wide.least || self.most > wide.most {
+            return false;
+        }
+        let Some(by) = wide.step else {
+            return true;
+        };
+        let (mut at, last) = if self.least > 0.0 {
+            (self.least, self.most)
+        } else if self.most < 0.0 {
+            (-self.most, -self.least)
+        } else {
+            (0.0, self.most.max(-self.least))
+        };
+        let step = self.step.unwrap_or(LEAST_FLOAT);
+        while at % by == 0.0 {
+            if at >= last || common_step(step, spacing(at)) % by == 0.0 {
+                return true;
+            }
+            at = least_multiple_from(step, at.next_up());
+        }
+        false
+    }
+}
+
 /// The spans read in `part`: each end moved in to a float of the part, a span
 /// holding none dropped, and two with no float of the part between them merged.
 fn fitted(part: Part, spans: Vec<Span>) -> Vec<Span> {

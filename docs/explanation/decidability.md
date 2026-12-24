@@ -234,22 +234,29 @@ answers `"undecided"`.
   the two steps, and it carries to the values where `%` reads a value and both
   steps as one kind of number: two `int` steps over `int`, two `float` steps
   over `int` or `float`, and over `float` any two steps a float holds exactly.
-  The *other* direction is a refutation, and the subject's own multiples name
-  its value where its constraints are its step and integer bounds: of two
-  consecutive multiples of `a`, a step that does not divide `a` divides at most
-  one. A subject narrowed by anything else leaves the value to the residues, the
-  conservative entry below:
+- **Bounds and steps of a number, together and both ways.** A refinement of `int`, of
+  `float` or of both by steps and bounds holds the multiples of one step between a least
+  and a greatest of them, and both ends are its values. So another bound holds of it where
+  it holds of an end, a step where it divides two multiples in a row, and one that does not
+  hold is refuted by the value it misses. Two steps are read as their least common multiple,
+  whatever their size and, over `float`, whether or not they are whole. A subject a predicate
+  or a step of another kind narrows further leaves the value to the residues, the conservative
+  entry below:
 
     ```python
     from typing import Annotated
 
-    from annotated_types import MultipleOf
+    from annotated_types import Ge, Gt, Lt, MultipleOf
 
-    from valgebra import Validator
+    from valgebra import Validator, nothing
 
-    fives = Validator(Annotated[int, MultipleOf(5000)])
+    fives = Validator(Annotated[int, MultipleOf(5000), Ge(-1)])
     assert fives.relation_to(Annotated[int, MultipleOf(2500)]) == "subset"
+    assert fives.relation_to(Annotated[int, Ge(0)]) == "subset"  # 0 is the least
     assert fives.relation_to(Annotated[int, MultipleOf(3)]) == "not_subset"  # 5000
+
+    halves = Validator(Annotated[float, MultipleOf(0.5), Gt(0), Lt(0.5)])
+    assert halves.relation_to(nothing) == "subset"
     ```
 - **Refinements.** A refinement is a subtype of its base and of a refinement with
   looser bounds — a tighter numeric or length bound entails a looser one, not only
@@ -293,7 +300,7 @@ answers `"undecided"`.
   ones read: `2**53 + 1` is the multiple of three between `2**53` and `2**53 + 2`,
   and no float, so that meet is empty too. A step that is fractional or past
   `4096`, a period two steps share past it among them, is read by the rules
-  against another step and otherwise declines. A bound over **`str`** or **`bytes`** is a set of
+  beside bounds and other steps and against them, and otherwise declines. A bound over **`str`** or **`bytes`** is a set of
   words and is decided as one: Python orders two words symbol by symbol, a
   prefix first, so `Annotated[str, Gt("a")]` is `Annotated[str, Ge("a\x00")]`
   and `Annotated[str, Lt("")]` is empty; a lone surrogate is ordered where its
@@ -1479,40 +1486,34 @@ the shape. What is left below is what the descriptor cannot hold.
   steps of two kinds, a step past `2**53` over `float`, and a base holding
   values of any other type -- a `Decimal`, a `Fraction`, `object` -- declines.
 
-- **A meet of two moduli the representation cannot hold.** A `MultipleOf`
+- **A step past the period, in a union or a complement.** A `MultipleOf`
   becomes a residue class, and a class is materialized per residue up to a
-  recorded period. Two steps *meet* at the period they share, so `MultipleOf(64)`
-  with `MultipleOf(81)` is the multiples of 5,184 -- past the period although
-  both steps are well inside it -- and a relation that turns on that meet
-  declines. A rounded period would be wrong in one direction or the other, so it
-  refuses instead.
+  recorded period. A meet of steps and bounds is one refinement and is decided above,
+  whatever the size of the steps. A relation that takes a union or a complement of
+  them to answer tells the parts of a set apart by their residues, so the multiples of
+  5,000 are not proved below the union of the ones from zero up and the ones below it,
+  where the multiples of 50 are. Two steps meet at the period they share: `MultipleOf(64)`
+  with `MultipleOf(81)` is the multiples of 5,184, past the period although both steps are
+  well inside it. A rounded period would be wrong in one direction or the other, so the
+  representation refuses instead.
 
-    The **inclusion** between two moduli does not go that way and is decided
-    above: the steps settle it between them, whatever their size, and so does
-    the refutation where the subject's constraints are its step and integer
-    bounds, `MultipleOf(2500)` being outside `MultipleOf(5000)` at 2500. What
-    the period still bounds is a refutation the subject's other constraints take
-    part in -- a float bound beside the step, or a meet of two steps -- since the
-    value has to satisfy them too and naming it takes the residues.
-
-- **A fractional step over floats.** The float component holds whole steps. A
-  fractional one reads a finer grid, and most name a grid no table holds: `0.1` is
-  an odd number times `2**-55`, so its period is past any bound. A fractional step
-  is read by the rules against another step and otherwise declines, so no multiple
-  of `0.5` lies strictly between 0 and `0.5`, and that meet is not proved empty,
-  where the meet over a whole step is.
+- **A fractional step over floats, in a union or a complement.** The float component of
+  the set representation holds whole steps. A fractional one reads a finer grid, and most
+  name a grid no table holds: `0.1` is an odd number times `2**-55`, so its period is past
+  any bound. A fractional step is read by the rules beside bounds and other steps, as
+  above, and a relation that takes more declines as one past the period does.
 
     ```python
     from typing import Annotated
 
     import annotated_types as at
 
-    from valgebra import Validator, nothing
+    from valgebra import Validator, union
 
-    halves = Annotated[float, at.MultipleOf(0.5), at.Gt(0), at.Lt(0.5)]
-    wholes = Annotated[float, at.MultipleOf(1), at.Gt(0), at.Lt(1)]
-    assert Validator(halves).relation_to(nothing) == "undecided"
-    assert Validator(wholes).relation_to(nothing) == "subset"
+    for step, answer in ((50, "subset"), (5000, "undecided"), (0.5, "undecided")):
+        multiples = Annotated[float, at.MultipleOf(step)]
+        split = union(Annotated[multiples, at.Ge(0)], Annotated[multiples, at.Lt(0)])
+        assert Validator(multiples).relation_to(split) == answer
     ```
 
 - **A word boundary inside a pattern.** A pattern matches the whole text, so a

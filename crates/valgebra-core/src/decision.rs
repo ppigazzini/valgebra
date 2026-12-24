@@ -37,7 +37,9 @@ use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
 
 use crate::oracle::{denotes_a_set_beside, denotes_a_set_within, has_complementary_pair};
-use constraints::{a_pattern_holds_a_word, constraint_entailed, words_keep_to};
+use constraints::{
+    a_pattern_holds_a_word, constraint_entailed, is_a_step, numbers_keep_to, words_keep_to,
+};
 use emptiness::{ReadBack, ReadFor, class_with_attributes, narrowed_meet, the_rules_find_a_value};
 use held::{Hypotheses, Keyed};
 use literals::{
@@ -45,7 +47,7 @@ use literals::{
     spilled_past_a_table, spills_past_a_table, the_constant_speaks_for_the_literal,
 };
 use products::{linear_subtype, seq_splits_across_union};
-use readings::{outside_every_kind, refuted_by_a_multiple, tables_disjoint, tag_pairs};
+use readings::{outside_every_kind, tables_disjoint, tag_pairs};
 use records::{
     a_map_below_its_clauses_the_subject_spells, a_shared_field_refuted_by_the_sets,
     attr_record_subtype, keyed_map_splits_across_union, keyed_map_subtype, keyed_meet_below,
@@ -793,11 +795,19 @@ fn flat_members(members: &[Schema]) -> impl Iterator<Item = &Schema> {
 
 /// A meet asked below `other` in the spellings the algebra gives it: a meet of
 /// refinements of one base as the one refinement it is
-/// ([`emptiness::one_refinement_of`]), respelled ([`a_meet_respelled_below`]), then,
-/// where those decline, distributed ([`a_meet_distributed_below`]).
+/// ([`emptiness::one_refinement_of`]), or the ones of one base among its members as
+/// theirs ([`emptiness::the_refinements_of_one_base`]), respelled
+/// ([`a_meet_respelled_below`]), then, where those decline, distributed
+/// ([`a_meet_distributed_below`]).
 fn a_meet_rewritten_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) -> Relation {
-    emptiness::one_refinement_of(members)
-        .map_or(Relation::Unknown, |one| one.is_subtype_rec(other, cx))
+    let as_one = match emptiness::one_refinement_of(members) {
+        Some(one) => one.is_subtype_rec(other, cx),
+        None => emptiness::the_refinements_of_one_base(members, other)
+            .map_or(Relation::Unknown, |one| {
+                one.is_subtype_rec(other, cx).proof_only()
+            }),
+    };
+    as_one
         .or_else(|| a_meet_respelled_below(members, other, cx))
         .or_else(|| a_meet_distributed_below(members, other, cx))
 }
@@ -3880,9 +3890,7 @@ impl Schema {
                 // the one pair kept from it, and a list refinement against an
                 // integer one would walk the sets to learn that a list is not an
                 // integer.
-                .or_else(|| self.unstructured(other, cx))
-                // And the refutation that reads the two constraint lists together.
-                .or_else(|| refuted_by_a_multiple(narrow_base, narrow_cons, wide_cons, cx.oracle)),
+                .or_else(|| self.unstructured(other, cx)),
             // Against a non-refinement, a refinement inherits its base's
             // supertypes -- and inherits nothing else, so a pair this leaves
             // unproven is a pair with no rule of its own.
@@ -4576,10 +4584,11 @@ fn has_disjoint_pair(members: &[Schema], oracle: &dyn LeafRelations) -> bool {
 /// the ordering oracle), or a length bound is entailed by the lengths a set or
 /// a record base keeps to without writing them
 /// ([`lengths_entail`](Schema::lengths_entail)), or every word a `str` under patterns and
-/// lengths holds keeps to it ([`words_keep_to`]). A bound the oracle cannot
-/// compare and a non-order constraint stay on the verbatim path, so a
-/// constraint neither written nor entailed leaves the pair unproven rather
-/// than refuted.
+/// lengths holds keeps to it ([`words_keep_to`]), or, where either side holds a step
+/// ([`is_a_step`]), every number between the subject's bounds that its steps divide does
+/// ([`numbers_keep_to`]). A bound the oracle cannot compare and a non-order constraint stay
+/// on the verbatim path, so a constraint neither written nor entailed leaves the pair
+/// unproven rather than refuted.
 fn refinement_subtype(
     narrow_base: &Schema,
     narrow_cons: &[Constraint],
@@ -4599,7 +4608,14 @@ fn refinement_subtype(
     if proven != Relation::Unknown {
         return proven;
     }
-    match words_keep_to(narrow_base, narrow_cons, wide_cons) {
+    let kept = words_keep_to(narrow_base, narrow_cons, wide_cons).or_else(|| {
+        if narrow_cons.iter().chain(wide_cons).any(is_a_step) {
+            numbers_keep_to(narrow_base, narrow_cons, wide_cons, cx.oracle)
+        } else {
+            Relation::Unknown
+        }
+    });
+    match kept {
         Relation::Holds => within,
         read => read,
     }
