@@ -1731,3 +1731,91 @@ def test_a_recursive_set_is_refuted_on_a_value_two_unfoldings_down() -> None:
     assert json_values.relation_to(intersection(short, json_values)) == "not_subset"
     assert json_values.is_valid([1, 1, 1])
     assert not Validator(short).is_valid([1, 1, 1])
+
+
+#: One link of a chain, and the value that has it.
+_LINKS: dict[str, tuple[Callable[[Any], object], Callable[[object], object]]] = {
+    "a record": (lambda t: {"next": t}, lambda v: {"next": v}),
+    "a record of two keys": (
+        lambda t: {"next": t, "at": int},
+        lambda v: {"next": v, "at": 0},
+    ),
+    "a tuple": (lambda t: tuple[t], lambda v: (v,)),
+}
+
+
+# THEORY: recursive-subtyping
+@pytest.mark.parametrize("step", [2, 3, 4])
+@pytest.mark.parametrize("link", _LINKS)
+def test_a_fixpoint_lies_below_fixpoints_that_cover_it_between_them(
+    link: str, step: int
+) -> None:
+    """The chains of each length modulo `step` hold every chain between them.
+
+    With one of them left out a chain of that length is outside the rest, so a proof
+    here is no reading of one branch and no hypothesis met before a link.
+    """
+    wrap, hold = _LINKS[link]
+
+    def links(count: int, end: object) -> object:
+        for _ in range(count):
+            end = Validator(wrap(end))
+        return end
+
+    chain = recursive(lambda t: union(None, wrap(t)))
+    lengths = [
+        recursive(lambda t, start=start: union(links(start, None), links(step, t)))
+        for start in range(step)
+    ]
+    assert chain.relation_to(union(*lengths)) == "subset"
+    value: object = None
+    for length in range(2 * step):
+        held = [one.is_valid(value) for one in lengths]
+        assert held == [start == length % step for start in range(step)]
+        value = hold(value)
+    for one in lengths:
+        rest = union(*(other for other in lengths if other is not one))
+        assert chain.relation_to(rest) == "not_subset"
+        beside = intersection(chain, complement(one))
+        assert beside.relation_to(rest) == "subset"
+        assert beside.relation_to(nothing) == "not_subset"
+
+
+# THEORY: semantic-subtyping
+@pytest.mark.parametrize(
+    "under",
+    [
+        lambda schema: schema,
+        lambda schema: Validator({"beside": schema}),
+        lambda schema: Validator([schema]),
+        lambda schema: Validator({str: schema}),
+    ],
+    ids=["alone", "a field", "items", "values"],
+)
+def test_what_is_left_of_a_set_lies_below_the_rest_of_its_cover(
+    under: Callable[[Validator], Validator],
+) -> None:
+    """`s` less `a` is below `b` where `s` is below `a | b`, beside the JSON values.
+
+    An object a translation from JSON Schema writes holds any JSON value under every
+    other key, a fixpoint the set representation cuts, so the difference is read by its
+    parts.
+    """
+    json_values = recursive(lambda j: union(None, bool, int, str, [j], {str: j}))
+    low, high = Annotated[int, at.Le(5)], Annotated[int, at.Gt(5)]
+    shapes: list[Callable[[object], object]] = [
+        lambda part: {"d": part, str: json_values},
+        lambda part: {"d?": part, str: json_values},
+        lambda part: tuple[part, json_values],  # ty: ignore[invalid-type-form]
+        lambda part: union({"d": part, str: json_values}, complement(dict)),
+    ]
+    for shape in shapes:
+        whole, one, other = (Validator(shape(part)) for part in (int, low, high))
+        for less, rest in ((one, other), (other, one)):
+            left = intersection(whole, complement(less))
+            assert under(left).relation_to(under(rest)) == "subset"
+            assert intersection(left, complement(rest)).is_empty()
+            assert not left.is_empty()
+        short = Validator(shape(Annotated[int, at.Gt(6)]))
+        left = intersection(whole, complement(one))
+        assert under(left).relation_to(under(short)) == "not_subset"

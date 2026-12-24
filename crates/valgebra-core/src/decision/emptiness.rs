@@ -118,8 +118,16 @@ impl Schema {
     /// ([`asked_distributed`]) where it is a meet holding a union; `false` for any
     /// other set. A union a complement hides is one the meet holds:
     /// `R ∧ ¬(¬(A ∪ B) ∪ C)` is read as `R ∧ (A ∪ B) ∧ ¬C`
-    /// ([`Schema::complements_pushed_to_ask`]). Out of line and cold, as the relation's
-    /// own further asking is, so `is_empty` holds one test for it.
+    /// ([`Schema::complements_pushed_to_ask`]).
+    ///
+    /// A meet holding the complements of two sets of one container is asked by its leaves
+    /// first: `R ∧ ¬I ∧ ¬J` is empty where `R ⊆ I ∪ J` [FCB08, §4.1], which no reading of a
+    /// complement at a time asks ([`Schema::below_the_set_it_complements`]) and the asking by
+    /// leaves does. The union is a term no member wrote, so it is asked here, once a question
+    /// and under steps of its own, and in no goal below.
+    ///
+    /// Out of line and cold, as the relation's own further asking is, so `is_empty` holds one
+    /// test for it.
     #[cold]
     #[inline(never)]
     pub(super) fn empty_asked_further(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
@@ -129,6 +137,15 @@ impl Schema {
             self.complements_pushed_to_ask()
         };
         let read = pushed.as_ref().unwrap_or(self);
+        if read.leaves_out_two_of_one_container(defs)
+            && asked_distributed(|budget| {
+                let mut cx = Cx::asked_further(oracle, defs, budget);
+                cx.reads_leaves = true;
+                read.emptiness_on(&mut cx)
+            }) == Verdict::Empty
+        {
+            return true;
+        }
         if !a_meet_holding_a_union(read) {
             return false;
         }
@@ -296,7 +313,8 @@ impl Schema {
     /// the same terms, a meet of the members against one of their inner sets,
     /// and a query's goals stay drawn from its own terms: the union of the
     /// inner sets, which `R ∩ ¬I ∩ ¬J ⊆ ∅` is too as `R ⊆ I ∪ J`, is a term
-    /// none of them wrote. `I` must denote a set: a callback, or a class whose
+    /// none of them wrote, and the last asking's ([`Schema::empty_asked_further`]).
+    /// `I` must denote a set: a callback, or a class whose
     /// `isinstance` is code, may answer its two occurrences apart, so `P ∩ ¬P`
     /// holds a value the relation `P ⊆ P` says nothing about. A complement of
     /// such a set stays in `R` as written, a member like any other, and is read

@@ -850,9 +850,10 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
     )
 }
 
-/// A meet holding the complement of a union, asked below `other` with every set it
-/// complements on the other side: `A ∩ ¬B ⊆ C` is `A ⊆ B ∪ C`, the identity of
-/// [FCB08, §4.1] with the complement moved across.
+/// A meet holding the complement of a union, or of a set of the container `other` or
+/// another complement holds, asked below `other` with every set it complements on the other
+/// side: `A ∩ ¬B ⊆ C` is `A ⊆ B ∪ C`, the identity of [FCB08, §4.1] with the complement
+/// moved across.
 ///
 /// A translation from JSON Schema writes `oneOf` as such meets, each alternative beside
 /// the complements of the others, and an alternative with no `type` is a guard,
@@ -860,9 +861,16 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
 /// a meet holding a guard's complement they read neither the relation nor the emptiness,
 /// so a question is asked either way here ([`Schema::verdict_as_one_container`]).
 ///
+/// Two sets of one container cover a third between them by their parts, which the split of
+/// a product and of a record reads ([`Schema::splits_across_union`]) with both on one side,
+/// and no rule reads with one complemented on the other. The set representation reads
+/// the difference whole, and declines where a part beside the ones that tell the two apart
+/// is a fixpoint, which it cuts. So `{"d": int, str: J}` less the dicts whose `d` is at most
+/// 5 is below those whose `d` is over 5, `J` the JSON values.
+///
 /// Read in a question's asking by leaves alone: read in every distribution it spent the
 /// steps a schema of 10 kB is proved below its edit with. `Unknown` of a meet
-/// complementing no union, which the rules read as written. A predicate's complement
+/// complementing neither, which the rules read as written. A predicate's complement
 /// is no set's and stays, and of a meet of complements alone what stays is every value.
 fn a_meet_below_what_it_leaves_out(
     members: &[Schema],
@@ -881,11 +889,13 @@ fn a_meet_below_what_it_leaves_out(
             _ => kept.push(member.clone()),
         }
     }
-    let a_union = |inner: &Schema| matches!(inner, Schema::Union(_));
-    if !left_out.iter().any(a_union) {
+    let a_union = left_out
+        .iter()
+        .any(|inner| matches!(inner, Schema::Union(_)));
+    left_out.push(other.clone());
+    if !a_union && !readings::two_of_one_container(&left_out.iter(), cx.defs) {
         return Relation::Unknown;
     }
-    left_out.push(other.clone());
     let wider = Schema::union_within(left_out, cx.defs);
     Schema::meet_within(kept, cx.defs).is_subtype_rec(&wider, cx)
 }
@@ -3143,9 +3153,21 @@ impl Schema {
     /// `A ⊆ (Y ∪ Z)` where `A` lands in no single branch and splits across
     /// several: a fixed-length sequence across sequences of its arity
     /// ([`seq_splits_across_union`]), a keyed map across keyed maps
-    /// ([`keyed_map_splits_across_union`]). `Unknown` for any other subject.
+    /// ([`keyed_map_splits_across_union`]), by `Φ` [Cas23, (19)]. `Unknown` for any other
+    /// subject.
+    ///
+    /// A member naming a union is read as its branches in the asking by leaves: a record
+    /// whose `t` may be absent splits across the one requiring `t` and the objects of the
+    /// JSON values, which stand in a definition.
     #[inline(never)]
     fn splits_across_union(&self, members: &[Schema], cx: &mut Cx<'_>) -> Relation {
+        let read = |members| readings::with_the_branches_named(members, cx.defs);
+        let branches = cx.is_asked_by_leaves().then(|| read(members)).flatten();
+        self.split_across(branches.as_deref().unwrap_or(members), cx)
+    }
+
+    /// The split of this sequence or map across `members`, as each is written.
+    fn split_across(&self, members: &[Schema], cx: &mut Cx<'_>) -> Relation {
         match self {
             Schema::Seq { .. } => seq_splits_across_union(self, members, cx),
             Schema::KeyedMap { .. } => keyed_map_splits_across_union(self, members, cx),

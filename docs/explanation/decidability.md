@@ -1292,11 +1292,26 @@ the shape. What is left below is what the descriptor cannot hold.
   stands under a complement, and a reference there is lowered to the bottom. The
   difference then contains the value that refutes an inclusion without being proved
   to contain it, and the search for one finds it, through twenty-four containers.
-  What no reading gives is the inclusion that holds in a union of fixpoints and in
-  no branch of it: a chain is even or odd, and is neither by its definition:
+  An inclusion that holds in a union of fixpoints and in no branch of it is proved a
+  link at a time -- a chain is of an even length or an odd one. Each fixpoint
+  multiplies the splits a link asks, and they spend the steps a question has: the
+  chains by their length modulo four are proved to hold every chain, and modulo five
+  they are left open:
 
     ```python
     from valgebra import Validator, complement, intersection, recursive, union
+
+
+    def links(count, end):
+        for _ in range(count):
+            end = {"next": end}
+        return end
+
+
+    def of_length(start, step):
+        """Return the chains of `start` links, or of any number of `step` more."""
+        return recursive(lambda t: union(links(start, None), links(step, t)))
+
 
     chain = recursive(lambda t: union(None, {"next": t}))
     off_chain = Validator({"next": intersection(dict, complement(chain))})
@@ -1306,10 +1321,12 @@ the shape. What is left below is what the descriptor cannot hold.
     deeper = Validator({"next": {"next": {"next": {"next": off_chain}}}})
     assert deeper.relation_to(chain) == "not_subset"  # and five links down
 
-    even = recursive(lambda t: union(None, {"next": {"next": t}}))
-    odd = recursive(lambda t: union({"next": None}, {"next": {"next": t}}))
+    even, odd = of_length(0, 2), of_length(1, 2)
     assert chain.relation_to(even) == "not_subset"  # {"next": None}
-    assert chain.relation_to(union(even, odd)) == "undecided"
+    assert chain.relation_to(union(even, odd)) == "subset"
+    modulo_five = [of_length(start, 5) for start in range(5)]
+    assert chain.relation_to(union(*modulo_five)) == "undecided"
+    assert chain.relation_to(union(*modulo_five[:4])) == "not_subset"  # four links
     ```
 
     One unfolding does reach the kinds a fixpoint admits, and a subject that

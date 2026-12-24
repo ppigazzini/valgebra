@@ -21543,7 +21543,9 @@ fn a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone
 /// asking's own ([`Schema::asked_by_its_leaves`]): schemas as a translation from JSON
 /// Schema writes them with no `type`, a guard at every level.
 mod the_asking_by_leaves {
-    use super::super::readings::{a_meet_as_one_container, a_meet_of_containers_as_one};
+    use super::super::readings::{
+        a_meet_as_one_container, a_meet_of_containers_as_one, two_of_one_container,
+    };
     use super::super::{
         Cx, DISTRIBUTING, a_meet_below_what_it_leaves_out, a_meet_without_what_a_member_implies,
         asked_distributed,
@@ -21830,9 +21832,10 @@ mod the_asking_by_leaves {
 
     // THEORY: semantic-subtyping
     /// A meet holding a guard's complement is its other members below that guard and the
-    /// supertype, and empty where they are below the guard alone, in the asking by leaves. A
-    /// meet of complements alone is every value below them. A complement the rules read as
-    /// written and a predicate's are asked no such thing.
+    /// supertype, and empty where they are below the guard alone, in the asking by leaves, and
+    /// so is one holding the complement of a set of the supertype's container. A meet of
+    /// complements alone is every value below them. A complement of another container and a
+    /// predicate's are asked no such thing.
     #[test]
     fn a_meet_is_asked_below_what_it_leaves_out() {
         let (value, defs) = json();
@@ -21858,7 +21861,19 @@ mod the_asking_by_leaves {
         let empty = [holding("a"), guard("a").complement()];
         assert_eq!(read(&empty, &Schema::Nothing, true), Relation::Holds);
         let written = [holding("a"), holding("b").complement()];
-        assert_eq!(read(&written, &stated, true), Relation::Unknown);
+        assert_eq!(read(&written, &stated, true), Relation::Fails);
+        assert_eq!(read(&written, &holding("a"), true), Relation::Holds);
+        assert_eq!(read(&written, &Schema::Nothing, true), Relation::Unknown);
+        assert_eq!(
+            read(&written, &list_of(Schema::Int), true),
+            Relation::Unknown
+        );
+        let both = [
+            holding("a"),
+            holding("b").complement(),
+            holding("a").complement(),
+        ];
+        assert_eq!(read(&both, &Schema::Nothing, true), Relation::Holds);
         // Below its own predicate's union as written, and not read empty by it: the code
         // may answer the two calls apart.
         let passing = Schema::refine(holding("a"), vec![Constraint::Predicate(PredIx::new(0))]);
@@ -21881,6 +21896,147 @@ mod the_asking_by_leaves {
         assert_eq!(verdict(&beside, true), Verdict::Inhabited);
         assert_eq!(verdict(&empty, true), Verdict::Empty);
         assert_eq!(verdict(&beside, false), Verdict::Unknown);
+    }
+
+    // THEORY: semantic-subtyping
+    /// Two sets hold values of one container where they are two lists, two tuples, two sets of
+    /// one type or two maps, each alone, refined, a branch of a union or named; two containers
+    /// of two types, two scalars and a union beside a scalar it holds are not.
+    #[test]
+    fn two_sets_of_one_container_are_told_from_two_of_two() {
+        let (value, defs) = json();
+        let int = || SeqShape::homogeneous(Schema::Int);
+        let coll = |container| Schema::Coll {
+            container,
+            element: Arc::new(Schema::Int),
+        };
+        let containers = [
+            Schema::list(int()),
+            Schema::tuple(int()),
+            coll(CollKind::Set),
+            coll(CollKind::FrozenSet),
+            open(vec![field("a", Schema::Int, true)]),
+        ];
+        let two =
+            |one: &Schema, other: &Schema| two_of_one_container(&[one, other].into_iter(), &defs);
+        for (at, one) in containers.iter().enumerate() {
+            for (beside, other) in containers.iter().enumerate() {
+                assert_eq!(two(one, other), at == beside, "{one:?} beside {other:?}");
+                let some = Schema::refine(other.clone(), vec![Constraint::MinLen(1)]);
+                assert_eq!(two(one, &some), at == beside, "{one:?} beside {some:?}");
+                let either = Schema::Union(vec![Schema::Str, some].into());
+                assert_eq!(two(&either, one), at == beside, "{either:?} beside {one:?}");
+            }
+            assert!(
+                !two_of_one_container(&core::iter::once(one), &defs),
+                "{one:?} alone"
+            );
+        }
+        // The JSON values, by name, hold lists and maps and no tuple, set or scalar twice.
+        let beside_json = containers.each_ref().map(|one| two(&value, one));
+        assert_eq!(beside_json, [true, false, false, false, true]);
+        assert!(!two(&Schema::Int, &Schema::Int));
+        assert!(!two(&value, &Schema::Str));
+        let named = [list_of(Schema::Int), Schema::Int];
+        let by_name = [0, 1].map(|at| Schema::Ref(DefIx::new(at)));
+        let two_named =
+            |at: usize| two_of_one_container(&[&by_name[at], &containers[0]].into_iter(), &named);
+        assert_eq!(
+            [two_named(0), two_named(1)],
+            [true, false],
+            "one set, by name"
+        );
+        let unnamed = Schema::Ref(DefIx::new(defs.len()));
+        assert!(!two(&unnamed, &unnamed), "a name no definition has");
+    }
+
+    // THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+    /// A meet holding the complements of two lists is asked by its leaves whether it is empty,
+    /// as the relation asks whether what one leaves out lies in the other: three items under a
+    /// length, the first a text of either of two patterns, less the two lists of one each.
+    #[test]
+    fn a_meet_less_two_lists_is_read_empty_by_its_leaves() {
+        let word = |text: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(text.into())]);
+        let some = |first: Schema, second: Schema| {
+            let items = Schema::list(SeqShape::fixed([first, second, Schema::Int]));
+            Schema::refine(items, vec![Constraint::MinLen(1)])
+        };
+        let either = Schema::union([Schema::Bool, list_of(Schema::Str)]);
+        let words = [word("a+"), word("a*b")];
+        let all = some(Schema::union(words.clone()), Schema::Bool);
+        let [one, other] = words.map(|first| some(first, either.clone()));
+        let left = |less: &[&Schema]| {
+            let less = less.iter().map(|set| (*set).clone().complement());
+            Schema::meet(core::iter::once(all.clone()).chain(less))
+        };
+        let read = |set: &Schema| set.is_empty_with(&NoLeafRelations, &[]);
+        assert!(read(&left(&[&one, &other])));
+        assert!(!read(&left(&[&one])) && !read(&left(&[&other])));
+        let below = left(&[&one]).subtype_relation_under(&other, &NoLeafRelations, &[]);
+        assert_eq!(below, Relation::Holds);
+    }
+
+    // THEORY: recursive-subtyping
+    /// A chain is of an even length or an odd one: the goal under a link is the goal, met
+    /// again on the trail. With the chain of one link out of the odd ones it is refuted, and
+    /// so it is below either half alone.
+    #[test]
+    fn a_chain_lies_below_the_chains_of_even_and_of_odd_length() {
+        let next = |schema: Schema| closed(vec![field("next", schema, true)]);
+        let two_more = |at| next(next(Schema::Ref(DefIx::new(at))));
+        let defs = vec![
+            Schema::union([Schema::NoneType, next(Schema::Ref(DefIx::new(0)))]),
+            Schema::union([Schema::NoneType, two_more(1)]),
+            Schema::union([next(Schema::NoneType), two_more(2)]),
+            Schema::union([next(next(next(Schema::NoneType))), two_more(3)]),
+        ];
+        let [chain, even, odd, odd_past_one] = [0, 1, 2, 3].map(|at| Schema::Ref(DefIx::new(at)));
+        let ask =
+            |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, &NoLeafRelations, &defs);
+        let either = |odd: &Schema| Schema::union([even.clone(), odd.clone()]);
+        assert_eq!(ask(&chain, &either(&odd)), Relation::Holds);
+        assert_ne!(ask(&chain, &either(&odd_past_one)), Relation::Holds);
+        assert_ne!(ask(&chain, &even), Relation::Holds);
+        assert_ne!(ask(&chain, &odd), Relation::Holds);
+        let left = Schema::meet([chain, even.clone().complement()]);
+        assert_eq!(ask(&left, &odd), Relation::Holds);
+        assert_ne!(ask(&left, &odd_past_one), Relation::Holds);
+    }
+
+    // THEORY: a-record-splits-across-a-union
+    /// A record whose key may be absent splits across the one requiring it and the values of
+    /// JSON, which hold the objects without it behind a name, and is told from a union that
+    /// covers one half alone.
+    #[test]
+    fn a_record_splits_across_a_union_a_definition_names() {
+        let (value, defs) = json();
+        let ask =
+            |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, &NoLeafRelations, &defs);
+        let anything = |required| open(vec![field("t", Schema::ANYTHING, required)]);
+        let (may, must) = (anything(false), anything(true));
+        for beside in [Vec::new(), vec![Schema::Int], vec![list_of(value.clone())]] {
+            let with = |set: &Schema| {
+                Schema::union(
+                    [set.clone(), value.clone()]
+                        .into_iter()
+                        .chain(beside.clone()),
+                )
+            };
+            assert_eq!(ask(&may, &with(&must)), Relation::Holds, "{beside:?}");
+            let (one, other) = (list_of(may.clone()), list_of(with(&must)));
+            assert_eq!(ask(&one, &other), Relation::Holds, "lists, {beside:?}");
+            assert_eq!(
+                ask(&with(&may), &with(&must)),
+                Relation::Holds,
+                "{beside:?}"
+            );
+        }
+        assert_eq!(
+            ask(&may, &Schema::union([must, Schema::Int])),
+            Relation::Fails
+        );
+        let word = open(vec![field("t", Schema::Str, true)]);
+        assert_ne!(ask(&may, &Schema::union([word, value])), Relation::Holds);
     }
 
     // THEORY: a-meet-is-distributed-four-clauses-wide

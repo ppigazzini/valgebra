@@ -10064,6 +10064,89 @@ proptest! {
     }
 }
 
+/// A set and two that cover it, or that two draws make of its parts, in one container whose
+/// other part is a set of the definition: a record holding a key or not, a pair, and a list
+/// at least one long, plain, under a guard, or as the value of a key.
+fn a_set_and_two_of_its_shape() -> impl Strategy<Value = [Schema; 3]> {
+    let part = || {
+        prop_oneof![
+            Just(Schema::Int),
+            Just(Schema::Str),
+            Just(Schema::NoneType),
+            Just(Schema::list(SeqShape::homogeneous(Schema::Int))),
+            Just(Schema::Ref(DefIx::new(0))),
+        ]
+    };
+    (part(), part(), part(), 0usize..6, 0usize..3).prop_map(|(one, two, other, shape, under)| {
+        let holding = |schema: Schema| {
+            let rest = Schema::Ref(DefIx::new(0));
+            let key = |required| Field {
+                name: "t".into(),
+                schema: schema.clone(),
+                required,
+            };
+            let clause = |key, value| vec![MapClause { key, value }];
+            let shaped = match shape {
+                0 | 1 => Schema::keyed_map(vec![key(shape == 0)], clause(Schema::Str, rest)),
+                2 => Schema::list(SeqShape::fixed([schema.clone(), rest])),
+                3 => Schema::tuple(SeqShape::fixed([rest, schema.clone()])),
+                4 => Schema::keyed_map(Vec::new(), clause(Schema::Str, schema.clone())),
+                _ => {
+                    let dict =
+                        Schema::keyed_map(Vec::new(), clause(Schema::ANYTHING, Schema::ANYTHING));
+                    let record = Schema::keyed_map(vec![key(true)], clause(Schema::Str, rest));
+                    Schema::union([record, dict.complement()])
+                }
+            };
+            match under {
+                2 => Schema::list(SeqShape::homogeneous(shaped)),
+                _ => shaped,
+            }
+        };
+        let [whole, one, two] = [Schema::union([one.clone(), two.clone()]), one, two];
+        // Two parts that cover the whole, and two that need not.
+        let two = if under == 1 { other } else { two };
+        [holding(whole), holding(one), holding(two)]
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: ProptestConfig::default().cases / 4,
+        ..ProptestConfig::default()
+    })]
+
+    // THEORY: semantic-subtyping, emptiness-and-the-relation-below-nothing-are-two-procedures
+    /// `s ⊆ a ∪ b` is `s ∖ a ⊆ b` and is `s ∖ a ∖ b ⊆ ∅` [FCB08, §4.1], so a proof of the
+    /// first is a proof of each, and of the second as the items of a list, and none refutes
+    /// what another proves, where the parts beside the ones that tell the sets apart are a fixpoint's,
+    /// which the set representation cuts.
+    #[test]
+    fn what_lies_below_two_sets_lies_less_one_below_the_other(
+        [set, one, two] in a_set_and_two_of_its_shape(),
+    ) {
+        let defs = nested_values();
+        let asked = |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, &NoLeafRelations, &defs);
+        let less = |set: Schema, left: &Schema| Schema::meet_within([set, left.clone().complement()], &defs);
+        let both = asked(&set, &Schema::union([one.clone(), two.clone()]));
+        let rest = less(set.clone(), &one);
+        let none = less(rest.clone(), &two);
+        for (spelling, answer) in [
+            ("less one below the other", asked(&rest, &two)),
+            ("less both below nothing", asked(&none, &Schema::Nothing)),
+        ] {
+            // The core searches for no value, so a refutation may stay open in it.
+            let alike = answer == both || (!both.holds() && answer == Relation::Unknown);
+            prop_assert!(alike, "{}: {:?}, {:?}: {:?}, {:?}, {:?}", spelling, answer, both, set, one, two);
+        }
+        if both.holds() {
+            let listed = |item: &Schema| Schema::list(SeqShape::homogeneous(item.clone()));
+            prop_assert!(asked(&listed(&rest), &listed(&two)).holds(), "{:?} below {:?}", rest, two);
+        }
+        prop_assert_eq!(none.is_empty_with(&NoLeafRelations, &defs), both.holds());
+    }
+}
+
 proptest! {
     /// A meet of two refinements of one base holds what the one refinement holding
     /// their constraints holds, `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` [JV20, §3.2], wherever that one is

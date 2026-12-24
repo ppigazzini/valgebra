@@ -167,6 +167,17 @@ _CHAIN = recursive(lambda t: union(None, {"next": t}))
 _LISTS = recursive(lambda t: union(None, [t]))
 
 
+def _chains(start: int, step: int) -> Validator:
+    """Return the chains of `start` links, or of any number of `step` more."""
+
+    def links(count: int, end: object) -> object:
+        for _ in range(count):
+            end = {"next": end}
+        return end
+
+    return recursive(lambda t: union(links(start, None), links(step, t)))
+
+
 #: Every bullet the page carries, with the query that drives it.
 #:
 #: The key is the bullet's lead-in, verbatim: a bullet reworded is a bullet
@@ -359,13 +370,10 @@ ROWS: dict[str, Row] = {
         beside=(dict[Literal[1], int], dict[int, int], "subset"),
     ),
     "Recursion, past one unfolding.": Declines(
-        # A chain is of an even length or an odd one, and of neither by its body.
+        # A chain is of some length modulo five, and of none by its body.
         _CHAIN,
-        union(
-            recursive(lambda t: union(None, {"next": {"next": t}})),
-            recursive(lambda t: union({"next": None}, {"next": {"next": t}})),
-        ),
-        "a hypothesis that a branch of the supertype holds each value, not all",
+        union(*(_chains(start, 5) for start in range(5))),
+        "steps for the splits five fixpoints multiply at each link",
         # What one unfolding does reach: the kinds a fixpoint admits. A value of
         # another kind shares nothing with it, so it is below its complement.
         beside=(bytes, complement(_CHAIN), "subset"),

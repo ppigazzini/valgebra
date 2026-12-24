@@ -747,6 +747,20 @@ impl Schema {
         a_container_of_anything(inner).map(|kind| EVERY_KIND & !bit(kind))
     }
 
+    /// Whether this is a meet holding the complements of two sets of one container
+    /// ([`two_of_one_container`]), which the asking by leaves reads as its other members
+    /// below the union of the two (`a_meet_below_what_it_leaves_out`).
+    pub(super) fn leaves_out_two_of_one_container(&self, defs: &[Schema]) -> bool {
+        let Schema::Intersection(members) = self else {
+            return false;
+        };
+        let left_out = members.iter().filter_map(|member| match member {
+            Schema::Complement(inner) => Some(&**inner),
+            _ => None,
+        });
+        two_of_one_container(&left_out, defs)
+    }
+
     /// Whether `guard` is the complement of a container of anything
     /// ([`kinds_a_guard_holds`](Self::kinds_a_guard_holds)) and this schema of that
     /// container's kind, so the two share no value [FCB08, Def. 4.1]. `list[X]` is apart
@@ -1332,6 +1346,57 @@ enum Container<'a> {
     Every,
 }
 
+/// Whether two of `sets` hold values of one container, refined or not: two lists, two
+/// tuples, two sets of one type or two maps, whose parts the rules relate side by side.
+/// A union holds those of its branches, and a reference those of its definition.
+pub(super) fn two_of_one_container<'s>(
+    sets: &(impl Iterator<Item = &'s Schema> + Clone),
+    defs: &'s [Schema],
+) -> bool {
+    let containers = [
+        Kind::List,
+        Kind::Tuple,
+        Kind::Set,
+        Kind::FrozenSet,
+        Kind::Dict,
+    ];
+    containers.into_iter().any(|kind| {
+        let of_the_kind = |schema: &Schema| schema.type_tag() == Some(kind);
+        let holds_one = |set: &&Schema| {
+            branches(set, defs).map_or_else(
+                || of_the_kind(named(set, defs)),
+                |branches| branches.iter().any(of_the_kind),
+            )
+        };
+        sets.clone().filter(holds_one).nth(1).is_some()
+    })
+}
+
+/// The members of a union with each that names a union read as its branches, the same set
+/// [FCB08, Def. 4.1], or `None` where none does.
+pub(super) fn with_the_branches_named(members: &[Schema], defs: &[Schema]) -> Option<Vec<Schema>> {
+    members.iter().find_map(|member| branches(member, defs))?;
+    let read = |member| branches(member, defs).unwrap_or_else(|| core::slice::from_ref(member));
+    Some(members.iter().flat_map(read).cloned().collect())
+}
+
+/// The branches of a union, read through its definition where it is a reference; `None` for
+/// any other schema.
+fn branches<'a>(schema: &'a Schema, defs: &'a [Schema]) -> Option<&'a [Schema]> {
+    match named(schema, defs) {
+        Schema::Union(branches) => Some(branches),
+        _ => None,
+    }
+}
+
+/// The set a reference names, its definition; any other schema as it is.
+fn named<'s>(schema: &'s Schema, defs: &'s [Schema]) -> &'s Schema {
+    match schema {
+        Schema::Ref(at) => defs.get(at.get()).unwrap_or(schema),
+        schema => schema,
+    }
+}
+
 /// The set or the mapping `member` is, or is a refinement of, with its bounds, or the
 /// lengths it writes over every value.
 fn a_container(member: &Schema) -> Option<(Container<'_>, &[Constraint])> {
@@ -1359,16 +1424,6 @@ fn a_length(constraint: &Constraint) -> bool {
 /// compared as written. An item written twice is read once, as the records of a clause of
 /// a distributed meet write one name's type.
 pub(super) fn absorbed(items: &[&Schema], defs: &[Schema]) -> Schema {
-    fn branches<'a>(item: &'a Schema, defs: &'a [Schema]) -> Option<&'a [Schema]> {
-        let item = match item {
-            Schema::Ref(at) => defs.get(at.get())?,
-            item => item,
-        };
-        match item {
-            Schema::Union(branches) => Some(branches),
-            _ => None,
-        }
-    }
     let mut distinct: Vec<&Schema> = Vec::with_capacity(items.len());
     for item in items {
         if !distinct.contains(item) {

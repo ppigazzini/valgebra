@@ -17,6 +17,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: leave half the pool to the goals behind a dear one
 - feat: refute by a text of any length the search pays for
 - feat: report a tag no record of a union holds at the tag alone
+- feat: prove what is left of a set below the rest of its cover
 
 -->
 
@@ -29,6 +30,19 @@ answer of its own, or a repair to a change not yet released.
   it now, at half a million characters, and it writes a long text only where no short one is a
   value. Of 72,880 relations between real JSON Schemas, their edits and meets of them, 215 are
   `"undecided"` without the change and 179 with it, and every other answer is the same.
+- **What is left of a set is proved below the rest of its cover.** For `J` the recursive JSON
+  values, `{"d": int, str: J}` less the dicts whose `d` is at most 5 is `"subset"` of those whose
+  `d` is over 5, alone or as a field, an item or a mapping's value, where 0.0.43 reads `"undecided"`
+  of it and `"subset"` of the whole below the union of the two. Tuples and lists that hold `J`
+  beside the part that tells them apart are proved so too, and `{"t?": anything, str: J}` is proved
+  below the union of `{"t": anything, str: J}` and `J`. Of 1,434 such questions, one property of a
+  JSON Schema from real use split in two and the schema less one half asked below the other, 0.0.43
+  leaves 181 undecided and this leaves 43, with no other answer moved.
+- **A recursive set is proved below recursive sets that cover it between them.** With `chain` as
+  `recursive(lambda t: union(None, {"next": t}))`, it is `"subset"` of the union of the chains of an
+  even length and those of an odd one, and of the chains by their length modulo three and four. Such
+  a union was `"undecided"` wherever no one branch holds the set. Modulo five the question runs out
+  of steps and stays so.
 
 ### Changed
 

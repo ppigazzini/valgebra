@@ -567,9 +567,26 @@ supertype it is the meet's emptiness, the witness a refutation stands on. The se
 reference once and so prove such a meet and never refute it, which is why the complement pushed
 in, `D & {"a": J, str: J} & ~{"b": J, str: J} & dict`, gained nothing as a goal. Over 30,000 drawn
 triples the associativity of the symmetric difference, whose terms are such meets, is proved on
-1,283 more; moved for a complement of every shape it was proved on fewer, the rules reading a
-record's as written. `an_object_of_one_alternative_is_told_from_one_of_another_property` holds
+1,283 more. `an_object_of_one_alternative_is_told_from_one_of_another_property` holds
 two alternatives and three, and `a_meet_is_asked_below_what_it_leaves_out` the reading alone.
+
+A complement of the supertype's own container moves across with it (`two_of_one_container`), since two
+sets of one container cover a third between them by their parts: the split of a product
+[FCB08, Lem. 6.5] and of a record [Cas23, §4.3] reads `A ⊆ B ∪ C`, where `A ∩ ¬B ⊆ C` leaves `B`
+alone on the subject's side. The sets read the difference whole, and decline it where a part beside the ones that
+tell `B` from `C` is a fixpoint, which they cut. So `{"d": int, str: J}` less the dicts whose `d` is
+at most 5 lies below those whose `d` is over 5, for `J` the JSON values, as every object a
+translation from JSON Schema writes has a `J` beside its fields. A complement of another container
+stays, sharing no value with the supertype, and so does a scalar's, which the sets read. The split
+reads a member of the union that names a union as its branches (`with_the_branches_named`): `{"t?":
+anything, str: J}` splits across the record requiring `t` and `J`, whose dicts stand in its
+definition. Through the split a goal comes back to its own union under a constructor, so the trail
+proves a fixpoint below fixpoints that cover it between them: a chain is of an even length or an odd
+one. The splits multiply with the fixpoints, and a chain's lengths modulo five spend the steps.
+`what_lies_below_two_sets_lies_less_one_below_the_other` holds the three spellings of one question
+to one proof, `a_record_splits_across_a_union_a_definition_names` the split, and
+`test_a_fixpoint_lies_below_fixpoints_that_cover_it_between_them` the chains, each answer against
+the chains' own values.
 
 **A root question the rules decline is asked what answers most for its time first**
 (`read_past_the_rules`): the split on a set its supertype negates, its goals by their leaves, then
@@ -1431,7 +1448,11 @@ others kept beside the rest: `a & ~b & ~c` is `a & ~b <= c` and `a & ~c <= b`
 [FCB08, §4.1], so `list[J] & ~list[int] & ~J`, `J` the JSON values, is empty
 because the rules prove `list[J] & ~list[int]` below `J`, a fixpoint's relation
 its emptiness alone does not settle. The union `b | c` the same meet is below
-is a term no member wrote, so it is not asked. That reading asks the
+is a term no member wrote, so it is asked last, once a question and under steps of its
+own, where `b` and `c` are of one container (`empty_asked_further`): `a & ~b & ~c` is empty
+where `a <= b | c`, which a product or a record proves by its parts and neither reading of
+one complement does. `a_meet_less_two_lists_is_read_empty_by_its_leaves` holds it. That
+reading of a complement at a time asks the
 relation's rules under an allowance of its own, the asking's respelling
 allowance a complement it takes (`complements_allowance`), never more than the
 question has left: each complement asks a relation of a rest holding the
