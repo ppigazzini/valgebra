@@ -155,7 +155,26 @@ const LEAF_READING: u32 = 64;
 /// A goal holding no reference is lowered under its builds' own allowances:
 /// drawn from this pool too, such goals lose answers over the record, mapping
 /// and `TypedDict` families, the refusal [`budget::under`] records.
+///
+/// One goal may spend it whole and answer nothing, and every goal after it is then left
+/// unread. So a question's second asking ([`asked_again`]) lets a goal draw half of what is
+/// left ([`a_goal_s_share`]).
 const GOALS_WORK: u64 = crate::descr::lower::WORK;
+
+/// The units of the `left` in a query's pool that one goal may draw: all of them in a
+/// question's first asking, and half in its second, rounded up.
+///
+/// What a goal costs is not known before it is read. The first asking serves the goal that
+/// needs over half the pool, and the second the goals behind it: past `k` goals that spend
+/// their share, `1/2^k` of the pool is left, and the asking draws one pool as before. Halved in
+/// the first asking too, the goals over half the pool are served by neither.
+fn a_goal_s_share(left: u64) -> u64 {
+    if respelling() == RESPELLING {
+        left
+    } else {
+        left.div_ceil(2)
+    }
+}
 
 thread_local! {
     /// Whether a split of a pair on a set is under way on this thread
@@ -1930,10 +1949,11 @@ impl Schema {
                 a_bound_is_met();
                 return Relation::Unknown;
             }
-            let (answer, left) = budget::pooled(left, || {
+            let share = a_goal_s_share(left);
+            let (answer, kept) = budget::pooled(share, || {
                 self.descriptor_contained_in(other, cx.oracle, cx.defs)
             });
-            GOALS_POOL.set((query, left));
+            GOALS_POOL.set((query, left - (share - kept)));
             answer
         } else {
             self.descriptor_contained_in(other, cx.oracle, cx.defs)

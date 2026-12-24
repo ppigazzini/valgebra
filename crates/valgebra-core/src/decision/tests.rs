@@ -8056,6 +8056,86 @@ fn a_query_s_declined_goals_are_lowered_from_one_pool() {
     assert!(left < super::GOALS_WORK, "the reading drew the pool down");
 }
 
+/// A goal that spends what it is given leaves nothing of the pool in a question's first
+/// asking and half of it in the second, so a goal behind it is read there. The half is
+/// rounded up, so the last unit is drawn and the pool ends.
+#[test]
+fn a_goal_leaves_half_the_pool_in_a_second_asking() {
+    let word = |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.into())]);
+    let defs = [Schema::union([
+        Schema::Int,
+        Schema::list(SeqShape::homogeneous(Schema::Ref(DefIx::new(0)))),
+    ])];
+    let holding = |pattern: &str| Schema::union([word(pattern), Schema::Ref(DefIx::new(0))]);
+    let (subject, supertype) = (holding("a+"), holding("b+"));
+    let left_of = |units: u64| {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
+        cx.reads_leaves = true;
+        super::GOALS_POOL.set((cx.query(), units));
+        assert_eq!(
+            subject.a_goal_declined(&supertype, &mut cx),
+            Relation::Unknown,
+            "{units} units read no such goal"
+        );
+        super::GOALS_POOL.get().1
+    };
+    assert_eq!([left_of(1), left_of(4), left_of(5)], [0, 0, 0]);
+    let again = super::SecondAsking::open();
+    assert_eq!([left_of(1), left_of(4), left_of(5)], [0, 2, 2]);
+    drop(again);
+    assert_eq!(left_of(4), 0, "the first asking again");
+}
+
+// THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+/// A meet read empty is read empty with one more member, whatever the member is. The
+/// records of a `flag` that is `on`, written as `on | off` less `off`, lie inside the JSON
+/// values whose `flag` is absent or `on`. A complement beside the two hands the sets a goal
+/// that spends the pool, before the one that settles the meet.
+#[test]
+fn a_meet_read_empty_stays_empty_beside_one_more_complement() {
+    let (json, defs) = a_part_at_a_time::json();
+    let word = |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.into())]);
+    let clause = |key: Schema, value: Schema| vec![MapClause { key, value }];
+    let flagged = |schema: Schema, required: bool, rest: Schema| {
+        let field = Field {
+            name: "flag".into(),
+            schema,
+            required,
+        };
+        Schema::keyed_map(vec![field], clause(Schema::Str, rest))
+    };
+    let meet_of = |members: Vec<Schema>| Schema::meet_within(members, &defs);
+    let on = meet_of(vec![word("off").complement(), word("off|on")]);
+    let objects = Schema::keyed_map(Vec::new(), clause(Schema::Str, json.clone()));
+    let dicts = Schema::keyed_map(Vec::new(), clause(Schema::ANYTHING, Schema::ANYTHING));
+    let guarded = Schema::union([flagged(word("on"), false, json.clone()), dicts.complement()]);
+    let empty = vec![
+        objects,
+        flagged(on, true, Schema::ANYTHING),
+        meet_of(vec![guarded, json]).complement(),
+    ];
+    let is_read_empty = |members: Vec<Schema>| {
+        let asked = meet_of(members);
+        let below = asked.subtype_relation_under(&Schema::Nothing, &NoLeafRelations, &defs);
+        (below, asked.is_empty_with(&NoLeafRelations, &defs))
+    };
+    assert_eq!(is_read_empty(empty.clone()), (Relation::Holds, true));
+    for beside in [
+        Schema::Int,
+        Schema::list(SeqShape::homogeneous(Schema::Int)),
+        Schema::keyed_map(Vec::new(), clause(Schema::Int, Schema::Int)),
+    ] {
+        let mut members = empty.clone();
+        members.push(beside.clone().complement());
+        assert_eq!(
+            is_read_empty(members),
+            (Relation::Holds, true),
+            "{beside:?}"
+        );
+    }
+}
+
 /// A goal the asking by leaves hands the sets is read once a query, and charged as read
 /// each time it is asked, so the memo changes no answer and no allowance; another
 /// query reads it again.

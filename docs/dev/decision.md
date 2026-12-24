@@ -1909,7 +1909,14 @@ the rules again with `reads_leaves` set, and a goal they decline is lowered ther
 goal holding a reference arms builds of its own, and the ones a query declines
 draw one build's allowance between them (`GOALS_WORK`, `budget::pooled`): a meet
 of two recursive records over the JSON values declines many of them, each of
-which would spend its own allowance and answer nothing. A goal holding no
+which would spend its own allowance and answer nothing. One goal can spend the
+pool whole and answer nothing too, and the goals behind it are then left unread,
+so in a question's second asking a goal draws half of what is left
+(`a_goal_s_share`): the first asking serves a goal that needs over half the pool,
+and the second the goals behind it, for one pool each. A meet read empty by a
+goal of a hundred units stays so beside a complement whose own goal, asked before
+it, would spend them all
+(`a_meet_read_empty_stays_empty_beside_one_more_complement`). A goal holding no
 reference draws on no pool, since one drawn by every goal of a query loses
 answers on the record families (`budget::under`).
 

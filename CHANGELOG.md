@@ -13,7 +13,21 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- perf: read a tag once in a record no union chooses among
+- fix: leave half the pool to the goals behind a dear one
+
 -->
+
+### Fixed
+
+- **A meet proved empty stays proved with one more member.** For `J` the recursive JSON values and
+  `on` the texts of `Regex("off|on")` met with `complement` of `Regex("off")`, the meet of
+  `{"flag": on, str: anything}`, `dict[str, J]` and the complement of `J` met with
+  `union({"flag?": Annotated[str, Regex("on")], str: J}, complement(dict[anything, anything]))` is
+  empty, and `is_empty()` is `True`. Beside `complement(int)` or `complement(list[int])` it is `True`
+  too, where 0.0.43 answers `False` and `relation_to(nothing)` is `"undecided"`: one goal spent the
+  units a question reads its goals with, and the goal that settles the meet was left unread. Of
+  72,880 relations between real JSON Schemas, their edits and meets of them, no answer moves.
 
 ## [0.0.43] - 2026-12-23
 
