@@ -811,8 +811,10 @@ fn in_the_constructors_spelling(mut subterms: Vec<Schema>) -> Vec<Schema> {
 /// The subterms a query over `sub` and `sup` draws its goals from: theirs, those of
 /// each side with its complements read against each other, as a root pair the rules
 /// decline is asked ([`Schema::complements_canceled`]), those of each side with its
-/// complements pushed to its atoms after ([`Schema::complements_pushed_to_atoms`]), and
-/// those of the pair's difference, read the same three ways.
+/// complements pushed to its atoms ([`Schema::complements_pushed_to_atoms`]), as spelled and
+/// after they are read against each other, and those of the pair's difference, read the same
+/// four ways. A meet read a complement at a time pushes the ones beside it as they are
+/// spelled, one another makes redundant among them (`Schema::below_one_complement`).
 fn drawn_from(sub: &Schema, sup: &Schema, defs: &[Schema]) -> Vec<Schema> {
     let settled = |schema: &Schema| denotes_a_set_within(schema, &PlainClasses, defs);
     // A root pair every reading leaves open is asked as its difference read empty, a
@@ -829,11 +831,9 @@ fn drawn_from(sub: &Schema, sup: &Schema, defs: &[Schema]) -> Vec<Schema> {
         .chain(differences)
         .flat_map(|side| {
             let fewer = side.complements_canceled(&settled);
-            let pushed = fewer
-                .as_ref()
-                .unwrap_or(&side)
-                .complements_pushed_to_atoms();
-            [Some(side), fewer, pushed]
+            let pushed = side.complements_pushed_to_atoms();
+            let pushed_after = fewer.as_ref().and_then(Schema::complements_pushed_to_atoms);
+            [Some(side), fewer, pushed, pushed_after]
         })
         .flatten()
         .flat_map(|side| subterms(&side, defs))
