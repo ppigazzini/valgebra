@@ -239,9 +239,9 @@ fn a_number_is_found_of_every_step_at_once() {
 }
 
 /// A text is grown to a length at either end, so a pattern ending otherwise than it
-/// repeats is met, and none is written past the bound.
+/// repeats is met.
 #[test]
-fn a_text_is_grown_to_a_length_within_the_bound() {
+fn a_text_is_grown_to_a_length_at_either_end() {
     holds(&[
         (
             "typing.Annotated[str, re.compile('a+0'), marker(min_length=4)]",
@@ -254,13 +254,106 @@ fn a_text_is_grown_to_a_length_within_the_bound() {
             Some("'0aaa'"),
         ),
     ]);
+}
+
+/// The steps bound the letters a search writes: one text of any length they pay for is
+/// found, and a longer one is not written and spends none of them, so another part is still
+/// broken instead. Two fields, since the parts are weighed in one order or the other.
+#[test]
+fn a_text_is_as_long_as_the_steps_pay_for() {
+    let most = (DIFFERENCE_STEPS - 64) * LETTERS_A_STEP;
+    let past = DIFFERENCE_STEPS * LETTERS_A_STEP;
     Python::attach(|py| {
-        let past = |length: usize| {
+        let of_length = |length: usize| {
             let subject = format!("of(str, min_length={length})");
             outside(py, &subject, "Literal['b']").map(|text| text.len() - 2)
         };
-        assert_eq!(past(DIFFERENCE_TEXT), Some(DIFFERENCE_TEXT));
-        assert_eq!(past(DIFFERENCE_TEXT + 1), None);
+        assert_eq!(of_length(most), Some(most));
+        assert_eq!(of_length(past), None);
+        for (long, short) in [("a", "b"), ("b", "a")] {
+            let subject = format!("{{'{long}': str, '{short}': int}}");
+            let supertype = format!("{{'{long}': of(str, max_length={past}), '{short}': str}}");
+            let found = outside(py, &subject, &supertype);
+            assert!(found.is_some(), "{subject} outside {supertype}");
+        }
+    });
+}
+
+/// A field a short text is a value of writes none to the length it names.
+#[test]
+fn a_text_is_grown_only_where_no_short_one_is_a_value() {
+    Python::attach(|py| {
+        let spent = |subject: &str| {
+            let (schemas, literals) = built(py, &[subject, "Literal['b']"]);
+            let oracle = PoolRelations::new(py, &literals, &[]);
+            let search = Search::new(py, &oracle, &literals, &[], DIFFERENCE_STEPS);
+            let goals = vec![search.outside(&schemas[1]), search.inside(&schemas[0])];
+            assert!(search.met(goals, DIFFERENCE_DEPTH).unwrap().is_some());
+            DIFFERENCE_STEPS - search.left.get()
+        };
+        assert_eq!(
+            spent("of(str, max_length=30_000)"),
+            spent("of(str, max_length=3)")
+        );
+        let (long, short) = (
+            spent("of(str, min_length=30_000)"),
+            spent("of(str, min_length=3)"),
+        );
+        assert_eq!(long - short, 30_000 / LETTERS_A_STEP);
+    });
+}
+
+/// A text is grown after its last letter, then before its first where the two differ, each
+/// for its letters and the asking, and a length the steps left do not pay for spends none:
+/// 128 letters are three steps. Asked of the growing alone, since the text read of all the
+/// goals at once answers for it.
+#[test]
+fn a_text_is_grown_at_each_end_once() {
+    Python::attach(|py| {
+        let grown = |subject: &str, text: &str, left: usize| {
+            let (schemas, literals) = built(py, &[subject]);
+            let oracle = PoolRelations::new(py, &literals, &[]);
+            let search = Search::new(py, &oracle, &literals, &[], left);
+            let goals = [search.inside(&schemas[0])];
+            let found = search.grown(&goals, &[String::new(), text.to_owned()]);
+            let found = found.map(|value| value.extract::<String>().unwrap());
+            (found, left - search.left.get())
+        };
+        let ending = |pattern: &str| {
+            format!("typing.Annotated[str, re.compile('{pattern}'), marker(min_length=128)]")
+        };
+        let run = "a".repeat(127);
+        let (after, before) = (format!("0{run}"), format!("{run}0"));
+        assert_eq!(grown(&ending("0a+"), "0a", 64), (Some(after), 4));
+        assert_eq!(grown(&ending("a+0"), "a0", 64), (Some(before), 8));
+        assert_eq!(grown(&ending("b+"), "a", 64), (None, 4));
+        assert_eq!(grown(&ending("a+"), "a", 5), (Some("a".repeat(128)), 4));
+        assert_eq!(grown(&ending("a+"), "a", 3), (None, 0));
+    });
+}
+
+/// The lengths a text is grown to are the bounds its goals keep and the first past each it
+/// may break, each once, the shortest first, and none a goal it has to meet refuses.
+#[test]
+fn a_length_is_named_once_and_inside_the_ones_kept() {
+    Python::attach(|py| {
+        let named = |inside: &[&str], outside: &[&str]| {
+            let (schemas, literals) = built(py, &[inside, outside].concat());
+            let oracle = PoolRelations::new(py, &literals, &[]);
+            let search = Search::new(py, &oracle, &literals, &[], DIFFERENCE_STEPS);
+            let (held, missed) = schemas.split_at(inside.len());
+            let held = held.iter().map(|schema| search.inside(schema));
+            let missed = missed.iter().map(|schema| search.outside(schema));
+            named_lengths(&held.chain(missed).collect::<Vec<_>>())
+        };
+        let up_to = |length: usize| format!("of(str, max_length={length})");
+        let from = |length: usize| format!("of(str, min_length={length})");
+        assert_eq!(named(&["str"], &["int"]), [] as [usize; 0]);
+        assert_eq!(named(&[&up_to(9)], &[&up_to(8)]), [9]);
+        assert_eq!(named(&[&up_to(9)], &[&up_to(5), &up_to(2)]), [3, 6, 9]);
+        assert_eq!(named(&[&up_to(9)], &[&up_to(9)]), [9]);
+        assert_eq!(named(&[&from(4)], &[&up_to(2), &from(7)]), [4, 6]);
+        assert_eq!(named(&["str"], &[&from(0)]), [] as [usize; 0]);
     });
 }
 
@@ -1028,12 +1121,12 @@ fn a_search_pays_a_step_for_each_part_it_reads() {
             (
                 "of(str, min_length=1)".into(),
                 "of(str, max_length=100)".into(),
-                18,
+                10,
             ),
             (
                 "of(str, max_length=10)".into(),
                 "of(str, min_length=5)".into(),
-                12,
+                4,
             ),
             ("of(set[int], min_length=1)".into(), "None".into(), 7),
             (

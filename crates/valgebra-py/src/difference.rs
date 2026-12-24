@@ -46,7 +46,8 @@ use crate::oracle::PoolRelations;
 ///
 /// **This bound is cost.** The search runs where the deciders gave up, so it is what an
 /// undecided relation pays beside them. It is set by the schemas a translation from JSON
-/// Schema writes, where the dearest refutation found takes under half of it.
+/// Schema writes, where the dearest refutation found takes under half of it. A text pays one
+/// for each [`LETTERS_A_STEP`], so it bounds the characters a search writes too.
 pub(crate) const DIFFERENCE_STEPS: usize = 1 << 13;
 
 /// The containers a value is built through, one inside another.
@@ -56,11 +57,8 @@ pub(crate) const DIFFERENCE_STEPS: usize = 1 << 13;
 /// definition names itself only from inside a container.
 pub(crate) const DIFFERENCE_DEPTH: usize = 24;
 
-/// The characters of the longest string the search writes to reach a length.
-///
-/// **This bound is cost**: the length is the caller's, and a string of it is built before
-/// either walk reads one.
-pub(crate) const DIFFERENCE_TEXT: usize = 1 << 14;
+/// The characters of a text written for one step.
+const LETTERS_A_STEP: usize = 64;
 
 /// A value `subject` admits and `supertype` refuses, which is one of their difference
 /// [FCB08, §4.1], or `None` where the search ends or spends [`DIFFERENCE_STEPS`] without
@@ -808,10 +806,11 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
 
     /// A string on the side each goal asks. Where a pattern it has to match lists its words
     /// it is one of them, and the shortest list is all there is to try; elsewhere the texts
-    /// written for the goals one at a time are tried first ([`texts`](Self::texts)), and
-    /// the text read of them all at once ([`text_apart`](Self::text_apart)) where none is.
+    /// written for the goals one at a time are tried first ([`texts`](Self::texts)), then
+    /// those grown to a length ([`grown`](Self::grown)), and the text read of them all at
+    /// once ([`text_apart`](Self::text_apart)) where none is.
     fn text(&self, goals: &[Goal<'s>]) -> Option<Bound<'py, PyAny>> {
-        let first = |texts: Vec<String>| {
+        let first = |texts: &[String]| {
             let mut each = texts
                 .iter()
                 .map(|text| PyString::new(self.py, text).into_any());
@@ -825,9 +824,53 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                 _ => None,
             });
         if let Some(words) = listed.min_by_key(Vec::len) {
-            return first(words);
+            return first(&words);
         }
-        first(self.texts(goals)).or_else(|| first(self.text_apart(goals).into_iter().collect()))
+        let texts = self.texts(goals);
+        first(&texts)
+            .or_else(|| self.grown(goals, &texts))
+            .or_else(|| first(self.text_apart(goals).as_slice()))
+    }
+
+    /// The first of `texts` that is on the side each goal asks once grown to a length the
+    /// goals name, at either end: the shortest length first, and none a goal refuses.
+    ///
+    /// A length past the steps left ends the growing and spends none of them, so the search
+    /// has them for another part. An empty text is not grown, since it grows into what `a`
+    /// does.
+    fn grown(&self, goals: &[Goal<'s>], texts: &[String]) -> Option<Bound<'py, PyAny>> {
+        for length in named_lengths(goals) {
+            let steps = 1 + length / LETTERS_A_STEP;
+            for text in texts {
+                let Some(more) = length.checked_sub(text.chars().count()) else {
+                    continue;
+                };
+                let (Some(first), Some(last)) = (text.chars().next(), text.chars().next_back())
+                else {
+                    continue;
+                };
+                let run = |letter: char| std::iter::repeat_n(letter, more).collect::<String>();
+                for before in [false, true] {
+                    if more == 0 || (before && first == last) {
+                        continue;
+                    }
+                    if steps >= self.left.get() {
+                        return None;
+                    }
+                    self.pays(steps);
+                    let grown = if before {
+                        run(first) + text
+                    } else {
+                        format!("{text}{}", run(last))
+                    };
+                    let value = PyString::new(self.py, &grown).into_any();
+                    if self.meets(goals, &value) {
+                        return Some(value);
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// A shortest text every pattern and length of the goals leaves, read of the one
@@ -946,29 +989,16 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         floats
     }
 
-    /// The texts to try: one written for each pattern the value has to match
-    /// ([`a_text_of`]), four short ones, one past each constant it has to miss, and each
-    /// of them grown to every length the goals name.
+    /// The texts to try as they stand: one written for each pattern the value has to match
+    /// ([`a_text_of`]), four short ones, and one past each constant it has to miss.
     fn texts(&self, goals: &[Goal<'s>]) -> Vec<String> {
-        let (mut texts, mut lengths) = (Vec::new(), Vec::new());
-        for goal in goals {
-            for constraint in goal.kept() {
-                match constraint {
-                    Constraint::Regex(pattern) => texts.extend(a_text_of(pattern)),
-                    Constraint::MinLen(length) | Constraint::MaxLen(length) => {
-                        lengths.push(*length);
-                    }
-                    _ => {}
-                }
-            }
-            for constraint in goal.missed() {
-                match constraint {
-                    Constraint::MinLen(length) => lengths.extend(length.checked_sub(1)),
-                    Constraint::MaxLen(length) => lengths.extend(length.checked_add(1)),
-                    _ => {}
-                }
-            }
-        }
+        let kept = goals.iter().flat_map(Goal::kept);
+        let mut texts: Vec<String> = kept
+            .filter_map(|constraint| match constraint {
+                Constraint::Regex(pattern) => a_text_of(pattern),
+                _ => None,
+            })
+            .collect();
         texts.extend(["", "a", "0", "\n"].map(str::to_owned));
         if let Some(longest) = self
             .excluded_texts(goals)
@@ -977,27 +1007,6 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         {
             texts.push(longest + "a");
         }
-        let mut grown = Vec::new();
-        for text in &texts {
-            let held = text.chars().count();
-            let (first, last) = (text.chars().next(), text.chars().next_back());
-            for length in &lengths {
-                let Some(more) = length.checked_sub(held).filter(|more| *more > 0) else {
-                    continue;
-                };
-                if *length > DIFFERENCE_TEXT || !self.pays(1 + length / 64) {
-                    continue;
-                }
-                let run = |letter: Option<char>| -> String {
-                    std::iter::repeat_n(letter.unwrap_or('a'), more).collect()
-                };
-                grown.push(format!("{text}{}", run(last)));
-                if first != last {
-                    grown.push(format!("{}{text}", run(first)));
-                }
-            }
-        }
-        texts.extend(grown);
         texts
     }
 
@@ -1625,6 +1634,31 @@ fn sizes(goals: &[Goal<'_>]) -> (usize, usize) {
         }
     }
     (least, most)
+}
+
+/// The lengths a text meeting the goals may turn on, each once and the shortest first: the
+/// bounds it has to keep, and the first length past each it may break, less the ones
+/// a goal it has to meet refuses.
+fn named_lengths(goals: &[Goal<'_>]) -> Vec<usize> {
+    let (least, most) = sizes(goals);
+    let kept = goals.iter().flat_map(Goal::kept);
+    let kept = kept.filter_map(|constraint| match constraint {
+        Constraint::MinLen(length) | Constraint::MaxLen(length) => Some(*length),
+        _ => None,
+    });
+    let missed = goals.iter().flat_map(Goal::missed);
+    let missed = missed.filter_map(|constraint| match constraint {
+        Constraint::MinLen(length) => length.checked_sub(1),
+        Constraint::MaxLen(length) => length.checked_add(1),
+        _ => None,
+    });
+    let mut lengths: Vec<usize> = kept
+        .chain(missed)
+        .filter(|length| (least..=most).contains(length))
+        .collect();
+    lengths.sort_unstable();
+    lengths.dedup();
+    lengths
 }
 
 /// The schema of the item at `at`.

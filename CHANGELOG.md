@@ -15,8 +15,19 @@ answer of its own, or a repair to a change not yet released.
 
 - perf: read a tag once in a record no union chooses among
 - fix: leave half the pool to the goals behind a dear one
+- feat: refute by a text of any length the search pays for
 
 -->
+
+### Added
+
+- **A relation is refuted by a text of over 16,384 characters.** `{"name": Annotated[str,
+  MaxLen(255)], "note": Annotated[str, MaxLen(32_768)]}` is `"not_subset"` of the union of two
+  records whose `note` holds 32,767 characters at most and whose `name` holds 255 and 256, where
+  0.0.43 reads `"undecided"`: the search for a value outside wrote no text longer. Its steps bound
+  it now, at half a million characters, and it writes a long text only where no short one is a
+  value. Of 72,880 relations between real JSON Schemas, their edits and meets of them, 215 are
+  `"undecided"` without the change and 179 with it, and every other answer is the same.
 
 ### Fixed
 

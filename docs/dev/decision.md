@@ -892,8 +892,9 @@ to the record they share in about a thousand steps, where a pair at a time is
 set of goals over one kind, and a value is built of it:
 
 - a scalar from what the goals name: the constants, the numbers at and beside
-  each bound that are multiples of every step, a text written for each pattern and
-  grown to each length, and where none of those is a value, a shortest text of every
+  each bound that are multiples of every step, a text written for each pattern, the same
+  texts grown to each length the goals name and none refuses, the shortest length first
+  (`Search::grown`), and where none of those is a value, a shortest text of every
   goal at once, a word of the one language their patterns, lengths and constants come
   to (`Search::text_apart`): beside `[a-z]+`, the two halves `[a-m]+` and `[n-z]+` are
   missed together by `an` alone, which none of the three writes; or, where a pattern lists its words, those
@@ -909,9 +910,11 @@ set of goals over one kind, and a value is built of it:
 A set of goals is searched once and its value kept, and one met again inside a
 value being built of it has none to give, since the value it would hold is itself
 one. The steps are bounded (`DIFFERENCE_STEPS`), each a goal read, a way of a
-choice weighed, a part built, or a constraint and a thousand entries of a table read
-for a text, and each is paid before it is taken, a set's parts as a sequence's, so a search out of steps builds nothing more
-(`a_search_pays_a_step_for_each_part_it_reads`). So are the containers one inside
+choice weighed, a part built, sixty-four letters of a text grown, or a constraint and a
+thousand entries of a table read for a text, and each is paid before it is taken, a set's parts as a sequence's, so a search out of steps builds nothing more
+(`a_search_pays_a_step_for_each_part_it_reads`). A length the steps left do not pay for is
+passed over and spends none, so another part is still tried
+(`a_text_is_as_long_as_the_steps_pay_for`). So are the containers one inside
 another (`DIFFERENCE_DEPTH`). The choices and the parts are walked on a list, so the
 native stack holds a few frames a container.
 
