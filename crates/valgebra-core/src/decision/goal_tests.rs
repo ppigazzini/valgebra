@@ -641,7 +641,7 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// drawn from.
 ///
 /// A rule asks a pair of the children of the pair it was asked, or unfolds a
-/// reference into the definition `subterms` holds, except in nine places. The
+/// reference into the definition `subterms` holds, except in ten places. The
 /// product rule meets a component with the complement of a branch's
 /// component, one conjunct per narrowing, so what it asks is a meet of
 /// subterms and of their complements. The union rule asks the subject against
@@ -660,9 +660,11 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// mappings is asked as the one of its parts' meets
 /// ([`one_container_of`]), and a meet of refinements of one base as the one
 /// refinement of it ([`one_refinement_among`]). A meet's complements moved to its
-/// supertype make a union of subterms. And a complement or a meet folds to a bound,
-/// the top or the bottom. Each of the nine is a subset, a sign or a meet of the
-/// subterms, or the sign of such a meet, so the closure is finite because they are.
+/// supertype make a union of subterms. A meet read against its complements keeps of each
+/// what its other members do not settle, the complement of a meet of some of a meet's
+/// members. And a complement or a meet folds to a bound, the top or the bottom. Each of
+/// the ten is a subset, a sign or a meet of the subterms, or the sign of such a meet, so
+/// the closure is finite because they are.
 fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
     let signed = |t: &Schema| {
         subterms.contains(t) || matches!(t, Schema::Complement(inner) if subterms.contains(inner))
@@ -680,15 +682,20 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
             _ => false,
         })
     };
+    let less_a_meet = |t: &Schema| {
+        matches!(t, Schema::Complement(inner)
+            if matches!(&**inner, Schema::Intersection(members) if members.iter().all(signed)))
+    };
     match term {
         _ if signed(term) || one_refinement_among(term, subterms) => true,
         Schema::Nothing | Schema::Anything(_) => true,
         Schema::Intersection(members) => members.iter().all(|m| {
-            signed(m) || built(m) || matches!(m, Schema::Union(theirs) if of_a_union(theirs))
+            signed(m)
+                || built(m)
+                || less_a_meet(m)
+                || matches!(m, Schema::Union(theirs) if of_a_union(theirs))
         }),
-        Schema::Complement(inner) => {
-            matches!(&**inner, Schema::Intersection(members) if members.iter().all(signed))
-        }
+        Schema::Complement(_) => less_a_meet(term),
         Schema::Union(members) => {
             members.iter().all(|member| subterms.contains(member))
                 || of_a_union(members)
@@ -815,6 +822,10 @@ fn in_the_constructors_spelling(mut subterms: Vec<Schema>) -> Vec<Schema> {
 /// after they are read against each other, and those of the pair's difference, read the same
 /// four ways. A meet read a complement at a time pushes the ones beside it as they are
 /// spelled, one another makes redundant among them (`Schema::below_one_complement`).
+///
+/// Beside them stand the complements of all of those pushed to their atoms, as a part's
+/// meet is read by the sets it complements (`a_meet_read_by_its_complements_below`): one for
+/// each subterm, and none of a pushed one, which holds no complement to push.
 fn drawn_from(sub: &Schema, sup: &Schema, defs: &[Schema]) -> Vec<Schema> {
     let settled = |schema: &Schema| denotes_a_set_within(schema, &PlainClasses, defs);
     // A root pair every reading leaves open is asked as its difference read empty, a
@@ -837,8 +848,13 @@ fn drawn_from(sub: &Schema, sup: &Schema, defs: &[Schema]) -> Vec<Schema> {
         })
         .flatten()
         .flat_map(|side| subterms(&side, defs))
+        .collect::<Vec<_>>();
+    let outside: Vec<Schema> = found
+        .iter()
+        .filter_map(|term| term.clone().complement().complements_pushed_to_atoms())
+        .flat_map(|pushed| subterms(&pushed, &[]))
         .collect();
-    in_the_constructors_spelling(found)
+    in_the_constructors_spelling([found, outside].concat())
 }
 
 /// The goals a query asks that fall outside the closure of its subterms, and
@@ -1099,6 +1115,43 @@ fn a_pair_whose_complements_cancel_is_asked_inside_the_closure() {
         let (outside, built) = outside_the_closure(&sub, &sup, &defs);
         assert_eq!(outside, [], "{sub:?} <= {sup:?} asked outside the closure");
         assert!(built >= 1, "{sub:?} <= {sup:?} built no goal of its own");
+    }
+}
+
+// THEORY: regularity-bounds-the-goals
+/// A field's split by a set asks what each half leaves of the field, inside the closure:
+/// with its complements canceled, and with them pushed to their atoms.
+#[test]
+fn a_field_asked_below_its_split_is_asked_inside_the_closure() {
+    use crate::ir::{Constraint, Field, Openness};
+    let json = Schema::Ref(DefIx::new(0));
+    let defs = [Schema::union([
+        Schema::NoneType,
+        Schema::Int,
+        list_of(json.clone()),
+    ])];
+    let lists = list_of(Schema::ANYTHING);
+    let short = Schema::refine(lists.clone(), vec![Constraint::MaxLen(1)]);
+    let guard = Schema::union([lists.complement(), short]);
+    let (ints, words) = (list_of(Schema::Int), Schema::Str);
+    let field = |schema: Schema| {
+        let field = Field {
+            name: "d".into(),
+            schema,
+            required: true,
+        };
+        Schema::record(vec![field], Openness::Closed)
+    };
+    for whole in [ints.clone(), Schema::union([ints, words])] {
+        for beside in [None, Some(json.clone())] {
+            let half =
+                |by: Schema| Schema::meet([whole.clone(), by].into_iter().chain(beside.clone()));
+            let split = [half(guard.clone()), half(guard.clone().complement())].map(field);
+            let (sub, sup) = (field(whole.clone()), Schema::union(split));
+            let (outside, built) = outside_the_closure(&sub, &sup, &defs);
+            assert_eq!(outside, [], "{sub:?} <= {sup:?} asked outside the closure");
+            assert!(built >= 1, "{sub:?} <= {sup:?} built no goal of its own");
+        }
     }
 }
 

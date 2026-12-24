@@ -830,7 +830,7 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
         })
         .max_by_key(|(_, branches)| branches.len());
     let Some((union, branches)) = widest else {
-        return a_meet_below_what_it_leaves_out(members, other, cx);
+        return a_meet_read_by_its_complements_below(members, other, cx);
     };
     let clause = |branch: &Schema| {
         Schema::meet(
@@ -848,6 +848,41 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
             .iter()
             .map(|branch| clause(branch).is_subtype_rec(other, cx)),
     )
+}
+
+/// A meet with no union left to distribute asked below `other` by the sets it complements,
+/// in a question's asking by leaves alone.
+///
+/// Read with its complements against its other members first
+/// ([`Schema::complements_canceled`]), which is the same set in fewer nodes and is asked in
+/// its place. The split of a container leaves `R & ~(R & B)` of a part `R`, to ask below
+/// `R & ~B`, and canceled it is `R & ~B`, whatever its atoms are. With nothing to cancel,
+/// the sets it complements are asked on the other side
+/// ([`a_meet_below_what_it_leaves_out`]), and then the complement of each meet is read as
+/// the union of its members' complements [FCB08, Lem. 6.2], which is distributed in its
+/// turn: `list[int]` outside `(~list | short) & J`, `J` the JSON values, is the lists that
+/// are not short and those outside `J`, of which there are none. A translation from JSON
+/// Schema writes every keyword as such a meet.
+///
+/// Each reading ends: canceling takes nodes away, and a pushed meet holds no complement of
+/// a meet, so it is not pushed again.
+#[inline(never)]
+fn a_meet_read_by_its_complements_below(
+    members: &Members,
+    other: &Schema,
+    cx: &mut Cx<'_>,
+) -> Relation {
+    if !cx.is_asked_by_leaves() {
+        return Relation::Unknown;
+    }
+    let meet = Schema::Intersection(Arc::clone(members));
+    if let Some(fewer) = meet.complements_canceled(&|schema| cx.denotes_a_set(schema)) {
+        return fewer.is_subtype_rec(other, cx);
+    }
+    a_meet_below_what_it_leaves_out(members, other, cx).or_else(|| {
+        meet.complements_pushed_to_atoms()
+            .map_or(Relation::Unknown, |pushed| pushed.is_subtype_rec(other, cx))
+    })
 }
 
 /// A meet holding the complement of a union, or of a set of the container `other` or
@@ -891,7 +926,7 @@ fn a_meet_below_what_it_leaves_out(
     }
     let a_union = left_out
         .iter()
-        .any(|inner| matches!(inner, Schema::Union(_)));
+        .any(|inner| readings::branches(inner, cx.defs).is_some());
     left_out.push(other.clone());
     if !a_union && !readings::two_of_one_container(&left_out.iter(), cx.defs) {
         return Relation::Unknown;
@@ -2616,9 +2651,9 @@ impl Schema {
     /// below ([`a_meet_without_what_a_member_implies`]). It is read here and not by the
     /// emptiness beside it: a call from there to the relation's recursion takes the rules
     /// out of line in every goal, 7.3% of the rules workload's instructions. A meet no one
-    /// container is, beside the complement of a union, is empty where its other
-    /// members are below what it complements, and holds a value where they are not
-    /// ([`a_meet_below_what_it_leaves_out`]).
+    /// container is, beside the complement of a union or of a meet, is empty where it is
+    /// below `nothing` read by those ([`a_meet_read_by_its_complements_below`]), and holds a
+    /// value where it is not.
     #[inline(never)]
     pub(super) fn verdict_as_one_container(&self, cx: &mut Cx<'_>) -> Verdict {
         let Schema::Intersection(members) = self else {
@@ -2630,7 +2665,7 @@ impl Schema {
             return fewer;
         }
         let Some(one) = readings::a_meet_as_one_container(members, cx) else {
-            return match a_meet_below_what_it_leaves_out(members, &Schema::Nothing, cx) {
+            return match a_meet_read_by_its_complements_below(members, &Schema::Nothing, cx) {
                 Relation::Holds => Verdict::Empty,
                 Relation::Fails => Verdict::Inhabited,
                 Relation::Unknown => Verdict::Unknown,

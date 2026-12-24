@@ -583,10 +583,29 @@ anything, str: J}` splits across the record requiring `t` and `J`, whose dicts s
 definition. Through the split a goal comes back to its own union under a constructor, so the trail
 proves a fixpoint below fixpoints that cover it between them: a chain is of an even length or an odd
 one. The splits multiply with the fixpoints, and a chain's lengths modulo five spend the steps.
+A complement of a definition naming a union moves across as that union's does (`branches`): the
+lists of integers outside `J` are asked below `J` and the supertype, and there are none.
 `what_lies_below_two_sets_lies_less_one_below_the_other` holds the three spellings of one question
 to one proof, `a_record_splits_across_a_union_a_definition_names` the split, and
 `test_a_fixpoint_lies_below_fixpoints_that_cover_it_between_them` the chains, each answer against
 the chains' own values.
+
+A meet with no union left to distribute, still open, is read by the sets it complements
+(`a_meet_read_by_its_complements_below`), and so is one a refutation would stand on. The split of a
+record leaves such a meet for each branch it sets aside: `R & ~(R & B)`, asked below `R & ~B`. Read
+with its complements against its other members it is `R & ~B`, whatever `R` and `B` hold. A
+translation from JSON Schema meets each half with the JSON values too, and `{"d": list[int]}` below
+its split by `maxItems` asks what `list[int]` holds outside `(~list | short) & J`. No member cancels
+there, so the complement of that meet is read as the union of its members' complements
+[FCB08, Lem. 6.2]. What is left is the lists that are not short and those outside `J`, and of the
+second there are none. A
+root question is asked in both spellings by readings of its own, which no part of it reaches. Of the
+25,446 questions the splits of a property in 9,558 JSON Schemas ask, 837 are open without this
+reading and 197 with it, and its three uses stand apart: over 4,000 drawn splits of a field, 6 are
+open, and 11, 15 and 22 without the meet's own reading, the canceling and the refutation's.
+`a_part_is_below_its_own_split` holds a field, an optional one and a position to the law over drawn
+sets, and `a_field_lies_below_its_split_by_atoms_nothing_relates` over atoms the rules relate to
+nothing.
 
 **A root question the rules decline is asked what answers most for its time first**
 (`read_past_the_rules`): the split on a set its supertype negates, its goals by their leaves, then
@@ -2327,7 +2346,11 @@ reading leaves open is asked as its difference read empty
 (`below_by_its_difference`), a conjunct of its supertype at a time, which pushes that
 difference to its atoms as well: `a` below `(A ∧ B) ∪ R` asks `a ∧ (¬A ∪ ¬B) ⊆ R`, and
 each difference, as written and pushed in, joins the closure with its subterms
-(`the_goals_a_drawn_query_asks_are_pairs_of_the_subterms`). And a meet or a
+(`the_goals_a_drawn_query_asks_are_pairs_of_the_subterms`). The meet of a part is read both
+ways too in the asking by leaves (`a_meet_read_by_its_complements_below`). Canceled, it keeps of
+each complement a meet of some of the members it is of, and pushed, the complement of a subterm at
+its atoms, one for each subterm, which holds none to push again
+(`a_field_asked_below_its_split_is_asked_inside_the_closure`). And a meet or a
 complement folds to the top or the bottom. So every
 goal is a pair drawn from a finite closure `C` -- which stands where the `N(A)`
 of [FCB08, §6.9] stands, the normal forms over the atoms a type mentions, read

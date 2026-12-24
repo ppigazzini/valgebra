@@ -563,27 +563,26 @@ def _on_a_thread(program: str) -> subprocess.CompletedProcess[str]:
 def test_the_deepest_search_fits_the_documented_stack() -> None:
     """A value outside the supertype is searched for to its bound on a 1 MiB thread.
 
-    Each pair holds one value of the difference, at the last of the containers it is
-    built through: found where the bound allows them, and undecided one past it. A
+    Each subject holds what is no chain, under so many containers: a value of it is
+    found where the bound allows them, and the pair is undecided past it. A
     record beside a catch-all clause is the widest frame the search has.
     """
     result = _on_a_thread(
         """
-        from valgebra import Validator, complement, intersection, recursive, union
+        from valgebra import Validator, complement, recursive, union
 
         shapes = {
             "records": lambda t: {"next": t},
             "maps": lambda t: {"next": t, str: int},
-            "lists": lambda t: [t],
+            "tuples": lambda t: tuple[t],
         }
 
         def run():
             for name, wrap in shapes.items():
                 chain = recursive(lambda t: union(None, wrap(t)))
-                outside = intersection(wrap(object), complement(chain))
                 answers = []
                 for links in (20, 60):
-                    subject = outside
+                    subject = complement(chain)
                     for _ in range(links):
                         subject = Validator(wrap(subject))
                     answers.append(subject.relation_to(chain))
@@ -591,7 +590,7 @@ def test_the_deepest_search_fits_the_documented_stack() -> None:
         """
     )
     assert result.returncode == 0, result.stderr[-400:]
-    for name in ("records", "maps", "lists"):
+    for name in ("records", "maps", "tuples"):
         assert f"{name} not_subset undecided" in result.stdout, result.stdout
 
 

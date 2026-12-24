@@ -1382,7 +1382,7 @@ pub(super) fn with_the_branches_named(members: &[Schema], defs: &[Schema]) -> Op
 
 /// The branches of a union, read through its definition where it is a reference; `None` for
 /// any other schema.
-fn branches<'a>(schema: &'a Schema, defs: &'a [Schema]) -> Option<&'a [Schema]> {
+pub(super) fn branches<'a>(schema: &'a Schema, defs: &'a [Schema]) -> Option<&'a [Schema]> {
     match named(schema, defs) {
         Schema::Union(branches) => Some(branches),
         _ => None,

@@ -1,6 +1,7 @@
 import dataclasses
 import datetime as dt
 import enum
+import itertools
 import json
 import math
 import sys
@@ -1779,6 +1780,42 @@ def test_a_fixpoint_lies_below_fixpoints_that_cover_it_between_them(
         beside = intersection(chain, complement(one))
         assert beside.relation_to(rest) == "subset"
         assert beside.relation_to(nothing) == "not_subset"
+
+
+# THEORY: lattice-theory, semantic-subtyping
+def test_an_object_lies_below_its_split_by_a_keyword_of_one_property() -> None:
+    """A property is short or it is not, so its object is one of the two objects.
+
+    Each half is written as a translation from JSON Schema writes a keyword: the
+    property met with a guard, `~list | short`, or the guard's complement, and with the
+    JSON values, a fixpoint. No value is in both halves, and with the second half short
+    of one length the object holds a value of neither.
+    """
+    json_values = recursive(lambda j: union(None, bool, int, str, [j], {str: j}))
+    short_list, long_list = Annotated[list, at.MaxLen(1)], Annotated[list, at.MinLen(3)]
+    short_dict, long_dict = Annotated[dict, at.MaxLen(1)], Annotated[dict, at.MinLen(3)]
+    sizes: list[tuple[object, object, object, object]] = [
+        ([int], list, short_list, long_list),
+        ([str], list, short_list, long_list),
+        ({str: int}, dict, short_dict, long_dict),
+    ]
+    shapes: list[Callable[[object], object]] = [
+        lambda part: {"d": part},
+        lambda part: {"d?": part, str: json_values},
+        lambda part: tuple[part, json_values],  # ty: ignore[invalid-type-form]
+        lambda part: {"in": {"d": part}},
+    ]
+    for (items, kind, below, above), shape in itertools.product(sizes, shapes):
+        guard, longer = (union(complement(kind), bound) for bound in (below, above))
+        whole = Validator(shape(Validator(items)))
+        short, long, gap = (
+            Validator(shape(intersection(items, part, json_values)))
+            for part in (guard, complement(guard), longer)
+        )
+        assert whole.relation_to(union(short, long)) == "subset"
+        assert intersection(whole, complement(short)).relation_to(long) == "subset"
+        assert intersection(whole, complement(long)).relation_to(short) == "subset"
+        assert whole.relation_to(union(short, gap)) == "not_subset"
 
 
 # THEORY: semantic-subtyping

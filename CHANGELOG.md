@@ -18,6 +18,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: refute by a text of any length the search pays for
 - feat: report a tag no record of a union holds at the tag alone
 - feat: prove what is left of a set below the rest of its cover
+- feat: prove an object below its split by a keyword of one property
 
 -->
 
@@ -35,9 +36,14 @@ answer of its own, or a repair to a change not yet released.
   `d` is over 5, alone or as a field, an item or a mapping's value, where 0.0.43 reads `"undecided"`
   of it and `"subset"` of the whole below the union of the two. Tuples and lists that hold `J`
   beside the part that tells them apart are proved so too, and `{"t?": anything, str: J}` is proved
-  below the union of `{"t": anything, str: J}` and `J`. Of 1,434 such questions, one property of a
-  JSON Schema from real use split in two and the schema less one half asked below the other, 0.0.43
-  leaves 181 undecided and this leaves 43, with no other answer moved.
+  below the union of `{"t": anything, str: J}` and `J`.
+- **An object is proved below its split by a keyword of one property.** `{"d": list[int]}` is
+  `"subset"` of the union of the objects whose `d` holds one item at most and of those whose `d`
+  holds more, written as `list[int]` met with a length bound and with the bound's `complement`,
+  beside the JSON values or not, where 0.0.43 reads `"undecided"` of it and `"subset"` of `list[int]`
+  alone. Over 9,558 JSON Schemas from real use, one property split in two by a keyword, 25,446
+  questions ask the schema below the two halves and the schema less one half below the other: 0.0.43
+  leaves 2,558 undecided and this leaves 197, with no other answer moved.
 - **A recursive set is proved below recursive sets that cover it between them.** With `chain` as
   `recursive(lambda t: union(None, {"next": t}))`, it is `"subset"` of the union of the chains of an
   even length and those of an odd one, and of the chains by their length modulo three and four. Such

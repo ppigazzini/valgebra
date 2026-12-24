@@ -22003,6 +22003,132 @@ mod the_asking_by_leaves {
         assert_ne!(ask(&left, &odd_past_one), Relation::Holds);
     }
 
+    // THEORY: lattice-theory, semantic-subtyping
+    /// A field holds a list of integers that is short, beside the JSON values, or one that is
+    /// not: what the split leaves of the lists outside the first part is `ints` met with the
+    /// complement of a meet, which is read a member of that meet at a time, and those outside
+    /// the JSON values are none, a definition naming the union a list is a branch of.
+    #[test]
+    fn a_field_lies_below_its_split_by_a_keyword_of_json_schema() {
+        let json = Schema::Ref(DefIx::new(0));
+        let list = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+        let defs = [Schema::union([
+            Schema::NoneType,
+            Schema::Int,
+            Schema::Str,
+            list(json.clone()),
+        ])];
+        let lists = list(Schema::ANYTHING);
+        let bound = |bound| Schema::refine(lists.clone(), vec![bound]);
+        let short = Schema::union([lists.clone().complement(), bound(Constraint::MaxLen(1))]);
+        let ints = list(Schema::Int);
+        let part = |of: &Schema| Schema::meet([ints.clone(), of.clone(), json.clone()]);
+        let (one, other) = (part(&short), part(&short.clone().complement()));
+        let longer = part(&bound(Constraint::MinLen(3)));
+        let shapes: [&dyn Fn(&Schema) -> Schema; 3] = [
+            &|part| closed(vec![field("d", part.clone(), true)]),
+            &|part| closed(vec![field("d", part.clone(), false)]),
+            &|part| Schema::tuple(SeqShape::fixed([part.clone(), json.clone()])),
+        ];
+        let ask =
+            |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, &NoLeafRelations, &defs);
+        for shape in shapes {
+            let whole = shape(&ints);
+            let below = |other: &Schema| Schema::union([shape(&one), shape(other)]);
+            assert_eq!(ask(&whole, &below(&other)), Relation::Holds);
+            assert_ne!(ask(&whole, &below(&longer)), Relation::Holds);
+            assert_ne!(ask(&whole, &shape(&one)), Relation::Holds);
+            assert_ne!(ask(&whole, &shape(&other)), Relation::Holds);
+        }
+        // What lies outside a definition's union is asked below the union and the supertype.
+        let outside = |set: &Schema| Schema::meet([set.clone(), json.clone().complement()]);
+        let by_leaves = |sub: &Schema, sup: &Schema| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
+                cx.reads_leaves = true;
+                sub.is_subtype_rec(sup, &mut cx)
+            })
+        };
+        assert_eq!(by_leaves(&outside(&ints), &Schema::Str), Relation::Holds);
+        assert_ne!(by_leaves(&outside(&lists), &Schema::Str), Relation::Holds);
+    }
+
+    // THEORY: lattice-theory
+    /// A field is below its split by a set whatever the atoms of the two are: a constant no
+    /// oracle kinds and an attribute record are related to nothing, and what the split
+    /// leaves cancels, or is read empty with its complements pushed.
+    #[test]
+    fn a_field_lies_below_its_split_by_atoms_nothing_relates() {
+        let x = Schema::attr_record(vec![Attribute {
+            name: "x".into(),
+            schema: Schema::Int,
+        }]);
+        let one = Schema::Literal(ConstIx::new(0));
+        let even = Schema::refine(Schema::Int, vec![Constraint::MultipleOf(OperandIx::new(0))]);
+        let least = Schema::refine(Schema::Int, vec![Constraint::Ge(OperandIx::new(0))]);
+        let sized = Schema::refine(Schema::ANYTHING, vec![Constraint::MinLen(1)]);
+        let (either, both) = (
+            |members: [&Schema; 2]| Schema::union(members.map(Clone::clone)),
+            |members: [&Schema; 2]| Schema::meet(members.map(Clone::clone)),
+        );
+        let not = |schema: &Schema| schema.clone().complement();
+        let pairs = [
+            (either([&even, &both([&Schema::Float, &x])]), not(&x)),
+            (both([&Schema::Bytes, &either([&one, &sized])]), not(&x)),
+            (both([&even, &either([&one, &x])]), not(&both([&x, &least]))),
+            (either([&Schema::Int, &one]), not(&both([&least, &x]))),
+        ];
+        let field_of = |part: Schema| closed(vec![field("d", part, true)]);
+        for (whole, by) in pairs {
+            let split = [both([&whole, &by]), both([&whole, &not(&by)])].map(field_of);
+            let answer = field_of(whole.clone()).subtype_relation_under(
+                &Schema::union(split),
+                &NoLeafRelations,
+                &[],
+            );
+            assert_eq!(answer, Relation::Holds, "{whole:?} by {by:?}");
+        }
+    }
+
+    // THEORY: lattice-theory
+    /// A meet is read by the sets it complements: less a meet, it is below what the members
+    /// of that meet leave out between them, and is empty where they leave out nothing. A
+    /// predicate may answer its two places apart, so beside itself it cancels nothing.
+    #[test]
+    fn a_meet_is_read_by_the_meets_it_complements() {
+        let list = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+        let lists = list(Schema::ANYTHING);
+        let short = Schema::refine(lists.clone(), vec![Constraint::MaxLen(1)]);
+        let (ints, bools) = (list(Schema::Int), list(Schema::Bool));
+        let less = |set: &Schema, parts: [&Schema; 2]| {
+            let out = Schema::meet(parts.map(Clone::clone)).complement();
+            Members::from([set.clone(), out])
+        };
+        let ask = |members: &Members, other: &Schema| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::asked_further(&NoLeafRelations, &[], budget);
+                cx.reads_leaves = true;
+                a_meet_distributed_below(members, other, &mut cx)
+            })
+        };
+        // Outside `short & list[int]` a list of booleans is not short, being of integers.
+        let long = less(&bools, [&short, &ints]);
+        assert_eq!(ask(&long, &short.clone().complement()), Relation::Holds);
+        assert_ne!(ask(&long, &short), Relation::Holds);
+        assert_ne!(
+            ask(&less(&ints, [&short, &bools]), &short.clone().complement()),
+            Relation::Holds
+        );
+        let odd = Schema::refine(
+            Schema::ANYTHING,
+            vec![Constraint::Predicate(PredIx::new(0))],
+        );
+        let beside = less(&odd, [&odd, &Schema::Int]);
+        assert_ne!(ask(&beside, &Schema::Int.complement()), Relation::Holds);
+        let sets = less(&Schema::Str, [&Schema::Str, &lists]);
+        assert_eq!(ask(&sets, &lists.complement()), Relation::Holds);
+    }
+
     // THEORY: a-record-splits-across-a-union
     /// A record whose key may be absent splits across the one requiring it and the values of
     /// JSON, which hold the objects without it behind a name, and is told from a union that

@@ -3154,6 +3154,34 @@ proptest! {
         prop_assert_eq!(answer, expected, "tagged {:?} against {:?}", first, second);
     }
 
+    // THEORY: lattice-theory, a-sequence-splits-across-a-union
+    /// A container is below its split by a set of one part: `{d: R}` below `{d: R ∩ B}` and
+    /// `{d: R ∩ ¬B}` over two drawn sets, as a field, an optional one and a position. The
+    /// split of the container asks each part of `R` outside one half below the other, so a
+    /// meet it leaves holding the complement of a meet is read as the set it is. Drawn of
+    /// atoms the rules relate: a constant no oracle kinds is told from no other.
+    #[test]
+    fn a_part_is_below_its_own_split(r in scalar_or_set_schema(), b in scalar_or_set_schema()) {
+        let r = built(&r);
+        let halves = [built(&not(b.clone())), built(&b)].map(|half| Schema::meet([r.clone(), half]));
+        let record = |part: &Schema, required| {
+            Schema::keyed_map(
+                vec![Field { name: "d".into(), schema: part.clone(), required }],
+                Vec::new(),
+            )
+        };
+        let shapes: [&dyn Fn(&Schema) -> Schema; 3] = [
+            &|part| record(part, true),
+            &|part| record(part, false),
+            &|part| Schema::tuple(SeqShape::fixed([part.clone(), Schema::Int])),
+        ];
+        for shape in shapes {
+            let split = Schema::union(halves.iter().map(shape));
+            let answer = shape(&r).subtype_relation_under(&split, &NoLeafRelations, &[]);
+            prop_assert_eq!(answer, Relation::Holds, "{:?} split by {:?}", r, b);
+        }
+    }
+
     // THEORY: lattice-theory
     /// A set is below its own split: `R ⊆ (R ∩ ¬B) ∪ (R ∩ B)` over a drawn `R`,
     /// built as a caller builds it, and a drawn set `B`, the split written raw
