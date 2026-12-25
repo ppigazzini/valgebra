@@ -13,33 +13,45 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
-- perf: read a tag once in a record no union chooses among
-- fix: leave half the pool to the goals behind a dear one
-- feat: refute by a text of any length the search pays for
-- feat: report a tag no record of a union holds at the tag alone
-- feat: prove what is left of a set below the rest of its cover
-- feat: prove an object below its split by a keyword of one property
-- feat: read a pair at the bounds its predicates give it
-- feat: decide the bounds and the steps of a number together
-- feat: report a failure two members of a meet share once
-- feat: print each recursive definition once where a repr would run long
-- feat: prove a container empty wherever a part it must hold is
-- feat: read a tag through a union inside the union
-- fix: prove no container below its split by a callback
-- feat: read branches apart in one part as one branch
-- feat: prove a container below its kind cut by length
-- feat: find a set of any length on one member
-- feat: read a tag through a meet of mappings
-- perf: decline a pair at once where its functions part it
-- perf: read a dataclass by where its own instance stands
-- perf: ask the rules for a value before a set is built
-- perf: keep what the sets read for a whole question
-- perf: read a definition and a list of words once
-- perf: read a schema's depth with its references folded
-- perf: cancel a goal's complements above its containers -- internal
-- perf: skip the most of a pair open at the least -- internal
 
 -->
+
+## [0.0.44] - 2026-12-25
+
+A release that stops proving a set below its split by a function, answers more relations in less
+work, reports a failure once and at the tag that tells it, and prints a recursive schema no longer
+than the schema is, with no node and no name added or taken out. A number's bounds are read with its
+steps, whole or not and whatever their size: 20,000 drawn pairs of JSON Schema numbers leave none
+undecided where 0.0.43 leaves 384. A set is proved below the parts a keyword, a length or a tag cuts
+it in, a container is empty wherever a part it must hold is, and a pair that holds Python functions
+is read at the bounds the functions give it. Over 68,124 questions between JSON Schemas from real
+use, their edits and their halves, 0.0.43 leaves 2,705 undecided and this release 317, and reads
+empty 219 sets that 0.0.43 does not; every other answer is as it was.
+
+A relation costs less, most of all one the rules leave open. Over 10,000 drawn relations of each,
+records and containers take 79% fewer instructions than on 0.0.43, pairs that hold functions 57% and
+classes 50%. The proofs that are gone are those a function could refute: such a pair reads
+`"undecided"` where 0.0.43 reads `"subset"`.
+
+Asked one by one of schemas from real use, 38,168 relations between published JSON Schemas take 1.7
+seconds against 2.4, and one of them more than twice what it did, 0.6 ms against 0.1. The 68,124
+questions above take 26 seconds against 56.
+
+Not every question is cheaper. A refusal that names more tags costs what the names take. Of the
+10,000 relations of classes 284 take a million instructions more than on 0.0.43 or over, for the
+readings they are asked before they are answered or left open: 3% of what the 10,000 take there. Of
+the 68,124 questions 191 take more than twice their time there and a millisecond more, and 4,164
+less than half of it and a millisecond less.
+
+Read against 0.0.43 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
+40 of the fifty-three shapes of `scripts/perf_shapes.py` level within 0.1% and eleven cheaper: a
+dataclass 0.98%, a list nested twenty-five deep 0.64%, a fixed tuple 0.34%, a list of records 0.31%
+and a record of fifty fields 0.27% the most. Two are dearer: building a union 0.19%, and a list of
+records told apart by a tag that lists words 0.15%.
+
+The instruction gate reads the relation matrix 41.4% cheaper, relations of patterns 43.5%, relations
+between dataclasses 6.2%, and meets holding complements 1.4% asked for their emptiness and 2.3%
+below `nothing`. Every other mode reads within 0.7%.
 
 ### Security
 
@@ -242,6 +254,41 @@ answer of its own, or a repair to a change not yet released.
   too, where 0.0.43 answers `False` and `relation_to(nothing)` is `"undecided"`: one goal spent the
   units a question reads its goals with, and the goal that settles the meet was left unread. Of
   72,880 relations between real JSON Schemas, their edits and meets of them, no answer moves.
+
+<!-- changelog-roll
+
+Every feat/fix commit this section accounts for, oldest first; held to
+`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
+a caller cannot see: a step of the set representation that changed no
+answer of its own, or a repair to a change not yet released.
+
+- perf: read a tag once in a record no union chooses among
+- fix: leave half the pool to the goals behind a dear one
+- feat: refute by a text of any length the search pays for
+- feat: report a tag no record of a union holds at the tag alone
+- feat: prove what is left of a set below the rest of its cover
+- feat: prove an object below its split by a keyword of one property
+- feat: read a pair at the bounds its predicates give it
+- feat: decide the bounds and the steps of a number together
+- feat: report a failure two members of a meet share once
+- feat: print each recursive definition once where a repr would run long
+- feat: prove a container empty wherever a part it must hold is
+- feat: read a tag through a union inside the union
+- fix: prove no container below its split by a callback
+- feat: read branches apart in one part as one branch
+- feat: prove a container below its kind cut by length
+- feat: find a set of any length on one member
+- feat: read a tag through a meet of mappings
+- perf: decline a pair at once where its functions part it
+- perf: read a dataclass by where its own instance stands
+- perf: ask the rules for a value before a set is built
+- perf: keep what the sets read for a whole question
+- perf: read a definition and a list of words once
+- perf: read a schema's depth with its references folded
+- perf: cancel a goal's complements above its containers -- internal
+- perf: skip the most of a pair open at the least -- internal
+
+-->
 
 ## [0.0.43] - 2026-12-23
 
@@ -6544,7 +6591,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.43...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.44...HEAD
+[0.0.44]: https://github.com/ppigazzini/valgebra/compare/v0.0.43...v0.0.44
 [0.0.43]: https://github.com/ppigazzini/valgebra/compare/v0.0.42...v0.0.43
 [0.0.42]: https://github.com/ppigazzini/valgebra/compare/v0.0.41...v0.0.42
 [0.0.41]: https://github.com/ppigazzini/valgebra/compare/v0.0.40...v0.0.41
