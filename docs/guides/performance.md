@@ -147,10 +147,10 @@ not the interpreter.
 
 Measured that way on the box above, six readings of each build interleaved, the
 profile buys on six shapes, by the median of the six: the list nested
-twenty-five deep 34%, the JSON document 20%, the one-`int` call 19%, compilation
-16%, the error report 8%, and the accepting walk over a fifty-field record 3%,
-between 0.3% and 6% across the six. The ten-thousand element `list[int]` reads
-47% slower, between 41% and 50%. A single reading of
+twenty-five deep 34%, the JSON document 27%, the one-`int` call 20%, compilation
+18%, the error report 6%, and the accepting walk over a fifty-field record 3%,
+between 2% slower and 6% faster across the six. The ten-thousand element
+`list[int]` reads 10% slower, between 8% and 14%. A single reading of
 one shape is not a verdict either way: the first reading after an install can
 part from the five after it by 12%.
 
@@ -158,9 +158,9 @@ The shape the profile costs is the one with the least left to arrange, and what
 moves it is where its code lands rather than what its code does. A list of one
 scalar kind is read by a loop of its own for that kind, a type test per element,
 and that loop counts within 0.9% with a profile and without one. On CPython 3.15
-it takes 0.94 ns an element in the plain wheel and 1.38 in the profiled one, as
-in the profiled wheels of 0.0.39 and in those whose training ran under another
-hash seed. Two profiled wheels built from one source count it to the instruction
+it takes 0.96 ns an element in the plain wheel and 1.06 in the profiled one, where
+the published wheel of 0.0.43 takes 1.41 on the same box.
+Two profiled wheels built from one source count it to the instruction
 and have taken 1.0 and 1.2 ns, so this figure follows where a build lands the loop, the effect
 [aligning code to 64 bytes](#measured-and-not-taken) reads on another list. The
 shapes that gain are the ones a call crosses several functions to answer: the boundary
@@ -333,15 +333,15 @@ entry names; it re-reads neither.
 ### The cheapest door, and where the floor is
 
 `x in v` is `v.is_valid(x)` through the container protocol, and it is the
-cheaper call: **12 ns against 18 ns** for a scalar on the machine above, the
+cheaper call: **13 ns against 19 ns** for a scalar on the machine above, the
 best of fifteen `timeit` repeats of a million calls, because the interpreter
 reaches a container slot directly and a method by its call protocol. Neither
 number is the check. `Validator(anything).is_valid(1)` -- the schema that
 answers `True` without looking -- costs 18 ns, nearly as much, since a validator
 of one scalar kind is its type test and enters no walk, so what is left is the
 boundary a Python call crosses. For reference on the same run,
-`isinstance(1, int)` is 13 ns and a call to an empty one-argument Python function
-is 17 ns.
+`isinstance(1, int)` is 14 ns and a call to an empty one-argument Python function
+is 18 ns.
 
 Read that as the floor it is: a per-call check cannot be much cheaper than a
 Python call, and the way to spend less is to make fewer calls -- validate the
@@ -353,18 +353,22 @@ End-to-end validation of a value that passes (lower is better):
 
 | Shape | valgebra | pydantic (strict) | jsonschema |
 | --- | --- | --- | --- |
-| `list[int]`, 10,000 elements | 13.7 +/- 0.12 us | 85.8 +/- 1.2 us | 25,000 +/- 480 us |
-| Closed record, 50 int fields | 0.461 +/- 0.020 us | 2.02 +/- 0.046 us | 131 +/- 6.6 us |
-| Nested `list[...]`, depth 25 | 0.179 +/- 0.033 us | 1.95 +/- 0.045 us | 74.6 +/- 0.96 us |
+| `list[int]`, 10,000 elements | 10.6 +/- 0.21 us | 89.0 +/- 0.83 us | 24,500 +/- 490 us |
+| Closed record, 50 int fields | 0.481 +/- 0.030 us | 2.11 +/- 0.080 us | 127 +/- 2.5 us |
+| Nested `list[...]`, depth 25 | 0.250 +/- 0.041 us | 2.05 +/- 0.045 us | 70.1 +/- 0.89 us |
 
 valgebra relative to pydantic on this machine, under the CPython 3.15 the matrix
-above names, as the medians above divide: **10.9x** faster on deep nesting,
-**6.3x** on the large flat array, **4.4x** on the wide record. The comparison
-gate's minimums read the same three at 10.4x, 6.3x and 4.7x (the 3.15 column
-below). It is consistently far ahead of pure-Python jsonschema — 1,821x on the
-array, 418x on the nesting and 284x on the record. The nesting's half-range is
-its two slowest runs of the ten, which read 0.240 and 0.241 us; the other eight
-read 0.176 to 0.189.
+above names, as the medians above divide: **8.4x** faster on the large flat array,
+**8.2x** on deep nesting, **4.4x** on the wide record. The comparison
+gate's minimums read the same three at 8.4x, 10.5x and 4.7x (the 3.15 column
+below). It is consistently far ahead of pure-Python jsonschema — 2,303x on the
+array, 280x on the nesting and 265x on the record.
+
+The nesting reads one of two ways for the whole of a process: one run of the ten
+reads 0.188 us and the other nine 0.241 to 0.271. Timed in turn, ten runs of
+each, this version's wheel reads 0.185 to 0.260 and the published wheel of 0.0.43
+0.261 to 0.280; run without the other two libraries' shapes, the two read medians
+of 0.190 and 0.204. So the two ways are the process's and not the build's.
 
 pydantic does strictly more work on the record (it constructs output), so read
 that shape as a margin over a heavier operation, not a like-for-like loss for
@@ -381,10 +385,10 @@ the fraction of pydantic's time each shape takes, the median over twelve runs on
 
 | Shape | CPython 3.12 | CPython 3.14 | CPython 3.15 | 3.14 free-threaded | 3.15 free-threaded |
 | --- | --- | --- | --- | --- | --- |
-| `list[int]`, 10,000 elements | 0.160 | 0.107 | 0.159 | 0.143 | 0.137 |
-| Closed record, 50 int fields | 0.220 | 0.212 | 0.211 | 0.244 | 0.237 |
-| Nested `list[...]`, depth 25 | 0.109 | 0.091 | 0.096 | 0.231 | 0.232 |
-| One `int` | 0.162 | 0.154 | 0.168 | 0.164 | 0.175 |
+| `list[int]`, 10,000 elements | 0.160 | 0.109 | 0.120 | 0.141 | 0.135 |
+| Closed record, 50 int fields | 0.209 | 0.201 | 0.211 | 0.232 | 0.226 |
+| Nested `list[...]`, depth 25 | 0.108 | 0.091 | 0.096 | 0.228 | 0.235 |
+| One `int` | 0.160 | 0.151 | 0.165 | 0.159 | 0.170 |
 
 The **element** is what moves, not the check. A list hands out each of its items
 as an owned reference — a count written on the object when the handle is made
@@ -397,8 +401,8 @@ builds, which pays the counts in two loops inside the interpreter and none in th
 walk; CPython 3.14 and 3.15 with their global lock make the counts cheap enough
 that the walk reads the list in place (`snapshot_pays` in
 `crates/valgebra-py/src/check/walk/sequence.rs`). The array's cell parts those two
-by where each build lands the loop: it reads 0.97 ns an element in the 3.14 wheel
-and 1.38 in the 3.15 one, and [two builds of one source](#baseline-matrix) have
+by where each build lands the loop: it reads 1.00 ns an element in the 3.14 wheel
+and 1.07 in the 3.15 one, and [two builds of one source](#baseline-matrix) have
 read 1.0 and 1.2.
 The margin carries across all five.
 
@@ -437,8 +441,8 @@ fraction of pydantic's time each takes, on the PGO CPython 3.15 build above:
 
 | Shape | ratio | spread across runs |
 | --- | --- | --- |
-| JSON document, 200 records parsed and checked | 0.52 | 0.063 over eighteen runs |
-| Error report, 50-field record with one wrong field | 0.43 | 0.061 over eighteen runs |
+| JSON document, 200 records parsed and checked | 0.48 | 0.074 over eighteen runs |
+| Error report, 50-field record with one wrong field | 0.44 | 0.040 over eighteen runs |
 
 The JSON document is a single pass over bytes for both libraries, which is why
 valgebra takes about half of pydantic's time here rather than a fraction:
@@ -447,11 +451,11 @@ neither is spending its time in the check. A document's free-form sections are
 narrow object, through a table of last values for a wide one
 (`docs/dev/walk.md`).
 
-Across the eighteen runs the JSON document spreads 0.063, the widest of the
-seven, one run reading 0.573 where the other seventeen read 0.510 to 0.539;
-beside it the error report 0.061, the record 0.031, the nesting 0.022, the array
-0.007, the scalar, which sits near timer resolution, 0.006, and the build
-0.0012. The
+Across the eighteen runs the JSON document spreads 0.074, the widest of the
+seven, one run reading 0.528 where the other seventeen read 0.454 to 0.487;
+beside it the error report 0.040, the record 0.028, the nesting 0.014, the array
+0.011, the scalar, which sits near timer resolution, 0.010, and the build
+0.0006. The
 error report is the only shape timing a path that raises and formats a Python exception,
 so a Python exception's cost is inside the number. It is excluded from the
 gate's drift ratchet, and `scripts/perf_compare.json` gives the reason rather
@@ -475,8 +479,8 @@ exception.
 
 The scalar shape is absent from the table because it sits near timer resolution,
 and most of it is the call rather than the check, as the floor above shows: on
-CPython 3.15 the competitive gate measures it at a 31.3 ns median over eighteen
-runs, between 31.0 and 32.9 ns, around 6.0x.
+CPython 3.15 the competitive gate measures it at a 32.0 ns median over eighteen
+runs, between 31.7 and 32.9 ns, around 6.1x.
 That gate measures it; this record does not.
 
 Core micro-benchmarks (criterion, release+LTO, indicative single run):
@@ -493,10 +497,11 @@ Core micro-benchmarks (criterion, release+LTO, indicative single run):
 - The margins against pydantic come with the caveat that the two tools do
   different work: pydantic constructs output, valgebra only checks membership.
   The ratios answer "how fast is each tool's validation step," not "how much
-  faster is membership than construction." The record's margin is the
-  narrowest on every interpreter measured, and which of the other two is the
-  widest moves with the interpreter: nesting leads on CPython 3.12, 3.14 and
-  3.15, and the array on the free-threaded builds.
+  faster is membership than construction." By the comparison
+  gate the record's margin is the narrowest of the three on every interpreter
+  measured but the free-threaded 3.15, where the nesting's is, and the widest is
+  the nesting's on CPython 3.12, 3.14 and 3.15 and the array's on the
+  free-threaded builds.
 - **The ratios are not the whole argument for using valgebra.** They are real,
   and they are also a regression gate. But the reasons to reach for a membership
   check over a parser are additionally semantic — an already-held object is
@@ -548,7 +553,7 @@ error model (`docs/dev/errors.md`) and the schema representation
   compiles it out; `tests/test_build_flags.py` holds the flags there. The
   instruction gate's boundary shape calls the walk without crossing PyO3's call
   machinery, so the comparison gate's `scalar` is the instrument that reads it:
-  32.1 ns with the pool gone against 33.9 with it, on CPython 3.15 and the
+  32.2 ns with the pool gone against 34.3 with it, on CPython 3.15 and the
   machine named above.
 - **A failure is raised in one step.** `into_pyerr` in
   `crates/valgebra-py/src/errors.rs` builds the `ValidationError` instance and
@@ -1439,7 +1444,7 @@ program that builds validators per request, and to no validation call.
   the value it is about, and a container is rendered through `reprlib` under a
   depth and width bound (`BOUNDED_REPR` in `crates/valgebra-py/src/errors.rs`)
   rather than rendered whole and cut, so reporting on a value nested twenty
-  thousand deep takes about 23 us. A value small enough to print
+  thousand deep takes about 25 us. A value small enough to print
   renders exactly as `repr` would.
 - **A `repr` prints each definition once and copies the text.** A tree is printed with a mark
   where a definition stands, and the text put together from those (`Writer` in
