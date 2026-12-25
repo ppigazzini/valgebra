@@ -36,7 +36,6 @@ use std::collections::hash_map::Entry;
 use std::hash::BuildHasher;
 use std::mem::ManuallyDrop;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 
 use jiter::JsonValue;
 use pyo3::intern;
@@ -45,13 +44,13 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple, PyType};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 use valgebra_core::{
-    ClassIx, CollKind, ConstIx, Constraint, DefIx, Field, MapClause, OperandIx, PathSegment,
-    PredIx, Schema, Violation,
+    ClassIx, CollKind, ConstIx, DefIx, Field, MapClause, OperandIx, PathSegment, PredIx, Schema,
+    Violation,
 };
 
 use crate::build::declares_of_kind;
 use crate::check::ctx::{Ctx, Entered, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkMode};
-use crate::check::index::{Tagged, TaggedPlan, in_its_records, pinned_to};
+use crate::check::index::{Tagged, TaggedPlan};
 use crate::check::memo::{Answer, Room};
 use crate::check::violation::{class_label_in, summarize_in, summarize_value, type_mismatch};
 use crate::codes::{
@@ -64,17 +63,18 @@ use crate::oracle::special_lookup;
 mod record;
 mod scalar;
 mod sequence;
+mod tags;
 mod tree;
 
 use record::{
-    Decided, check_attr_record, check_keyed_map_apart, field_holds, keyed_map_explain,
-    keyed_map_matches, missing_key, refused_by_each,
+    Decided, check_attr_record, check_keyed_map_apart, keyed_map_explain, keyed_map_matches,
 };
 use scalar::{
     admit, check_literal, check_refine, homogeneous_scalar, is_of_its_kind, scalar_admits,
     scalar_member, scalar_of,
 };
 use sequence::{check_frozenset, check_seq, check_set};
+use tags::read_the_tags;
 use tree::tree_member;
 
 pub(crate) use scalar::root_scalar;
@@ -577,7 +577,7 @@ fn operand_at<'a, 'py>(
     pool_slot(ctx, index.get(), py)
 }
 
-/// The callable behind a [`Constraint::Predicate`].
+/// The callable behind a [`Constraint::Predicate`](valgebra_core::Constraint::Predicate).
 fn predicate_at<'a, 'py>(
     ctx: Ctx<'a>,
     index: PredIx,
@@ -1321,10 +1321,10 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
     }
     // The record branch the value's tags choose, whose place in the union the
     // report of a tag every record refuses takes.
-    let (named, told, mut outside) = match read_the_tags(members, &refused, value, frame) {
-        Some(Tags::Name(at)) => (Some(at), Some(at), None),
-        Some(Tags::Refuse { first, report }) => (None, Some(first), Some(report)),
-        None => (None, None, None),
+    let tags = read_the_tags(members, &refused, value, frame);
+    let (told, refused_there, mut outside) = match tags {
+        Some(tags) => (Some(tags.at), tags.refused_there, tags.report),
+        None => (None, 0, None),
     };
     // A branch past the probe, or one a class beside its record refused, was
     // decided and not kept, so it is explained from its first field.
@@ -1368,12 +1368,8 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
     let entered = ctx.state.memo.entered();
     for (at, walked) in refused {
         let branch = match walked {
-            // A record behind a rule or a meet that the tag does not name.
-            Refused::Pending(branch_schema)
-                if told.is_some_and(|told| told != at) && holds_a_record(branch_schema) =>
-            {
-                continue;
-            }
+            // A branch the tag is outside of, whatever else it holds.
+            _ if told.is_some_and(|told| told != at) && refused_there & (1 << at) != 0 => continue,
             _ if told == Some(at) && outside.is_some() => outside.take().unwrap_or_default(),
             Refused::Pending(branch_schema) => {
                 let mut branch = Vec::new();
@@ -1390,7 +1386,7 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
                 }
                 branch
             }
-            Refused::Record(..) if Some(at) != chosen => continue,
+            Refused::Record(..) if told.is_none() && Some(at) != chosen => continue,
             Refused::Record(fields, defaults, decided) => {
                 let mut branch = Vec::new();
                 let mut explaining = Frame::new(&mut *frame.path, &mut branch, ctx);
@@ -1403,7 +1399,7 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
         };
         // A rule over the record the tag names refuses at the union's own
         // location, having got as far as the tag.
-        if first.path.len() <= base_depth && named != Some(at) {
+        if first.path.len() <= base_depth && told != Some(at) {
             if declined.is_none() && walk_declined(first.code) {
                 declined = Some(branch);
             }
@@ -1413,7 +1409,7 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
         // earliest.
         best = match best {
             Some(held) => match progress(&held).cmp(&progress(&branch)) {
-                Ordering::Equal if named == Some(at) => Some(branch),
+                Ordering::Equal if told == Some(at) => Some(branch),
                 Ordering::Less => Some(branch),
                 Ordering::Equal | Ordering::Greater => Some(held),
             },
@@ -1639,199 +1635,6 @@ fn named_record_decided(
         return ControlFlow::Break(());
     }
     ControlFlow::Continue(Some((position, Some(decided))))
-}
-
-/// What a refused value's tags say of the record branches of a union.
-enum Tags {
-    /// The position of the one record whose constants hold the value's entry at
-    /// a key.
-    Name(usize),
-    /// No key names a record, and at one or more every record refuses the value:
-    /// the position of the first record branch, and the failure at each such key.
-    Refuse {
-        first: usize,
-        report: Vec<Violation>,
-    },
-}
-
-/// Read a refused value's tags, the keys every record branch of the union pins
-/// to constants, or `None` where they tell nothing: the value is no dict, a
-/// branch leaves each key free, or two records hold the entry. A rule or a meet
-/// over a record is a record branch, whose values are the record's
-/// ([`in_its_records`]).
-///
-/// Where one record alone holds the entry, every other refuses it whatever the
-/// rest of the value holds, so that one is the only record the value can be made a
-/// member of, and its failures are the ones to report, however many fields
-/// another admitted. The design reference is `pydantic-core`'s tagged union,
-/// which reports the branch its tag selects and no other. A key one record
-/// leaves free names nothing: a value carrying another constant may be meant for
-/// the record that reads it as any value.
-///
-/// Where no record holds it, the entry alone refuses the value. The least field
-/// type a union of records keeps at a key is the union of its records' fields
-/// there [Cas23, (14)], so the union is inside the record that holds the key
-/// under all their constants, and a value outside that record is told so: one
-/// failure naming the constants, where a record's own report would hold the value
-/// to fields no tag of its chose. A key the value leaves out is outside it too
-/// where every record requires the key. Each such key is a failure of its own, and
-/// all are reported. A branch that is no record and may hold a dict -- a definition, a
-/// mapping behind a rule -- may hold the entry, so beside one the tags tell nothing.
-///
-/// Read off the members rather than off a [`TaggedPlan`], which a union holds
-/// only where it is three records or more and nothing else, and asked only once
-/// the union has refused, so a member pays nothing for it. The walk asks the
-/// constants, so a constant of any type names its record. A document is built
-/// before it is explained, so the value is a Python one.
-#[inline(never)]
-fn read_the_tags(
-    members: &[Schema],
-    refused: &[(usize, Refused<'_>)],
-    value: &Value<'_, '_>,
-    frame: &mut Frame<'_, '_>,
-) -> Option<Tags> {
-    let ctx = frame.ctx;
-    let Value::Py(value) = value else {
-        return None;
-    };
-    let dict = value.cast::<PyDict>().ok()?;
-    let records = || {
-        members
-            .iter()
-            .enumerate()
-            .filter(|(_, member)| holds_a_record(member))
-    };
-    let (first, leading) = records().next()?;
-    // A lone record is the one explained whatever its tag says.
-    records().nth(1)?;
-    // The level the record's own walk opens, as its deciding pass held it, and
-    // the one its field's constant is asked at: with none free no constant
-    // answers, and the record's own walk reports the bound.
-    let _level = ctx.descend()?;
-    if !ctx.room_to_descend() {
-        return None;
-    }
-    let mut outside: Vec<(&Arc<str>, Option<Bound<'_, PyAny>>)> = Vec::new();
-    let named = in_its_records(leading, &mut |fields| {
-        fields
-            .iter()
-            .filter(|field| pinned(&field.schema, ctx).is_some())
-            .find_map(|key| {
-                // A lookup that raises tells nothing of the key, and a fatal
-                // signal it raised unwinds the walk.
-                let entry = match dict.get_item(&*key.name) {
-                    Ok(entry) => entry,
-                    Err(err) => {
-                        if is_fatal(&err, dict.py()) {
-                            record_fatal(err, ctx);
-                        }
-                        return None;
-                    }
-                };
-                let mut named = None;
-                for (at, record) in records() {
-                    let (constants, required) = pinned_at(record, &key.name, ctx)?;
-                    let holds = match &entry {
-                        Some(tag) => constants.iter().any(|constant| {
-                            field_holds(
-                                constant,
-                                &Value::Py(tag),
-                                true,
-                                &mut Unwritten::default().frame(ctx),
-                            )
-                        }),
-                        None => !required,
-                    };
-                    if holds && named.replace(at).is_some() {
-                        return None;
-                    }
-                }
-                // An absent key names no record, though one alone may leave it out.
-                if named.is_none() {
-                    // Two records of one meet may each pin the key.
-                    if outside.iter().all(|(told, _)| *told != &key.name) {
-                        outside.push((&key.name, entry));
-                    }
-                    return None;
-                }
-                entry.and(named)
-            })
-    });
-    if named.is_some() || outside.is_empty() || ctx.state.signals.fatal_seen.get() {
-        return named.map(Tags::Name);
-    }
-    // The theorem is of a union below the records [Cas23, (14)], so a branch that is
-    // none is one whose kind refuses the value whatever its entries are: decided
-    // without a walk, inside the probe and past it alike.
-    let may_hold_the_tag = |(at, branch): (usize, &Schema)| {
-        !holds_a_record(branch)
-            && if at < CLOSEST_BRANCH_PROBE_LIMIT {
-                refused.iter().any(|(walked, _)| *walked == at)
-            } else {
-                decided_quietly(branch, &Value::Py(value), ctx).is_none()
-            }
-    };
-    if members.iter().enumerate().any(may_hold_the_tag) {
-        return None;
-    }
-    let mut report = Vec::new();
-    let mut explaining = Frame::new(&mut *frame.path, &mut report, ctx);
-    for (key, entry) in outside {
-        if reported_enough(&explaining) {
-            break;
-        }
-        let Some(tag) = entry else {
-            explaining.out.push(missing_key(explaining.path, key));
-            continue;
-        };
-        // Each constant once, in the order a union of them holds.
-        let mut constants: Vec<&Schema> = records()
-            .filter_map(|(_, record)| pinned_at(record, key, ctx))
-            .flat_map(|(constants, _)| constants)
-            .collect();
-        constants.sort_unstable();
-        constants.dedup();
-        explaining.path.push(PathSegment::Key(Arc::clone(key)));
-        refused_by_each(&constants, &Value::Py(&tag), &mut explaining);
-        explaining.path.pop();
-    }
-    Some(Tags::Refuse { first, report })
-}
-
-/// The constants a record branch pins the key `name` to, and whether it requires
-/// the key, or `None` where it leaves the key free.
-fn pinned_at<'s>(record: &'s Schema, name: &str, ctx: Ctx<'_>) -> Option<(&'s [Schema], bool)> {
-    in_its_records(record, &mut |fields| {
-        fields
-            .iter()
-            .filter(|field| &*field.name == name)
-            .find_map(|field| {
-                pinned(&field.schema, ctx).map(|constants| (constants, field.required))
-            })
-    })
-}
-
-/// Whether every value of `branch` is one of a record's: it is a record, or a
-/// rule or a meet over one.
-fn holds_a_record(branch: &Schema) -> bool {
-    in_its_records(branch, &mut |_| Some(())).is_some()
-}
-
-/// The constants a field's value is one of, where its schema pins it to some:
-/// literals, and `str`s under a pattern that lists its words ([`pinned_to`]).
-fn pinned<'s>(schema: &'s Schema, ctx: Ctx<'_>) -> Option<&'s [Schema]> {
-    pinned_to(schema, &|one| match one {
-        Schema::Literal(_) => true,
-        Schema::Refine { base, constraints } => match (base.as_ref(), &constraints[..]) {
-            (Schema::Str, [Constraint::Regex(pattern)]) => ctx
-                .index
-                .regexes
-                .get(&(pattern.as_ptr() as usize))
-                .is_some_and(|program| program.holds_its_words()),
-            _ => false,
-        },
-        _ => false,
-    })
 }
 
 /// Which of a union's refused record branches is explained where the value's tags

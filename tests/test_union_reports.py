@@ -293,9 +293,26 @@ _LINKED = recursive(
 _BESIDE = (
     *_DICTLESS,
     _LINKED,
-    dict[str, int],
-    _ruled(union({"kind": "one", "v": int}, {"kind": "two", "v": int}), at.MinLen(2)),
+    dict[str, Annotated[str, at.MinLen(3)]],
     complement({"v": str, object: object}),
+)
+
+#: What tells its own tags beside a union's records, with what it keeps at `kind`: a
+#: mapping the value of its clause, and a set of records their constants.
+_TOLD: tuple[tuple[object, object], ...] = (
+    (dict[str, int], int),
+    (_ruled(dict[str, int], at.MinLen(2)), int),
+    (recursive(lambda tree: union(None, {str: tree})), union(None, dict)),
+    (
+        _ruled(
+            union({"kind": "one", "v": int}, {"kind": "two", "v": int}), at.MinLen(2)
+        ),
+        Literal["one", "two"],
+    ),
+    (
+        recursive(lambda link: union({"kind": "one", "of": link}, {"kind": "two"})),
+        Literal["one", "two"],
+    ),
 )
 
 
@@ -421,16 +438,26 @@ def test_a_rule_over_the_record_a_tag_names_reports_where_it_refuses(
 def test_a_branch_that_is_no_record_is_reported_where_it_goes_further(
     is_ruled: bool,  # noqa: FBT001
 ) -> None:
-    """The branch a tag names stands among the branches that are no record by depth."""
+    """A branch that may hold the tag stands beside the one it names, by depth.
+
+    The mapping reads the tag as a text a rule then refuses, or not, and its kind does
+    not say which. One that holds no text refuses the tag itself, so the record is
+    reported.
+    """
     named: object = {"kind": "x", "n": {"m": str}}
     if is_ruled:
         named = _ruled(named, at.Predicate(_is_empty))
-    tree = recursive(lambda t: union(int, dict[str, t]))  # ty: ignore[invalid-type-form]
-    schema = union(named, {"kind": "y", "n": int}, tree)
-    errors = _errors(schema, {"n": {"m": {"o": "s"}}, "kind": "x"})
+    other = {"kind": "y", "n": int}
+    short = Annotated[str, at.MaxLen(1)]
+    tree = recursive(lambda t: union(short, dict[str, t]))  # ty: ignore[invalid-type-form]
+    value = {"n": {"m": {"o": "long"}}, "kind": "x"}
+    errors = _errors(union(named, other, tree), value)
     assert errors[0]["path"] == ("n", "m", "o")
-    errors = _errors(schema, {"kind": "x", "n": 1})
+    errors = _errors(union(named, other, tree), {"kind": "x", "n": 1})
     assert errors[0]["path"] == ("n",)
+    numbers = recursive(lambda t: union(int, dict[str, t]))  # ty: ignore[invalid-type-form]
+    errors = _errors(union(named, other, numbers), value)
+    assert [e["path"] for e in errors] == [("n", "m")]
 
 
 # THEORY: a-tag-no-record-holds
@@ -452,6 +479,107 @@ def test_a_tag_is_reported_only_where_no_other_branch_may_hold_it(width: int) ->
             assert told == ([("kind",)] if beside in _DICTLESS else []), beside
     first = _errors(union(*records[:2], _LINKED), {"kind": "k0", "a": "x"})
     assert [(e["code"], e["path"]) for e in first] == [("int_type", ("a",))]
+
+
+@pytest.mark.parametrize("width", [1, 2, 64, 70])
+@pytest.mark.parametrize(("beside", "kept"), _TOLD)
+def test_a_branch_that_stands_for_records_tells_their_tags(
+    width: int, beside: object, kept: object
+) -> None:
+    """The tags of a branch that is a set of records, or a mapping, stand with the rest.
+
+    A value under no tag of either is refused at the tag alone, which names every one,
+    and one under a record's is held to that record.
+    """
+    records = [{"kind": f"k{number}", "a": int} for number in range(width)]
+    schema = union(*records, beside)
+    tags = union(*(record["kind"] for record in records), kept)
+    joined = {"kind": tags, anything: anything}
+    value = {"kind": "end", "a": 1, "v": "x"}
+    # Which tags a long list names follows the order the constants were met in.
+    (failure,), (alone,) = _errors(schema, value), _errors(joined, value)
+    assert (failure["path"], failure["code"]) == (alone["path"], alone["code"])
+    assert failure["expected"].count(",") == alone["expected"].count(",")
+    errors = _errors(schema, {"kind": "k0", "a": "x"})
+    assert [(e["code"], e["path"]) for e in errors] == [("int_type", ("a",))]
+
+
+def _named(*records: dict) -> tuple[object, list[object]]:
+    return recursive(lambda _: union(*records)), [*records]
+
+
+def _tied(*records: dict) -> tuple[object, list[object]]:
+    again = {"kind": f"{records[0]['kind']} again", "a": int}
+    tied = recursive(lambda t: union(*records, again | {"of": t}))
+    return tied, [*records, again | {"of": tied}]
+
+
+def _under_a_rule(*records: dict) -> tuple[object, list[object]]:
+    rule = at.Predicate(_is_even_sized)
+    return _ruled(union(*records), rule), [_ruled(one, rule) for one in records]
+
+
+def _met(*records: dict) -> tuple[object, list[object]]:
+    mapping = dict[str, Any]
+    met = [intersection(one, mapping) for one in records]
+    return intersection(union(*records), mapping), [*met]
+
+
+# THEORY: a-tag-no-record-holds
+@given(
+    groups=st.lists(
+        st.tuples(
+            st.sampled_from((_named, _tied, _under_a_rule, _met)),
+            st.lists(
+                st.dictionaries(
+                    st.sampled_from(("a", "b", "y?", "z")),
+                    st.sampled_from(_FIELD_TYPES),
+                ),
+                min_size=1,
+                max_size=3,
+            ),
+        ),
+        min_size=1,
+        max_size=3,
+    ),
+    fields=st.dictionaries(
+        st.sampled_from(("a", "b", "y", "z")),
+        st.sampled_from((1, "x", "xxx", 1.5, [1], ["x"], None)),
+    ),
+    carried=st.sampled_from(("k0", "k1", "k2", "k3", "k0 again", "k9", 1, ...)),
+    beside=st.sampled_from((None, list[int], {"kind": "alone", "b": int})),
+)
+def test_a_union_inside_another_reports_as_the_one_they_are(
+    groups: list[tuple[Callable[..., tuple[object, list[object]]], list[dict]]],
+    fields: dict,
+    carried: object,
+    beside: object,
+) -> None:
+    """A union written as unions of its records reports what it does written flat.
+
+    The inner ones are named, recursive, under a rule or in a meet. A rule over the
+    union is the rule over each of its records, and so is a meet.
+    """
+    nested, flat, number = [], [], 0
+    for write, shapes in groups:
+        records = []
+        for shape in shapes:
+            records.append({"kind": f"k{number}"} | shape)
+            number += 1
+        one, each = write(*records)
+        nested.append(one)
+        flat.extend(each)
+    value = fields if carried is ... else {"kind": carried, **fields}
+    whole, spelled = Validator(union(*nested, beside)), union(*flat, beside)
+    assert whole.is_valid(value) == Validator(spelled).is_valid(value)
+    if whole.is_valid(value):
+        return
+    told = [_errors(schema, value) for schema in (whole, spelled)]
+    for errors in told:
+        for error in errors:
+            error["expected"] = sorted(error["expected"].split(", "))
+            error.pop("message", None)
+    assert told[0] == told[1]
 
 
 def test_a_class_beside_the_record_a_tag_names_is_reported() -> None:

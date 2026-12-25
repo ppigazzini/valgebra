@@ -24,6 +24,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: report a failure two members of a meet share once
 - feat: print each recursive definition once where a repr would run long
 - feat: prove a container empty wherever a part it must hold is
+- feat: read a tag through a union inside the union
 
 -->
 
@@ -88,11 +89,23 @@ answer of its own, or a repair to a change not yet released.
   fails once too, with `missing_key`. The code at a tag no record holds is `union_error`, as a
   `Literal` of the tags gives it, where it was the one record's `literal_error` or
   `string_pattern_mismatch`; it stays so where the records share one constant. Beside a member that
-  is no record and may hold a dict, as a recursive set or a nested union, the tag may be that
-  member's and the report is 0.0.43's. Which values the union admits does not change. With three
-  records that refusal takes 21,147 instructions against 33,976 on 0.0.43, and a missing tag 8,444
-  against 29,735. With twenty it takes 77,594 against 44,670, since the report names the twenty
-  tags: a `Literal` of them is refused in 45,308.
+  may hold a dict no record does, as a `complement` may, the tag may be that member's and the report
+  is 0.0.43's. Which values the union admits does not change. With three
+  records that refusal takes 17,983 instructions against 33,976 on 0.0.43, and a missing tag 11,735
+  against 29,750. With twenty it takes 73,624 against 44,450, since the report names the twenty
+  tags: a `Literal` of them is refused in 41,945.
+
+- **A tag is read through a union inside the union.** `union({"kind": "num", "v": int}, S)`, with `S`
+  a recursive set of `let` and `print` records, reports as the three records written flat do: a
+  `print` whose `text` is no `str` fails at `text`, and a `loop` at `kind`, naming the three tags.
+  0.0.43 explains `S` and `num` apart and reports the earlier on a tie, `expected the literal 'num'`
+  for a `print`. A definition, a union written in place, and a rule or a meet over one are read so.
+  A mapping tells what it keeps at the key too: beside `dict[str, int]` a tag no member holds
+  names `int` among the constants, where 0.0.43 names `int` alone, or one record's. Where the tag
+  names the only branch of records there is, a rule over it that refuses is the report, and no
+  longer the union's summary. The refused `print` takes 18,446 instructions against 29,681 and the
+  `loop` 21,451 against 27,401; two records beside `dict[str, int]` take 19,084 against 11,615, for
+  a report that names three types where it named one.
 
 - **A failure two members of a meet share is reported once.** `intersection({"k": str, "y?": int},
   {"k": str, "x": int})` reports `missing_key` at `k` once on `{"x": 1}`, where 0.0.43 reports it for

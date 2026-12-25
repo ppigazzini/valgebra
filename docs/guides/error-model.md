@@ -322,9 +322,47 @@ The other fields are reported once the tag names a record. Where every record pi
 several keys, one that names a record is read first, and with none that does, each
 key no record holds is a failure.
 
+A union inside the union tells its tags the same way, whether it is written in place,
+named, recursive, under a rule or inside an `intersection`, so a union built of smaller
+ones reports as the one union it is:
+
+```python
+from typing import Literal
+
+from valgebra import ValidationError, recursive, union
+
+statement = recursive(
+    lambda inner: union(
+        {"kind": Literal["let"], "body": inner},
+        {"kind": Literal["print"], "text": str},
+    )
+)
+program = union({"kind": Literal["num"], "value": int}, statement)
+told = [
+    ({"kind": "print", "text": 1}, ("text",), "str"),
+    (
+        {"kind": "loop", "body": None},
+        ("kind",),
+        "one of: the literal 'num', the literal 'let', the literal 'print'",
+    ),
+]
+for value, path, expected in told:
+    try:
+        program.validate(value)
+    except ValidationError as err:
+        (failure,) = err.errors
+        assert (failure["path"], failure["expected"]) == (path, expected)
+    else:
+        raise AssertionError("neither value is one of the program's")
+```
+
+A mapping beside the records, as `dict[str, int]` is, holds a tag its clauses hold and
+refuses any other, and a tag none of them holds is reported with the mapping's own
+value type among the constants.
+
 Where the keys tell nothing — a record leaves the tag free, or may leave it out of
-a value that has none, or two records hold it, or a member that is no record and may
-hold a dict stands beside them, a nested union or a recursive set — it is the record that admitted the
+a value that has none, or two members hold it, or a member that may hold a dict no
+record does stands beside them, a `complement` or a class — it is the record that admitted the
 most of the value before refusing it: the most fields, read with the fields
 decided by their own value first, or the most entries where a record is read by
 its entries. Then one refused inside a field's nested value comes before one
@@ -717,8 +755,8 @@ Messages and codes follow a fixed style so they stay predictable:
 - A `complement`, and a `union` on which no branch makes progress, report at the
   location of the combinator. A union whose closest branch descended into the
   value reports that branch's failures, never a discarded branch's, and a union
-  of records none of which holds the value's tag, with no other member a dict may be
-  in, reports at the tag.
+  of records and mappings none of which holds the value's tag, with no other member a
+  dict may be in, reports at the tag.
 
 ## What a union's `expected` says
 

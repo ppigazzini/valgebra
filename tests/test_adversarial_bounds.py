@@ -1084,6 +1084,25 @@ def test_self_referential_value_is_caught_as_a_loop() -> None:
     assert info.value.code == "recursion_loop"
 
 
+# BOUND: DEFINITIONS_UNFOLDED
+def test_a_report_unfolds_a_bounded_number_of_definitions() -> None:
+    """A union of names of unions of names is read for its tags up to a bound.
+
+    Each branch names the same hundred sets and itself, so two unfold 202 definitions
+    and three 303. Within the bound a tag none holds is the report; past it a branch may
+    hold any dict, and a branch is explained as with no tag.
+    """
+    shared = [recursive(lambda t, k=k: {"kind": f"s{k}", "of?": t}) for k in range(100)]
+    for width, code in ((2, "union_error"), (3, "literal_error")):
+        named = [
+            recursive(lambda t, k=k: union(*shared, {"kind": f"t{k}", "of?": t}))
+            for k in range(width)
+        ]
+        with pytest.raises(ValidationError) as info:
+            union({"kind": "alone"}, *named).validate({"kind": "none"})
+        assert (info.value.code, info.value.path) == (code, ("kind",))
+
+
 # BOUND: CLOSEST_BRANCH_PROBE_LIMIT
 def _colliding_keys(count: int) -> list[str]:
     """Return `count` keys of 32 ASCII bytes that all hash alike in `rustc-hash`.

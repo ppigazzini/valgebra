@@ -305,12 +305,10 @@ metaclass's `__instancecheck__` is code that would then run twice.
 that decides and one that explains, resuming where the first stopped, and its
 failure lies inside the value, where a report does read it. `explain_union`
 asks each record branch's deciding pass beside the other branches, and explains
-one of them. Where the value's tag names a record it is that one
-(`read_the_tags`): a key every record branch pins to constants or to the words of
-a pattern, whose entry in the value one record alone holds. A rule or a meet over
-a record is such a branch, since every value of `R & P` is one of `R`
-(`in_its_records`), and so is a tag met with its type (`pinned_to`). Every other record refuses that entry whatever
-the rest of the value is, so no change that keeps the tag makes the value a
+one of them. Where the value's tag names a branch it is that one
+(`read_the_tags`, in `walk/tags.rs`): a key every record of the union pins to constants or to the
+words of a pattern, whose entry in the value one branch alone holds. Every other
+branch refuses that entry whatever the rest of the value is, so no change that keeps the tag makes the value a
 member of it. It is read off the members once the union has refused, since a
 `TaggedPlan` stands only for three records or more with no other branch beside
 them, and a member pays nothing for it. A key one record leaves free names none:
@@ -321,20 +319,36 @@ folded into the union's summary.
 `a_union_reports_the_record_the_tag_names` and
 `a_key_that_tells_no_record_apart_names_none` hold the two sides.
 
+**A union's records are those its branches' dicts are in** (`Records`). A rule or a
+meet over a record is a record branch, since every value of `R & P` is one of `R`
+(`in_its_records`), and a tag met with its type is a tag (`pinned_to`). A definition is
+its body, a union inside the union is its members, and a definition met inside its own
+body adds nothing, so a union written as unions of its records, named or recursive,
+under a rule or in a meet, reports what it does written flat, which
+`test_a_union_inside_another_reports_as_the_one_they_are` draws. The branch named reads
+the tag again among its own members. `pydantic` flattens a tagged union inside another,
+and reads a definition's tags, the same way. A mapping, a keyed map that names no field, pins no key and keeps
+at each the values of the clauses that claim it, so `dict[str, int]` refuses a tag that
+is a text. It is asked by the kinds of its clauses alone (`by_its_kind`), so reading a
+tag calls no predicate and walks no container; where a kind does not answer, the
+mapping may hold the entry, and it is explained beside the branch the tag names.
+One report unfolds `DEFINITIONS_UNFOLDED` definitions, and a branch past them may hold any dict.
+
 **A tag no record holds is the report.** The least field type a union of records
 keeps at a key is the union of its records' fields there [Cas23, (14)], so a union
 whose records all pin a key is inside the record that holds the key under all
 their constants, and a value outside that record is refused whatever its other
 fields hold. `read_the_tags` reports it as that record does: one failure at the
-key naming every constant, or `missing_key` where the value leaves out a key every
-record requires. A record's own report would hold the value to fields its tag does
+key naming every constant, and every value a mapping keeps there, or `missing_key` where the value leaves out a key every
+branch requires. A record's own report would hold the value to fields its tag does
 not ask for. `pydantic-core`'s tagged union reports one error naming its tags, and
-`msgspec` one at the tag. Every such key is reported, and a key that names a record
+`msgspec` one at the tag. Every such key is reported, and a key that names a branch
 is read before any of them. The union is inside the joined record only where every
-branch that may hold the dict is a record: beside a branch that is none and was walked,
-a definition or a nested union, the tag may be that branch's, and the report is chosen
+branch that may hold the dict is in records: beside one that may hold a dict outside them, as a
+complement may, the tag may be that branch's, and the report is chosen
 as with no tag. A branch refused by its kind alone, as `None` or a list refuses a
-dict, holds no tag and changes nothing. `a_key_no_record_holds_is_the_report` holds it,
+dict, holds no tag and changes nothing. `a_key_no_record_holds_is_the_report` and
+`a_tag_is_read_through_what_stands_for_records` hold it,
 and `test_a_tag_no_record_holds_is_the_whole_report` draws unions and asks the decider
 that each is below its joined record, whose report the union's is.
 

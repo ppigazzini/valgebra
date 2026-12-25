@@ -1288,9 +1288,11 @@ program that builds validators per request, and to no validation call.
 - **The closest branch is searched within a bound.** A failing union reports
   the branch whose first failure lies deepest, and the search re-walks at most
   `CLOSEST_BRANCH_PROBE_LIMIT` branches, so a very wide union bounds the cost of
-  its own report. The record a value's tag names is read off the members once
+  its own report. The branch a value's tag names is read off the members once
   the union has refused (`read_the_tags`), so a member pays nothing for it, and a
-  tag in none is reported with no record's fields read.
+  tag in none is reported with no record's fields read. A union of named unions is
+  read through at most `DEFINITIONS_UNFOLDED` definitions a report, so names of
+  names do not multiply.
 
 ### JSON
 
