@@ -1593,6 +1593,12 @@ as a list against a length-bounded list of the same element.
   (`Question` in `decision.rs`), and the memo is opened only where the rules decline: a
   question they decide pays nothing. 10,000 drawn relations of classes read 37% fewer
   instructions than with each asking reading for itself, and none is answered otherwise.
+- **A schema is refused for its depth before a reference is opened.** The sets read
+  containers to a fixed depth, and a published schema nests deeper. A walk follows each
+  reference into its definition and writes nothing (`Folded` in `descr/lower.rs`), so a
+  schema of 330 nodes that opens to 55,000 is refused as it stands, and of a meet the
+  members that can be read are opened alone. A relation between two such schemas takes 234
+  million instructions, against 1,012 with each opened first.
 - **What a question reads again it reads once.** A definition is read where the table holds
   it, for whether it holds a function, where a walk through the references of each reads
   the ones below it again (`every_definition_denotes_a_set` in `oracle.rs`). The words a

@@ -4,17 +4,18 @@ use std::sync::{Arc, LazyLock};
 use proptest::prelude::*;
 
 use super::{
-    BUDGET, Bounds, Constants, DEPTH, Operand, Room, WORK, an_empty_reading_stands, descend,
-    float_multiples, lower, lower_widened, lower_within, narrowed_cover, nests_past_the_depth,
-    read_widened, reads_as_words, unanswered,
+    BUDGET, Bounds, Constants, DEPTH, Folded, Operand, Room, UNFOLDS, WORK,
+    an_empty_reading_stands, descend, float_multiples, lower, lower_unfolded, lower_widened,
+    lower_within, narrowed_cover, nests_past_the_depth, reach, read_widened, reads_as_words,
+    thinned_members, unanswered,
 };
 use crate::descr::budget;
 use crate::descr::classes::Class;
 use crate::descr::wide::WideInt;
 use crate::descr::{Descr, Value, part};
 use crate::ir::{
-    ClassIx, ConstIx, Constraint, Field, MapClause, Openness, OperandIx, PredIx, Schema, SeqKind,
-    SeqShape,
+    ClassIx, ConstIx, Constraint, DefIx, Field, MapClause, Openness, OperandIx, Polarity, PredIx,
+    Schema, SeqKind, SeqShape,
 };
 use crate::kind::Kind;
 use crate::oracle::LeafRelations;
@@ -4065,6 +4066,119 @@ proptest! {
             };
             prop_assert_eq!(built, lower_within(past_any_depth, &schema, &pool), "{:?}", schema);
         }
+    }
+}
+
+/// [`nested_schema`] with three of its leaves a reference each, into a table of two, so one
+/// of the three resolves to nothing.
+fn folded_schema() -> impl Strategy<Value = Schema> {
+    fn referring(schema: &Schema) -> Schema {
+        let at = |at| Schema::Ref(DefIx::new(at));
+        match schema {
+            Schema::Bytes => at(0),
+            Schema::NoneType => at(1),
+            Schema::Float => at(2),
+            other => other.map_children(&referring),
+        }
+    }
+    nested_schema().prop_map(|schema| referring(&schema))
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        max_shrink_time: 2_000,
+        ..ProptestConfig::default()
+    })]
+
+    /// A schema is as deep where it stands folded as its unfolding is, and a thinned reading
+    /// keeps the members of the one that it keeps of the other: the walks read a reference as
+    /// the body [`Schema::unfolded`] writes there, and a cut one as the leaf that stands for it.
+    #[test]
+    fn a_folded_schema_is_read_as_its_unfolding(
+        (left, right) in (folded_schema(), folded_schema()),
+        definitions in prop::collection::vec(folded_schema(), 2),
+        unfolds in 0u32..3,
+        depth in 0u32..9,
+    ) {
+        let folded = Folded { definitions: &definitions, unfolds };
+        let ruled = Schema::Refine {
+            base: Arc::new(right.clone()),
+            constraints: vec![Constraint::MinLen(1), Constraint::Predicate(PredIx::new(0))].into(),
+        };
+        let met = Schema::Intersection(vec![left.clone(), right, ruled.clone()].into());
+        for schema in [left, ruled, met] {
+            let unfolded = schema.unfolded(&definitions, unfolds, Polarity::Widen);
+            let far = |schema, folded| reach(schema, folded, depth, &Cell::new(u32::MAX));
+            prop_assert_eq!(far(&schema, folded), far(&unfolded, Folded::FLAT), "{:?}", schema);
+            for (every_node, keys) in [(false, false), (true, false), (true, true)] {
+                let kept = |schema, folded| thinned_members(schema, folded, every_node, keys);
+                let in_order = kept(&unfolded, Folded::FLAT).map(|mut kept| {
+                    kept.sort_unstable();
+                    kept.dedup();
+                    kept
+                });
+                prop_assert_eq!(kept(&schema, folded), in_order, "{:?}", schema);
+            }
+        }
+    }
+}
+
+/// What the depth refuses is refused with no reference unfolded, on either side of a
+/// relation, and of a meet only the members a thinned reading keeps are.
+#[test]
+fn a_schema_past_the_depth_is_refused_where_it_stands_folded() {
+    let at = |at| Schema::Ref(DefIx::new(at));
+    let list = |of: Schema| Schema::list(SeqShape::homogeneous(of));
+    let definitions = [
+        Schema::Union(vec![Schema::Int, list(at(0))].into()),
+        Schema::Union(vec![Schema::Str, list(at(1))].into()),
+    ];
+    let pool = empty_pool();
+    let unfolded_by = |reading: &dyn Fn() -> bool| {
+        crate::ir::BODIES_UNFOLDED.with(|built| built.set(0));
+        (reading(), crate::ir::BODIES_UNFOLDED.with(Cell::get))
+    };
+    let widened =
+        |schema: &Schema| lower_widened(schema, &definitions, &pool, &mut None, |_| true).is_some();
+    let deep = (0..=DEPTH).fold(at(0), |inner, _| list(inner));
+    for side in [Polarity::Widen, Polarity::Narrow] {
+        let lowered = |schema: &Schema| lower_unfolded(schema, &definitions, side, &pool).is_some();
+        assert_eq!(unfolded_by(&|| lowered(&deep)), (false, 0));
+        assert_eq!(unfolded_by(&|| lowered(&at(1))), (true, 1));
+    }
+    assert_eq!(unfolded_by(&|| widened(&deep)), (false, 0));
+    let beside = Schema::Intersection(vec![deep, list(at(0))].into());
+    assert_eq!(unfolded_by(&|| widened(&beside)), (true, 1));
+    let kept = thinned_members(&beside, Folded::FLAT, false, false);
+    assert_eq!(kept, Some(vec![list(at(0))]), "no definition, no unfolding");
+    assert_eq!(UNFOLDS, 1, "the depth of each row above");
+}
+
+/// A thinned reading of a name reads the members of the meet it names, and two names of one
+/// set are one member.
+#[test]
+fn a_meet_a_definition_names_is_thinned_by_its_members() {
+    let at = |at| Schema::Ref(DefIx::new(at));
+    let list = |of: Schema| Schema::list(SeqShape::homogeneous(of));
+    let deep = (0..=DEPTH).fold(Schema::Int, |inner, _| list(inner));
+    let ints = list(Schema::Int);
+    let meet = |members: Vec<Schema>| Schema::Intersection(members.into());
+    let definitions = [
+        meet(vec![deep.clone(), ints.clone()]),
+        ints.clone(),
+        ints.clone(),
+    ];
+    let folded = Folded {
+        definitions: &definitions,
+        unfolds: UNFOLDS,
+    };
+    for schema in [at(0), meet(vec![deep, at(1), at(2)])] {
+        let kept = thinned_members(&schema, folded, false, false);
+        assert_eq!(
+            kept.as_deref(),
+            Some(core::slice::from_ref(&ints)),
+            "{schema:?}"
+        );
     }
 }
 

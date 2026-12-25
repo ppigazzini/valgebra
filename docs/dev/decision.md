@@ -839,9 +839,20 @@ naming its definition `m` times unfolded twice is two copies of the body,
 where a copy per reference is `m` copies of `m`, built in full before the
 lowering refused it past its budget unread. The copies stand for as long as a
 thread asks under one table of definitions (`Unfolded` in `ir/transform.rs`),
-since a relation unfolds schema after schema over its own. The other
-refusals are size: each representation has a ceiling it will not exceed, because
-a union too wide is complemented into one too *narrow*, so rounding is never the
+since a relation unfolds schema after schema over its own.
+
+**The depth is read before anything is unfolded.** A walk that follows a reference
+into the body it names, and reads a cut one as a leaf, reads the nodes the
+unfolding would write and writes none (`Folded` in `descr/lower.rs`). So a schema
+with a container past the depth is refused as it stands, and a thinned reading of
+a meet unfolds the members it keeps and no other. Published schemas are of that
+kind: one of 330 nodes unfolds to 55,000.
+`a_folded_schema_is_read_as_its_unfolding` draws the two readings against each
+other, and `a_schema_past_the_depth_is_refused_where_it_stands_folded` counts the
+bodies unfolded, none.
+
+The other refusals are size: each representation has a ceiling it will not exceed,
+because a union too wide is complemented into one too *narrow*, so rounding is never the
 alternative to refusing. `descr/budget.rs` bounds the work spent reaching a
 result, which is a different quantity from the size of one.
 

@@ -217,13 +217,80 @@ pub(crate) fn lower_unfolded(
 ) -> Option<Descr> {
     // The empty check first: it is one comparison, and it is true for every
     // schema that carries no fixpoint at all -- which is almost all of them, and
-    // all of the ones on the workload the decision budget is measured over. The
-    // walk that follows costs a pass over the tree, and paying it per relation
-    // for a schema with no definitions would be ten percent of that workload.
-    if definitions.is_empty() || !schema.has_reference() {
+    // all of the ones on the workload the decision budget is measured over.
+    if definitions.is_empty() {
         return lower(schema, pool);
     }
-    lower(&schema.unfolded(definitions, UNFOLDS, polarity), pool)
+    lower_unfolded_times(schema, definitions, UNFOLDS, polarity, pool)
+}
+
+/// [`lower_unfolded`], each reference unfolded `unfolds` times.
+///
+/// **A schema the depth refuses is refused before it is unfolded** ([`Folded`]): one of 330
+/// nodes that unfolds to 55,000 is refused at the first container past the depth, which the
+/// walk reaches with nothing built.
+pub(crate) fn lower_unfolded_times(
+    schema: &Schema,
+    definitions: &[Schema],
+    unfolds: u32,
+    polarity: Polarity,
+    pool: &dyn Constants,
+) -> Option<Descr> {
+    let folded = Folded {
+        definitions,
+        unfolds,
+    };
+    if reach(schema, folded, DEPTH, &Cell::new(BUDGET)) == Reach::Container {
+        return None;
+    }
+    let build =
+        |schema: &Schema| budget::under(WORK, || descend(schema, pool, &Room::new(BUDGET), DEPTH));
+    if schema.has_reference() {
+        build(&schema.unfolded(definitions, unfolds, polarity))
+    } else {
+        build(schema)
+    }
+}
+
+/// The definitions a schema's references are read through where it stands folded, and how
+/// many times each is.
+///
+/// A walk that follows a reference into its body reads the nodes [`Schema::unfolded`] would
+/// write, a cut reference as the one node of its bound, and writes none.
+#[derive(Clone, Copy)]
+struct Folded<'a> {
+    definitions: &'a [Schema],
+    unfolds: u32,
+}
+
+impl<'a> Folded<'a> {
+    /// A schema whose references stand for themselves, as an unfolded one's do.
+    const FLAT: Folded<'static> = Folded {
+        definitions: &[],
+        unfolds: 0,
+    };
+
+    /// The node `schema` is once its reference is unfolded, and what is left to unfold
+    /// below it. A reference the unfolding cuts is itself, a leaf as its bound is.
+    fn at(mut self, mut schema: &'a Schema) -> (&'a Schema, Self) {
+        while let Schema::Ref(index) = schema
+            && let Some(unfolds) = self.unfolds.checked_sub(1)
+            && let Some(body) = self.definitions.get(index.get())
+        {
+            schema = body;
+            self.unfolds = unfolds;
+        }
+        (schema, self)
+    }
+
+    /// `schema` with its references unfolded, widened as every thinned reading is.
+    fn unfold(self, schema: &Schema) -> Schema {
+        if self.definitions.is_empty() || !schema.has_reference() {
+            schema.clone()
+        } else {
+            schema.unfolded(self.definitions, self.unfolds, Polarity::Widen)
+        }
+    }
 }
 
 /// The parts of the universe whose values the unfolding of `schema` cuts a
@@ -364,6 +431,23 @@ pub(crate) fn read_widened<T>(
     answers: impl FnMut(&[Schema]) -> bool,
     mut decide: impl FnMut(&Descr, Option<&[Schema]>) -> Option<T>,
 ) -> Option<T> {
+    // Read where it stands folded, so what the depth refuses is unfolded for the members
+    // a thinned reading keeps alone.
+    let folded = Folded {
+        definitions,
+        unfolds: UNFOLDS,
+    };
+    let past = reach(schema, folded, DEPTH, &Cell::new(nodes));
+    let mut answers = answers;
+    if past != Reach::Within
+        && let Some(answer) =
+            thinned_readings(schema, folded, pool, nodes, &mut answers, &mut decide)
+    {
+        return Some(answer);
+    }
+    if past == Reach::Container {
+        return None;
+    }
     let unfolded;
     let schema = if definitions.is_empty() || !schema.has_reference() {
         schema
@@ -371,19 +455,8 @@ pub(crate) fn read_widened<T>(
         unfolded = schema.unfolded(definitions, UNFOLDS, Polarity::Widen);
         &unfolded
     };
-    let past = reach(schema, DEPTH, &Cell::new(nodes));
-    let mut answers = answers;
-    match past {
-        Reach::Container => return thinned_readings(schema, pool, nodes, answers, decide),
-        Reach::Scalar => {
-            if let Some(answer) = thinned_readings(schema, pool, nodes, &mut answers, &mut decide) {
-                return Some(answer);
-            }
-            if !answers(core::slice::from_ref(schema)) {
-                return None;
-            }
-        }
-        Reach::Within => {}
+    if past == Reach::Scalar && !answers(core::slice::from_ref(schema)) {
+        return None;
     }
     // Decided where it is built: a set returned out of here to be decided
     // would be copied, and the copy is most of what this costs a schema that
@@ -395,7 +468,7 @@ pub(crate) fn read_widened<T>(
     if past == Reach::Scalar || !room.unread.get() {
         return None;
     }
-    thinned_readings(schema, pool, nodes, answers, decide)
+    thinned_readings(schema, Folded::FLAT, pool, nodes, answers, decide)
 }
 
 /// The first reading [`read_widened`] builds, and the conjuncts it kept: what
@@ -431,6 +504,7 @@ pub(crate) fn lower_widened(
 #[inline(never)]
 fn thinned_readings<T>(
     schema: &Schema,
+    folded: Folded<'_>,
     pool: &dyn Constants,
     nodes: u32,
     mut answers: impl FnMut(&[Schema]) -> bool,
@@ -440,7 +514,7 @@ fn thinned_readings<T>(
     for (every_node, keys) in [(false, false), (true, false), (true, true)] {
         // Each thinning keeps a part of what the one before kept, so as many
         // members are the same members.
-        let Some(read) = thinned_members(schema, every_node, keys)
+        let Some(read) = thinned_members(schema, folded, every_node, keys)
             .filter(|read| Some(read.len()) != kept_before)
         else {
             continue;
@@ -470,29 +544,44 @@ fn thinned_readings<T>(
 /// keep them all: each one [`readable`] as it is or with its predicates left
 /// out. A meet keeping none reads as the universe, which a relation against a
 /// supertype the reading proves universal still decides.
-fn thinned_members(schema: &Schema, every_node: bool, keys: bool) -> Option<Vec<Schema>> {
-    let read = |member: &Schema, room: u32| readable(member, room, every_node, keys);
+fn thinned_members(
+    schema: &Schema,
+    folded: Folded<'_>,
+    every_node: bool,
+    keys: bool,
+) -> Option<Vec<Schema>> {
+    let read = |member: &Schema, folded: Folded<'_>, room: u32| {
+        readable(member, folded, room, every_node, keys)
+    };
+    let (schema, folded) = folded.at(schema);
     match schema {
         Schema::Intersection(members) => {
             let room = DEPTH.checked_sub(1)?;
-            if members.iter().all(|member| read(member, room)) {
+            if members.iter().all(|member| read(member, folded, room)) {
                 return None;
             }
-            Some(
-                members
-                    .iter()
-                    .filter_map(|member| {
-                        if read(member, room) {
-                            return Some(member.clone());
-                        }
-                        without_predicates(member).filter(|thinned| read(thinned, room))
-                    })
-                    .collect(),
-            )
+            let mut kept: Vec<Schema> = members
+                .iter()
+                .filter_map(|member| {
+                    if read(member, folded, room) {
+                        return Some(folded.unfold(member));
+                    }
+                    let (member, folded) = folded.at(member);
+                    without_predicates(member)
+                        .filter(|thinned| read(thinned, folded, room))
+                        .map(|thinned| folded.unfold(&thinned))
+                })
+                .collect();
+            // Two members may unfold to one set, and in another order.
+            if !folded.definitions.is_empty() {
+                kept.sort_unstable();
+                kept.dedup();
+            }
+            Some(kept)
         }
         schema => {
             let thinned = without_predicates(schema)?;
-            read(&thinned, DEPTH).then(|| vec![thinned])
+            read(&thinned, folded, DEPTH).then(|| vec![folded.unfold(&thinned)])
         }
     }
 }
@@ -524,7 +613,8 @@ fn without_predicates(schema: &Schema) -> Option<Schema> {
 /// within the `room` it descends -- a level for each node and the rest for what
 /// it holds -- or, where `every_node`, every node of it, a clause's key
 /// counted too where `keys`, and holding no predicate.
-fn readable(schema: &Schema, room: u32, every_node: bool, keys: bool) -> bool {
+fn readable(schema: &Schema, folded: Folded<'_>, room: u32, every_node: bool, keys: bool) -> bool {
+    let (schema, folded) = folded.at(schema);
     let room = match room.checked_sub(1) {
         Some(room) => room,
         None if every_node || starts_a_build(schema) => return false,
@@ -538,7 +628,7 @@ fn readable(schema: &Schema, room: u32, every_node: bool, keys: bool) -> bool {
         return false;
     }
     every_child_read(schema, keys, |child| {
-        readable(child, room, every_node, keys)
+        readable(child, folded, room, every_node, keys)
     })
 }
 
@@ -555,7 +645,7 @@ fn readable(schema: &Schema, room: u32, every_node: bool, keys: bool) -> bool {
 /// sequence, a powerset at a set, a product at a meet -- and a walk of the
 /// same nodes allocates nothing.
 fn nests_past_the_depth(schema: &Schema, bounds: Bounds) -> bool {
-    reach(schema, bounds.depth, &Cell::new(bounds.nodes)) == Reach::Container
+    reach(schema, Folded::FLAT, bounds.depth, &Cell::new(bounds.nodes)) == Reach::Container
 }
 
 /// The farthest a build reads past the depth: nowhere, a scalar, or a
@@ -577,18 +667,19 @@ enum Reach {
 /// what it read before: a node past the bound is read as within the depth
 /// and nothing below it is walked, so a member past the node bound is refused
 /// for its nodes, as the build refuses it.
-fn reach(schema: &Schema, depth: u32, nodes: &Cell<u32>) -> Reach {
+fn reach(schema: &Schema, folded: Folded<'_>, depth: u32, nodes: &Cell<u32>) -> Reach {
     let Some(left) = nodes.get().checked_sub(1) else {
         return Reach::Within;
     };
     nodes.set(left);
+    let (schema, folded) = folded.at(schema);
     let (depth, mut far) = match depth.checked_sub(1) {
         Some(depth) => (depth, Reach::Within),
         None if starts_a_build(schema) => return Reach::Container,
         None => (0, Reach::Scalar),
     };
     every_child_read(schema, false, |child| {
-        far = far.max(reach(child, depth, nodes));
+        far = far.max(reach(child, folded, depth, nodes));
         far != Reach::Container
     });
     far

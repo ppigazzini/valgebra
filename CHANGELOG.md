@@ -35,6 +35,7 @@ answer of its own, or a repair to a change not yet released.
 - perf: ask the rules for a value before a set is built
 - perf: keep what the sets read for a whole question
 - perf: read a definition and a list of words once
+- perf: read a schema's depth with its references folded
 
 -->
 
@@ -159,6 +160,13 @@ answer of its own, or a repair to a change not yet released.
 - **Two long lists of words are read once.** The words a pattern lists are kept with it, as the
   table of a shorter list is. `relation_to` between two JSON Schemas that list 2,442 words each
   takes 25 ms, where 0.0.43 takes 43, and asked again of two equal ones 0.4 ms against 26.
+
+- **Schemas nested deep are related for less.** The set representation reads containers to a
+  fixed depth, and 0.0.43 writes out every reference of a schema before it refuses one past that
+  depth: 55,000 nodes for one published JSON Schema of 330. The schema is refused as it stands now,
+  and its relation to another takes 15 ms against 88. Of 38,168 relations between published schemas
+  832 take less than half the time they do there and one more than twice, 0.6 ms against 0.1, and
+  all together 1.7 seconds against 2.4.
 
 - **A pair that turns on a function is left `"undecided"` for less.** Where what a predicate takes
   decides the pair, the pair is declined at once, now also with the predicate on both sides of the

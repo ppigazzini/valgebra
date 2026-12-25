@@ -30,7 +30,7 @@ use rustc_hash::FxHashMap;
 
 use crate::descr::lower::{
     BUDGET, Constants, UNFOLDS, WORK, an_empty_reading_stands, lower, lower_unfolded,
-    nodes_for_complements, parts_a_cut_reaches, read_widened,
+    lower_unfolded_times, nodes_for_complements, parts_a_cut_reaches, read_widened,
 };
 use crate::descr::{Descr, budget};
 use crate::ir::{Atom, ClassIx, Constraint, DefIx, Members, Polarity, Schema, SeqShape};
@@ -1605,7 +1605,7 @@ impl Schema {
         defs: &[Schema],
     ) -> Relation {
         let (read, side) = other.read_as_a_supertype();
-        let deeper = || lower(&self.unfolded(defs, UNFOLDS + 1, Polarity::Narrow), pool);
+        let deeper = || lower_unfolded_times(self, defs, UNFOLDS + 1, Polarity::Narrow, pool);
         Self::refuted_below(deeper, read, side, defs, pool)
     }
 

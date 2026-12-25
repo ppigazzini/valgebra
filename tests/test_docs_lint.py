@@ -798,7 +798,7 @@ def test_every_bound_names_a_holder_that_names_it() -> None:
         "the walk's corpus in `crates/valgebra-py/src/check/walk/interpreter.rs`",
     )
     lower = "crates/valgebra-core/src/descr/lower.rs"
-    assert not held(lower, "UNFOLDS", "its own tests")
+    assert not held(lower, "CUT_WALK", "its own tests")
     assert held(lower, "UNFOLDS", "`crates/valgebra-core/src/laws.rs`")
     assert held(
         "crates/valgebra-core/src/descr/lines.rs",
