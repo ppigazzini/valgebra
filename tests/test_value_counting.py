@@ -22,17 +22,33 @@ Both are answers no value supports, in the two directions the contract separates
 The rows below carry the value that settles each, and the rows beside them are
 the constants the oracle does trust, where the count is exact and the relation is
 decided.
+
+Past the constants there is no end to count to. A class derives from every kind but
+`None` and `bool`, and one whose `==` is identity makes values that hold what the
+builtin's holds and equal themselves alone, so an element read by its storage that
+holds one value of such a kind holds as many members as a length asks for.
 """
 
 from __future__ import annotations
 
 import math
 from enum import Enum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import annotated_types as at
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
-from valgebra import Validator, nothing
+from valgebra import (
+    Regex,
+    Validator,
+    complement,
+    intersection,
+    nothing,
+    recursive,
+    union,
+)
 
 
 class Color(Enum):
@@ -158,3 +174,139 @@ def test_a_wide_set_of_literals_is_counted_in_one_pass() -> None:
         == "not_subset"
     )
     assert Validator(set[many]).relation_to(Annotated[set, at.MaxLen(4000)]) == "subset"
+
+
+def _copy(value: object) -> object:
+    """Return a value holding what `value` does that equals itself alone."""
+    kind: Any = type(value)
+    identity = {"__eq__": object.__eq__, "__hash__": object.__hash__}
+    return type("Copy", (kind,), identity)(value)
+
+
+# THEORY: a-set-is-a-powerset
+@pytest.mark.parametrize(
+    ("element", "value"),
+    [
+        (tuple[int, int], (0, 0)),
+        (list[int], [0]),
+        (frozenset[int], frozenset({0})),
+        (dict[str, int], {"a": 0}),
+        ({"a": int}, {"a": 0}),
+        (Annotated[int, at.Ge(1), at.Le(1)], 1),
+        (Annotated[str, Regex("a")], "a"),
+        (intersection(int, complement(Literal[1])), 0),
+        (recursive(lambda t: union(None, tuple[t])), (None,)),  # ty: ignore[invalid-type-form]
+        (intersection(recursive(lambda t: union(str, [t])), complement(str)), ["a"]),
+    ],
+    ids=str,
+)
+def test_a_set_of_any_length_is_found_on_one_value(
+    element: object, value: object
+) -> None:
+    """A value a class derives from has unequal copies, and a set holds them all."""
+    for least in (1, 2, 5):
+        members = Annotated[set[element], at.MinLen(least)]  # ty: ignore[invalid-type-form]
+        copies = {_copy(value) for _ in range(least)}
+        assert Validator(members).is_valid(copies) is True
+        assert Validator(members).relation_to(nothing) == "not_subset"
+    keys = Annotated[dict[tuple[element], int], at.MinLen(2)]  # ty: ignore[invalid-type-form]
+    assert Validator(keys).is_valid({(_copy(value),): 0 for _ in range(2)}) is True
+    assert Validator(keys).relation_to(nothing) == "not_subset"
+
+
+def test_what_has_no_copy_is_counted() -> None:
+    """`None`, the booleans and the literals, one of each kind beside the others."""
+    for element, most in [
+        (union(None, bool), 3),
+        (Literal["a", "b"] | None, 3),
+        (Literal["a", b"a", 1], 3),
+        (union(Literal["a", 2], bool), 4),
+        (Literal[Color.RED, Color.GREEN, 1], 3),
+        (union(None, tuple[nothing]), 1),  # ty: ignore[invalid-type-form]
+        (intersection(bool, complement(list[int])), 2),
+    ]:
+
+        def at_least(least: int, element: object = element) -> Validator[Any]:
+            return Validator(Annotated[set[element], at.MinLen(least)])  # ty: ignore[invalid-type-form]
+
+        assert at_least(most + 1).is_empty() is True
+        assert at_least(most).relation_to(nothing) == "not_subset"
+    # `1 == True`, and a set keeps one of the two.
+    for literals, held in [(Literal[1, True], 1), (Literal[0, 1, True], 2)]:
+
+        def as_long(least: int, literals: object = literals) -> Validator[Any]:
+            return Validator(Annotated[set[literals], at.MinLen(least)])  # ty: ignore[invalid-type-form]
+
+        assert as_long(held).relation_to(nothing) == "not_subset"
+        assert as_long(held + 1).relation_to(nothing) == "undecided"
+
+
+_VALUES: list[Any] = [
+    *(None, True, False, 0.5, 1.0, "", "a", "b", "ab", b"", b"a"),
+    *range(-1, 4),
+    *map(_copy, (0.5, "", "a", "b", "ab", 0, 1, 2, 3)),
+]
+#: A value of every schema drawn below that holds one, beside others it leaves out.
+_POOL: list[Any] = [
+    *_VALUES,
+    *((value,) for value in _VALUES),
+    *([value] for value in _VALUES),
+    *((), [], {}, {"a": 0}, {0}, frozenset({0})),
+]
+
+_SCALARS: list[Any] = [
+    None,
+    bool,
+    int,
+    str,
+    float,
+    nothing,
+    Literal[1],
+    Literal["a", "b"],
+    Literal[True, 0],
+    Annotated[int, at.Ge(1), at.Le(2)],
+    Annotated[str, Regex("a|b")],
+    Annotated[int, at.Predicate(lambda value: value > 1)],
+]
+_PARTS: list[Any] = [
+    *_SCALARS,
+    *(Validator([part]) for part in _SCALARS),
+    *(Validator(tuple[part]) for part in _SCALARS),
+]
+
+
+def _combined(parts: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
+    pairs = st.tuples(parts, parts)
+    return st.one_of(
+        parts.map(complement),
+        pairs.map(lambda pair: union(*pair)),
+        pairs.map(lambda pair: intersection(*pair)),
+    )
+
+
+# THEORY: a-set-is-a-powerset
+@given(
+    element=st.recursive(st.sampled_from(_PARTS), _combined, max_leaves=4),
+    least=st.integers(1, 5),
+)
+def test_a_length_of_a_set_is_answered_as_its_members_are(
+    element: Any, least: int
+) -> None:
+    """A set proved to exist is built, and none is built that is proved not to."""
+    schema = Validator(element)
+    members = Validator(Annotated[set[schema], at.MinLen(least)])  # ty: ignore[invalid-type-form]
+    apart: set[Any] = set()
+    for value in filter(schema.is_valid, _POOL):
+        if value is None or isinstance(value, bool):
+            apart.add(value)
+            continue
+        if value.__hash__ is not None:
+            apart.add(value)
+        copies = [_copy(value) for _ in range(least)]
+        apart |= {copy for copy in copies if schema.is_valid(copy)}
+    answer = members.relation_to(nothing)
+    if len(apart) >= least:
+        assert members.is_valid(apart)
+        assert answer != "subset"
+    else:
+        assert answer != "not_subset"

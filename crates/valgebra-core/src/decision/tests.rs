@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::copies::{Of, holds_copies, reads_storage};
 use super::emptiness::UNIONS_BRANCHED;
 use super::held::{HELD_AFTER, goal_held_by};
 use super::records::{keyed_map_meet_verdict, maps_meeting_in_nothing_beside_a_member};
@@ -3004,6 +3005,10 @@ impl LeafRelations for Kinded {
     }
     fn literals_disjoint(&self, left: ConstIx, right: ConstIx) -> Option<bool> {
         Some(left != right)
+    }
+    fn literals_counted_apart(&self, constants: &[ConstIx], booleans: bool) -> usize {
+        let of_a_kind = |constant: &&ConstIx| self.literal_kind(**constant).is_some();
+        constants.iter().filter(of_a_kind).count() + if booleans { 2 } else { 0 }
     }
 }
 
@@ -13664,6 +13669,9 @@ impl LeafRelations for Integers {
     fn literals_disjoint(&self, left: ConstIx, right: ConstIx) -> Option<bool> {
         Some(left != right)
     }
+    fn literals_counted_apart(&self, constants: &[ConstIx], _: bool) -> usize {
+        constants.len()
+    }
 }
 
 /// [`readings::an_escape_fits_the_lengths`] over the integers' oracle.
@@ -14002,9 +14010,13 @@ fn a_record_met_with_mappings_is_one_record() {
 /// them a value, and a language that ends is counted as far as its words are listed.
 #[test]
 fn the_words_a_schema_narrows_the_strings_to_are_counted_apart() {
+    let counted = |schema: &Schema, wanted| {
+        let budget = Budget::new(DECISION_BUDGET);
+        super::emptiness::counted_apart(schema, wanted, &Cx::new(&Pure, &[], &budget))
+    };
     let most = |schema: &Schema| {
         (0..=80)
-            .take_while(|wanted| super::emptiness::holds_apart(schema, *wanted, &Pure))
+            .take_while(|wanted| counted(schema, *wanted))
             .count()
             - 1
     };
@@ -14015,7 +14027,7 @@ fn the_words_a_schema_narrows_the_strings_to_are_counted_apart() {
     assert_eq!(most(&words("a{0,63}")), 64);
     assert_eq!(most(&words("a{0,70}")), 64);
     for endless in [words("x.*"), words("(ab)+"), but(words("x.*"))] {
-        assert!(super::emptiness::holds_apart(&endless, usize::MAX, &Pure));
+        assert!(counted(&endless, usize::MAX));
     }
     assert_eq!(
         most(&length_bounded(Schema::Str, &[Constraint::MaxLen(0)])),
@@ -14077,6 +14089,9 @@ fn a_mapping_holds_the_keys_its_names_and_one_clause_count() {
             opt("c", Schema::Str),
         ]
     };
+    // A text no count reads is one key and no more.
+    let text = Schema::Intersection(vec![Schema::Str, Schema::Int.complement()].into());
+    assert_eq!(most(&of(vec![], vec![clause(text, Schema::Int)])), (1, 12));
     // A name of no value is no key.
     assert_eq!(most(&of(named(), Vec::new())), (2, 2));
     // Five keys apart less the three names, beside the two that hold a value.
@@ -14094,16 +14109,16 @@ fn a_mapping_holds_the_keys_its_names_and_one_clause_count() {
     let required = |value| of(vec![field("a", value, true)], vec![five(Schema::Int)]);
     assert_eq!(most(&required(Schema::Int)), (5, 6));
     assert_eq!(holds(&required(Schema::Nothing), 1), Verdict::Empty);
-    // A key type no count reads holds one key where it holds a value, and not two.
+    // A key type no count reads holds copies of a value it holds, as many as are asked for.
     let uncounted = Schema::tuple(SeqShape::fixed(vec![Schema::Int]));
     let of_uncounted = Schema::mapping(clause(uncounted.clone(), Schema::Int));
-    assert_eq!(most(&of_uncounted), (1, 12));
+    assert_eq!(most(&of_uncounted), (12, 12));
     assert_eq!(
         most(&of(
             vec![opt("a", Schema::Int)],
             vec![clause(uncounted, Schema::Int)]
         )),
-        (1, 12)
+        (12, 12)
     );
     let every = Schema::mapping(clause(Schema::Str, Schema::Int));
     assert_eq!(holds(&every, usize::MAX), Verdict::Inhabited);
@@ -14174,16 +14189,15 @@ fn a_mapping_under_lengths_is_outside_another_where_an_entry_is() {
     assert!(!fits(&[min(usize::MAX)], &requires_a()));
     // `{}` alone, which no entry escapes from.
     assert!(!fits(&[max(0)], &str_to_int()));
-    // One entry needs no other, so its key type is not counted; two do, and a tuple
-    // type is one no count reads.
+    // One entry needs no other; more stand under copies of one key a class derives from.
     let pair = Schema::tuple(SeqShape::fixed(vec![Schema::Int]));
     let of_pairs = |constraints: &[Constraint]| {
         let pairs = map(pair.clone(), mixed());
         fits_the_lengths(&pairs, constraints, &str_to_int())
     };
     assert!(of_pairs(&[min(1)]));
-    assert!(!of_pairs(&[min(2)]));
-    // So beside a key the mapping requires, and one entry past it.
+    assert!(of_pairs(&[min(2)]));
+    // So beside a key the mapping requires.
     let record = Schema::keyed_map(
         vec![field("a", Schema::Int, true)],
         vec![MapClause {
@@ -14192,7 +14206,7 @@ fn a_mapping_under_lengths_is_outside_another_where_an_entry_is() {
         }],
     );
     assert!(fits_the_lengths(&record, &[min(2)], &str_to_int()));
-    assert!(!fits_the_lengths(&record, &[min(3)], &str_to_int()));
+    assert!(fits_the_lengths(&record, &[min(3)], &str_to_int()));
     assert!(!fits_the_lengths(&record, &[max(1)], &str_to_int()));
     // A bound that is no length may leave out every value that escapes.
     assert!(!fits(
@@ -14302,10 +14316,10 @@ impl LeafRelations for Apart {
         None
     }
     fn literal_kind(&self, constant: ConstIx) -> Option<Kind> {
-        Some(if constant.get() == 3 {
-            Kind::Str
-        } else {
-            Kind::Int
+        Some(match constant.get() {
+            3 => Kind::Str,
+            5 => Kind::Float,
+            _ => Kind::Int,
         })
     }
     fn literals_disjoint(&self, left: ConstIx, right: ConstIx) -> Option<bool> {
@@ -14319,83 +14333,279 @@ impl LeafRelations for Apart {
             _ => true,
         })
     }
-}
-
-/// [`Apart`], counting a kind's constants in one question, and recording the
-/// pairs it is asked besides: two distinct constants asked of each other.
-struct Counted(Cell<usize>);
-impl Constants for Counted {}
-
-impl LeafRelations for Counted {
-    fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
-        None
-    }
-    fn literal_kind(&self, constant: ConstIx) -> Option<Kind> {
-        Apart.literal_kind(constant)
-    }
-    fn literals_disjoint(&self, left: ConstIx, right: ConstIx) -> Option<bool> {
-        if left != right {
-            self.0.set(self.0.get() + 1);
-        }
-        Apart.literals_disjoint(left, right)
-    }
-    fn literals_counted_apart(&self, constants: &[ConstIx]) -> Option<usize> {
-        let mut values: Vec<usize> = constants
+    fn literals_counted_apart(&self, constants: &[ConstIx], booleans: bool) -> usize {
+        let values = constants
             .iter()
-            .map(|constant| match constant.get() {
-                1 => 0,
-                other => other,
-            })
-            .collect();
-        values.sort_unstable();
-        values.dedup();
-        Some(values.len())
+            .filter_map(|constant| match constant.get() {
+                1 => Some(0),
+                4 => None,
+                other => Some(other),
+            });
+        // The first integer is `0`, which is `False`.
+        let booleans = booleans.then_some([0, usize::MAX]).into_iter().flatten();
+        let held: std::collections::BTreeSet<usize> = values.chain(booleans).collect();
+        held.len()
     }
 }
 
-/// A union's literals count as members a set holds apart only where they are
-/// values of one kind and no two of them equal.
+/// A union's literals count as members a set holds apart as far as the oracle counts them,
+/// `None` and the booleans beside them.
 ///
-/// Two constants written apart may be one value, and a set keeps one of them;
-/// a constant equal to nothing is no value at all; and two kinds are not added,
-/// since `1 == True` across them. Each of those leaves a set of two members
-/// unproven, and the emptiness of one that needs two follows the count. The
-/// count is the same asked a pair at a time and asked of a kind's constants at
-/// once, and an oracle that counts them is asked no pair.
+/// Two constants written apart may be one value, and a set keeps one of them; and a constant
+/// equal to nothing is no value at all. Each leaves a set of two members unproven, and the
+/// emptiness of one that needs more follows the members named.
 #[test]
-fn literals_count_apart_within_one_kind() {
-    let literals = |constants: &[usize]| {
-        Schema::union(
-            constants
-                .iter()
-                .map(|constant| Schema::Literal(ConstIx::new(*constant))),
-        )
+fn literals_count_apart_beside_the_plain_constants() {
+    let long = |constants: &[usize], plain: &[Schema], least| {
+        let literals = constants
+            .iter()
+            .map(|at| Schema::Literal(ConstIx::new(*at)));
+        let element = Schema::union(literals.chain(plain.iter().cloned()));
+        length_bounded(Schema::set(element), &[Constraint::MinLen(least)]).verdict_under(&Apart)
     };
-    let counted = Counted(Cell::new(0));
-    let oracles: [&dyn LeafRelations; 2] = [&Apart, &counted];
-    for oracle in oracles {
-        let two_long = |constants: &[usize]| {
-            length_bounded(Schema::set(literals(constants)), &[Constraint::MinLen(2)])
-                .verdict_under(oracle)
-        };
-        assert_eq!(two_long(&[0, 2]), Verdict::Inhabited);
-        assert_eq!(
-            two_long(&[0, 1]),
-            Verdict::Unknown,
-            "one value, written twice"
-        );
-        assert_eq!(
-            two_long(&[0, 4, 1]),
-            Verdict::Unknown,
-            "a literal with no value"
-        );
-        assert_eq!(two_long(&[0, 3]), Verdict::Unknown, "two kinds, not added");
-        assert_eq!(two_long(&[0, 1, 2]), Verdict::Inhabited);
-        // Three need three apart, and the most the union names is the bound.
-        let three_long = length_bounded(Schema::set(literals(&[0, 2])), &[Constraint::MinLen(3)]);
-        assert_eq!(three_long.verdict_under(oracle), Verdict::Empty);
+    for (constants, plain, held, named) in [
+        (&[0, 2][..], &[][..], 2, 2),
+        (&[0, 1], &[], 1, 2),
+        (&[0, 1, 2], &[], 2, 3),
+        (&[0, 3], &[], 2, 2),
+        (&[0, 2], &[Schema::NoneType], 3, 3),
+        (&[2, 3], &[Schema::Bool], 4, 4),
+        (&[2], &[Schema::NoneType, Schema::Bool], 4, 4),
+        (&[], &[Schema::NoneType, Schema::Bool], 3, 3),
+    ] {
+        for least in 1..=named + 1 {
+            let expected = if least <= held {
+                Verdict::Inhabited
+            } else if least <= named {
+                Verdict::Unknown
+            } else {
+                Verdict::Empty
+            };
+            assert_eq!(
+                long(constants, plain, least),
+                expected,
+                "{constants:?} {plain:?} {least}"
+            );
+        }
     }
-    assert_eq!(counted.0.get(), 0, "a counted kind is asked no pair");
+    // The literal with no value is named and never held.
+    assert_eq!(long(&[0, 4, 1], &[], 2), Verdict::Unknown);
+}
+
+/// A meet holds what its member below every other holds, and no more than its member that
+/// holds the fewest: `bool` less the lists is `bool`, which is two. A union holds no more
+/// than its members between them, where each is counted.
+#[test]
+fn a_meet_is_counted_at_the_member_it_is() {
+    let lists = Schema::list(SeqShape::homogeneous(Schema::Int));
+    let booleans = Schema::Intersection(vec![lists.complement(), Schema::Bool].into());
+    let apart = |least| {
+        length_bounded(Schema::set(booleans.clone()), &[Constraint::MinLen(least)])
+            .verdict_under(&Kinded)
+    };
+    assert_eq!(
+        [1, 2, 3].map(apart),
+        [Verdict::Inhabited, Verdict::Inhabited, Verdict::Empty]
+    );
+    // `None` beside a tuple of no value is `None`, whichever way the two are counted.
+    let nothing = Schema::tuple(SeqShape::fixed(vec![Schema::Nothing]));
+    let element = Schema::Union(vec![Schema::NoneType, nothing].into());
+    let apart = |least| {
+        length_bounded(Schema::set(element.clone()), &[Constraint::MinLen(least)])
+            .verdict_under(&Kinded)
+    };
+    assert_eq!([1, 2].map(apart), [Verdict::Inhabited, Verdict::Empty]);
+    // An `int` a predicate chooses may be any number of them.
+    let chosen = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let element = Schema::union([Schema::NoneType, chosen]);
+    let pair = length_bounded(Schema::set(element), &[Constraint::MinLen(2)]);
+    assert_eq!(pair.verdict_under(&Kinded), Verdict::Unknown);
+}
+
+/// `t = None | (t,)`, `s = {s}`, which has no finite value, `u = None | {u & ~None}`, which
+/// has none but `None`, `v = None | [v, ...]` and `w = None | "a"`.
+fn kinds_of_recursion() -> [Schema; 5] {
+    let at = |index| Schema::Ref(DefIx::new(index));
+    let sized = |schema: Schema| length_bounded(schema, &[Constraint::MinLen(1)]);
+    let or_none = |schema: Schema| Schema::union([Schema::NoneType, schema]);
+    [
+        or_none(Schema::tuple(SeqShape::fixed(vec![at(0)]))),
+        sized(Schema::set(at(1))),
+        or_none(sized(Schema::set(Schema::meet([
+            at(2),
+            Schema::NoneType.complement(),
+        ])))),
+        or_none(sized(Schema::list(SeqShape::homogeneous(at(3))))),
+        or_none(Schema::refine(
+            Schema::Str,
+            vec![Constraint::Regex("a".into())],
+        )),
+    ]
+}
+
+// THEORY: a-set-is-a-powerset
+/// A set of any length is found on one value of a kind a class derives from, its copies
+/// unequal, where the element reads a value by its storage: of a fixpoint, of a container,
+/// of numbers and of a complement. `None`, a `bool`, a literal and a value a predicate
+/// chooses have none, and a mapping's keys take none that is a text.
+#[test]
+fn a_value_a_class_derives_from_has_copies_without_end() {
+    let tuple = |item: Schema| Schema::tuple(SeqShape::fixed(vec![item]));
+    let one = || Schema::Literal(ConstIx::new(0));
+    let less = |schema: Schema, other: Schema| Schema::meet([schema, other.complement()]);
+    let chosen = || Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let sized = |schema: Schema| length_bounded(schema, &[Constraint::MinLen(1)]);
+    let word = || Schema::refine(Schema::Str, vec![Constraint::Regex("a".into())]);
+    let defs = kinds_of_recursion();
+    let (chain, no_end) = (Schema::Ref(DefIx::new(0)), Schema::Ref(DefIx::new(1)));
+    let holds = |schema: &Schema, of| {
+        let budget = Budget::new(DECISION_BUDGET);
+        holds_copies(schema, of, &mut Cx::new(&Kinded, &defs, &budget))
+    };
+    for (schema, any, of_a_key) in [
+        (Schema::Int, true, true),
+        (Schema::Str, true, false),
+        (word(), true, false),
+        (tuple(one()), true, true),
+        (
+            sized(Schema::list(SeqShape::homogeneous(chain.clone()))),
+            true,
+            true,
+        ),
+        (Schema::set(Schema::Nothing), true, true),
+        (chain.clone(), true, true),
+        (Schema::Ref(DefIx::new(2)), false, false),
+        (Schema::Ref(DefIx::new(3)), true, true),
+        (Schema::Ref(DefIx::new(4)), true, false),
+        (less(chain.clone(), Schema::NoneType), true, true),
+        (Schema::Int.complement(), true, true),
+        (less(Schema::ANYTHING, one()), true, true),
+        // A branch that holds copies beside a literal, which has none.
+        (
+            Schema::meet([
+                Schema::union([one(), tuple(Schema::Int)]),
+                Schema::Str.complement(),
+            ]),
+            true,
+            true,
+        ),
+        (
+            Schema::meet([
+                Schema::union([one(), Schema::Bool]),
+                Schema::Str.complement(),
+            ]),
+            false,
+            false,
+        ),
+        // Two containers read as one.
+        (
+            Schema::meet([
+                Schema::tuple(SeqShape::homogeneous(chain.clone())),
+                tuple(Schema::union([Schema::NoneType, Schema::Int])),
+            ]),
+            true,
+            true,
+        ),
+        (
+            Schema::union([Schema::NoneType, tuple(Schema::Int)]),
+            true,
+            true,
+        ),
+        (Schema::meet([Schema::Str, chain.complement()]), true, false),
+        // No value of a kind a class derives from.
+        (Schema::NoneType, false, false),
+        (Schema::Bool, false, false),
+        (Schema::meet([Schema::Int, Schema::Bool]), false, false),
+        (tuple(Schema::Nothing), false, false),
+        (no_end, false, false),
+        (
+            less(Schema::Ref(DefIx::new(2)), Schema::NoneType),
+            false,
+            false,
+        ),
+        // One whose copy is another's: a literal's exact type, a predicate's own answer.
+        (one(), false, false),
+        (Schema::meet([Schema::Int, one()]), false, false),
+        (
+            Schema::union([Schema::NoneType, one().complement()]).complement(),
+            false,
+            false,
+        ),
+        (chosen(), false, false),
+        (less(Schema::Int, chosen()), false, false),
+        // It holds each other kind whole, whatever the predicate answers of an integer.
+        (chosen().complement(), true, true),
+        (tuple(chosen()), false, false),
+        (Schema::Instance(ClassIx::new(0)), false, false),
+    ] {
+        assert_eq!(holds(&schema, Of::AnyKind), any, "{schema:?}");
+        assert_eq!(
+            holds(&schema, Of::AnyButText),
+            of_a_key,
+            "{schema:?} as a key"
+        );
+    }
+}
+
+/// A set of a recursive element is counted through the reference, `None` alone here, and a
+/// kind proved held whole under a hypothesis is no fact to find a value by.
+#[test]
+fn a_reference_is_counted_as_its_body_and_a_hypothesis_finds_no_copy() {
+    let defs = kinds_of_recursion();
+    let sets = [1, 2].map(|least| {
+        let nones = Schema::set(Schema::Ref(DefIx::new(2)));
+        let budget = Budget::new(DECISION_BUDGET);
+        length_bounded(nones, &[Constraint::MinLen(least)])
+            .verdict_rec(&mut Cx::new(&Kinded, &defs, &budget))
+    });
+    assert_eq!(sets, [Verdict::Inhabited, Verdict::Empty]);
+    let chosen = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let unchosen = chosen.complement();
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&Kinded, &defs, &budget);
+    let open = super::emptiness::OpenMeet::open(&budget, vec![Schema::Int]);
+    assert!(open.is_some());
+    assert!(!holds_copies(&unchosen, Of::AnyKind, &mut cx));
+    drop(open);
+    assert!(holds_copies(&unchosen, Of::AnyKind, &mut cx));
+}
+
+/// A copy holds its first's storage and is of a class of its own, so a schema takes both
+/// where it reads the one alone: a predicate reads what it likes, an operand of a bound on
+/// no number compares by its own code, and a literal takes its constant's exact type.
+#[test]
+fn a_schema_reads_a_value_by_its_storage_or_takes_no_copy() {
+    let one = || Schema::Literal(ConstIx::new(0));
+    let above = |base| Schema::refine(base, vec![Constraint::Ge(OperandIx::new(0))]);
+    let chosen = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let numbers = || SeqShape::homogeneous(Schema::Int);
+    let sized = Schema::refine(Schema::list(numbers()), vec![Constraint::MinLen(1)]);
+    let defs = [
+        Schema::union([Schema::Int, Schema::Str]),
+        Schema::union([Schema::Int, one()]),
+    ];
+    let reads = |schema: &Schema, positive| reads_storage(schema, positive, &defs);
+    for (schema, positive, negative) in [
+        (above(Schema::Int), true, true),
+        (above(Schema::Float), true, true),
+        (sized, true, true),
+        (Schema::Ref(DefIx::new(0)), true, true),
+        (above(Schema::Str), false, false),
+        (above(Schema::ANYTHING), false, false),
+        (chosen, false, false),
+        (Schema::Instance(ClassIx::new(0)), false, false),
+        (Schema::Ref(DefIx::new(9)), false, false),
+        (one(), false, true),
+        (Schema::Ref(DefIx::new(1)), false, true),
+        (Schema::union([Schema::Str, one()]), false, true),
+        (Schema::meet([Schema::Int, one().complement()]), true, false),
+    ] {
+        assert_eq!(reads(&schema, true), positive, "{schema:?}");
+        assert_eq!(reads(&schema, false), negative, "{schema:?} left out");
+        let outside = Schema::Complement(schema.into());
+        assert_eq!(reads(&outside, true), negative, "{outside:?}");
+        assert_eq!(reads(&outside, false), positive, "{outside:?} left out");
+    }
 }
 
 // THEORY: a-refinement-narrows-its-base
@@ -17828,15 +18038,14 @@ mod one_member {
         holding(&at_least(set_of(element), 1))
     }
 
-    /// A union of what can hash, the verdict's value being any branch's, and so a
-    /// union holding a class declines.
+    /// A union holds the members its branches do, whatever another branch is.
     #[test]
     fn a_set_of_one_member_reads_a_union_of_what_can_hash() {
         let pair = |item: Schema| Schema::tuple(SeqShape::fixed(vec![item]));
         let either = Schema::union([pair(Schema::Int), pair(Schema::Str)]);
         assert_eq!(a_value_can_hash_and_holds(either), Relation::Fails);
         let with_a_class = Schema::union([pair(Schema::Int), Schema::Instance(ClassIx::new(0))]);
-        assert_ne!(a_value_can_hash_and_holds(with_a_class), Relation::Fails);
+        assert_eq!(a_value_can_hash_and_holds(with_a_class), Relation::Fails);
     }
 
     /// A class's values need not hash, so one is no member and no key.
@@ -17882,6 +18091,10 @@ mod one_member {
 
         fn literals_disjoint(&self, left: ConstIx, right: ConstIx) -> Option<bool> {
             Some(left != right)
+        }
+
+        fn literals_counted_apart(&self, constants: &[ConstIx], _: bool) -> usize {
+            constants.len()
         }
     }
 

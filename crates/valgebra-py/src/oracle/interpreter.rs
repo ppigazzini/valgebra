@@ -1251,12 +1251,13 @@ fn a_class_is_read_for_its_equality_once_a_query() {
     });
 }
 
-/// A kind's constants are counted apart in one pass under the equality the
-/// pair question trusts: three integers are three, two equal integers held as
-/// two objects are one, two objects of a class comparing by identity are two,
-/// and a class with an `__eq__` of its own is not counted at all.
+/// Constants are counted apart in one pass under the equality the pair question trusts:
+/// three integers are three, two equal integers held as two objects are one, two objects of
+/// a class comparing by identity are two, and an object of a class with an `__eq__` of its
+/// own is not counted. `1`, `1.0` and `True` are one, a text and its bytes are two, and
+/// `nan`, `None` and a value that does not hash are none.
 #[test]
-fn a_kinds_constants_are_counted_apart_in_one_pass() {
+fn constants_are_counted_apart_in_one_pass() {
     Python::attach(|py| {
         let plain = built(py, "type('Plain', (), {})");
         let always = built(
@@ -1273,21 +1274,30 @@ fn a_kinds_constants_are_counted_apart_in_one_pass() {
             made(&plain),
             made(&plain),
             made(&always),
+            built(py, "1.0").unbind(),
+            built(py, "True").unbind(),
+            built(py, "'a'").unbind(),
+            built(py, "b'a'").unbind(),
+            built(py, "float('nan')").unbind(),
+            py.None(),
+            built(py, "type('NoHash', (), {'__hash__': None})()").unbind(),
         ];
         asking(py, pool, |oracle| {
-            let counted = |slots: &[usize]| {
-                let constants: Vec<ConstIx> =
-                    slots.iter().map(|slot| ConstIx::new(*slot)).collect();
-                oracle.literals_counted_apart(&constants)
-            };
-            assert_eq!(counted(&[0, 1, 2]), Some(3));
-            assert_eq!(counted(&[3, 4]), Some(1), "one value held twice");
-            assert_eq!(
-                counted(&[5, 6]),
-                Some(2),
-                "two objects compared by identity"
-            );
-            assert_eq!(counted(&[5, 7]), None, "an equality of the class's own");
+            for (slots, alone, beside_the_booleans) in [
+                (&[][..], 0, 2),
+                (&[0, 1, 2], 3, 4),
+                (&[3, 4], 1, 3),
+                (&[5, 6], 2, 4),
+                (&[5, 7], 1, 3),
+                (&[0, 8, 9], 1, 2),
+                (&[0, 10, 11], 3, 4),
+                (&[12, 13, 14], 0, 2),
+            ] {
+                let constants: Vec<ConstIx> = slots.iter().map(|at| ConstIx::new(*at)).collect();
+                let counted = |booleans| oracle.literals_counted_apart(&constants, booleans);
+                assert_eq!(counted(false), alone, "{slots:?}");
+                assert_eq!(counted(true), beside_the_booleans, "{slots:?} and booleans");
+            }
         });
     });
 }

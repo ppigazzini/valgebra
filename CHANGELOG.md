@@ -28,6 +28,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: prove no container below its split by a callback
 - feat: read branches apart in one part as one branch
 - feat: prove a container below its kind cut by length
+- feat: find a set of any length on one member
 
 -->
 
@@ -82,6 +83,14 @@ answer of its own, or a repair to a change not yet released.
   Annotated[list[J], Len(2, 3)])`, and so are a tuple, a set, a frozenset and a mapping. One of a
   single item is below its split at the item too: `Annotated[set[Literal[1, 2]], Len(1, 1)]` is
   `"subset"` of `union(set[Literal[1]], set[Literal[2]])`. 0.0.43 answers `"undecided"` to each.
+- **A set of any length is found wherever one of its members is.** `Annotated[set[tuple[int, int]],
+  MinLen(2)]` is `"not_subset"` of `nothing`, and so is a set of lists, of records, of a recursive
+  schema's values, of `Annotated[int, Ge(1)]` or of `intersection(int, complement(Literal[1]))`,
+  where 0.0.43 answers `"undecided"` past one member. A dict keyed by any of them but text is found
+  the same way. `None`, the booleans and the literals of every kind are counted together, an
+  enumeration's members among them, `1` and `True` once, so `set[Literal["a", 2] | bool]` holds a
+  set of four and none of five. Of 6,000 drawn sets under a least length, 171 are undecided, where
+  0.0.43 leaves 3,315.
 - **A part proved below a union is proved so inside a container.** For `R` as
   `Validator({"k": int, str: object})`, `dict[str, int]` is `"subset"` of
   `union(intersection(dict[str, int], complement(R)), intersection(dict[str, int], R, J))`, and

@@ -567,7 +567,10 @@ fn product_split() -> Schema {
 /// refinement, which the record reading asks in its place, and the widened
 /// unfolding of each term naming a definition, which the set representation
 /// reads ([`read_widened`](crate::descr::lower::read_widened)) and the rules
-/// are asked of before it builds.
+/// are asked of before it builds. Where one of them bounds a length, the kinds a class
+/// derives from stand beside them too, each whole
+/// ([`kinds_of_copies`](super::copies::kinds_of_copies)): a member is counted by whether it
+/// holds one, and there are nine whatever the query.
 fn subterms(schema: &Schema, defs: &[Schema]) -> Vec<Schema> {
     fn collect(schema: &Schema, out: &mut Vec<Schema>) {
         if !out.contains(schema) {
@@ -600,6 +603,17 @@ fn subterms(schema: &Schema, defs: &[Schema]) -> Vec<Schema> {
         .collect();
     for record in &left {
         collect(record, &mut out);
+    }
+    let bounds_a_length = |term: &Schema| {
+        matches!(term, Schema::Refine { constraints, .. }
+        if constraints.iter().any(|bound| {
+            matches!(bound, Constraint::MinLen(_) | Constraint::MaxLen(_))
+        }))
+    };
+    if out.iter().any(bounds_a_length) {
+        for (_, whole) in super::copies::kinds_of_copies(super::copies::Of::AnyKind) {
+            collect(&whole, &mut out);
+        }
     }
     // A term naming a definition is read by the sets one unfolding deep, each
     // reference past it cut to the top, and whether that reading can be empty is
@@ -1815,6 +1829,32 @@ fn a_set_a_branch_leaves_out_is_met_with_the_subject_inside_the_closure() {
     assert!(asked.contains(&half), "the half was not asked: {asked:?}");
     let (outside, _) = outside_the_closure(&subject, &supertype, &defs);
     assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
+}
+
+// THEORY: regularity-bounds-the-goals
+/// A member is counted under a length bound by the kinds it may hold whole, which are goals
+/// of a fixed list beside the subterms: a set of a constant that is no `str`, and one of a
+/// meet no constructor builds, of a single member. A query with no length bound asks none of them.
+#[test]
+fn a_member_counted_by_a_whole_kind_is_asked_inside_the_closure() {
+    let set_of = |element: &Schema| Schema::set(element.clone());
+    let at_least_one =
+        |element: &Schema| Schema::refine(set_of(element), vec![Constraint::MinLen(1)]);
+    let whole = Schema::meet([Schema::Int, Schema::Bool.complement()]);
+    let one = Schema::Literal(crate::ir::ConstIx::new(0));
+    let no_text = Schema::meet([one.clone(), Schema::Str.complement()]);
+    let of_one_member = Schema::Intersection(vec![one].into());
+    for element in [no_text, of_one_member] {
+        let (bounded, other) = (at_least_one(&element), set_of(&Schema::NoneType));
+        let ask = || bounded.subtype_relation_under(&other, &PlainClasses, &[]);
+        let (_, asked) = goals::recorded(ask);
+        let by_a_kind = |(narrower, _): &(Schema, Schema)| *narrower == whole;
+        assert!(asked.iter().any(by_a_kind), "{element:?} asks no kind");
+        let (outside, _) = outside_the_closure(&bounded, &other, &[]);
+        assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
+        let unbounded = drawn_from(&set_of(&element), &other, &[]);
+        assert!(!in_closure(&Schema::Bytes, &unbounded));
+    }
 }
 
 /// The same bound, asked of drawn pairs over drawn definitions.

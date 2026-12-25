@@ -371,6 +371,17 @@ impl LeafRelations for CorpusOracle {
         Some(self.constant(left)? != self.constant(right)?)
     }
 
+    /// The pool's two integers are the ones `==` joins to the booleans.
+    fn literals_counted_apart(&self, constants: &[ConstIx], booleans: bool) -> usize {
+        let named = |index: usize| {
+            constants
+                .iter()
+                .any(|constant| self.constant(*constant) == self.constant(ConstIx::new(index)))
+        };
+        let numbers = [0, 1].iter().filter(|index| booleans || named(**index));
+        numbers.count() + usize::from(named(2))
+    }
+
     /// The same relation over two sets, which is the form the finite-set rule
     /// asks it in. Answered here rather than left to the default so that rule's
     /// *refutation* is under the properties below: an oracle that declines it
@@ -4053,6 +4064,10 @@ enum Obj {
     /// A value of no listed kind, hashable: `object()`, the key a dict keyed
     /// by a complement of kinds may carry and a dict keyed by kinds may not.
     Object,
+    /// An instance of a subclass of the value's kind, which holds what it holds and equals
+    /// nothing else: a set keeps two of them, told apart by their number, and a literal
+    /// takes neither. `None` and a `bool` have none, no class deriving from theirs.
+    Copy(usize, Box<Obj>),
 }
 
 /// A mapping's key: a name, spelled as the exact `str` or as an instance of a
@@ -4106,6 +4121,7 @@ fn as_num(v: &Obj) -> Option<f64> {
         )]
         Obj::Int(i) => Some(*i as f64),
         Obj::Float(f) => Some(*f),
+        Obj::Copy(_, storage) => as_num(storage),
         _ => None,
     }
 }
@@ -4116,6 +4132,7 @@ fn val_len(v: &Obj) -> Option<usize> {
         Obj::Bytes(len) => Some(*len),
         Obj::List(xs) | Obj::Tuple(xs) | Obj::Set(xs) | Obj::FrozenSet(xs) => Some(xs.len()),
         Obj::Map(m) => Some(m.len()),
+        Obj::Copy(_, storage) => val_len(storage),
         _ => None,
     }
 }
@@ -4199,6 +4216,19 @@ fn is_of_kind(value: &Obj, kind: Kind) -> bool {
 }
 
 fn member_full(schema: &Schema, value: &Obj, pool: &[Obj]) -> bool {
+    // A kind and its parts read a value by what it holds, and a literal the value itself.
+    let value = match (schema, value) {
+        (
+            Schema::Literal(_)
+            | Schema::Union(_)
+            | Schema::Intersection(_)
+            | Schema::Complement(_)
+            | Schema::Refine { .. },
+            _,
+        ) => value,
+        (_, Obj::Copy(_, storage)) => storage,
+        _ => value,
+    };
     match schema {
         Schema::Anything(_) => true,
         Schema::Nothing => false,
@@ -5893,7 +5923,8 @@ fn unrefined(schema: &Schema) -> &Schema {
 ///
 /// A set holds its members once, so its `len` members are *distinct*: padding
 /// one with a repeat would claim a value the interpreter reads as shorter. Where
-/// the element cannot supply that many, there is no such set and none is built.
+/// the kinds supply fewer, a member the element takes copies of ([`Obj::Copy`])
+/// fills the rest, and where it takes none there is no such set and none is built.
 /// A union names no element of its own, and neither does a meet, so each of
 /// their members is grown. A refinement grows the schema it refines
 /// ([`unrefined`]), and its bounds are the callers': each keeps only the
@@ -5949,9 +5980,17 @@ fn sized_like(schema: &Schema, len: usize, fuel: usize) -> Vec<Obj> {
     let Some(first) = distinct.first().cloned() else {
         return Vec::new(); // an element with no member builds no container
     };
-    // A sequence repeats, so one member fills every position. A set does not,
-    // so it is built only where the element supplied that many values that
-    // differ -- which is the same reading the emptiness decision takes.
+    // A sequence repeats, so one member fills every position. A set does not, and
+    // takes copies of a member, each unequal to the rest, as the emptiness decision
+    // reads it.
+    let has_copies = |item: &&Obj| {
+        !matches!(item, Obj::None | Obj::Bool(_))
+            && member_full(element, &Obj::Copy(0, Box::new((*item).clone())), &pool)
+    };
+    if let Some(copied) = distinct.iter().find(has_copies).cloned() {
+        let copies = distinct.len()..len;
+        distinct.extend(copies.map(|number| Obj::Copy(number, Box::new(copied.clone()))));
+    }
     let repeated = vec![first.clone(); len];
     let mut built = vec![
         Obj::Str(SIZED[len.min(SIZED.len() - 1)]),
@@ -8155,6 +8194,44 @@ fn a_length_bound_met_with_a_kind_is_grown_in_that_kind() {
     assert!(a_value_parts(&subject, &other));
 }
 
+// THEORY: a-set-is-a-powerset
+/// A set of a length its element's plain values do not fill has a member of copies.
+///
+/// `frozenset[set] & MinLen(3) <= None` is refuted on three instances of a `set` subclass
+/// that equals by identity. A set of three `None` is no value, and neither is one of three
+/// texts a literal names.
+#[test]
+fn a_set_past_the_values_that_differ_is_filled_with_copies() {
+    let defs = fixpoint_defs();
+    let of_three = |element: Schema| {
+        let set = Schema::Coll {
+            container: CollKind::FrozenSet,
+            element: element.into(),
+        };
+        Schema::refine(set, vec![Constraint::MinLen(3)])
+    };
+    let sets = of_three(Schema::Coll {
+        container: CollKind::Set,
+        element: Schema::ANYTHING.into(),
+    });
+    assert_eq!(
+        sets.subtype_relation_under(&Schema::NoneType, &NoLeafRelations, &defs),
+        Relation::Fails
+    );
+    assert!(a_value_parts(&sets, &Schema::NoneType));
+    for counted in [
+        Schema::NoneType,
+        Schema::Bool,
+        Schema::Literal(ConstIx::new(3)),
+    ] {
+        assert!(
+            sized_like(&of_three(counted), 3, 4)
+                .iter()
+                .all(|value| !matches!(value, Obj::Set(_) | Obj::FrozenSet(_)))
+        );
+    }
+}
+
 proptest! {
     // THEORY: subtyping-is-inclusion
     /// A refutation stands on a value, and the universe names it.
@@ -9052,6 +9129,7 @@ fn nesting(value: &Obj) -> usize {
                 .max()
                 .unwrap_or(0)
         }
+        Obj::Copy(_, storage) => nesting(storage),
         _ => 0,
     }
 }

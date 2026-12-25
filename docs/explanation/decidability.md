@@ -568,15 +568,19 @@ answers `"undecided"`.
   element holds apart: `set[bool]` under `MinLen(3)` is empty, `set[int]` under
   it has a value, and `set[Literal[1, 2]]` is `not_subset` of
   `Annotated[set[int], MaxLen(1)]`, on `{1, 2}`, and `subset` of
-  `Annotated[set[Literal[1, 2]], MaxLen(2)]`. Literals are counted apart within
-  one kind, since `1 == True` across two, and so are the strings a pattern or a
-  length leaves, to 64 of a finite language's: `Annotated[set[Annotated[str,
-  Regex("x.*")]], MinLen(2)]` has a value. That such a type holds too few strings
-  proves nothing, a `str` subclass holding more, and an element the rules cannot count
-  declines, but for one member, where its own value is the set's, a value that
-  hashes or has a subclass that does: `Annotated[set[tuple[int]], MinLen(1)]` is
-  `not_subset` of `nothing`, on `{(0,)}`, and a set of a class declines, `slice`
-  taking no subclass and hashing on no interpreter before 3.12. A dict's keys are
+  `Annotated[set[Literal[1, 2]], MaxLen(2)]`. `None`, the two booleans and the
+  literals are counted as a set keeps them, `1` and `True` once: `set[Literal["a"] |
+  bool]` holds a set of three and none of four. An element holding one value of any
+  other kind holds a set of every length, whatever that value is: a class derives from
+  every kind but those of `None` and `bool`, and one whose `==` is identity makes values
+  that hold what the first does and equal themselves alone. So
+  `Annotated[set[tuple[int, int]], MinLen(2)]` and
+  `Annotated[set[Annotated[int, Ge(1), Le(1)]], MinLen(2)]` are `not_subset` of
+  `nothing`, and so is a set of a recursive schema's values. An element that turns on a
+  predicate declines, its code being free to tell the copies apart, and so does a set of
+  a class, `slice` taking no subclass and hashing on no interpreter before 3.12. A
+  dict's keys are counted the same way but for text, a name being read by its text: the
+  strings a pattern or a length leaves are counted to 64 of a finite language's. They are
   a record's fields, so a closed record's length
   runs from its required fields to all of them: `{"a": int}` is `subset` of
   `Annotated[dict[str, int], Len(1, 1)]`, and `{"a": int, "b": int}`
@@ -606,8 +610,8 @@ answers `"undecided"`.
   MinLen(2)]` is `not_subset` of `dict[str, int]`, and `Annotated[set[Literal["a",
   "b", "c"]], MinLen(2)]` of `set[Literal["a", "b"]]`. A dict schema's required
   keys stand beside the one that escapes, and are counted first. Past a length of
-  one the element or the key is one whose values are counted, so a class or a
-  tuple type declines. A list of one item type needs no count, since the item
+  one the element or the key is one whose values are counted or copied, so a class
+  declines. A list of one item type needs no count, since the item
   that escapes is repeated to any length: for `J` a recursive JSON value, a list
   of `union([J], complement(list))` under `MinLen(3)` is `not_subset` of
   `list[int]`. A set or a dict

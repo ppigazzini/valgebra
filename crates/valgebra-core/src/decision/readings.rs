@@ -472,7 +472,7 @@ impl Schema {
         }
         length <= most
             && match base {
-                Schema::Coll { element, .. } => holds_apart(element, length, cx.oracle),
+                Schema::Coll { element, .. } => holds_apart(element, length, cx),
                 Schema::KeyedMap { fields, defaults } => {
                     a_dict_of(fields, defaults, length, cx) == Verdict::Inhabited
                 }
@@ -2444,11 +2444,7 @@ pub(super) fn an_escape_fits_the_lengths(
             Schema::Coll {
                 container: theirs, ..
             },
-        ) => {
-            container == theirs
-                && room_past(0)
-                && (least <= 1 || holds_apart(element, least, cx.oracle))
-        }
+        ) => container == theirs && room_past(0) && (least <= 1 || holds_apart(element, least, cx)),
         (
             Schema::KeyedMap { fields, defaults },
             Schema::KeyedMap {

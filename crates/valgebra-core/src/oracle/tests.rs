@@ -273,8 +273,8 @@ fn the_default_oracle_declines_every_question() {
         None
     );
     assert_eq!(
-        oracle.literals_counted_apart(&[ConstIx::new(0), ConstIx::new(1)]),
-        None
+        [false, true].map(|booleans| oracle.literals_counted_apart(&[ConstIx::new(0)], booleans)),
+        [0, 2]
     );
     assert_eq!(
         oracle.literals_paired(&[ConstIx::new(0)], &[ConstIx::new(1)]),

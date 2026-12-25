@@ -5,6 +5,7 @@
     "carries.rs": 92.0,
     "decision.rs": 91.49,
     "decision/constraints.rs": 92.0,
+    "decision/copies.rs": 92.0,
     "decision/counted.rs": 92.0,
     "decision/emptiness.rs": 91.79,
     "decision/held.rs": 92.0,

@@ -98,18 +98,16 @@ pub trait LeafRelations: Constants {
         None
     }
 
-    /// How many values `constants` hold apart under `==`, each a constant of
-    /// one kind that is a value, or `None` to leave it to the pairwise
-    /// question.
+    /// How many values, at the least, a set keeps apart among those of the literals of
+    /// `constants`, with `True` and `False` beside them where `booleans` is set.
     ///
-    /// The count a set drawn from their literals can reach, which
-    /// [`literals_disjoint`](Self::literals_disjoint) answers one pair at a
-    /// time: asked so, n constants cost n squared questions, a set over four
-    /// thousand literals a third of a second before a length bound is read. An
-    /// implementor that can hash its constants under an equality it trusts
-    /// counts them in one pass; the default declines, and the pairs stand.
-    fn literals_counted_apart(&self, _constants: &[ConstIx]) -> Option<usize> {
-        None
+    /// A set keeps one of two values `==` joins, and it joins two kinds, `1 == True ==
+    /// 1.0`, so the constants of every kind are counted in one question. A constant is
+    /// passed over where it is `None`, whose set the caller counts, where it is equal to
+    /// nothing or does not hash, or where its equality is not trusted. The default reads no
+    /// constant.
+    fn literals_counted_apart(&self, _constants: &[ConstIx], booleans: bool) -> usize {
+        if booleans { 2 } else { 0 }
     }
 
     /// Whether no integer lies between the pool values at `lo` and `hi`, under the

@@ -11,6 +11,7 @@
 //! hand-off to the set representation where the rules decline.
 
 mod constraints;
+mod copies;
 mod counted;
 mod emptiness;
 mod held;

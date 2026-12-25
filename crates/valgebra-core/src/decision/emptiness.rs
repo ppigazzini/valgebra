@@ -26,7 +26,7 @@ use crate::descr::lower::{
     Operand, an_empty_reading_stands, float_multiples, read_widened, words_narrowed_to,
 };
 use crate::ir::{
-    Attribute, ClassIx, ConstIx, Constraint, Constraints, Field, MapClause, REACHED, Schema,
+    Attribute, ClassIx, ConstIx, Constraint, Constraints, DefIx, Field, MapClause, REACHED, Schema,
 };
 use crate::kind::{Kind, Region, Regions};
 use crate::oracle::denotes_a_set_within;
@@ -37,6 +37,7 @@ use super::constraints::{
     Density, Multiples, a_word_of, bounds_unsatisfiable, is_a_step, longest, shortest,
     tightest_bounds,
 };
+use super::copies::{Of, holds_copies};
 use super::held::{Hypotheses, Keyed};
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
 use super::records::{
@@ -876,32 +877,15 @@ impl Schema {
             Schema::Nothing => (Verdict::Empty, Regions::Known(Region::EMPTY)),
             Schema::Anything(_) => (Verdict::Inhabited, Regions::Known(Region::ALL)),
             Schema::Ref(id) => {
-                // A reference reached again while resolving it is a cycle: this
-                // occurrence demands an infinite unfolding, so on its own it
-                // has no finite inhabitant [LN26, §5.1]. A union base case or
-                // an optional or starred position escapes before reaching here.
-                if let Some(definitions) = cx.visiting().iter().position(|open| open == id) {
-                    Hypotheses::read(Hypotheses {
-                        definitions,
-                        ..Hypotheses::NONE
-                    });
-                    #[cfg(test)]
-                    super::goal_tests::goals::met_again(self, &Schema::Nothing);
-                    return (Verdict::Empty, Regions::Unknown);
-                }
-                match cx.defs.get(id.get()) {
-                    Some(def) => {
-                        #[cfg(test)]
-                        let _open = super::goal_tests::goals::held_open(self, &Schema::Nothing);
-                        cx.opening().visiting.push(*id);
-                        let verdict = def.verdict_rec(cx);
-                        cx.opening().visiting.pop();
-                        (verdict, Regions::Unknown)
-                    }
+                let verdict = match inside_the_reference(*id, cx, Schema::verdict_rec) {
+                    Some(verdict) => verdict,
                     // A reference no definition resolves says nothing about the
                     // set it names.
-                    None => (Verdict::Unknown, Regions::Unknown),
-                }
+                    None if cx.defs.get(id.get()).is_none() => Verdict::Unknown,
+                    // Its own cycle, which holds no finite value [LN26, §5.1].
+                    None => Verdict::Empty,
+                };
+                (verdict, Regions::Unknown)
             }
             // A sequence admits no value when a prefix element admits none, a
             // product being empty where a component is [FCB08, Lem. 6.5]. A
@@ -2410,13 +2394,12 @@ pub(super) fn refinement_verdict(
             let _crossing = super::goal_tests::goals::crossing();
             element.verdict_rec(cx)
         }
-        Some(element) => distinct_members(element, least, cx.oracle).or_else(|| {
-            if least == 1 && a_value_of_it_can_hash(element) {
-                #[cfg(test)]
-                let _crossing = super::goal_tests::goals::crossing();
-                element.verdict_rec(cx)
-            } else {
-                Verdict::Unknown
+        Some(element) => distinct_members(element, least, cx).or_else(|| {
+            #[cfg(test)]
+            let _crossing = super::goal_tests::goals::crossing();
+            match element.verdict_rec(cx) {
+                Verdict::Empty => Verdict::Empty,
+                _ => Verdict::Unknown,
             }
         }),
         None => match base {
@@ -2659,31 +2642,33 @@ fn a_sequence(member: &Schema) -> Option<(crate::ir::SeqKind, &crate::ir::SeqSha
     }
 }
 
-/// Whether a value of this schema, where it holds one, is one a set can hold.
+/// `read` of the body `id` names, with the reference open around it, or `None` where it is
+/// open already or no definition resolves it.
 ///
-/// A kind's values hash or have a subclass that does: `class L(list): __hash__ =
-/// object.__hash__` is a list. A class need not: `slice` hashes on no interpreter
-/// before 3.12 and takes no subclass, so `set[slice]` under `MinLen(1)` holds
-/// nothing there. A meet is what every member says, and a union where every branch
-/// does, since the value its verdict reads may be any branch's.
-fn a_value_of_it_can_hash(schema: &Schema) -> bool {
-    match schema {
-        Schema::Anything(_)
-        | Schema::Bool
-        | Schema::Int
-        | Schema::Float
-        | Schema::Str
-        | Schema::Bytes
-        | Schema::NoneType
-        | Schema::Seq { .. }
-        | Schema::Coll { .. }
-        | Schema::KeyedMap { .. } => true,
-        Schema::Refine { base, .. } => a_value_of_it_can_hash(base),
-        Schema::Union(members) | Schema::Intersection(members) => {
-            members.iter().all(a_value_of_it_can_hash)
-        }
-        _ => false,
+/// A reference reached again while resolving it is a cycle: this occurrence demands an
+/// infinite unfolding, so on its own it has no finite inhabitant [LN26, §5.1]. A union base
+/// case or an optional or starred position escapes before reaching here.
+pub(super) fn inside_the_reference<T>(
+    id: DefIx,
+    cx: &mut Cx<'_>,
+    read: impl FnOnce(&Schema, &mut Cx<'_>) -> T,
+) -> Option<T> {
+    if let Some(definitions) = cx.visiting().iter().position(|open| *open == id) {
+        Hypotheses::read(Hypotheses {
+            definitions,
+            ..Hypotheses::NONE
+        });
+        #[cfg(test)]
+        super::goal_tests::goals::met_again(&Schema::Ref(id), &Schema::Nothing);
+        return None;
     }
+    let body = cx.defs.get(id.get())?;
+    #[cfg(test)]
+    let _open = super::goal_tests::goals::held_open(&Schema::Ref(id), &Schema::Nothing);
+    cx.opening().visiting.push(id);
+    let answer = read(body, cx);
+    cx.opening().visiting.pop();
+    Some(answer)
 }
 
 /// Whether a mapping holds a dict of `length` keys, or of its required ones where those
@@ -2729,7 +2714,7 @@ pub(super) fn keys_beside(
     let held_by_a_clause = |wanted: usize, cx: &mut Cx<'_>| {
         wanted == 0
             || defaults.iter().any(|clause| {
-                holds_members_apart(&clause.key, wanted.saturating_add(fields.len()), cx)
+                holds_keys_apart(&clause.key, wanted.saturating_add(fields.len()), cx)
                     && clause.value.verdict_rec(cx) == Verdict::Inhabited
             })
     };
@@ -2753,13 +2738,16 @@ pub(super) fn keys_beside(
     }
 }
 
-/// [`holds_apart`], and one value where the schema is proved to hold one a set or a dict
-/// can hold.
-fn holds_members_apart(schema: &Schema, wanted: usize, cx: &mut Cx<'_>) -> bool {
-    holds_apart(schema, wanted, cx.oracle)
-        || (wanted == 1
-            && a_value_of_it_can_hash(schema)
-            && schema.verdict_rec(cx) == Verdict::Inhabited)
+/// Whether a dict holds `wanted` keys of this schema: as many counted apart
+/// ([`counted_apart`]), or the copies of a value ([`holds_copies`]), of one that is no text
+/// where more than one is asked for.
+fn holds_keys_apart(schema: &Schema, wanted: usize, cx: &mut Cx<'_>) -> bool {
+    let of = if wanted > 1 {
+        Of::AnyButText
+    } else {
+        Of::AnyKind
+    };
+    counted_apart(schema, wanted, cx) || holds_copies(schema, of, cx)
 }
 
 /// Whether a set of `wanted` members of this schema exists.
@@ -2769,100 +2757,104 @@ fn holds_members_apart(schema: &Schema, wanted: usize, cx: &mut Cx<'_>) -> bool 
 /// `least` values and at most `most`, and each side decides one answer. Where
 /// the two do not reach the bound, the answer is a decline -- a union may name
 /// one value twice, so its members' counts sum to an upper bound and the
-/// largest of them is a lower one, and neither is the count.
-fn distinct_members(element: &Schema, wanted: usize, oracle: &dyn LeafRelations) -> Verdict {
-    let (least, most) = value_count_bounds(element, oracle);
-    if most < wanted {
+/// largest of them is a lower one, and neither is the count. A member no count
+/// reads is asked for a value last, one that has none adding nothing to the sum.
+fn distinct_members(element: &Schema, wanted: usize, cx: &mut Cx<'_>) -> Verdict {
+    #[cfg(test)]
+    let _crossing = super::goal_tests::goals::crossing();
+    if value_count_bounds(unfolded(element, cx.defs), cx.oracle).1 < wanted {
         return Verdict::Empty;
     }
-    if least >= wanted || counted_apart(element, wanted, oracle) {
+    if holds_apart(element, wanted, cx) {
         return Verdict::Inhabited;
     }
-    Verdict::Unknown
+    let Schema::Union(members) = unfolded(element, cx.defs) else {
+        return Verdict::Unknown;
+    };
+    let mut most = 0_usize;
+    for member in members.iter() {
+        let (_, counted) = value_count_bounds(member, cx.oracle);
+        if counted != usize::MAX || member.verdict_rec(cx) != Verdict::Empty {
+            most = most.saturating_add(counted);
+        }
+        if most >= wanted {
+            return Verdict::Unknown;
+        }
+    }
+    Verdict::Empty
 }
 
 /// Whether this schema holds `wanted` values a set keeps apart, proved: the
 /// members of a set that long, and so the set.
-pub(super) fn holds_apart(schema: &Schema, wanted: usize, oracle: &dyn LeafRelations) -> bool {
-    value_count_bounds(schema, oracle).0 >= wanted || counted_apart(schema, wanted, oracle)
+pub(super) fn holds_apart(schema: &Schema, wanted: usize, cx: &mut Cx<'_>) -> bool {
+    // The copies before the words a pattern leaves, which are listed to be counted.
+    value_count_bounds(schema, cx.oracle).0 >= wanted
+        || holds_copies(schema, Of::AnyKind, cx)
+        || counted_apart(schema, wanted, cx)
+        || matches!(schema, Schema::Intersection(members) if a_member_counted_is_the_meet(members, wanted, cx))
 }
 
-/// Whether `wanted` values apart are found past the bounds of a schema's kind: among a
-/// union's literals ([`literals_apart`]), or the words a pattern or a length leaves of
-/// the strings, no two of them equal.
-///
-/// The words are read in this direction alone. That a language holds few proves nothing
-/// of a mapping keyed by it, whose keys may be of a `str` subclass equal to no word.
-fn counted_apart(schema: &Schema, wanted: usize, oracle: &dyn LeafRelations) -> bool {
-    literals_apart(schema, wanted, oracle)
-        || words_narrowed_to(schema).is_some_and(|words| words.holds_words(wanted))
-}
-
-/// Whether a union holds `wanted` literals of one kind, each a value and no
-/// two of them equal.
-///
-/// The lower count [`value_count_bounds`] gives a union is its largest
-/// member's, since two members may name one value. Two literals of one exact
-/// type name one value only where their constants are equal, which the oracle
-/// answers under an equality it trusts ([`LeafRelations::literals_disjoint`]),
-/// and a literal disjoint from itself names none. So within one kind, each
-/// literal that is a value and disjoint from every one kept is one more member
-/// a set can hold beside them. Two kinds are not added together: `1 == True`,
-/// and a set keeps one of the two.
-///
-/// The literals of each kind are counted in one question where the oracle
-/// counts them ([`LeafRelations::literals_counted_apart`]). Where it declines,
-/// a member is asked against the fewer than `wanted` literals of its kind kept
-/// before it. A union with fewer members than it wants is asked nothing.
-fn literals_apart(schema: &Schema, wanted: usize, oracle: &dyn LeafRelations) -> bool {
-    let Schema::Union(members) = schema else {
-        return false;
-    };
-    if members.len() < wanted {
-        return false;
-    }
-    let mut values: Vec<(Kind, ConstIx)> = Vec::new();
-    for member in members.iter() {
-        let Schema::Literal(constant) = member else {
-            continue;
-        };
-        let Some(kind) = oracle.literal_kind(*constant) else {
-            continue;
-        };
-        if oracle.literals_disjoint(*constant, *constant) == Some(false) {
-            values.push((kind, *constant));
-        }
-    }
-    values.sort_unstable();
-    values
-        .chunk_by(|(one, _), (other, _)| one == other)
-        .filter(|of_one_kind| of_one_kind.len() >= wanted)
-        .any(|of_one_kind| {
-            let constants: Vec<ConstIx> =
-                of_one_kind.iter().map(|(_, constant)| *constant).collect();
-            oracle.literals_counted_apart(&constants).map_or_else(
-                || apart_pairwise(&constants, wanted, oracle),
-                |count| count >= wanted,
-            )
+/// Whether a member that holds `wanted` values apart is below every other, and so is the
+/// meet, as `bool` is `bool & ~list[int]`. That one is below another is a proof, and a
+/// proof under a hypothesis is no fact to find a value by
+/// ([`the_member_that_is_the_meet`](super::the_member_that_is_the_meet)).
+fn a_member_counted_is_the_meet(members: &[Schema], wanted: usize, cx: &mut Cx<'_>) -> bool {
+    cx.rests_on_no_hypothesis()
+        && members.iter().any(|candidate| {
+            counted_apart(candidate, wanted, cx)
+                && members.iter().all(|member| {
+                    core::ptr::eq(member, candidate) || candidate.is_subtype_rec(member, cx).holds()
+                })
         })
 }
 
-/// Whether `wanted` of `constants`, each a value, are pairwise apart, asked a
-/// pair at a time: each against the fewer than `wanted` kept before it.
-fn apart_pairwise(constants: &[ConstIx], wanted: usize, oracle: &dyn LeafRelations) -> bool {
-    let mut kept: Vec<ConstIx> = Vec::new();
-    for constant in constants {
-        if kept
-            .iter()
-            .all(|other| oracle.literals_disjoint(*constant, *other) == Some(true))
-        {
-            if kept.len() + 1 >= wanted {
-                return true;
-            }
-            kept.push(*constant);
+/// The body of a reference, and any other schema itself: a fixpoint is its body with the
+/// fixpoint in it. The references of a body are left as they are, which no count reads.
+fn unfolded<'s>(schema: &'s Schema, defs: &'s [Schema]) -> &'s Schema {
+    match schema {
+        Schema::Ref(id) => defs.get(id.get()).unwrap_or(schema),
+        _ => schema,
+    }
+}
+
+/// Whether `wanted` values apart are counted: the least a schema's kind or its literals
+/// give it ([`value_count_bounds`]), a union's constants ([`constants_apart`]), or
+/// the words a pattern or a length leaves of the strings, no two of them equal.
+///
+/// The words are read in this direction alone. That a language holds few proves nothing
+/// of a mapping keyed by it, whose keys may be of a `str` subclass equal to no word.
+pub(super) fn counted_apart(schema: &Schema, wanted: usize, cx: &Cx<'_>) -> bool {
+    let schema = unfolded(schema, cx.defs);
+    value_count_bounds(schema, cx.oracle).0 >= wanted
+        || constants_apart(schema, wanted, cx.oracle)
+        || words_narrowed_to(schema).is_some_and(|words| words.holds_words(wanted))
+}
+
+/// Whether a union's constants hold `wanted` values apart: `None`, the two booleans and its
+/// literals, each a value and no two of them equal.
+///
+/// The lower count [`value_count_bounds`] gives a union is its largest member's, since two
+/// members may name one value. `None` equals nothing else, and the oracle counts the rest in
+/// one question ([`LeafRelations::literals_counted_apart`]), as a set holding them all would.
+fn constants_apart(schema: &Schema, wanted: usize, oracle: &dyn LeafRelations) -> bool {
+    let Schema::Union(members) = schema else {
+        return false;
+    };
+    let mut none = 0_usize;
+    let mut booleans = false;
+    let mut constants: Vec<ConstIx> = Vec::new();
+    for member in members.iter() {
+        match member {
+            Schema::NoneType => none = 1,
+            Schema::Bool => booleans = true,
+            Schema::Literal(constant) => constants.push(*constant),
+            _ => {}
         }
     }
-    false
+    oracle
+        .literals_counted_apart(&constants, booleans)
+        .saturating_add(none)
+        >= wanted
 }
 
 /// How many values a schema denotes, counted up to `==`, as a lower and an
@@ -2907,6 +2899,13 @@ pub(super) fn value_count_bounds(schema: &Schema, oracle: &dyn LeafRelations) ->
             .fold((0, 0), |(least, most), (member_least, member_most)| {
                 (least.max(member_least), most.saturating_add(member_most))
             }),
+        // A meet holds no more than the member that holds the fewest.
+        Schema::Intersection(members) => {
+            let most = members
+                .iter()
+                .map(|member| value_count_bounds(member, oracle).1);
+            (0, most.min().unwrap_or(usize::MAX))
+        }
         _ => (0, usize::MAX),
     }
 }

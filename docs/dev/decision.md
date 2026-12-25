@@ -17,6 +17,7 @@ surface beside the file: `decision/emptiness.rs` for the three-valued verdict
 every relation reduces to, `decision/readings.rs` for what a pair no rule
 decides is read for, `decision/constraints.rs` for a refinement's bounds,
 `decision/counted.rs` for a container read at each length it holds,
+`decision/copies.rs` for the values a set keeps apart,
 `decision/products.rs` for sequences split across a union,
 `decision/records.rs` for keyed maps and attribute records, and
 `decision/literals.rs` for tables of constants. Both deciders ask `oracle.rs`,
@@ -1223,13 +1224,13 @@ corpus of its own driving every question below
   a second, and read at the tag about a millisecond. An implementor that can
   hash its constants answers in one pass; the default declines and the pairs
   stand;
-- `literals_counted_apart` — how many values these constants of one kind hold
-  apart under `==`, which is how many members a set drawn from their literals
-  can reach before a length bound is read against it (`literals_apart`). The
-  same relation `literals_disjoint` answers a pair at a time, so n constants
-  are n squared questions. An implementor that can hash its constants under an
-  equality it trusts counts them in one pass; the default declines and the
-  pairs stand;
+- `literals_counted_apart` — how many values a set keeps apart among those of these
+  constants, the two booleans beside them where asked, which is how many members a set
+  drawn from a union of them can reach before a length bound is read against it
+  (`constants_apart`). One question over every kind, since `==` joins two of them, `1 ==
+  True == 1.0`: the bindings hold the constants in one set and answer its size, passing
+  over a constant whose equality they do not trust, one equal to nothing and one that
+  does not hash. The count is a least one, and the default reads no constant;
 - `constant_is_alone` — is this constant the only value its literal denotes,
   which decides whether `leaf_subtype`'s proof by the constant speaks for the
   literal before a predicate or an attribute record
@@ -2418,7 +2419,11 @@ each difference, as written and pushed in, joins the closure with its subterms
 ways too in the asking by leaves (`a_meet_read_by_its_complements_below`). Canceled, it keeps of
 each complement a meet of some of the members it is of, and pushed, the complement of a subterm at
 its atoms, one for each subterm, which holds none to push again
-(`a_field_asked_below_its_split_is_asked_inside_the_closure`). And a meet or a
+(`a_field_asked_below_its_split_is_asked_inside_the_closure`). A member counted under a
+length bound is asked whether it holds a kind whole, one of the nine a class derives from
+(`kinds_of_copies` in `decision/copies.rs`), so where a subterm bounds a length those nine
+join the closure
+(`a_member_counted_by_a_whole_kind_is_asked_inside_the_closure`). And a meet or a
 complement folds to the top or the bottom. So every
 goal is a pair drawn from a finite closure `C` -- which stands where the `N(A)`
 of [FCB08, §6.9] stands, the normal forms over the atoms a type mentions, read
@@ -3159,11 +3164,11 @@ cannot take for a record whose fields keep it short -- so a proof below a
 bound's base carries to the refinement. The refutations name a value:
 `length_refused` a set of one member past a maximum where the element holds
 that many apart (`holds_apart` in `decision/emptiness.rs`, which counts a union's
-literals within one kind, since `1 == True` across two, in one question to the
+constants, `None` and `bool` among them, in one question to the
 oracle, `literals_counted_apart`, which hashes the constants whose equality it
-trusts, and a pair at a time only where it declines: asked pairwise, a set
-over sixteen thousand literals put a hundred million questions to the
-interpreter, and the words a pattern or a length leaves of the strings off their
+trusts where a set over sixteen thousand of them, asked a pair at a time, is a hundred
+million questions to the interpreter, and the words a pattern or a length leaves of the
+strings off their
 language, every number of them where it has no longest word and up to
 `WORDS_COUNTED` where it has, a list of them being what the count costs), and
 a dict of a record's required fields alone, counted as a mapping's is (`a_dict_of`). A
@@ -3194,11 +3199,30 @@ shape entails, and a set of two or more members is not split into the sets its l
 leaves, so `Annotated[set[Literal[1, 2, 3]], Len(2, 2)]` is not read as the three pairs
 against a union of sets.
 `a_set_is_as_long_as_the_values_its_element_holds_apart`,
-`literals_count_apart_within_one_kind`, `a_record_is_as_long_as_its_fields`,
+`literals_count_apart_beside_the_plain_constants`, `a_value_a_class_derives_from_has_copies_without_end`,
+`a_record_is_as_long_as_its_fields`,
 `a_mapping_holds_the_keys_its_names_and_one_clause_count`,
 `the_words_a_schema_narrows_the_strings_to_are_counted_apart` and
 `the_empty_set_and_the_empty_dict_are_read_off_the_shapes` in `decision/tests.rs`
 hold them.
+
+**One value of a kind a class derives from is as many members as are asked for**
+(`decision/copies.rs`). `class L(list)` with `object`'s own `==` and hash holds what a
+list holds and equals itself alone, and the walk reads a container, a bound on a number
+and a pattern by the storage, so a schema that takes the list takes any number of them.
+An element is then counted by its verdict: `set[tuple[int, int]]` under `MinLen(2)` has a
+value because `tuple[int, int]` has one, where a count of a product's values would need
+one of each part. `holds_copies` asks it of the kind an element's base names, of a meet or
+a complement a kind at a time, and through a union and a reference. Two things have no
+copy: `None` and `bool`, which no class derives from, so the integers are asked less the
+two that are booleans; and a literal, whose set is its constant's exact type. A literal
+under a complement holds every copy, so `reads_storage` reads polarity: `~(None |
+~Literal[1])` is `Literal[1]`. A predicate's code may tell a copy from its first, and a
+class's `isinstance` may too, so an element that turns on one is read no further than a
+whole kind it holds. A mapping's keys take no copy of a text, since the relations read a
+name by its text. `test_a_length_of_a_set_is_answered_as_its_members_are` in
+`tests/test_value_counting.py` builds each set proved to exist, and finds none where the
+rules prove there is none.
 
 ## Three more places a shape would stand in for the question
 

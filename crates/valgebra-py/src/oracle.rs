@@ -2363,22 +2363,35 @@ impl LeafRelations for PoolRelations<'_, '_> {
     }
 
     /// [`literal_sets_disjoint`](LeafRelations::literal_sets_disjoint)'s one
-    /// pass, counting: the constants' `(type, value)` pairs held in one set,
-    /// whose size is how many values they hold apart. Only where every
-    /// constant's equality is one this oracle trusts, the condition the pair
-    /// form applies; the core has asked each to be a value, equal to itself.
-    fn literals_counted_apart(&self, constants: &[ConstIx]) -> Option<usize> {
-        let seen = PySet::empty(self.py).ok()?;
-        for index in constants {
-            let value = self.literals.get(index.get())?.bind(self.py);
-            if self.literal_kind(*index).is_none()
-                && !self.compares_by_identity(&value.get_type())?
-            {
-                return None;
+    /// pass, counting: a set of the constants whose equality this oracle trusts, the
+    /// condition the pair form applies, and its size. A number stands in it as it is,
+    /// since `==` joins two kinds of them, and any other constant beside its type, so
+    /// a text is never compared with the bytes that share its hash, which `python -b`
+    /// warns of.
+    fn literals_counted_apart(&self, constants: &[ConstIx], booleans: bool) -> usize {
+        let numbers: &[bool] = if booleans { &[false, true] } else { &[] };
+        let Some(seen) = self.heard(PySet::new(self.py, numbers)) else {
+            return numbers.len();
+        };
+        for value in constants
+            .iter()
+            .filter_map(|at| self.literals.get(at.get()))
+            .map(|value| value.bind(self.py))
+        {
+            let kind = kind_of(value);
+            let trusted = match kind {
+                Some(kind) => kind != Kind::NoneType,
+                None => self.compares_by_identity(&value.get_type()) == Some(true),
+            };
+            if !trusted || self.heard(value.eq(value)) != Some(true) {
+                continue;
             }
-            self.heard(seen.add((value.get_type(), value)))?;
+            self.heard(match kind {
+                Some(Kind::Bool | Kind::Int | Kind::Float) => seen.add(value),
+                _ => seen.add((value.get_type(), value)),
+            });
         }
-        Some(seen.len())
+        seen.len()
     }
 
     /// [`literal_sets_disjoint`](LeafRelations::literal_sets_disjoint)'s one
