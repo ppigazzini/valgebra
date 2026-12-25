@@ -33,7 +33,7 @@ use crate::descr::lower::{
     nodes_for_complements, parts_a_cut_reaches, read_widened,
 };
 use crate::descr::{Descr, budget};
-use crate::ir::{Atom, Constraint, DefIx, Members, Polarity, Schema, SeqShape};
+use crate::ir::{Atom, ClassIx, Constraint, DefIx, Members, Polarity, Schema, SeqShape};
 use crate::kind::{Region, Regions};
 use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
@@ -49,7 +49,7 @@ use literals::{
     spilled_past_a_table, spills_past_a_table, the_constant_speaks_for_the_literal,
 };
 use products::{linear_subtype, seq_splits_across_union};
-use readings::{outside_every_kind, tables_disjoint, tag_pairs};
+use readings::{outside_every_branch, tables_disjoint, tag_pairs};
 use records::{
     a_map_below_its_clauses_the_subject_spells, a_shared_field_refuted_by_the_sets,
     attr_record_subtype, keyed_map_splits_across_union, keyed_map_subtype, keyed_meet_below,
@@ -93,11 +93,10 @@ pub use crate::oracle::{LeafRelations, NoLeafRelations};
 /// -- once for each goal that reaches it.
 ///
 /// **A small question repeats no goal, and a large one little else.** Counted by
-/// `decision::goal_tests` over the other workloads' shapes and over a record of
+/// `decision::goal_tests` over the workloads' shapes and over a record of
 /// thirty-two fields sharing one inner schema, the goals a query *repeats*
 /// number zero: the trail absorbs recursion, and the field and position caches
-/// absorb the shape where one goal is asked once per field. The relation matrix
-/// repeats four a query where a meet meets a union. A goal a query has answered is
+/// absorb the shape where one goal is asked once per field. A goal a query has answered is
 /// held past the steps such questions spend, so one whose levels each reach the next
 /// twice costs a few steps a level and not twice the level's ([`held`]).
 ///
@@ -3672,8 +3671,8 @@ impl Schema {
     ///
     /// Both halves are sound and incomplete: a conjunct that does not contain
     /// the supertype says nothing about the meet, so a disjunction of them that
-    /// finds no proof is unproven rather than refuted. One shape refutes past
-    /// them: a class met with the attributes its instances carry, against a
+    /// finds no proof is unproven rather than refuted. One shape is refuted, ahead
+    /// of them: a class met with the attributes its instances carry, against a
     /// class the oracle places it outside or a supertype outside every kind it
     /// has.
     fn meet_below(&self, other: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> Relation {
@@ -3703,6 +3702,13 @@ impl Schema {
         {
             return Relation::Holds;
         }
+        // The meet a dataclass lowers to is read by its class first.
+        if let Some((class, _)) = class_with_attributes(members) {
+            let read = self.a_dataclass_below(class, other, cx);
+            if read != Relation::Unknown {
+                return read;
+            }
+        }
         // Every placement here proves and none refutes: a member that is *not*
         // below the supertype says nothing about the meet, which is a smaller
         // set than that member. So a pair none of them places is handed to the
@@ -3720,29 +3726,45 @@ impl Schema {
         if placed.holds() {
             return placed;
         }
-        // One shape does refute, and it is the meet a dataclass lowers to. A
-        // class together with the attributes its instances carry is below
-        // another class exactly as its class is: the value the meet holds is a
-        // *direct* instance of `C` carrying those attributes, so `type(v) is C`
-        // settles `isinstance(v, D)` through the order alone, and a class
-        // deriving from both changes nothing about that value. The guard around
-        // this rule reads whether the meet has it.
-        if let Some((class, _)) = class_with_attributes(members) {
-            if matches!(other, Schema::Instance(_))
-                && cx.oracle.leaf_subtype(&Schema::Instance(class), other) == Some(false)
-            {
-                return Relation::Fails;
+        self.a_meet_no_member_places(other, members, cx)
+    }
+
+    /// A class met with the attributes its instances carry, which a dataclass lowers to,
+    /// read by where a *direct* instance of the class carrying them stands.
+    ///
+    /// Below another class it is as its class is: `type(v) is C` settles `isinstance(v, D)`
+    /// through the order alone, and a class deriving from both changes nothing about that
+    /// value. Below a set the instance is outside of ([`outside_every_branch`]) it is
+    /// refuted. Below a union it is asked of the branches the instance may be in, and one
+    /// that holds it proves the pair [BBC+26, (anyOf-r)].
+    ///
+    /// Asked before a member of the meet is: the scan is an oracle call or two a branch,
+    /// where the class alone and the attributes alone are each a goal against the whole
+    /// union and prove nothing of a union of dataclasses, whose branches ask for both.
+    /// Every reading is sound, so the order moves the cost and not the answer.
+    #[inline(never)]
+    fn a_dataclass_below(&self, class: ClassIx, other: &Schema, cx: &mut Cx<'_>) -> Relation {
+        let branches = match other {
+            Schema::Union(branches) => &branches[..],
+            _ => {
+                return if outside_every_branch(other, class, cx) {
+                    Relation::Fails
+                } else {
+                    Relation::Unknown
+                };
             }
-            // And against a supertype every value of which has one kind: the
-            // same direct instance either has that kind or does not, and the
-            // oracle reads `type(v) is C` rather than the subtree beneath `C`,
-            // which is what makes the answer a value rather than an open-world
-            // guess.
-            if outside_every_kind(other, class, cx) {
-                return Relation::Fails;
+        };
+        let mut read = Relation::Fails;
+        for branch in branches {
+            if outside_every_branch(branch, class, cx) {
+                continue;
+            }
+            read = Relation::Unknown;
+            if self.is_subtype_rec(branch, cx).holds() {
+                return Relation::Holds;
             }
         }
-        self.a_meet_no_member_places(other, members, cx)
+        read
     }
 
     /// The readings of a meet none of whose members is below the supertype: the split of a

@@ -6444,9 +6444,8 @@ fn a_class_met_with_its_attributes_is_outside_what_its_class_is() {
         relation(&plain, &Schema::union([Schema::Int, Schema::Str])),
         Relation::Fails
     );
-    // A branch with no kind of its own ends it: the witness may be in that
-    // branch for all this reads, so the union says nothing.
-    assert_ne!(
+    // A class the order places the instance outside is no branch it is in.
+    assert_eq!(
         relation(
             &plain,
             &Schema::union([Schema::Int, Schema::Instance(Classes::STRINGY)])
@@ -6466,6 +6465,130 @@ fn a_class_met_with_its_attributes_is_outside_what_its_class_is() {
         ),
         Relation::Fails
     );
+}
+
+/// The two-class oracle, where the one constant is a member of an enumeration: of no builtin
+/// kind, and an instance of the class it was given. A third class answers `isinstance` by
+/// code, so the order places no class in it or outside it.
+struct AMemberOf(ClassIx);
+impl Constants for AMemberOf {}
+
+impl AMemberOf {
+    const HOOKED: ClassIx = ClassIx::new(2);
+}
+
+impl LeafRelations for AMemberOf {
+    fn leaf_subtype(&self, sub: &Schema, sup: &Schema) -> Option<bool> {
+        match (sub, sup) {
+            (Schema::Literal(_), Schema::Instance(class)) => Some(*class == self.0),
+            (_, Schema::Instance(AMemberOf::HOOKED)) => None,
+            _ => Classes.leaf_subtype(sub, sup),
+        }
+    }
+
+    fn atom_denotes_a_set(&self, atom: &Schema) -> Option<bool> {
+        Classes.atom_denotes_a_set(atom)
+    }
+
+    fn direct_instance_of_kind(&self, class: ClassIx, kind: Kind) -> Option<bool> {
+        Classes.direct_instance_of_kind(class, kind)
+    }
+
+    fn attribute_reach(&self, class: ClassIx, name: &str) -> Option<Reach> {
+        Classes.attribute_reach(class, name)
+    }
+}
+
+// THEORY: semantic-subtyping
+/// A union is read a branch at a time for where a direct instance of a class stands, each
+/// branch by what it is: a meet leaves the instance out where a member does, a refinement
+/// where its base does, a reference where the set it names does, and a constant where it
+/// is no instance of the class. A branch that leaves it in, or that this does not read,
+/// refutes nothing.
+#[test]
+fn a_dataclass_is_refuted_below_a_union_no_branch_of_which_holds_its_instance() {
+    let record = |name: &str| Schema::AttrRecord {
+        fields: vec![attribute(name, Schema::Int)].into(),
+    };
+    let dataclass = |class: ClassIx| Schema::meet([Schema::Instance(class), record("x")]);
+    let refined = |base: Schema| Schema::Refine {
+        base: Arc::new(base),
+        constraints: vec![Constraint::Ge(OperandIx::new(0))].into(),
+    };
+    let named = |at: usize| Schema::Ref(DefIx::new(at));
+    // What each reference names: a dataclass, a reference, a union, and no definition.
+    let defs = [
+        dataclass(Classes::STRINGY),
+        named(0),
+        Schema::union([Schema::NoneType, dataclass(Classes::STRINGY)]),
+        dataclass(Classes::PLAIN),
+    ];
+    let plain = dataclass(Classes::PLAIN);
+    let below = |branch: Schema, oracle: &dyn LeafRelations| {
+        let budget = Budget::new(DECISION_BUDGET);
+        let union = Schema::Union(vec![Schema::Int, branch].into());
+        plain.subtype_relation(&union, oracle, &defs, &budget)
+    };
+
+    for (name, branch) in [
+        ("another dataclass", dataclass(Classes::STRINGY)),
+        (
+            "a refined class",
+            refined(Schema::Instance(Classes::STRINGY)),
+        ),
+        ("a list", Schema::list(SeqShape::homogeneous(Schema::Int))),
+        (
+            "a union of both",
+            Schema::Union(vec![Schema::Str, dataclass(Classes::STRINGY)].into()),
+        ),
+        (
+            "a union with nothing in it",
+            Schema::Union(Vec::new().into()),
+        ),
+        ("a named dataclass", named(0)),
+        ("a named union", named(2)),
+    ] {
+        assert_eq!(below(branch, &Classes), Relation::Fails, "{name}");
+    }
+    for (name, branch) in [
+        ("attributes alone", record("y")),
+        (
+            "a union one branch of which may hold it",
+            Schema::Union(vec![Schema::Str, record("y")].into()),
+        ),
+        (
+            "a refinement of its own class",
+            refined(Schema::Instance(Classes::PLAIN)),
+        ),
+        ("a name of a name", named(1)),
+        ("a name of nothing", named(4)),
+        (
+            "a constant of no kind the oracle places",
+            Schema::Literal(ConstIx::new(0)),
+        ),
+    ] {
+        assert_ne!(below(branch, &Classes), Relation::Fails, "{name}");
+    }
+    // The branch that may hold the instance is the one asked, and it holds the pair.
+    for (name, branch) in [
+        ("its own attributes", record("x")),
+        ("its class", Schema::Instance(Classes::PLAIN)),
+        ("a name of its own set", named(3)),
+    ] {
+        assert_eq!(below(branch, &Classes), Relation::Holds, "{name}");
+    }
+
+    // A class whose order is unknown may hold the instance.
+    let hooked = Schema::Instance(AMemberOf::HOOKED);
+    assert_ne!(below(hooked, &AMemberOf(Classes::PLAIN)), Relation::Fails);
+
+    // A member of an enumeration is a value of its exact class and of no other.
+    let member = || Schema::Literal(ConstIx::new(0));
+    assert_eq!(
+        below(member(), &AMemberOf(Classes::STRINGY)),
+        Relation::Fails
+    );
+    assert_ne!(below(member(), &AMemberOf(Classes::PLAIN)), Relation::Fails);
 }
 
 /// The two-class oracle, with every attribute of a direct instance answering

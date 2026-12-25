@@ -24,7 +24,7 @@
 //! which is a guard that guards nothing.
 //!
 //! Both halves of that rest on the oracle. Against `NoLeafRelations` -- which
-//! declines every class question -- `outside_every_kind` and the complement's
+//! declines every class question -- `outside_every_branch` and the complement's
 //! kind search could never fire, so the workload would carry their cost and
 //! none of their saving: deleting the union distribution would only lower the
 //! count, and the checksum would not move. With the oracle below answering as
@@ -47,7 +47,7 @@ use valgebra_core::{
 /// a plain Python class.
 ///
 /// `NoLeafRelations` declines every one of these, and declining is what the
-/// class readings here are *for*: with it in place `outside_every_kind` and the
+/// class readings here are *for*: with it in place `outside_every_branch` and the
 /// complement's kind search can never fire, so the workload would carry their
 /// cost and none of their saving. Deleting the union distribution would then
 /// only lower the count, which is the shape of a workload that exercises

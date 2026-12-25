@@ -163,7 +163,8 @@ rules of the kind a rule-based inclusion of JSON Schema states: an uninhabited
 subject is below everything [BBC+26, (uninhabited)], a union is below a schema
 where each member is [BBC+26, (anyOf-l)], one empty by a part of it left out
 (`below_by_an_empty_part`), a schema is below a union where it is
-below one member [BBC+26, (anyOf-r)], and a sequence is below a sequence
+below one member [BBC+26, (anyOf-r)], and for a dataclass the members its own instance
+may be in are asked first (`a_dataclass_below`), and a sequence is below a sequence
 position by position [BBC+26, (array)]. The placements the terms make on their
 own -- one term, a subject among a union's branches, a supertype among a meet's
 members -- are never refused for want of a step, as a rule-based inclusion
@@ -230,9 +231,9 @@ branches (`inside_what_a_branch_leaves_out`).
 
 SOURCE: §13.0 "**Subtyping is semantic, not syntactic.**"; §3 "Status: the set-theoretic model is"
 
-IMPLEMENTED-BY: decision/emptiness.rs::Schema::emptiness_asked_further, valgebra-py/src/finite.rs, decision/constraints.rs::listed_words_keep_to, decision.rs::Schema::witnessed, decision.rs::Schema::below_by_its_difference, decision.rs::holds_a_meet, decision/emptiness.rs::a_class_below_the_complement_beside_it, decision.rs::Schema::bounds_the_pair, decision.rs::Schema::below_by_emptiness, decision.rs::Schema::shares_no_value_with, decision.rs::Schema::verdict_beside, decision.rs::Schema::below_a_union, decision.rs::Schema::subtype_by_shape, decision/products.rs::linear_subtype, kind.rs::Region::subset_of, verdict.rs::Relation::of_difference, decision.rs::Schema::meet_below, decision.rs::placed_by_membership, decision.rs::Schema::decided_by_parts, decision.rs::Schema::decided_as_respelled, decision.rs::a_meet_below_what_it_leaves_out, decision.rs::Schema::inside_what_a_branch_leaves_out, decision/emptiness.rs::Schema::below_the_set_it_complements, decision/emptiness.rs::Schema::below_one_complement, decision/emptiness.rs::Schema::complement_of_the_universe, decision/lengths.rs, decision.rs::Schema::union_below, decision.rs::Schema::below_each_member, decision.rs::Schema::below_the_branches_it_can_meet, decision/lengths.rs::lengths_of, decision/lengths.rs::ByLength::relation_to, decision.rs::Schema::or_bounded, decision/readings.rs::an_item_outside, decision.rs::Schema::a_side_with_no_value, valgebra-py/src/oracle.rs::PoolRelations::finds_outside, valgebra-py/src/difference.rs, valgebra-py/src/difference.rs::a_value_outside, valgebra-py/src/difference.rs::Search::read, valgebra-py/src/difference.rs::pin, valgebra-py/src/difference.rs::Search::split, valgebra-py/src/difference.rs::Search::sequence, valgebra-py/src/difference.rs::Search::collection, valgebra-py/src/difference.rs::Search::record, descr/lower.rs::a_text_apart, decision.rs::below_by_an_empty_part
+IMPLEMENTED-BY: decision/emptiness.rs::Schema::emptiness_asked_further, valgebra-py/src/finite.rs, decision/constraints.rs::listed_words_keep_to, decision.rs::Schema::witnessed, decision.rs::Schema::a_dataclass_below, decision.rs::Schema::below_by_its_difference, decision.rs::holds_a_meet, decision/emptiness.rs::a_class_below_the_complement_beside_it, decision.rs::Schema::bounds_the_pair, decision.rs::Schema::below_by_emptiness, decision.rs::Schema::shares_no_value_with, decision.rs::Schema::verdict_beside, decision.rs::Schema::below_a_union, decision.rs::Schema::subtype_by_shape, decision/products.rs::linear_subtype, kind.rs::Region::subset_of, verdict.rs::Relation::of_difference, decision.rs::Schema::meet_below, decision.rs::placed_by_membership, decision.rs::Schema::decided_by_parts, decision.rs::Schema::decided_as_respelled, decision.rs::a_meet_below_what_it_leaves_out, decision.rs::Schema::inside_what_a_branch_leaves_out, decision/emptiness.rs::Schema::below_the_set_it_complements, decision/emptiness.rs::Schema::below_one_complement, decision/emptiness.rs::Schema::complement_of_the_universe, decision/lengths.rs, decision.rs::Schema::union_below, decision.rs::Schema::below_each_member, decision.rs::Schema::below_the_branches_it_can_meet, decision/lengths.rs::lengths_of, decision/lengths.rs::ByLength::relation_to, decision.rs::Schema::or_bounded, decision/readings.rs::an_item_outside, decision.rs::Schema::a_side_with_no_value, valgebra-py/src/oracle.rs::PoolRelations::finds_outside, valgebra-py/src/difference.rs, valgebra-py/src/difference.rs::a_value_outside, valgebra-py/src/difference.rs::Search::read, valgebra-py/src/difference.rs::pin, valgebra-py/src/difference.rs::Search::split, valgebra-py/src/difference.rs::Search::sequence, valgebra-py/src/difference.rs::Search::collection, valgebra-py/src/difference.rs::Search::record, descr/lower.rs::a_text_apart, decision.rs::below_by_an_empty_part
 
-HELD-BY: test_an_object_lies_below_its_split_by_a_keyword_of_one_property, a_part_is_below_a_branch_that_leaves_out_what_another_holds, test_a_container_is_below_the_union_its_part_is_below, a_branch_that_may_leave_out_more_is_passed_over, a_branch_that_leaves_a_set_out_is_read_by_what_it_leaves_out, a_field_lies_below_its_split_by_a_keyword_of_json_schema, what_lies_below_two_sets_lies_less_one_below_the_other, test_what_is_left_of_a_set_lies_below_the_rest_of_its_cover, two_sets_of_one_container_are_told_from_two_of_two, a_set_a_bound_names_is_tried_as_the_value, test_a_subject_of_finitely_many_values_is_related_by_each, a_pair_is_asked_as_its_difference, a_union_is_asked_as_its_difference_a_member_at_a_time, a_set_is_below_another_where_their_difference_is_read_empty, a_list_past_every_table_is_read_a_word_at_a_time, a_text_read_apart_is_a_shortest_of_its_group, a_scalar_is_found_beside_what_the_goals_name, a_collection_is_found_by_one_part_or_by_its_size, a_dict_is_found_by_a_key_or_an_entry, a_key_is_found_where_the_clauses_part, a_goal_the_kinds_left_settle_asks_nothing, the_records_two_unions_share_are_found_in_a_look_at_each, a_key_is_pinned_to_the_constants_every_record_leaves_it, the_two_deciders_agree_under_an_oracle, a_meet_holding_a_class_is_empty_below_the_complement_beside_it, a_meet_holding_the_complement_of_the_json_values_is_empty_below_them, the_rest_holds_the_other_complements, a_value_of_the_rest_outside_one_inner_set_is_a_value_of_the_meet, the_complement_of_a_predicate_is_kept_in_the_rest, a_meet_holding_two_complements_is_its_rest_below_either, a_meet_is_asked_below_what_it_leaves_out, an_object_of_one_alternative_is_told_from_one_of_another_property, test_the_two_deciders_are_measured_against_each_other, subtyping_is_sound_over_the_structural_fragment, a_placement_by_identity_spends_no_step, a_union_is_decided_a_part_at_a_time, a_meet_supertype_is_decided_a_member_at_a_time, test_a_meet_is_refuted_by_one_member_beside_one_no_decider_reads, a_pair_declined_as_written_is_asked_in_its_other_spellings, a_meet_disjoint_from_a_meet_is_refuted, a_value_refutes_only_from_inside_the_subject, a_meet_with_the_tables_complement_the_walk_alone_reads_empty_proves, a_meet_with_the_tables_complement_the_relation_alone_places_proves, a_branch_empty_by_a_part_is_left_out_of_a_subject
+HELD-BY: test_an_object_lies_below_its_split_by_a_keyword_of_one_property, a_part_is_below_a_branch_that_leaves_out_what_another_holds, test_a_container_is_below_the_union_its_part_is_below, a_branch_that_may_leave_out_more_is_passed_over, a_branch_that_leaves_a_set_out_is_read_by_what_it_leaves_out, a_field_lies_below_its_split_by_a_keyword_of_json_schema, what_lies_below_two_sets_lies_less_one_below_the_other, test_what_is_left_of_a_set_lies_below_the_rest_of_its_cover, two_sets_of_one_container_are_told_from_two_of_two, a_set_a_bound_names_is_tried_as_the_value, test_a_subject_of_finitely_many_values_is_related_by_each, a_pair_is_asked_as_its_difference, a_union_is_asked_as_its_difference_a_member_at_a_time, a_set_is_below_another_where_their_difference_is_read_empty, a_list_past_every_table_is_read_a_word_at_a_time, a_text_read_apart_is_a_shortest_of_its_group, a_scalar_is_found_beside_what_the_goals_name, a_collection_is_found_by_one_part_or_by_its_size, a_dict_is_found_by_a_key_or_an_entry, a_key_is_found_where_the_clauses_part, a_goal_the_kinds_left_settle_asks_nothing, the_records_two_unions_share_are_found_in_a_look_at_each, a_key_is_pinned_to_the_constants_every_record_leaves_it, the_two_deciders_agree_under_an_oracle, a_meet_holding_a_class_is_empty_below_the_complement_beside_it, a_meet_holding_the_complement_of_the_json_values_is_empty_below_them, the_rest_holds_the_other_complements, a_value_of_the_rest_outside_one_inner_set_is_a_value_of_the_meet, the_complement_of_a_predicate_is_kept_in_the_rest, a_meet_holding_two_complements_is_its_rest_below_either, a_meet_is_asked_below_what_it_leaves_out, an_object_of_one_alternative_is_told_from_one_of_another_property, test_the_two_deciders_are_measured_against_each_other, subtyping_is_sound_over_the_structural_fragment, a_placement_by_identity_spends_no_step, a_union_is_decided_a_part_at_a_time, a_meet_supertype_is_decided_a_member_at_a_time, test_a_meet_is_refuted_by_one_member_beside_one_no_decider_reads, a_pair_declined_as_written_is_asked_in_its_other_spellings, a_meet_disjoint_from_a_meet_is_refuted, a_value_refutes_only_from_inside_the_subject, a_meet_with_the_tables_complement_the_walk_alone_reads_empty_proves, a_meet_with_the_tables_complement_the_relation_alone_places_proves, a_branch_empty_by_a_part_is_left_out_of_a_subject, a_dataclass_is_refuted_below_a_union_no_branch_of_which_holds_its_instance
 
 The distinction is not pedantry. A rule stated as the reduction and implemented
 structurally has a hole wherever an arm is missing, and the reduction's name over
@@ -827,7 +828,7 @@ tree is a partial version of it. What the citation buys is the knowledge
 that the relation is decidable in EXPTIME, and that is a statement about the
 relation rather than a budget an implementation can be held to.
 
-**A goal memo is not the missing piece, on every shape but one.**
+**A goal memo is not the missing piece on the workloads' shapes.**
 Interning is in the tree — `crates/valgebra-core/src/ir/intern.rs` shares the
 nodes of two schemas built alike — and it is the identity a table over goals
 would need for its key, which is why it reads as half of one. The goals a query
@@ -835,23 +836,16 @@ would need for its key, which is why it reads as half of one. The goals a query
 each goal where the recursion is asked it, which is past the caches that answer
 a repeat without asking, and reports how many asks were of a pair already asked.
 
-Over the shapes of the `--decision`, `--decision-refute` and `--decision-repeat`
-workloads of `scripts/perf_gate.py`, and over a record of thirty-two fields
-sharing one inner schema, the count is **zero**: the trail absorbs recursion and
-the per-rule caches absorb the shape where one goal is asked once per field
-([the budget, and what exhausting it means](decision.md#the-budget-and-what-exhausting-it-means)).
-
-Over the relation matrix it is **not**. A meet against a union repeats **four**
-goals per query — twice in that corpus, eight over it — because the union
-distribution asks the meet of each branch and the meet rule asks the class atom
-against the same thing once per member, with no cache between the two rules.
-A shape where one goal is reached by two rules with no cache between them is
-what reopens this question, and the matrix carries two of them.
-So the interning earns its place for what it already does — one handle per
-structurally equal subtree, so a lowering and the per-rule caches do not repeat
-themselves over a copy, and a pointer-identity short-circuit on the trail's
-comparisons — and a table over goals would buy a saving on that one shape,
-which is a measurement away rather than a guess.
+Over the shapes of the `--decision`, `--decision-refute`, `--decision-repeat` and
+`--decision-matrix` workloads of `scripts/perf_gate.py`, and over a record of
+thirty-two fields sharing one inner schema, the count is **zero**: the trail absorbs
+recursion and the per-rule caches absorb the shape where one goal is asked once per
+field ([the budget, and what exhausting it means](decision.md#the-budget-and-what-exhausting-it-means)).
+What repeats is a family whose levels each reach the next twice, and a question past
+its first steps holds its answers for those (`decision/held.rs`). So the interning
+earns its place for what it does — one handle per structurally equal subtree, so a
+lowering and the per-rule caches do not repeat themselves over a copy, and a
+pointer-identity short-circuit on the trail's comparisons.
 
 **The descriptor**, the representation the two Castagna papers above give and
 Elixir's `Module.Types.Descr` implements -- a record mapping each kind of atom
@@ -1368,14 +1362,13 @@ HELD-BY: the_budget_declines_on_every_subtyping_path, an_exhausted_budget_refuse
 
 **The goals a query repeats are counted.** The decision to hold no goal in a query's
 first steps
-rests on a number: zero repeats over the workload shapes and the thirty-two
-field DAG, four per query where a meet meets a union, eight over the relation
-matrix. The number is held by a test-side counter compiled for the core's own
+rests on a number: zero repeats over the workload shapes, the relation matrix and
+the thirty-two field DAG. The number is held by a test-side counter compiled for the core's own
 tests, and a memo that changed it would fail the rows. **[OBLIGATION: repeated-goals-are-counted]**
 
 SOURCE: §14.2 "Regularity is held and unspent"
 
-HELD-BY: the_matrix_repeats_a_goal_only_where_a_meet_meets_a_union, a_record_of_thirty_two_fields_sharing_one_schema_repeats_no_goal, the_counter_sees_the_goals_a_query_asks
+HELD-BY: no_pair_of_the_matrix_repeats_a_goal, a_record_of_thirty_two_fields_sharing_one_schema_repeats_no_goal, the_counter_sees_the_goals_a_query_asks
 
 **Regularity bounds the goals a query asks.** A schema is a finite tree with
 back edges into a finite table of definitions, so the subterms reachable by

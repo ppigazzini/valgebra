@@ -2131,45 +2131,61 @@ fn constraints_on_a_plain_value<'a>(
     Some(constraints)
 }
 
-/// Whether a direct instance of `class` has none of the kinds `other` admits.
+/// Whether a direct instance of `class` is outside `other`, whatever its attributes hold.
 ///
-/// The kind half of the reading a meet of a class and its attributes gets,
-/// asked of a union by distributing over its branches: a union is a value's
-/// choice among them, so a value in no branch is outside the union. The
-/// witness is one value -- a direct instance of the class carrying the
-/// attributes -- and it is the same value in every branch, which is what lets
-/// the branches be read one at a time.
+/// The refutation a meet of a class and its attributes gets. The witness is one
+/// value -- a direct instance of the class carrying the attributes -- and it is the
+/// same value in every branch, so a union is read a branch at a time: a value in no
+/// branch is outside the union. A meet leaves out what one of its members does, and a
+/// refinement what its base does. So `P` is outside `Q | None`, for `P` and `Q` two
+/// dataclasses, where neither derives from the other.
 ///
-/// A branch with no kind of its own ends it, since the witness may be in that
-/// branch for all this reads, and an empty union is refuted by the rule that
-/// reads it as nothing rather than here.
+/// A class leaves the instance out where the order places `class` outside it, since
+/// `type(v) is C` settles `isinstance(v, D)`; a set of one kind where the instance has
+/// another. A branch that is neither, a bare record of attributes or a complement, ends
+/// the reading, since the witness may be in that branch for all this reads.
 ///
-/// A reference is unfolded once, to the kind of what it names: it denotes that
-/// set, so it has that set's kind, and without the unfolding a recursive record
-/// reaches this reading as a node carrying no kind at all.
-///
-/// Once, and not through what it finds. The walk then descends only into union
-/// branches, which is the schema's own finite tree, so it ends without a trail
-/// to keep or a budget to spend. Unfolding onwards would buy a reference naming
-/// a union, and would owe termination an argument about cycles -- and the only
-/// way to build a cycle here is a chain of references and unions with no
-/// constructor between them, which is the shape a repeated *goal* is assumed
-/// through long before this reading is reached.
-pub(super) fn outside_every_kind(other: &Schema, class: ClassIx, cx: &Cx<'_>) -> bool {
-    let outside = |kind| cx.oracle.direct_instance_of_kind(class, kind) == Some(false);
+/// A reference is unfolded once, to the set it names, without which a recursive record
+/// reaches this reading as a node carrying no kind at all. Once, and a reference its
+/// definition names at the top ends the reading: the walk then descends only the
+/// schema's own finite tree and one definition's, so it ends without a trail to keep or
+/// a budget to spend.
+pub(super) fn outside_every_branch(other: &Schema, class: ClassIx, cx: &Cx<'_>) -> bool {
+    a_direct_instance_is_outside(other, class, true, cx)
+}
+
+/// [`outside_every_branch`], with whether a reference is still to be unfolded.
+fn a_direct_instance_is_outside(
+    other: &Schema,
+    class: ClassIx,
+    unfolds: bool,
+    cx: &Cx<'_>,
+) -> bool {
+    let outside = |part: &Schema| a_direct_instance_is_outside(part, class, unfolds, cx);
     match other {
-        Schema::Union(branches) => {
-            !branches.is_empty()
-                && branches
-                    .iter()
-                    .all(|branch| outside_every_kind(branch, class, cx))
+        Schema::Union(branches) => branches.iter().all(outside),
+        Schema::Intersection(members) => members.iter().any(outside),
+        Schema::Refine { base, .. } => outside(base),
+        Schema::Instance(_) => {
+            cx.oracle.leaf_subtype(&Schema::Instance(class), other) == Some(false)
         }
-        Schema::Ref(at) => cx
-            .defs
-            .get(at.get())
-            .and_then(|body| body.type_tag_with(cx.oracle))
-            .is_some_and(outside),
-        _ => other.type_tag_with(cx.oracle).is_some_and(outside),
+        Schema::Ref(at) => {
+            unfolds
+                && cx
+                    .defs
+                    .get(at.get())
+                    .is_some_and(|body| a_direct_instance_is_outside(body, class, false, cx))
+        }
+        _ => match other.type_tag_with(cx.oracle) {
+            Some(kind) => cx.oracle.direct_instance_of_kind(class, kind) == Some(false),
+            // A constant of no builtin kind, a member of an enumeration: a value of its
+            // literal has the constant's exact type, which is not `class` where the
+            // constant is no instance of it.
+            None => {
+                matches!(other, Schema::Literal(_))
+                    && cx.oracle.leaf_subtype(other, &Schema::Instance(class)) == Some(false)
+            }
+        },
     }
 }
 

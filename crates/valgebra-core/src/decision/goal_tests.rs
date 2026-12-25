@@ -438,7 +438,7 @@ fn a_record_of_thirty_two_fields_sharing_one_schema_repeats_no_goal() {
 }
 
 // THEORY: repeated-goals-are-counted
-/// The matrix's own pairs, each counted on its own -- and two of them repeat.
+/// The matrix's own pairs, each counted on its own.
 ///
 /// The structural readings' slow set, which the three older workloads do not
 /// carry: a refinement on both sides, two sequences read as stars, a class met
@@ -446,16 +446,12 @@ fn a_record_of_thirty_two_fields_sharing_one_schema_repeats_no_goal() {
 /// Every pair is one query, so the number is per query and not a total over the
 /// matrix -- a budget is per query too.
 ///
-/// **A meet against a union repeats four goals.** The union distribution asks
-/// the meet of each branch, and the meet rule then asks the class atom against
-/// the same thing once per member with no cache between the two rules. That is
-/// word for word the shape [`super::DECISION_BUDGET`]'s argument names as what
-/// would reopen the question of a goal memo, and this workload -- written after
-/// that argument -- is where it is in hand. The numbers are recorded rather
-/// than rounded to a claim: a cache between those two rules would take them to
-/// zero, and this table is what would say so.
+/// A class met with its attributes is the row that would repeat. The union
+/// distribution asks the meet of each branch and the meet rule its members below
+/// the whole union, with no cache between the two, so the class is read by where
+/// its own instance stands before either asks a goal.
 #[test]
-fn the_matrix_repeats_a_goal_only_where_a_meet_meets_a_union() {
+fn no_pair_of_the_matrix_repeats_a_goal() {
     let long_list = refined(list_of(Schema::Int), Constraint::MinLen(2));
     let positive = refined(Schema::Int, Constraint::Ge(OperandIx::new(0)));
     let long_text = refined(Schema::Str, Constraint::MinLen(1));
@@ -473,66 +469,69 @@ fn the_matrix_repeats_a_goal_only_where_a_meet_meets_a_union() {
     let tree = Schema::Ref(DefIx::new(0));
     let none: &[Schema] = &[];
 
-    let matrix: Vec<(&str, &Schema, &Schema, &[Schema], usize)> = vec![
-        ("a bound against a sign", &long_list, &positive, none, 0),
-        ("a sign against a bound", &positive, &long_list, none, 0),
-        (
-            "a bound below a looser one",
-            &longer_list,
-            &long_list,
-            none,
-            0,
-        ),
-        ("two element kinds apart", &long_list, &strings, none, 0),
-        ("an element against a nesting", &long_list, &nested, none, 0),
+    let matrix: Vec<(&str, &Schema, &Schema, &[Schema])> = vec![
+        ("a bound against a sign", &long_list, &positive, none),
+        ("a sign against a bound", &positive, &long_list, none),
+        ("a bound below a looser one", &longer_list, &long_list, none),
+        ("two element kinds apart", &long_list, &strings, none),
+        ("an element against a nesting", &long_list, &nested, none),
         (
             "a bare sequence against a bound",
             &bare_list,
             &long_list,
             none,
-            0,
         ),
         (
             "a word bound against a list one",
             &long_text,
             &long_list,
             none,
-            0,
         ),
         (
             "a refinement below its own base",
             &long_list,
             &bare_list,
             none,
-            0,
         ),
-        // The two that repeat: a meet against a union, twice over.
-        ("a class against a union of kinds", &point, &kinds, none, 4),
-        ("a class against an optional", &point, &optional, none, 4),
-        ("a class against one kind", &point, &Schema::Int, none, 0),
+        ("a class against a union of kinds", &point, &kinds, none),
+        ("a class against an optional", &point, &optional, none),
+        ("a class against one kind", &point, &Schema::Int, none),
         (
             "a class against the class it is built on",
             &point,
             &own_class,
             none,
-            0,
         ),
-        ("a complement against a class", &not_int, &a_class, none, 0),
-        ("a complement against a meet", &not_int, &point, none, 0),
-        ("a class against a fixpoint", &point, &tree, &defs, 0),
-        ("a sequence against a fixpoint", &bare_list, &tree, &defs, 0),
+        ("a complement against a class", &not_int, &a_class, none),
+        ("a complement against a meet", &not_int, &point, none),
+        ("a class against a fixpoint", &point, &tree, &defs),
+        ("a sequence against a fixpoint", &bare_list, &tree, &defs),
     ];
 
-    let mut total = 0;
-    for (name, sub, sup, defs, expected) in matrix {
+    for (name, sub, sup, defs) in matrix {
         let (_, counts) = ask(sub, sup, defs);
         assert!(counts.asked > 0, "{name} asked no goal at all");
-        assert_eq!(counts.repeated, expected, "{name}");
-        total += counts.repeated;
+        assert_eq!(counts.repeated, 0, "{name}");
     }
-    // The matrix's whole number, so a pair that starts repeating somewhere else
-    // while one of the two stops cannot cancel out row by row.
-    assert_eq!(total, 8);
+}
+
+/// A dataclass below a union of dataclasses asks the branch its instance may be in, and
+/// one below a union it is in no branch of asks nothing: the class alone and the attributes
+/// alone, each against the whole union, prove neither pair.
+#[test]
+fn a_dataclass_below_a_union_of_dataclasses_asks_one_branch() {
+    let subject = dataclass(ClassIx::new(0), 2);
+    let others = || (1..6).map(|class| dataclass(ClassIx::new(class), 2));
+    let none_holds_it = Schema::union(others().chain([Schema::NoneType]));
+    let one_holds_it = Schema::union(others().chain([dataclass(ClassIx::new(0), 1)]));
+
+    let (refuted, counts) = ask(&subject, &none_holds_it, &[]);
+    assert_eq!((refuted, counts.asked), (Relation::Fails, 1));
+    // The pair, the branch, and its class and attributes, two goals each.
+    let (proved, counts) = ask(&subject, &one_holds_it, &[]);
+    assert_eq!(proved, Relation::Holds);
+    assert!(counts.asked <= 8, "{} goals", counts.asked);
+    assert_eq!(counts.repeated, 0);
 }
 
 /// A fixed pair of unions: the subject the product rule splits across the

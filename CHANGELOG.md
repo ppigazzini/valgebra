@@ -31,6 +31,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: find a set of any length on one member
 - feat: read a tag through a meet of mappings
 - perf: decline a pair at once where its functions part it
+- perf: read a dataclass by where its own instance stands
 
 -->
 
@@ -120,6 +121,13 @@ answer of its own, or a repair to a change not yet released.
   of both. Of 36,000 drawn pairs holding functions 116 are decided that are left open without
   the change, and no answer is lost. A predicate is asked of a constant
   only where the pair names one its base admits.
+- **A dataclass is related to a union of classes in microseconds.** With `P`, `Q` and `R` three
+  dataclasses, `P` is `"not_subset"` of `Q | None` in 1.5 us, where 0.0.43 takes 940, and of
+  `Q | R` in 1.5 us against 2,080. One that derives from `B` is `"subset"` of `B | Q` in 0.8 us
+  against 270. An instance of `P` itself is in no branch of the first two, and may be in one of
+  the third, so that one alone is asked. A dataclass is `"not_subset"` of a `Literal` of an
+  enumeration's member too, which 0.0.43 leaves `"undecided"`. Of 24,000 drawn relations of classes
+  237 are decided that 0.0.43 leaves open, and no answer is lost.
 - **A pair that turns on a function is left `"undecided"` for less.** Where what a predicate takes
   decides the pair, the pair is declined at once, now also with the predicate on both sides of the
   pair or of a `complement`, with a constant named that the predicate's base admits, and with a

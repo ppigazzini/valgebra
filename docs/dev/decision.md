@@ -1697,16 +1697,19 @@ These are the readings that refute, each with the value it stands on:
   `a_number_refinement_is_below_another_where_each_of_its_numbers_is` holds the
   question's answer to the numbers drawn steps and bounds admit, and
   `the_rules_read_the_numbers_of_a_pair_where_it_holds_a_step` which reading gives it.
-- `outside_every_kind` — the meet of a class and its attributes holds a *direct*
+- `outside_every_branch` — the meet of a class and its attributes holds a *direct*
   instance of the class, where the class leaves room for the attributes
   (`Attributes::reach`; the meet is unknown where it does not, and the witness
   guard declines the rule), so `type(v) is C` settles `isinstance(v, D)` through
   the order alone. That witness is **one** value and the same value in every branch
   of a union, which is what lets the branches be read one at a time: a value in
-  no branch is outside the union. A reference is unfolded once to the kind of
-  what it names, since it denotes that set; once and not through what it finds,
-  so the walk descends only into union branches and owes termination no argument
-  about cycles.
+  no branch is outside the union. A branch leaves it out by a kind the class
+  gives it no instance of, by the class order, by one member of a meet, by the
+  base of a refinement, or by a constant that is no instance of the class, whose
+  literal holds values of the constant's exact type alone. A reference is
+  unfolded once, to the set it names, and a definition naming another reference
+  at its top ends the reading, so the walk descends the schema's own tree and one
+  definition's and owes termination no argument about cycles.
 - `clause_by_key`, and the extra-field reading of `keyed_map_subtype` — an
   entry the subject's dict may carry and the supertype's rejects. For a field
   only the subject declares, the entry is the field's own name with a value of
@@ -1760,7 +1763,7 @@ in `decision/tests.rs` holds both sites.
 asks the five any pair can take -- `shorter_than`, `spills_past`,
 `outside_the_class`, `spills_a_kind`, then `disjoint_with` -- and the other two
 are asked where
-their shape is: `outside_every_kind` by the meet rule (`meet_below`), and
+their shape is: `outside_every_branch` by the meet rule (`a_dataclass_below`), and
 `clause_by_key` by `keyed_map_subtype`. Each answers
 `Fails` on its own, and none proves but `clause_by_key` over a key naming
 constants alone, so a pair that two of them refute is
@@ -1775,7 +1778,7 @@ is worth is a reading rather than a claim: `scripts/perf_gate.py
 `scripts/perf_budget.json` owns the count it is held to.
 
 Two of these carry the whole reason the fast path exists. `disjoint_with` and
-`outside_every_kind` answer from two nodes and an oracle call what the descriptor
+`outside_every_branch` answer from two nodes and an oracle call what the descriptor
 answers by building both sets and walking them — about two orders of
 magnitude more (below). And they answer where the descriptor *declines*: a
 predicate is the constraint the sets will not read through, and a schema nested
@@ -2395,14 +2398,13 @@ queries with nothing to remember more than it saves the queries with
 something.
 
 **A memo is not what the workloads miss.** Counted over the three decision
-workloads and over a DAG of thirty-two fields sharing one interned inner record,
-the number of subtyping goals a query *repeats* is zero: the trail absorbs
-recursion, and the field and position caches absorb the shape where one goal is
-asked many times. A table over goals would have nothing to hit there. It hits
-where one goal is reached by two paths with no cache between them: a meet
-against a union repeats four goals per query in the relation matrix, and a
-family that reaches each level twice repeats all but a linear number of its
-goals (below).
+workloads, over the relation matrix and over a DAG of thirty-two fields sharing
+one interned inner record, the number of subtyping goals a query *repeats* is
+zero: the trail absorbs recursion, and the field and position caches absorb the
+shape where one goal is asked many times. A table over goals would have nothing
+to hit there. It hits where one goal is reached by two paths with no cache
+between them: a family that reaches each level twice repeats all but a linear
+number of its goals (below).
 
 **The recursion terminates without the counter.** Regularity makes a query's
 subterms finitely many: a schema is a finite tree with back edges into a finite
@@ -2691,6 +2693,19 @@ under the asking's allowance (`respelling()`) and again after the members, it lo
 four and reads the relation matrix +20%, a goal asked twice. The law stays with the
 query's budget, the one answer of the drawn pairs 0.0.24 gave and the tree does not.
 `a_union_stops_at_a_decline_its_budget_cannot_follow` counts the goals.
+
+**A dataclass is placed by where its own instance stands, before its members.** The
+class alone and the attributes alone are each a goal against the whole union, and
+neither is below a union of dataclasses, whose branches ask for both, so every reading
+past the rules is asked of the pair: `P` below `Q | None` is refuted in 940 us by its
+members first, and in 1.5 by its class. The branches a direct instance of the class
+is outside of are read first (`a_dataclass_below`). In none, the
+pair is refuted, and in one, the whole meet is asked below that one, which proves the
+pair where it holds [BBC+26, (anyOf-r)]. A branch the instance is outside of is not
+dropped, since a class deriving from both may be in it: it is asked by the rules after.
+`a_dataclass_below_a_union_of_dataclasses_asks_one_branch` counts the goals, and
+`a_dataclass_is_refuted_below_a_union_no_branch_of_which_holds_its_instance` holds each
+form of branch.
 
 **Neither bounds the stack, so a third count does.** A path is finite and can
 still be long: two fixpoints nesting 100 and 99 lists around the back edge

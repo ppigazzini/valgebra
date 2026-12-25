@@ -1490,6 +1490,15 @@ as a list against a length-bounded list of the same element.
   one for a class, for a class met with its attributes, for a reference through its
   definition and for a complement by a kind it still holds. An arm that declines hands
   the pair to the readings below it, and never ends the question.
+- **A dataclass is read by where its own instance stands.** A dataclass is a class met with
+  the attributes it declares, and the rule for a meet asks each of the two against the whole
+  supertype, where neither is below a union of dataclasses. A direct instance of the class is
+  one value, and the class order and the kinds say which branches it may be in for an oracle
+  call or two each, so those are read first (`a_dataclass_below` in `decision.rs`). In none, the
+  pair is refuted, and otherwise the whole dataclass is asked of those branches alone. `P` is
+  refuted below `Q | None` in 1.5 us, where its two halves asked first take 940, and proved
+  below `B | Q`, for `B` a base of it, in 0.8 us against 270. `--decision-matrix` reads 41.6%
+  fewer instructions.
 - **A refutation ends the rule that found it.** The conjuncts of a rule are claims about
   one pair, so the first that refutes is the answer and the rest are not asked:
   `--decision-refute` reads 16.7% fewer instructions. Two tables of constants are looked
