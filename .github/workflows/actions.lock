@@ -11,7 +11,7 @@ workflows:
         - 'astral-sh/setup-uv@v10.4.2'
         - 'pyo3/maturin-action@v1.51.0'
         - 'swatinem/rust-cache@v2.9.3'
-        - 'taiki-e/install-action@v2.91.7'
+        - 'taiki-e/install-action@v2.91.8'
     '.github/workflows/docs.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/configure-pages@v6.0.0'
@@ -102,8 +102,8 @@ dependencies:
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
         owner_id: 580492
         repo_id: 298565987
-    'taiki-e/install-action@v2.91.7':
-        ref: 'v2.91.7'
-        commit: 'sha1-4fead11d320dd82fe0017341561c0da863a5896b'
+    'taiki-e/install-action@v2.91.8':
+        ref: 'v2.91.8'
+        commit: 'sha1-f3a5dec8ce3745cc672898b7480dc5425573cb87'
         owner_id: 43724913
         repo_id: 442947557
