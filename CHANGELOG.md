@@ -27,6 +27,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: read a tag through a union inside the union
 - fix: prove no container below its split by a callback
 - feat: read branches apart in one part as one branch
+- feat: prove a container below its kind cut by length
 
 -->
 
@@ -76,6 +77,11 @@ answer of its own, or a repair to a change not yet released.
   `intersection` or what a constraint refines. An item of a list is no such part: `[1, "a"]` is in
   neither `list[int]` nor `list[str]`. Such a pair is read by its one part, so with `int` for `J`
   the relation takes about a three-hundredth of the time it takes on 0.0.43.
+- **A container is proved below its split by length, whatever it holds.** For `J` the recursive JSON
+  values, `Annotated[list[J], Len(1, 3)]` is `"subset"` of `union(Annotated[list[J], Len(1, 1)],
+  Annotated[list[J], Len(2, 3)])`, and so are a tuple, a set, a frozenset and a mapping. One of a
+  single item is below its split at the item too: `Annotated[set[Literal[1, 2]], Len(1, 1)]` is
+  `"subset"` of `union(set[Literal[1]], set[Literal[2]])`. 0.0.43 answers `"undecided"` to each.
 - **A part proved below a union is proved so inside a container.** For `R` as
   `Validator({"k": int, str: object})`, `dict[str, int]` is `"subset"` of
   `union(intersection(dict[str, int], complement(R)), intersection(dict[str, int], R, J))`, and

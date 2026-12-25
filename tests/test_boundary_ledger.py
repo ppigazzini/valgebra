@@ -167,6 +167,11 @@ _CHAIN = recursive(lambda t: union(None, {"next": t}))
 _LISTS = recursive(lambda t: union(None, [t]))
 
 
+def _chain_list(least: int, most: int) -> Validator[Any]:
+    """Build the lists of `least` to `most` chains."""
+    return intersection([_CHAIN], Annotated[list[Any], at.Len(least, most)])
+
+
 def _chains(start: int, step: int) -> Validator:
     """Return the chains of `start` links, or of any number of `step` more."""
 
@@ -304,6 +309,19 @@ ROWS: dict[str, Row] = {
         nothing,
         "not_subset",
     ),
+    "A container cut by its length.": Decides(
+        _chain_list(1, 3),
+        union(_chain_list(1, 1), _chain_list(2, 3)),
+        "subset",
+        # A set of one member is that member, and a list of two its two items.
+        spellings=(
+            (
+                Annotated[set[Literal[1, 2]], at.Len(1, 1)],
+                union(set[Literal[1]], set[Literal[2]]),
+            ),
+            (_chain_list(2, 2), [_CHAIN, _CHAIN]),
+        ),
+    ),
     "A Boolean term of length bounds over one base.": Decides(
         Annotated[str, at.MaxLen(1000)],
         union(Annotated[str, at.MaxLen(64)], Annotated[str, at.MinLen(65)]),
@@ -384,8 +402,8 @@ ROWS: dict[str, Row] = {
         beside=(bytes, complement(_CHAIN), "subset"),
     ),
     "A length bound over a set or a dict, in the sets.": Declines(
-        Annotated[set[Literal[1, 2]], at.Len(1, 1)],
-        union(set[Literal[1]], set[Literal[2]]),
+        Annotated[set[Literal[1, 2, 3]], at.Len(2, 2)],
+        union(set[Literal[1, 2]], set[Literal[1, 3]], set[Literal[2, 3]]),
         "a length in the powerset lattice, which holds members rather than a count",
         # A length the supertype's bounds leave out is what the rules read of
         # a set, on a value of that length its element holds apart.

@@ -11,6 +11,7 @@
 //! hand-off to the set representation where the rules decline.
 
 mod constraints;
+mod counted;
 mod emptiness;
 mod held;
 mod lengths;
@@ -893,6 +894,14 @@ pub(crate) fn kind_reading(
     } else {
         schema.kinds_possibly_held(&NoLeafRelations, defs) & bit == 0
     }
+}
+
+/// The reading of `schema` below the union of `branches` a length at a time, with no
+/// definitions and no oracle: the laws hold it to membership.
+#[cfg(test)]
+pub(crate) fn at_each_length(schema: &Schema, branches: &[Schema]) -> crate::Relation {
+    let budget = Budget::new(DECISION_BUDGET);
+    schema.below_at_each_length(branches, &mut Cx::new(&NoLeafRelations, &[], &budget))
 }
 
 /// The narrowed meet of `members` with no definitions and no oracle, or `None`
@@ -3465,6 +3474,21 @@ impl Schema {
                 }
             })
             .or_else(|| self.inside_what_a_branch_leaves_out(members, cx))
+            .or_else(|| {
+                // Behind the subject's discriminant, as its reading of one supertype is: called
+                // for every union left open it cost the relation matrix 0.7%.
+                if matches!(
+                    self,
+                    Schema::Refine { .. }
+                        | Schema::Seq { .. }
+                        | Schema::Coll { .. }
+                        | Schema::KeyedMap { .. }
+                ) {
+                    self.below_at_each_length(members, cx)
+                } else {
+                    Relation::Unknown
+                }
+            })
     }
 
     /// The subject against the union `members` denote with the branches that agree in every
@@ -4427,6 +4451,7 @@ impl Schema {
                         | Schema::KeyedMap { .. }
                 ) {
                     self.read_by_length(other, cx)
+                        .or_else(|| self.below_at_each_length(std::slice::from_ref(other), cx))
                 } else {
                     Relation::Unknown
                 }

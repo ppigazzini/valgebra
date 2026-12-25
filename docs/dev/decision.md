@@ -16,6 +16,7 @@ over the schema tree, matching shapes and applying rules, with one module per
 surface beside the file: `decision/emptiness.rs` for the three-valued verdict
 every relation reduces to, `decision/readings.rs` for what a pair no rule
 decides is read for, `decision/constraints.rs` for a refinement's bounds,
+`decision/counted.rs` for a container read at each length it holds,
 `decision/products.rs` for sequences split across a union,
 `decision/records.rs` for keyed maps and attribute records, and
 `decision/literals.rs` for tables of constants. Both deciders ask `oracle.rs`,
@@ -3096,6 +3097,27 @@ go to the build. `a_term_of_length_bounds_is_decided_as_the_lengths_it_holds`
 in `decision/tests.rs` holds the reading, and the law of the same name in
 `tests/test_decision_adversarial.py` holds it to the walk.
 
+**A container is read below a union of its kind at each length it holds**
+(`decision/counted.rs`), last, of a pair every reading above left open: a list, a tuple, a
+set or a mapping, bare or under length bounds alone, one of the two sides writing a
+length. A repetition is empty or an item and the repetition again [HVP05, §2.4], so the
+container is the union of itself at each length. The branches that hold its items at every
+index are read first, by their lengths, since no value has to be found for a proof: with
+`J` the recursive JSON values, a list of one to three `J` is below the lists of one and
+those of two or three. The lengths they leave are asked one at a time up to
+`LONGEST_ASKED`: a sequence as the product of that many items, which refutes as well as
+proves, and a set or a mapping of one item as that item, which proves alone, a set's
+element holding values no set does. A set or a mapping of two items or more is left open.
+Where the element is no fixpoint the set representation holds a sequence's lengths too, at
+a state an item; a fixpoint is cut there, so a list of `J` split by its length has this
+reading alone. The rules before it relate two containers whose item is one's and the
+other's, and a branch at a time, so this is asked of what no branch holds by itself.
+`a_container_is_below_what_holds_it_at_each_length` holds the proofs over all five
+containers, `a_sequence_of_one_length_is_the_product_of_its_items` and
+`a_container_of_one_item_is_read_by_that_item` the refutations and what is left open, and
+the law `a_container_read_at_each_length_is_the_container` holds the reading to
+membership.
+
 **A length bound reads the lengths a sequence's shape can take.** A sequence
 is never shorter than its fixed positions and never longer where its tail
 admits nothing, so `MinLen(5)` over a list of exactly three elements is empty.
@@ -3168,8 +3190,8 @@ where the fields and clauses that can hold a value are fewer. A clause's keys ar
 told apart from every name and not from those its key holds, so `{"b?": int,
 Literal["a"]: str}` under `MinLen(2)` declines. Two counts are left loose: an
 optional field that can hold no value counts toward the most a closed record's
-shape entails, and a refinement of a set is not split into the sets its length
-leaves, so `Annotated[set[Literal[1, 2]], Len(1, 1)]` is not read as `{1}` or `{2}`
+shape entails, and a set of two or more members is not split into the sets its length
+leaves, so `Annotated[set[Literal[1, 2, 3]], Len(2, 2)]` is not read as the three pairs
 against a union of sets.
 `a_set_is_as_long_as_the_values_its_element_holds_apart`,
 `literals_count_apart_within_one_kind`, `a_record_is_as_long_as_its_fields`,

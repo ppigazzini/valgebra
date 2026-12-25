@@ -3182,6 +3182,58 @@ proptest! {
         }
     }
 
+    // THEORY: a-sequence-is-a-language
+    /// A container under drawn lengths, below up to three of its kind under others: a proof
+    /// read a length at a time holds at every boundary value, no answer of it is refuted or
+    /// proved the other way by the relation, and a refutation is the relation's too where
+    /// the sets read the pair.
+    #[test]
+    fn a_container_read_at_each_length_is_the_container(
+        parts in proptest::array::uniform4(decidable_schema()),
+        first in proptest::option::of(decidable_schema()),
+        shape in 0usize..5,
+        lengths in proptest::array::uniform4((0usize..4, 0usize..5)),
+        products in proptest::array::uniform4(0usize..6),
+        branches in 1usize..4,
+    ) {
+        let pool = const_pool();
+        let first = first.as_ref().map(built);
+        let held = |at: usize| {
+            let part = built(&parts[at]);
+            let items = |length| SeqShape::fixed(vec![part.clone(); length]);
+            let base = match (shape, products[at], &first) {
+                (0, length @ 0..2, _) => return Schema::list(items(length + 1)),
+                (0, 2, Some(first)) => Schema::list(SeqShape::prefix_tail([first.clone()], part)),
+                (0, ..) => Schema::list(SeqShape::homogeneous(part)),
+                (1, ..) => Schema::tuple(SeqShape::homogeneous(part)),
+                (2, ..) => Schema::frozen_set(part),
+                (3, ..) => Schema::mapping(MapClause { key: Schema::Str, value: part }),
+                _ => Schema::mapping(MapClause { key: part, value: Schema::ANYTHING }),
+            };
+            let (least, most) = lengths[at];
+            let bounds = (least > 0).then_some(Constraint::MinLen(least)).into_iter();
+            let bounds = bounds.chain((most < 4).then_some(Constraint::MaxLen(most)));
+            Schema::refine(base, bounds.collect())
+        };
+        let subject = held(0);
+        let theirs: Vec<Schema> = (1..=branches).map(held).collect();
+        let answer = crate::decision::at_each_length(&subject, &theirs);
+        let whole = Schema::Union(theirs.clone().into());
+        if answer == Relation::Holds {
+            for value in boundary_values(&[&subject, &whole]) {
+                prop_assert!(
+                    !member_full(&subject, &value, &pool) || member_full(&whole, &value, &pool),
+                    "{:?} below {:?} at {:?}", subject, whole, value
+                );
+            }
+        }
+        let related = subject.subtype_relation_under(&Schema::union(theirs), &NoLeafRelations, &[]);
+        prop_assert!(
+            answer == related || answer == Relation::Unknown || related == Relation::Unknown,
+            "{:?} below {:?} is {:?} at each length and {:?}", subject, whole, answer, related
+        );
+    }
+
     // THEORY: semantic-subtyping
     /// A union one branch of which is a drawn set less another is read by what that branch
     /// leaves out, alone and as the items of a list: a proof of either holds at every

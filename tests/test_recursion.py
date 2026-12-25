@@ -1726,8 +1726,8 @@ def test_a_subject_of_finitely_many_values_is_related_by_each() -> None:
     constant, a sequence of one item schema met with its length, nested: the
     tuple of a tuple of a tuple of `("1",)` holds no number, on the string at the
     bottom, which no rule reads through four exact lengths below tuples naming their
-    first item apart. A predicate in the supertype leaves the pair undecided, since
-    its code may answer two calls differently.
+    first item apart. A predicate in the supertype is asked of the constant, as it is
+    where the constant stands alone.
     """
 
     def one(item: object) -> Validator[Any]:
@@ -1743,10 +1743,9 @@ def test_a_subject_of_finitely_many_values_is_related_by_each() -> None:
     texts = Validator(some(some(some(some(str)))))
     assert word.relation_to(texts) == "subset"
     assert word.is_subtype_of(texts)
-    checked = Validator(
-        some(some(some(some(Annotated[str, at.Predicate(lambda _: True)]))))
-    )
-    assert word.relation_to(checked) == "undecided"
+    for taken, answer in ((True, "subset"), (False, "not_subset")):
+        checked = Annotated[str, at.Predicate(lambda _, taken=taken: taken)]
+        assert word.relation_to(some(some(some(some(checked))))) == answer
 
 
 def test_a_finite_subject_is_not_refuted_where_the_walk_stopped() -> None:
@@ -1954,7 +1953,7 @@ def test_a_container_is_below_the_union_its_part_is_below(
 def test_a_list_of_either_is_outside_the_lists_of_each() -> None:
     """`[1, "a"]` is in neither list, whatever holds the lists and beside a fixpoint.
 
-    A list of one item at most mixes no two, so nothing says it is outside.
+    A list of one item at most mixes no two, and is in one of them.
     """
     json_values = recursive(lambda j: union(None, bool, int, str, [j], {str: j}))
 
@@ -1970,7 +1969,49 @@ def test_a_list_of_either_is_outside_the_lists_of_each() -> None:
         assert lists(either, *bounds).relation_to(split) == "not_subset"
     short = at.MaxLen(1)
     split = union(lists(int, short), lists(str, short))
-    assert lists(either, short).relation_to(split) != "not_subset"
+    assert lists(either, short).relation_to(split) == "subset"
+
+
+# THEORY: a-sequence-is-a-language, a-set-is-a-powerset
+@pytest.mark.parametrize(
+    "of",
+    [
+        lambda part: list[part],
+        lambda part: tuple[part, ...],
+        lambda part: set[part],
+        lambda part: frozenset[part],
+        lambda part: dict[str, part],
+    ],
+    ids=["list", "tuple", "set", "frozenset", "dict"],
+)
+def test_a_container_is_below_its_kind_cut_by_length(
+    of: Callable[[object], object],
+) -> None:
+    """Whatever the items are, two bounds that name every length hold the container."""
+    json_values = recursive(lambda j: union(None, bool, int, str, [j], {str: j}))
+    odd = Annotated[int, at.Predicate(lambda value: value % 2 == 1)]
+    word = intersection(json_values, str)
+    rest = intersection(json_values, complement(str))
+
+    def sized(part: object, *bounds: object) -> Validator:
+        items = Validator(of(part))
+        for bound in bounds:
+            items = Validator(Annotated[items, bound])  # ty: ignore[invalid-type-form]
+        return items
+
+    for part in (json_values, odd, int, dt.date, union(int, str)):
+        cut = union(sized(part, at.Len(1, 1)), sized(part, at.Len(2, 3)))
+        assert sized(part, at.Len(1, 3)).relation_to(cut) == "subset"
+        open_ended = union(sized(part, at.MaxLen(1)), sized(part, at.MinLen(2)))
+        assert sized(part).relation_to(open_ended) == "subset"
+        gap = union(sized(part, at.MaxLen(1)), sized(part, at.MinLen(3)))
+        assert sized(part).relation_to(gap) != "subset"
+    one = at.MaxLen(1)
+    split = union(sized(word, one), sized(rest, one))
+    assert sized(json_values, one).relation_to(split) == "subset"
+    two = at.MaxLen(2)
+    split = union(sized(word, two), sized(rest, two))
+    assert sized(json_values, two).relation_to(split) != "subset"
 
 
 # THEORY: semantic-subtyping

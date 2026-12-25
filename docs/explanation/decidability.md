@@ -703,6 +703,14 @@ answers `"undecided"`.
   of `Annotated[str, MaxLen(64)] | Annotated[str, MinLen(65)]`, and its meet
   with that union's complement is empty. A difference holding only lengths
   past `sys.maxsize // 128` declines, as a single bound past it does.
+- **A container cut by its length.** A list, a tuple, a set, a frozenset or a mapping is
+  below a union of its kind that holds it at every length it has, whatever its items are,
+  a recursive schema among them: for `J` the recursive JSON values, `Annotated[list[J],
+  Len(1, 3)]` is below `Annotated[list[J], Len(1, 1)] | Annotated[list[J], Len(2, 3)]`. A
+  length no one branch holds is decided for a list or a tuple of at most eight items, by
+  the items at each position, and for a set or a mapping of at most one:
+  `Annotated[set[Literal[1, 2]], Len(1, 1)]` is below `set[Literal[1]] |
+  set[Literal[2]]`.
 - **Two schemas that share no value.** The inclusion is *refuted*, whatever
   either side holds: every value of the subject is outside the supertype. The
   disjointness read here is the one the concrete types settle -- two distinct
@@ -1435,11 +1443,14 @@ the shape. What is left below is what the descriptor cannot hold.
   empty list. A set and a dict have a length their components do not count, and
   a bound over one of those refuses rather than being lowered as if it did.
   What the rules read of one -- whether a set under a bound has a value, the
-  lengths a set's element and a record's fields keep to, and a length a
-  supertype's bounds leave out -- is the bullet on a length bound above. What
-  they do not read is which members a length leaves:
-  `Annotated[set[Literal[1, 2]], Len(1, 1)]` holds `{1}` and `{2}` alone and is
-  below `set[Literal[1]] | set[Literal[2]]`, and the pair answers `undecided`.
+  lengths a set's element and a record's fields keep to, a length a
+  supertype's bounds leave out, and a set or a dict of one item -- are the
+  bullets on a length bound and on a container cut by its length above. What
+  they do not read is which members a longer length leaves:
+  `Annotated[set[Literal[1, 2, 3]], Len(2, 2)]` holds `{1, 2}`, `{1, 3}` and
+  `{2, 3}` alone and is below the union of `set[Literal[1, 2]]`,
+  `set[Literal[1, 3]]` and `set[Literal[2, 3]]`, and the pair answers
+  `undecided`.
 
 - **A set that needs two members Python's `==` makes one.** A set of `int | str`
   is not below `set[int] | set[str]`: `{1, "a"}` is in neither. That refutation

@@ -2952,18 +2952,19 @@ fn a_fixed_sequence_splits_across_the_branches_that_share_its_shape() {
         Schema::tuple(SeqShape::homogeneous(Schema::Int)),
         Schema::tuple(SeqShape::homogeneous(Schema::Str)),
     ])));
-    // Nor is a branch with a tail a product, so it drops out of the branches.
-    // The relation *holds* -- a two-tuple of ints is one int followed by
-    // ints -- so this asks the rule, which is what has a scope to pin.
+    // Nor is a branch with a tail a product, so it drops out of the branches of this
+    // rule, and is the pair it holds at the subject's one length.
     let with_a_tail = Schema::union([
         Schema::tuple(SeqShape::prefix_tail([Schema::Int], Schema::Int)),
         tuple([Schema::Str, Schema::Int]),
     ]);
-    assert!(!by_the_rules(&subject, &with_a_tail));
-    assert!(
-        subject.is_subtype_of(&with_a_tail),
-        "and the descriptor decides it, holding the branch as a language"
-    );
+    let budget = Budget::new(DECISION_BUDGET);
+    let cx = &mut Cx::new(&NoLeafRelations, &[], &budget);
+    let Schema::Union(branches) = &with_a_tail else {
+        unreachable!("two branches");
+    };
+    assert_eq!(subject.splits_across_union(branches, cx), Relation::Unknown);
+    assert!(by_the_rules(&subject, &with_a_tail));
 
     // The empty prefix is the nullary product, and it is covered by itself.
     let nullary = Schema::tuple(SeqShape::fixed([]));
@@ -11362,7 +11363,7 @@ fn a_spent_query_asks_no_part() {
 
 /// A branch the rules refute does not hold the subject, so where nothing
 /// narrows the parts reading lowers no branch the rules refuted at the root:
-/// a list of at least 255 items meets each of four bounds on its length, the
+/// a `str` of at least 255 characters meets each of four bounds on its length, the
 /// rules refute it below each alone, and the record they keep is read back. A
 /// query whose root kept no record lowers every branch. One past the widest union
 /// the record holds asks the rules of each, and lowers the branches they decline.
@@ -11371,16 +11372,16 @@ fn a_spent_query_asks_no_part() {
 #[test]
 fn a_branch_the_rules_refute_is_not_lowered() {
     use super::goal_tests::goals::pairs_read_by_the_sets;
-    let list = |constraints: Vec<Constraint>| Schema::Refine {
-        base: Arc::new(Schema::list(SeqShape::homogeneous(Schema::ANYTHING))),
+    let text = |constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(Schema::Str),
         constraints: constraints.into(),
     };
-    let subject = list(vec![Constraint::MinLen(255)]);
+    let subject = text(vec![Constraint::MinLen(255)]);
     let branches: Members = vec![
-        list(vec![Constraint::MaxLen(2048)]),
-        list(vec![Constraint::MinLen(511)]),
-        list(vec![Constraint::MinLen(64), Constraint::MaxLen(1000)]),
-        list(vec![Constraint::MinLen(257), Constraint::MaxLen(300)]),
+        text(vec![Constraint::MaxLen(2048)]),
+        text(vec![Constraint::MinLen(511)]),
+        text(vec![Constraint::MinLen(64), Constraint::MaxLen(1000)]),
+        text(vec![Constraint::MinLen(257), Constraint::MaxLen(300)]),
     ]
     .into();
     let union = Schema::Union(Arc::clone(&branches));
@@ -11396,10 +11397,10 @@ fn a_branch_the_rules_refute_is_not_lowered() {
     };
     assert_eq!(lowered(true), (Relation::Unknown, 0), "read back");
     assert_eq!(lowered(false), (Relation::Unknown, 4), "no record kept");
-    let short = list(vec![Constraint::MinLen(5)]);
+    let short = text(vec![Constraint::MinLen(5)]);
     let wide = Schema::Union(
         (0..=MEMBERS_HELD)
-            .map(|k| list(vec![Constraint::MaxLen(6 + k)]))
+            .map(|k| text(vec![Constraint::MaxLen(6 + k)]))
             .collect::<Vec<_>>()
             .into(),
     );
@@ -23333,6 +23334,339 @@ mod the_asking_by_leaves {
             cx.reads_leaves = true;
             set.inside_what_a_branch_leaves_out(branches, &mut cx)
         })
+    }
+
+    /// A container's name and what builds it of its repeated part.
+    type Repeats = (&'static str, fn(Schema) -> Schema);
+
+    /// The containers of one repeated part.
+    fn repeated() -> [Repeats; 5] {
+        let map = |part| {
+            Schema::mapping(MapClause {
+                key: Schema::Str,
+                value: part,
+            })
+        };
+        let keys = |part| {
+            Schema::mapping(MapClause {
+                key: Schema::meet([part, Schema::union([Schema::Int, Schema::Str])]),
+                value: json().0,
+            })
+        };
+        [
+            ("a list", list_of),
+            ("a tuple", |part| Schema::tuple(SeqShape::homogeneous(part))),
+            ("a frozenset", |part| Schema::Coll {
+                container: CollKind::FrozenSet,
+                element: part.into(),
+            }),
+            ("a mapping's values", map),
+            ("a mapping's keys", keys),
+        ]
+    }
+
+    /// `schema` of `least` to `most` items.
+    fn sized(schema: &Schema, least: usize, most: Option<usize>) -> Schema {
+        let bounds = [Constraint::MinLen(least)]
+            .into_iter()
+            .filter(|_| least > 0)
+            .chain(most.map(Constraint::MaxLen));
+        Schema::refine(schema.clone(), bounds.collect())
+    }
+
+    /// `subject` below the union of `branches`, a length at a time.
+    fn by_length(subject: &Schema, branches: &[Schema]) -> Relation {
+        let (_, defs) = json();
+        let budget = Budget::new(DECISION_BUDGET);
+        subject.below_at_each_length(branches, &mut Cx::new(&NoLeafRelations, &defs, &budget))
+    }
+
+    // THEORY: a-sequence-is-a-language
+    /// A container of any number of JSON values is itself at each of its lengths: below the
+    /// containers that hold every length between them, and at one item below those of one
+    /// item cut in two. Left without a length, it is outside where a value of that length is
+    /// found, and a list of two items holds one of each half.
+    #[test]
+    fn a_container_is_below_what_holds_it_at_each_length() {
+        let (value, _) = json();
+        let half = |part: Schema| Schema::meet([value.clone(), part]);
+        let (words, rest) = (half(Schema::Str), half(Schema::Str.complement()));
+        for (name, of) in repeated() {
+            let [whole, one, other] = [&value, &words, &rest].map(|part| of(part.clone()));
+            let held: [(&str, Schema, Vec<Schema>); 9] = [
+                (
+                    "one or none, cut",
+                    sized(&whole, 0, Some(1)),
+                    vec![sized(&one, 0, Some(1)), sized(&other, 0, Some(1))],
+                ),
+                (
+                    "one, cut",
+                    sized(&whole, 1, Some(1)),
+                    vec![one.clone(), sized(&other, 1, Some(2))],
+                ),
+                (
+                    "by two bounds",
+                    sized(&whole, 1, Some(3)),
+                    vec![sized(&whole, 1, Some(1)), sized(&whole, 2, Some(3))],
+                ),
+                (
+                    "bounds that meet",
+                    sized(&whole, 1, None),
+                    vec![sized(&whole, 1, Some(2)), sized(&whole, 2, None)],
+                ),
+                (
+                    "of every length",
+                    whole.clone(),
+                    vec![sized(&whole, 0, Some(1)), sized(&whole, 2, None)],
+                ),
+                (
+                    "a narrower part",
+                    sized(&one, 1, Some(3)),
+                    vec![sized(&whole, 1, Some(1)), sized(&whole, 2, Some(3))],
+                ),
+                (
+                    "none and the rest",
+                    whole.clone(),
+                    vec![sized(&whole, 1, None), sized(&one, 0, Some(1))],
+                ),
+                (
+                    "cut at one alone",
+                    whole.clone(),
+                    vec![
+                        sized(&whole, 2, None),
+                        sized(&one, 0, Some(1)),
+                        sized(&other, 1, Some(1)),
+                    ],
+                ),
+                (
+                    "beside another kind",
+                    sized(&whole, 1, None),
+                    vec![
+                        Schema::Int,
+                        sized(&whole, 1, Some(1)),
+                        sized(&whole, 2, None),
+                    ],
+                ),
+            ];
+            for (what, subject, branches) in held {
+                assert_eq!(
+                    by_length(&subject, &branches),
+                    Relation::Holds,
+                    "{name}: {what}"
+                );
+                let union = Schema::union(branches);
+                assert_eq!(
+                    relation(&subject, &union),
+                    Relation::Holds,
+                    "{name}: {what}"
+                );
+                let (subject, union) = (list_of(subject), list_of(union));
+                assert_eq!(
+                    relation(&subject, &union),
+                    Relation::Holds,
+                    "{name}: {what}"
+                );
+            }
+            let short = [sized(&whole, 1, Some(2)), sized(&whole, 4, None)];
+            assert_ne!(
+                by_length(&sized(&whole, 1, None), &short),
+                Relation::Holds,
+                "{name}"
+            );
+            let empty = [sized(&one, 1, None), sized(&other, 1, None)];
+            assert_ne!(
+                by_length(&sized(&whole, 0, Some(1)), &empty),
+                Relation::Holds,
+                "{name}"
+            );
+            let two = [sized(&one, 0, Some(2)), sized(&other, 0, Some(2))];
+            assert_ne!(
+                by_length(&sized(&whole, 0, Some(2)), &two),
+                Relation::Holds,
+                "{name}"
+            );
+        }
+    }
+
+    // THEORY: a-sequence-is-a-language, a-sequence-splits-across-a-union
+    /// A list of a written length is the product of its items, and one with items at
+    /// positions of their own holds a list where each item does. A length past the last one
+    /// asked, a branch that is no container, and a constraint that is no length leave the
+    /// pair open.
+    #[test]
+    fn a_sequence_of_one_length_is_the_product_of_its_items() {
+        use super::super::counted::LONGEST_ASKED;
+        let (value, _) = json();
+        let fixed = |items: Vec<Schema>| Schema::list(SeqShape::fixed(items));
+        let from = |first: Schema, rest: Schema| {
+            Schema::list(SeqShape {
+                prefix: vec![first].into(),
+                tail: Some(rest.into()),
+            })
+        };
+        let list = list_of(value.clone());
+        let words = Schema::meet([value.clone(), Schema::Str]);
+        let rest = Schema::meet([value.clone(), Schema::Str.complement()]);
+        let pair = |one: &Schema, two: &Schema| fixed(vec![one.clone(), two.clone()]);
+        let two = sized(&list, 2, Some(2));
+        let whole = pair(&value, &value);
+        for (subject, branches, answer) in [
+            (&two, vec![whole.clone()], Relation::Holds),
+            (&whole, vec![two.clone()], Relation::Holds),
+            (
+                &two,
+                vec![pair(&words, &value), pair(&rest, &value)],
+                Relation::Holds,
+            ),
+            (
+                &two,
+                vec![pair(&words, &value), pair(&rest, &words)],
+                Relation::Fails,
+            ),
+            (
+                &list,
+                vec![fixed(vec![]), from(value.clone(), value.clone())],
+                Relation::Holds,
+            ),
+            (
+                &list,
+                vec![fixed(vec![]), from(value.clone(), words.clone())],
+                Relation::Fails,
+            ),
+            (
+                &list,
+                vec![from(value.clone(), value.clone())],
+                Relation::Fails,
+            ),
+            (
+                &from(words.clone(), value.clone()),
+                vec![sized(&list, 1, None)],
+                Relation::Holds,
+            ),
+            (
+                &from(value.clone(), words.clone()),
+                vec![from(words.clone(), value.clone())],
+                Relation::Fails,
+            ),
+            // Two products are the product rule's, and two bare repetitions each branch's.
+            (&whole, vec![pair(&words, &value)], Relation::Unknown),
+            (&list, vec![list.clone()], Relation::Unknown),
+        ] {
+            assert_eq!(
+                by_length(subject, &branches),
+                answer,
+                "{subject:?} in {branches:?}"
+            );
+        }
+        let at = |length| sized(&list, length, Some(length));
+        let written = |length| fixed(vec![value.clone(); length]);
+        let past = LONGEST_ASKED + 1;
+        let halves = |length: usize| {
+            let first =
+                |one: &Schema| [vec![one.clone()], vec![value.clone(); length - 1]].concat();
+            vec![fixed(first(&words)), fixed(first(&rest))]
+        };
+        assert_eq!(
+            by_length(&at(LONGEST_ASKED), &halves(LONGEST_ASKED)),
+            Relation::Holds
+        );
+        assert_eq!(by_length(&at(past), &halves(past)), Relation::Unknown);
+        assert_eq!(by_length(&at(past), &[written(past)]), Relation::Holds);
+        // What is no length bound is no reading of lengths, on either side.
+        let rule = Schema::refine(
+            list.clone(),
+            vec![Constraint::MaxLen(1), Constraint::Predicate(PredIx::new(0))],
+        );
+        assert_eq!(
+            by_length(&rule, &[sized(&list, 0, Some(1))]),
+            Relation::Unknown
+        );
+        let beside = [sized(&list, 1, None), rule];
+        assert_eq!(by_length(&list, &beside), Relation::Unknown);
+        assert_eq!(by_length(&Schema::Int, &[at(1)]), Relation::Unknown);
+    }
+
+    // THEORY: a-sequence-is-a-language, a-set-is-a-powerset
+    /// A set or a mapping is read at none and at one item, and what is no container of its
+    /// kind holds none of it. A refutation at one item is none of the set's, its element
+    /// holding values no set can: `set[list[int] | int]` of one member is read open. A mapping
+    /// that declares a key is no pair of a key and a value.
+    #[test]
+    fn a_container_of_one_item_is_read_by_that_item() {
+        let (value, _) = json();
+        let words = Schema::meet([value.clone(), Schema::Str]);
+        let map = |fields: Vec<Field>, value: &Schema| Schema::KeyedMap {
+            fields: fields.into(),
+            defaults: vec![MapClause {
+                key: Schema::Str,
+                value: value.clone(),
+            }]
+            .into(),
+        };
+        let named = |schema: &Schema| {
+            vec![Field {
+                name: "a".into(),
+                schema: schema.clone(),
+                required: true,
+            }]
+        };
+        let set = |element: Schema| Schema::set(element);
+        let (list, tuple) = (
+            list_of(value.clone()),
+            Schema::tuple(SeqShape::homogeneous(value.clone())),
+        );
+        let at = |schema: &Schema, least, most| sized(schema, least, Some(most));
+        let (any, text) = (map(vec![], &value), map(vec![], &words));
+        for (subject, branches, answer) in [
+            // The empty mapping is under the bounds of one that requires a key, and none of it.
+            (
+                at(&any, 0, 1),
+                vec![map(named(&value), &value), sized(&any, 1, None)],
+                Relation::Unknown,
+            ),
+            (
+                at(&map(named(&value), &words), 1, 1),
+                vec![at(&text, 1, 1)],
+                Relation::Unknown,
+            ),
+            (
+                at(&any, 1, 1),
+                vec![at(&map(named(&value), &value), 1, 1)],
+                Relation::Unknown,
+            ),
+            (
+                at(&set(Schema::union([list.clone(), Schema::Int])), 1, 1),
+                vec![at(&set(Schema::Int), 1, 1)],
+                Relation::Unknown,
+            ),
+            (
+                at(&set(Schema::Int), 1, 4),
+                vec![at(&set(Schema::Int), 1, 2), at(&set(Schema::Int), 4, 4)],
+                Relation::Fails,
+            ),
+            (at(&list, 0, 1), vec![at(&tuple, 0, 1)], Relation::Fails),
+            (
+                at(&list, 0, 1),
+                vec![at(&set(value.clone()), 0, 1)],
+                Relation::Fails,
+            ),
+            (
+                at(&set(value.clone()), 0, 1),
+                vec![at(&any, 0, 1)],
+                Relation::Fails,
+            ),
+            (
+                at(&list, 1, 3),
+                vec![Schema::Int, at(&list, 1, 2)],
+                Relation::Fails,
+            ),
+        ] {
+            assert_eq!(
+                by_length(&subject, &branches),
+                answer,
+                "{subject:?} in {branches:?}"
+            );
+        }
     }
 
     // THEORY: semantic-subtyping

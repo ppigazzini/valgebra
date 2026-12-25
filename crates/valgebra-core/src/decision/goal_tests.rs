@@ -641,7 +641,7 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// drawn from.
 ///
 /// A rule asks a pair of the children of the pair it was asked, or unfolds a
-/// reference into the definition `subterms` holds, except in eleven places. The
+/// reference into the definition `subterms` holds, except in twelve places. The
 /// product rule meets a component with the complement of a branch's
 /// component, one conjunct per narrowing, so what it asks is a meet of
 /// subterms and of their complements. The union rule asks the subject against
@@ -664,9 +664,13 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// one are asked as one branch holding the union of what they hold there
 /// ([`joined_at_a_part`](super::joined_at_a_part)). A meet read against its complements
 /// keeps of each what its other members do not settle, the complement of a meet of some of
-/// a meet's members. And a complement or a meet folds to a bound, the top or the bottom.
-/// Each of the eleven is a subset, a sign or a meet of the subterms, the sign of such a
-/// meet, or a union of those at one part, so the closure is finite because they are.
+/// a meet's members. A container cut by length is asked at one length, a set or a mapping
+/// under both bounds there, for each length to a constant
+/// ([`counted::LONGEST_ASKED`](super::counted::LONGEST_ASKED)).
+/// And a complement or a meet folds to a bound, the top or the bottom.
+/// Each of the twelve is a subset, a sign or a meet of the subterms, the sign of such a
+/// meet, a union of those at one part, or one of them at one of those lengths, so the
+/// closure is finite because they are.
 fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
     let signed = |t: &Schema| {
         subterms.contains(t) || matches!(t, Schema::Complement(inner) if subterms.contains(inner))
@@ -779,12 +783,15 @@ fn one_container_of(term: &Schema, subterms: &[Schema]) -> bool {
         }
         _ => false,
     };
+    let at_one_length = matches!(bounds, [Constraint::MinLen(least), Constraint::MaxLen(most)]
+        if least == most && *most <= super::counted::LONGEST_ASKED);
     parts
-        && bounds.iter().all(|bound| {
-            subterms.iter().any(
+        && (at_one_length
+            || bounds.iter().all(|bound| {
+                subterms.iter().any(
                 |t| matches!(t, Schema::Refine { constraints, .. } if constraints.contains(bound)),
             )
-        })
+            }))
 }
 
 /// A union's members at every depth: each nested union itself, which a rule
@@ -1938,6 +1945,36 @@ fn the_record_a_length_leaves_is_in_the_closure() {
         let (outside, _) = outside_the_closure(&refined, &supertype, &[]);
         assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
     }
+}
+
+// THEORY: regularity-bounds-the-goals
+/// A container cut by length is asked at one length, a term no subterm is: a mapping of at
+/// most one name of no value, below a union whose mappings stand in a definition, is asked
+/// empty at a length of none. No length past the last one asked is in the closure.
+#[test]
+fn a_container_at_one_length_is_in_the_closure() {
+    use super::counted::LONGEST_ASKED;
+    let names = Schema::mapping(crate::ir::MapClause {
+        key: Schema::Str,
+        value: Schema::Nothing,
+    });
+    let at = |length| {
+        let bounds = vec![Constraint::MinLen(length), Constraint::MaxLen(length)];
+        Schema::refine(names.clone(), bounds)
+    };
+    let subject = Schema::refine(names.clone(), vec![Constraint::MaxLen(1)]);
+    let again = Schema::Ref(DefIx::new(0));
+    let empty = Schema::keyed_map(Vec::new(), Vec::new());
+    let defs = [Schema::union([empty, list_of(again.clone())])];
+    let supertype = Schema::union([Schema::NoneType, again]);
+    let (_, asked) =
+        goals::recorded(|| subject.subtype_relation_under(&supertype, &PlainClasses, &defs));
+    assert!(asked.contains(&(at(0), Schema::Nothing)), "asked {asked:?}");
+    let (outside, _) = outside_the_closure(&subject, &supertype, &defs);
+    assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
+    let held = subterms(&names, &[]);
+    assert!(in_closure(&at(LONGEST_ASKED), &held));
+    assert!(!in_closure(&at(LONGEST_ASKED + 1), &held));
 }
 
 // THEORY: regularity-bounds-the-goals
