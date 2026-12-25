@@ -32,6 +32,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: read a tag through a meet of mappings
 - perf: decline a pair at once where its functions part it
 - perf: read a dataclass by where its own instance stands
+- perf: ask the rules for a value before a set is built
 
 -->
 
@@ -128,15 +129,21 @@ answer of its own, or a repair to a change not yet released.
   the third, so that one alone is asked. A dataclass is `"not_subset"` of a `Literal` of an
   enumeration's member too, which 0.0.43 leaves `"undecided"`. Of 24,000 drawn relations of classes
   237 are decided that 0.0.43 leaves open, and no answer is lost.
+- **A record is related to a complement by its keys, whatever its length bound.**
+  `{"kind": "a", "name": str}` is `"subset"` of `complement(Annotated[T, MinLen(1)])`, for `T` the
+  record `{"id": int, "kind": str}`, in 0.5 us, where 0.0.43 takes 18.7, and
+  `{"id?": int, object: object}` is `"not_subset"` of
+  `union({"a": int, object: object}, complement({"b": int, object: object}))` in 5.8 us against 158.
+  Over 10,000 drawn pairs of records and containers relations take 81% fewer instructions than on
+  0.0.43, and no answer moves.
 - **A pair that turns on a function is left `"undecided"` for less.** Where what a predicate takes
   decides the pair, the pair is declined at once, now also with the predicate on both sides of the
   pair or of a `complement`, with a constant named that the predicate's base admits, and with a
   class that answers `isinstance` itself, as every `abc.ABC` does. With `R` the record
   `{"kind": Literal["a", "b"], "name": Annotated[str, Predicate(str.isidentifier)], "n?": int}`, `R`
   met with `union(complement({"kind": Literal["a"], object: object}), {"n": int, object: object})`
-  is declined below `R` with `MaxLen(9)` on its `name` in 0.05 ms against 1.8. Over 16,800 drawn
-  pairs that hold functions, relations take 22% fewer instructions than on 0.0.43, and `is_empty()`
-  of their differences 21% fewer. What a predicate answers of a constant proves nothing here, since
+  is declined below `R` with `MaxLen(9)` on its `name` in 0.05 ms against 1.8. Over 10,000 drawn
+  pairs that hold functions, relations take 41% fewer instructions than on 0.0.43. What a predicate answers of a constant proves nothing here, since
   its code may answer the next call another way.
 - **A number's bounds and steps are decided together, whatever the size of the steps.**
   `Annotated[int, MultipleOf(5000), Ge(-1)]` is `"subset"` of `Annotated[int, Ge(0)]`, since 0 is

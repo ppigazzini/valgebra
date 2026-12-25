@@ -67,6 +67,10 @@ use super::{Cx, LEAF_READING, a_bound_is_met, descending, spend, spend_at_once};
 /// and the one record is read where every reading declined
 /// ([`maps_meeting_in_nothing_beside_a_member`]).
 ///
+/// **A refinement of a map is read as its map, and only for an empty meet.** It is a
+/// subset of its base, so a meet empty at the bases is empty, and a value of the bases may
+/// be one the constraints refuse.
+///
 /// **The meet of a key's types is read under the caller's `visiting`.** It is a
 /// required position of the node being decided, so a reference already being
 /// resolved is read as the cycle it is, as the field of a single map reads it.
@@ -75,11 +79,21 @@ use super::{Cx, LEAF_READING, a_bound_is_met, descending, spend, spend_at_once};
 pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
     #[cfg(test)]
     let _crossing = super::goal_tests::goals::crossing();
+    let mut refined = false;
     let maps: Vec<(&[Field], bool)> = members
         .iter()
-        .filter_map(|member| match member {
-            Schema::KeyedMap { fields, defaults } => Some((&fields[..], defaults.is_empty())),
-            _ => None,
+        .filter_map(|member| {
+            let map = match member {
+                Schema::Refine { base, .. } => {
+                    refined = true;
+                    base
+                }
+                member => member,
+            };
+            match map {
+                Schema::KeyedMap { fields, defaults } => Some((&fields[..], defaults.is_empty())),
+                _ => None,
+            }
         })
         .collect();
     if maps.len() < 2 {
@@ -119,7 +133,7 @@ pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Ver
         }
         required_hold = Verdict::every([required_hold, held].into_iter());
     }
-    if maps.len() < members.len() {
+    if refined || maps.len() < members.len() {
         Verdict::Unknown
     } else if maps.iter().all(|(_, closed)| *closed) {
         required_hold

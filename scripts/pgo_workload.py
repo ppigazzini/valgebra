@@ -206,6 +206,11 @@ UNTRAINED: dict[str, str] = {
         "A union of records read up to the node ceiling, joined in rounds: no "
         "union `_relations` asks is wide enough to reach a second round's join."
     ),
+    "decision-splits": (
+        "A record below its own split or below a complement, which the rules "
+        "keep from the set representation: `_relations` asks no record of "
+        "either."
+    ),
     "binding-narrowed-key": (
         "A mapping whose key is narrowed by a pattern, read by the scan that "
         "matches each key's text: no call here validates one."

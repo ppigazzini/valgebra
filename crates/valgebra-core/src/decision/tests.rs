@@ -1529,6 +1529,40 @@ fn meet_is_empty(members: &[Schema]) -> bool {
     .is_empty()
 }
 
+// THEORY: records-maps-and-structs
+/// A refinement is a subset of the record it refines, so a meet empty at the records is
+/// empty, whichever of the two is refined, and a value of the records proves nothing: the
+/// constraint may refuse it, as two keys asked of a record of one refuse each of its dicts.
+#[test]
+fn a_refined_record_meets_in_nothing_where_its_record_does() {
+    let at_least = |count, map| Schema::refine(map, vec![Constraint::MinLen(count)]);
+    let (a, b) = (
+        closed(vec![field("a", Schema::Int, true)]),
+        closed(vec![field("b", Schema::Int, true)]),
+    );
+    assert!(meet_is_empty(&[a.clone(), at_least(1, b.clone())]));
+    assert!(meet_is_empty(&[at_least(1, a.clone()), b.clone()]));
+    assert!(meet_is_empty(&[at_least(1, a.clone()), at_least(1, b)]));
+    let tagged = |schema| open(vec![field("tag", schema, true)]);
+    let apart = [tagged(Schema::Int), at_least(1, tagged(Schema::Str))];
+    assert!(meet_is_empty(&apart));
+    for beside in [
+        at_least(2, a.clone()),
+        at_least(1, Schema::list(SeqShape::homogeneous(Schema::Int))),
+    ] {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+        assert_eq!(
+            keyed_map_meet_verdict(&[a.clone(), beside], &mut cx),
+            Verdict::Unknown
+        );
+    }
+    let two = [tagged(Schema::Int), at_least(3, tagged(Schema::Int))];
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+    assert_eq!(keyed_map_meet_verdict(&two, &mut cx), Verdict::Unknown);
+}
+
 /// The complement of a meet holds what a complemented member's inner set
 /// holds: pushed in, it is the union of the members' complements.
 ///
@@ -20858,6 +20892,72 @@ mod readings_another_route_shadows {
         let records = [tagged(Schema::Int), tagged(Schema::Str), class.clone()];
         assert_eq!(read(&records), (true, false, true));
         assert_eq!(read(&[tagged(Schema::Int), class]), (false, false, false));
+    }
+
+    // THEORY: semantic-subtyping
+    /// `¬C ∪ D` is everything exactly where `C ⊆ D`, so a value of `C` the rules find outside
+    /// `D` settles the universe bound with nothing lowered: a record that need not hold the
+    /// key another requires, that record in a union of its own, and what two complements
+    /// leave out together. What the rules leave open the sets still read.
+    #[test]
+    fn a_cover_the_rules_refute_is_not_lowered() {
+        let holding = |name| open(vec![field(name, Schema::Int, true)]);
+        let words = |pattern: &str| refine(Schema::Str, Constraint::Regex(pattern.into()));
+        let nested = Schema::Union(vec![holding("a"), Schema::Int].into());
+        let read = |members: Vec<Schema>| {
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+            let everything = Schema::Union(members.into()).union_complement_is_empty(&mut cx);
+            (everything, sets_asked(&cx))
+        };
+        for (members, answer) in [
+            (vec![holding("a"), holding("b").complement()], (false, 0)),
+            (vec![nested, holding("b").complement()], (false, 0)),
+            (
+                vec![
+                    holding("a"),
+                    holding("b").complement(),
+                    holding("c").complement(),
+                ],
+                (false, 0),
+            ),
+            (vec![words("a*"), words("a+").complement()], (true, 1)),
+        ] {
+            assert_eq!(read(members.clone()), answer, "{members:?}");
+        }
+    }
+
+    /// The readings the set representation gave a query, each held under its number.
+    fn sets_asked(cx: &Cx<'_>) -> usize {
+        READINGS.with_borrow(|readings| readings.keys().filter(|(at, _)| *at == cx.query()).count())
+    }
+
+    /// A set the rules find a value in is not lowered to be read empty, where the pair below
+    /// its complement is left open. One they decline is: two patterns no word matches both are
+    /// a meet only the sets empty.
+    #[test]
+    fn a_set_the_rules_find_a_value_in_is_not_lowered() {
+        let words = |pattern: &str| refine(Schema::Str, Constraint::Regex(pattern.into()));
+        let empty = Schema::Intersection(vec![words("x"), words("[0-9]*")].into());
+        let read = |subject: &Schema, set: &Schema| {
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+            let answer = subject.is_subtype_rec(&set.clone().complement(), &mut cx);
+            (answer, sets_asked(&cx))
+        };
+        let unplaced = Schema::Literal(ConstIx::new(2));
+        assert_eq!(read(&unplaced, &empty), (Relation::Holds, 1));
+        let shortest = refine(Schema::Str, Constraint::MaxLen(0));
+        let called = refine(shortest.clone(), Constraint::Predicate(PredIx::new(1)));
+        for subject in [unplaced, called.complement()] {
+            let answer = read(&subject, &shortest);
+            assert_eq!(answer, (Relation::Unknown, 0), "{subject:?}");
+        }
+        for (set, answer) in [(empty, (true, 1)), (shortest, (false, 0))] {
+            let budget = Budget::new(DECISION_BUDGET);
+            let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+            assert_eq!((set.holds_no_value(&mut cx), sets_asked(&cx)), answer);
+        }
     }
 
     // THEORY: kinds-decompose-emptiness

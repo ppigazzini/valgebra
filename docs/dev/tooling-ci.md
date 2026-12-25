@@ -90,7 +90,7 @@ that reads sound and costs **seventy-one times** the instructions on the
 relation matrix would pass this script green. One mode runs, `--decision-matrix`
 (`PERF_STEPS` in `scripts/gate.py`), the relation matrix whose shapes reach the
 set representation; `--decision-sets`, `--decision-lengths`, `--decision-steps`,
-`--decision-keys`, `--decision-unions`, `--decision-emptiness` and
+`--decision-keys`, `--decision-unions`, `--decision-splits`, `--decision-emptiness` and
 `--decision-below` reach it too and are read in the lane alone, and the `--binding-*` modes want the extension
 built into an interpreter and stay with the lane. Missing valgrind is named as the reason rather than passed
 over.
@@ -298,7 +298,7 @@ gate only catches what it exercises, and the wheel a release ships:
 - the **decision** procedures (`--decision`, `--decision-refute`,
   `--decision-repeat`, `--decision-matrix`, `--decision-rules`,
   `--decision-sets`, `--decision-lengths`, `--decision-steps`,
-  `--decision-keys`, `--decision-unions`, `--decision-emptiness`,
+  `--decision-keys`, `--decision-unions`, `--decision-splits`, `--decision-emptiness`,
   `--decision-below`) — subtyping, emptiness,
   equivalence; `MODES` in
   `scripts/perf_gate.py` owns the list, and the first three are the
@@ -315,7 +315,9 @@ gate only catches what it exercises, and the wheel a release ships:
   floats under a whole step, up to the longest period the component reads; dicts
   keyed by words, each meet reading the refinement of two splits; and unions of
   tagged records, one at the node ceiling, so what a join holds reads as a cost;
-  and the last two are one corpus of meets holding complements asked by the
+  one asks records of their own splits and of complements, which the rules keep from
+  the sets, so a rule that stops at a length bound or a union reads fifteen times the
+  count (`--decision-splits`); and the last two are one corpus of meets holding complements asked by the
   core's `is_empty_with` and below `nothing`, the one question by its two procedures,
   since no other workload asks `is_empty_with` of a meet holding a complement and a
   reading one procedure asks and the other does not reads as a cost on one

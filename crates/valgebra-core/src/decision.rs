@@ -819,6 +819,25 @@ fn joined_there(one: &Schema, other: &Schema, at: usize, defs: &[Schema]) -> Opt
     })
 }
 
+/// Whether the rules find a value outside a union some branches of which are complements:
+/// `¬C ∪ D` is everything exactly where `C ⊆ D` [FCB08, §4.1], which the rules refute on a
+/// key `D` requires, where the set representation builds both.
+#[inline(never)]
+fn leaves_a_value_out(members: &[Schema], cx: &mut Cx<'_>) -> bool {
+    let (mut left_out, mut beside) = (Vec::new(), Vec::new());
+    for member in flat_members(members) {
+        match member {
+            Schema::Complement(set) => left_out.push((**set).clone()),
+            member => beside.push(member.clone()),
+        }
+    }
+    !left_out.is_empty()
+        && !beside.is_empty()
+        && Schema::meet_within(left_out, cx.defs)
+            .is_subtype_rec(&Schema::union_within(beside, cx.defs), cx)
+            == Relation::Fails
+}
+
 /// Whether two of `members` are of the kinds [`the_part_apart`] reads, or name a set that may
 /// hold them: asked before either reading, since a union of kinds and constants joins
 /// nowhere.
@@ -2722,7 +2741,7 @@ impl Schema {
                     if lowers {
                         member.descriptor_contained_in(other, cx.oracle, cx.defs)
                     } else {
-                        Relation::proven(cx.denotes_no_value(member))
+                        Relation::proven(member.holds_no_value(cx))
                     }
                 })
                 .or_else(|| member.decided_past_the_whole_pair(other, cx, by_branch))
@@ -3173,7 +3192,16 @@ impl Schema {
         }
         let complements = flat_members(members).map(|member| member.clone().complement());
         let meet = Schema::meet_within(complements, cx.defs);
-        meet.is_empty_rec(cx) || cx.denotes_no_value(&meet)
+        meet.is_empty_rec(cx) || (!leaves_a_value_out(members, cx) && cx.denotes_no_value(&meet))
+    }
+
+    /// Whether the set representation proves the set empty, asked where the rules find no
+    /// value in it: they find one in most sets, for a fraction of a build that could then
+    /// prove nothing. A definition being resolved is read as holding nothing, so a value
+    /// found is one of the set, and an empty reading is no proof and is asked again.
+    #[inline(never)]
+    fn holds_no_value(&self, cx: &mut Cx<'_>) -> bool {
+        self.verdict_rec(cx) != Verdict::Inhabited && cx.denotes_no_value(self)
     }
 
     /// `self` below the branches of a union it shares a value with, read by the
@@ -4246,7 +4274,7 @@ impl Schema {
             // `A` leaves it nothing to lower.
             (Schema::Complement(a), Schema::Complement(b)) => b
                 .is_subtype_rec(a, cx)
-                .or_else(|| Relation::proven(cx.denotes_no_value(b))),
+                .or_else(|| Relation::proven(b.holds_no_value(cx))),
             // `A ⊆ ¬B` is disjointness [FCB08, §4.1], which the meet `A ∧ B`
             // answers both ways: empty, the pair holds; inhabited, a value of
             // the meet is a value of `A` inside `B`, so outside `¬B`, and the
@@ -4283,7 +4311,7 @@ impl Schema {
                     // asks the same of a union supertype.
                     Relation::decided(below)
                 } else {
-                    Relation::proven(cx.denotes_no_value(inner))
+                    Relation::proven(inner.holds_no_value(cx))
                 }
             }
             (

@@ -1575,6 +1575,17 @@ as a list against a length-bounded list of the same element.
   meet no member of which is below the supertype (`a_meet_no_member_places`) are calls: written
   in the recursion they cost `--decision-repeat` 0.5% and `--decision` 0.3%, and neither
   workload asks one.
+- **A set is built to be read empty only where the rules find no value in it.** The set
+  representation costs about a thousand times what a rule does, and it is asked of two
+  questions that a value found by the rules settles: whether the set a complement leaves out
+  is empty (`holds_no_value` in `decision.rs`), and whether a union with a complement among
+  its branches is everything (`leaves_a_value_out`). `{"id?": int, object: object}` is refuted
+  below `{"a": int, object: object} | ~{"b": int, object: object}` in 5.8 us, where building
+  first takes 158. A record under a length bound shares no dict with another where the bare
+  records share none, so `{"kind": "a", "name": str}` is below the complement of one that
+  requires an `id` in 0.5 us, bounded or not, where the bound sends the pair to the sets for
+  18.7. Over 20,000 drawn relations of records and containers the instructions fall by 81%,
+  and by 41% where the schemas hold functions, with no answer moved.
 - **A query carries its state behind one pointer.** The oracle, the
   definitions, the budget, the trail and the `visiting` list are one context
   per query (`Cx` in `decision.rs`), handed down by reference: a rule's call

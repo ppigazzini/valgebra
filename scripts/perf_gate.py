@@ -40,8 +40,10 @@ Three workloads, and the shapes each is read in:
   read what a bound costs an element, floats under a whole step
   (`--decision-steps`), which read a list of intervals per residue, dicts keyed
   by words (`--decision-keys`), which read a split of the `str` keys, unions
-  of tagged records (`--decision-unions`), which read what a join holds, and
-  one corpus of meets holding complements asked by `is_empty`
+  of tagged records (`--decision-unions`), which read what a join holds,
+  records related to their own splits and to complements
+  (`--decision-splits`), which the rules keep from the sets, and one corpus of
+  meets holding complements asked by `is_empty`
   (`--decision-emptiness`) and below `nothing` (`--decision-below`), the one
   question by its two procedures, whose two counts are what each route costs.
 * The **binding** workload measures live Python values through the shipped
@@ -200,6 +202,7 @@ BRANCH_MODES = frozenset(
         "decision-steps",
         "decision-keys",
         "decision-unions",
+        "decision-splits",
         "decision-emptiness",
         "decision-below",
     }
@@ -553,6 +556,10 @@ MODES = {
     "decision-steps": ("decision_sets_workload", "whole steps asked of the sets"),
     "decision-keys": ("decision_sets_workload", "keys by words asked of the sets"),
     "decision-unions": ("decision_sets_workload", "wide unions asked of the sets"),
+    "decision-splits": (
+        "decision_splits_workload",
+        "records related to their splits and to complements",
+    ),
     "decision-emptiness": (
         "decision_emptiness_workload",
         "meets holding complements asked for their emptiness",

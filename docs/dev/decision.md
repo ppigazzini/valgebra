@@ -2091,6 +2091,12 @@ constructors' folds: `X & anything` folds to `X`, and the meet distributes over 
 `X` whose own reading stops at a member the partition cannot read
 (`a_meet_of_closed_maps_is_inhabited_where_its_keys_meet`).
 
+**A refinement of a record is read as its record where a meet is read empty.** It is a
+subset of its base [FCB08, Def. 4.1], so records that share no dict share none under a
+length bound, and `{"kind": "a"}` is below `~Annotated[{"id": int}, MinLen(1)]` by the key it
+lacks. A dict the records share proves nothing, since the bound may refuse it, so the same
+rule reads no such meet inhabited (`a_refined_record_meets_in_nothing_where_its_record_does`).
+
 The reading of a whole pair spends no step, so it reads alike however often it is read.
 So the pair at this asking's root is not lowered (`read_whole`), where the sets have read
 it, which the emptiness of a meet has not, and a second asking starts past it
@@ -3034,7 +3040,8 @@ even the complement of a set `is_empty` proves empty. The rule reads `B` alone.
 It is not the dearer route above: that lowers the whole supertype for every pair
 whose subject refused, and this lowers the complement's inner set only where the
 complement rule has declined, which leaves the relation matrix's count where it
-is. `fuzz/seeds/decision/` keeps the input, and
+is. A set the rules find a value in is not lowered (`holds_no_value`): most are, and the
+build could then prove nothing. `fuzz/seeds/decision/` keeps the input, and
 `a_complement_only_the_descriptor_empties_bounds_a_subject_with_no_descriptor`
 in `decision/tests.rs` holds the pair and its non-universal neighbor, which
 stays a decline.
@@ -3049,7 +3056,9 @@ proves the universe. So `union_complement_is_empty` asks the set
 representation for the meet once the rules decline it (`Cx::denotes_no_value`,
 read once a query), which is only where every rule and the region walk have
 declined and the walk passed a member over: a query that decides never lowers
-the meet. `fuzz/seeds/decision/` keeps the input, and
+the meet. And it is asked where the rules refute no cover (`leaves_a_value_out`):
+`¬C ∪ D` is everything exactly where `C ⊆ D` [FCB08, §4.1], and a record that need not
+hold the key another requires is refuted there in a step, where the sets build both. `fuzz/seeds/decision/` keeps the input, and
 `a_union_only_the_sets_read_as_the_universe_bounds_a_subject_with_no_descriptor`
 in `decision/tests.rs` holds the pair and its neighbor whose two patterns are
 one, which is no universe and stays a decline.
