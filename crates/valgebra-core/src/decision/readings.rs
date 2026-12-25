@@ -1629,7 +1629,7 @@ fn one_sequence(parts: &[&Schema], defs: &[Schema]) -> Option<Schema> {
 }
 
 /// Whether a sequence of one item, or a mapping of one entry, the subject holds
-/// lies outside every branch of a union.
+/// lies outside every branch of a union, or one of an item outside each.
 ///
 /// `a ⊆ b` is `a ∧ ¬b = ∅` [FCB08, §4.1], so one value refutes it, and no branch
 /// can name this one: `list[int]` is refuted below `list[str]` on `[0]` and below
@@ -1643,11 +1643,29 @@ fn one_sequence(parts: &[&Schema], defs: &[Schema]) -> Option<Schema> {
 /// position. A branch no sequence or map of the subject's can be in is asked the
 /// cheap disjointness, and one neither reading places declines.
 ///
-/// A refutation and no proof: `[1, "s"]` is in `list[int | str]` and neither of
-/// `list[int]` and `list[str]`, so an item below the union of the items says
-/// nothing. The value is the cheap check [BBC+26, §6, p. 8] with no set built.
+/// `[1, "s"]` is in `list[int | str]` and in neither of `list[int]` and `list[str]`, so an
+/// item below the union of the items proves nothing, and an item outside each refutes: a
+/// sequence holding the two is outside every branch whose items are of one set at every
+/// position. A mapping holds them under two keys, and every branch read so reads the keys
+/// the subject does. The subject's bounds admit a sequence of that many.
+///
+/// A refutation and no proof. The value is the cheap check [BBC+26, §6, p. 8] with no set
+/// built.
 #[inline(never)]
-pub(super) fn one_item_outside(subject: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> bool {
+pub(super) fn an_item_outside(subject: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> bool {
+    let (subject, least, most) = match subject {
+        Schema::Refine { base, constraints } => {
+            let (least, most) = (shortest(constraints.iter()), longest(constraints.iter()));
+            let lengths = constraints
+                .iter()
+                .all(|c| matches!(c, Constraint::MinLen(_) | Constraint::MaxLen(_)));
+            if !lengths || least > REACHED || most.is_some_and(|most| most < least.max(1)) {
+                return false;
+            }
+            (&**base, least, most)
+        }
+        subject => (subject, 0, None),
+    };
     let item = match subject {
         Schema::Seq { shape, .. } => match (&shape.prefix[..], shape.tail.as_deref()) {
             ([first], _) => first,
@@ -1671,6 +1689,9 @@ pub(super) fn one_item_outside(subject: &Schema, members: &[Schema], cx: &mut Cx
         _ => return false,
     };
     let mut held = Vec::new();
+    // Whether every branch holds one set at every position the subject has.
+    let mut of_one_set = matches!(subject, Schema::KeyedMap { .. })
+        || matches!(subject, Schema::Seq { shape, .. } if shape.prefix.is_empty());
     let mut read = Vec::new();
     let mut pending: Vec<&Schema> = members.iter().collect();
     while let Some(branch) = pending.pop() {
@@ -1681,11 +1702,19 @@ pub(super) fn one_item_outside(subject: &Schema, members: &[Schema], cx: &mut Cx
                 },
                 Schema::Seq { container, shape },
             ) if mine == container => match (&shape.prefix[..], shape.tail.as_deref()) {
-                ([first], _) => held.push(first.clone()),
                 ([], Some(tail)) => held.push(tail.clone()),
-                _ => {}
+                ([], None) => {}
+                ([first, rest @ ..], _) => {
+                    of_one_set = false;
+                    // A sequence of one item is in no branch asking for two.
+                    if rest.is_empty() || least > 1 {
+                        held.push(first.clone());
+                    }
+                }
             },
-            (Schema::KeyedMap { .. }, Schema::KeyedMap { fields, defaults }) => {
+            (Schema::KeyedMap { defaults: mine, .. }, Schema::KeyedMap { fields, defaults }) => {
+                of_one_set &= fields.is_empty()
+                    && matches!((&mine[..], &defaults[..]), ([a], [b]) if a.key == b.key);
                 held.extend(fields.iter().map(|field| field.schema.clone()));
                 held.extend(defaults.iter().map(|clause| clause.value.clone()));
             }
@@ -1706,6 +1735,15 @@ pub(super) fn one_item_outside(subject: &Schema, members: &[Schema], cx: &mut Cx
     }
     #[cfg(test)]
     let _crossing = super::goal_tests::goals::crossing();
+    if of_one_set
+        && held.len() > 1
+        && most.is_none_or(|most| most >= held.len())
+        && held
+            .iter()
+            .all(|theirs| item.is_subtype_rec(theirs, cx) == Relation::Fails)
+    {
+        return true;
+    }
     item.is_subtype_rec(&Schema::union(held), cx) == Relation::Fails
 }
 

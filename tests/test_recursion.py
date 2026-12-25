@@ -1806,7 +1806,7 @@ _LINKS: dict[str, tuple[Callable[[Any], object], Callable[[object], object]]] = 
 
 
 # THEORY: recursive-subtyping
-@pytest.mark.parametrize("step", [2, 3, 4])
+@pytest.mark.parametrize("step", [2, 3, 5, 9])
 @pytest.mark.parametrize("link", _LINKS)
 def test_a_fixpoint_lies_below_fixpoints_that_cover_it_between_them(
     link: str, step: int
@@ -1876,6 +1876,101 @@ def test_an_object_lies_below_its_split_by_a_keyword_of_one_property() -> None:
         assert intersection(whole, complement(short)).relation_to(long) == "subset"
         assert intersection(whole, complement(long)).relation_to(short) == "subset"
         assert whole.relation_to(union(short, gap)) == "not_subset"
+
+
+# THEORY: a-sequence-splits-across-a-union
+@pytest.mark.parametrize(
+    "shape",
+    [
+        lambda part, rest: {"d": part, Annotated[str, Regex("x-.*")]: rest},
+        lambda part, rest: {
+            "d?": part,
+            "x": Annotated[int, at.Predicate(abs)],
+            str: rest,
+        },
+        lambda part, rest: tuple[part, rest],
+        lambda part, _: tuple[Annotated[int, at.Predicate(abs)], part],
+        lambda part, _: Annotated[part, at.Predicate(callable)],
+    ],
+    ids=["a field", "beside a rule", "a position", "after a rule", "under a rule"],
+)
+def test_a_schema_is_below_the_union_cut_at_one_of_its_parts(
+    shape: Callable[[object, object], object],
+) -> None:
+    """Two branches that differ in one part are one branch holding either there.
+
+    Every other part is a fixpoint, a pattern's keys or a function's, which neither the
+    split of the part nor the set representation reads, and the function is the same on
+    both sides. Short of one half, a value of the whole is in no branch.
+    """
+    json_values = recursive(lambda j: union(None, bool, int, str, [j], {str: j}))
+    whole, one, other, wider = (
+        Validator(shape(part, json_values))
+        for part in (union(int, str), Validator(int), Validator(str), union(int, None))
+    )
+    assert whole.relation_to(union(one, other)) == "subset"
+    assert union(one, other).is_equivalent(whole)
+    assert whole.relation_to(union(one, wider)) != "subset"
+
+
+# THEORY: semantic-subtyping
+@pytest.mark.parametrize(
+    "under",
+    [
+        lambda schema: schema,
+        lambda schema: Validator({"beside": schema}),
+        lambda schema: Validator([schema]),
+        lambda schema: Validator({str: schema}),
+        lambda schema: Validator(
+            tuple[schema, json_value]  # ty: ignore[invalid-type-form]
+        ),
+    ],
+    ids=["alone", "a field", "items", "values", "a position"],
+)
+def test_a_container_is_below_the_union_its_part_is_below(
+    under: Callable[[Validator], Validator],
+) -> None:
+    """What one branch leaves out of the part, another holds, met with the JSON values.
+
+    The part is a mapping, a word or a number, cut in two by a name, a pattern or a
+    bound. Where the second branch holds less than was left out, a part it lacks is in
+    neither.
+    """
+    counts = Validator({str: int})
+    cuts: list[tuple[object, object, object]] = [
+        (counts, {"k": int, str: object}, {"k": Literal[1], str: object}),
+        (str, Annotated[str, Regex("a|b")], Literal["a"]),
+        (int, Annotated[int, at.Ge(0)], Annotated[int, at.Ge(1)]),
+    ]
+    for whole, cut, smaller in cuts:
+        left_out = intersection(whole, complement(cut))
+        held, short = (intersection(whole, part, json_value) for part in (cut, smaller))
+        part = under(Validator(whole))
+        assert part.relation_to(under(union(left_out, held))) == "subset"
+        assert part.relation_to(under(union(left_out, short))) == "not_subset"
+
+
+# THEORY: a-sequence-is-a-language
+def test_a_list_of_either_is_outside_the_lists_of_each() -> None:
+    """`[1, "a"]` is in neither list, whatever holds the lists and beside a fixpoint.
+
+    A list of one item at most mixes no two, so nothing says it is outside.
+    """
+    json_values = recursive(lambda j: union(None, bool, int, str, [j], {str: j}))
+
+    def lists(item: object, *bounds: object) -> Validator:
+        items = Validator([{"k": item, str: json_values}])
+        for bound in bounds:
+            items = Validator(Annotated[items, bound])  # ty: ignore[invalid-type-form]
+        return Validator({"l": items, str: json_values})
+
+    either = union(int, str)
+    for bounds in [(), (at.MinLen(1),), (at.MaxLen(2),), (at.MinLen(2), at.MaxLen(9))]:
+        split = union(lists(int, *bounds), lists(str, *bounds))
+        assert lists(either, *bounds).relation_to(split) == "not_subset"
+    short = at.MaxLen(1)
+    split = union(lists(int, short), lists(str, short))
+    assert lists(either, short).relation_to(split) != "not_subset"
 
 
 # THEORY: semantic-subtyping

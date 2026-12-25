@@ -375,10 +375,10 @@ ROWS: dict[str, Row] = {
         beside=(dict[Literal[1], int], dict[int, int], "subset"),
     ),
     "Recursion, past one unfolding.": Declines(
-        # A chain is of some length modulo five, and of none by its body.
+        # A chain is of some length modulo thirty-three, and of none by its body.
         _CHAIN,
-        union(*(_chains(start, 5) for start in range(5))),
-        "steps for the splits five fixpoints multiply at each link",
+        union(*(_chains(start, 33) for start in range(33))),
+        "a union of over sixty-four branches read as one at the part they differ in",
         # What one unfolding does reach: the kinds a fixpoint admits. A value of
         # another kind shares nothing with it, so it is below its complement.
         beside=(bytes, complement(_CHAIN), "subset"),

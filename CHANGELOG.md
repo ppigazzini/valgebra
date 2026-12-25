@@ -26,6 +26,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: prove a container empty wherever a part it must hold is
 - feat: read a tag through a union inside the union
 - fix: prove no container below its split by a callback
+- feat: read branches apart in one part as one branch
 
 -->
 
@@ -66,12 +67,26 @@ answer of its own, or a repair to a change not yet released.
   beside the JSON values or not, where 0.0.43 reads `"undecided"` of it and `"subset"` of `list[int]`
   alone. Over 9,558 JSON Schemas from real use, one property split in two by a keyword, 25,446
   questions ask the schema below the two halves and the schema less one half below the other: 0.0.43
-  leaves 2,558 undecided and this leaves 197, with no other answer moved.
+  leaves 2,563 undecided and this leaves 179, with no other answer moved.
+- **A union whose branches differ in one part is read as one branch.** For `J` the recursive JSON
+  values and `X` as `Annotated[str, Regex("x-.*")]`, `{"id": int | str, X: J}` is `"subset"` of
+  `union({"id": int, X: J}, {"id": str, X: J})`, and for a predicate `f`, `Annotated[int | None, f]`
+  is `"subset"` of `union(Annotated[int, f], Annotated[None, f])`, where 0.0.43 reads
+  `"undecided"` of both. The part is a field, a position, an attribute, a member of an
+  `intersection` or what a constraint refines. An item of a list is no such part: `[1, "a"]` is in
+  neither `list[int]` nor `list[str]`. Such a pair is read by its one part, so with `int` for `J`
+  the relation takes about a three-hundredth of the time it takes on 0.0.43.
+- **A part proved below a union is proved so inside a container.** For `R` as
+  `Validator({"k": int, str: object})`, `dict[str, int]` is `"subset"` of
+  `union(intersection(dict[str, int], complement(R)), intersection(dict[str, int], R, J))`, and
+  now a `list`, a tuple, a field and a mapping's values of the one are below those of the other,
+  which 0.0.43 leaves `"undecided"`. Of 11,556 drawn pairs `"subset"` alone, 20 stay open inside a
+  container, where 0.0.43 leaves 254.
 - **A recursive set is proved below recursive sets that cover it between them.** With `chain` as
   `recursive(lambda t: union(None, {"next": t}))`, it is `"subset"` of the union of the chains of an
-  even length and those of an odd one, and of the chains by their length modulo three and four. Such
-  a union was `"undecided"` wherever no one branch holds the set. Modulo five the question runs out
-  of steps and stays so.
+  even length and those of an odd one, and of the chains by their length modulo any number up to 32.
+  Such a union was `"undecided"` wherever no one branch holds the set. Past sixty-four branches a
+  union is read as written, and stays so.
 - **A container is proved empty wherever a part it must hold is.** The objects of `{"d": int}` that
   are no JSON object with `d` over 3, and the JSON objects with `d` over 5, share no value, and now
   two tuples, records, lists of at least one item or mappings of at least one entry that hold the

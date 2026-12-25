@@ -1300,9 +1300,10 @@ the shape. What is left below is what the descriptor cannot hold.
   difference then contains the value that refutes an inclusion without being proved
   to contain it, and the search for one finds it, through twenty-four containers.
   An inclusion that holds in a union of fixpoints and in no branch of it is proved a
-  link at a time -- a chain is of an even length or an odd one. Each fixpoint
-  multiplies the splits a link asks, and they spend the steps a question has: the
-  chains by their length modulo four are proved to hold every chain, and modulo five
+  link at a time -- a chain is of an even length or an odd one. The branches that
+  differ in what follows the link are read as one, and they are compared two at a time
+  for it, in a union of up to sixty-four. Each length modulo `n` is two branches, so
+  modulo thirty-two the chains are proved to hold every chain, and modulo thirty-three
   they are left open:
 
     ```python
@@ -1331,9 +1332,11 @@ the shape. What is left below is what the descriptor cannot hold.
     even, odd = of_length(0, 2), of_length(1, 2)
     assert chain.relation_to(even) == "not_subset"  # {"next": None}
     assert chain.relation_to(union(even, odd)) == "subset"
-    modulo_five = [of_length(start, 5) for start in range(5)]
-    assert chain.relation_to(union(*modulo_five)) == "undecided"
-    assert chain.relation_to(union(*modulo_five[:4])) == "not_subset"  # four links
+    narrow = [of_length(start, 32) for start in range(32)]
+    assert chain.relation_to(union(*narrow)) == "subset"
+    assert chain.relation_to(union(*narrow[:31])) == "not_subset"  # 31 links
+    wide = [of_length(start, 33) for start in range(33)]
+    assert chain.relation_to(union(*wide)) == "undecided"
     ```
 
     One unfolding does reach the kinds a fixpoint admits, and a subject that

@@ -383,14 +383,21 @@ fn the_product_rule_takes_a_level_for_each_branch_it_narrows_by() {
         }
     }
 
-    let pair = |left: Schema| {
+    let pair = |left: Schema, right: Schema| {
         Schema::tuple(SeqShape {
-            prefix: vec![left, Schema::Int].into(),
+            prefix: vec![left, right].into(),
             tail: None,
         })
     };
     let branches = 40;
-    let union = Schema::union((0..branches).map(|i| pair(Schema::Literal(ConstIx::new(i)))));
+    // Apart in both positions, so no two branches join into one.
+    let union = Schema::union((0..branches).map(|i| {
+        let beside = Schema::Literal(ConstIx::new(branches + i));
+        pair(
+            Schema::Literal(ConstIx::new(i)),
+            Schema::union([Schema::Int, beside]),
+        )
+    }));
     let deepest_from = |start: u32| {
         let budget = Budget::new(DECISION_BUDGET);
         budget.depth.set(start);
@@ -398,7 +405,7 @@ fn the_product_rule_takes_a_level_for_each_branch_it_narrows_by() {
             budget: &budget,
             deepest: Cell::new(0),
         };
-        let answer = pair(Schema::Int).subtype_relation(&union, &watch, &[], &budget);
+        let answer = pair(Schema::Int, Schema::Int).subtype_relation(&union, &watch, &[], &budget);
         assert_eq!(budget.depth.get(), start, "the levels came back");
         (answer, watch.deepest.get())
     };
@@ -448,7 +455,7 @@ fn the_record_rule_takes_a_level_for_each_member_it_narrows_by() {
         }
     }
 
-    let tagged = |tag: Schema| {
+    let tagged = |tag: Schema, order: Schema| {
         Schema::record(
             vec![
                 Field {
@@ -458,7 +465,7 @@ fn the_record_rule_takes_a_level_for_each_member_it_narrows_by() {
                 },
                 Field {
                     name: "order".into(),
-                    schema: Schema::Int,
+                    schema: order,
                     required: true,
                 },
             ],
@@ -466,7 +473,14 @@ fn the_record_rule_takes_a_level_for_each_member_it_narrows_by() {
         )
     };
     let members = 40;
-    let union = Schema::union((0..members).map(|i| tagged(Schema::Literal(ConstIx::new(i)))));
+    // Apart in both fields, so no two members join into one.
+    let union = Schema::union((0..members).map(|i| {
+        let beside = Schema::Literal(ConstIx::new(members + i));
+        tagged(
+            Schema::Literal(ConstIx::new(i)),
+            Schema::union([Schema::Int, beside]),
+        )
+    }));
     let deepest_from = |start: u32| {
         let budget = Budget::new(DECISION_BUDGET);
         budget.depth.set(start);
@@ -474,7 +488,8 @@ fn the_record_rule_takes_a_level_for_each_member_it_narrows_by() {
             budget: &budget,
             deepest: Cell::new(0),
         };
-        let answer = tagged(Schema::Int).subtype_relation(&union, &watch, &[], &budget);
+        let answer =
+            tagged(Schema::Int, Schema::Int).subtype_relation(&union, &watch, &[], &budget);
         assert_eq!(budget.depth.get(), start, "the levels came back");
         (answer, watch.deepest.get())
     };

@@ -3182,6 +3182,103 @@ proptest! {
         }
     }
 
+    // THEORY: semantic-subtyping
+    /// A union one branch of which is a drawn set less another is read by what that branch
+    /// leaves out, alone and as the items of a list: a proof of either holds at every
+    /// boundary value, and no proof of one stands beside a refutation of the other.
+    #[test]
+    fn a_branch_that_leaves_a_set_out_is_read_by_what_it_leaves_out(
+        set in decidable_schema(),
+        wider in decidable_schema(),
+        left_out in decidable_schema(),
+        others in (decidable_schema(), decidable_schema()),
+        shape in 0usize..4,
+    ) {
+        let pool = const_pool();
+        let [set, wider, left_out] = [&set, &wider, &left_out].map(built);
+        let held = match shape {
+            0 => Schema::union([set.clone(), wider]),
+            1 => wider,
+            _ => set.clone(),
+        };
+        let less = Schema::Intersection(vec![held, left_out.clone().complement()].into());
+        let other = if shape == 2 {
+            Schema::union([left_out, built(&others.0)])
+        } else {
+            Schema::meet([Schema::union([left_out, built(&others.0)]), built(&others.1)])
+        };
+        let whole = Schema::Union(vec![less, other].into());
+        let list = |item: &Schema| Schema::list(SeqShape::homogeneous(item.clone()));
+        let answers = [(set.clone(), whole.clone()), (list(&set), list(&whole))]
+            .map(|(sub, sup)| sub.subtype_relation_under(&sup, &NoLeafRelations, &[]));
+        prop_assert!(
+            answers[0] == answers[1] || answers.contains(&Relation::Unknown),
+            "{:?} below {:?} is {:?}", set, whole, answers
+        );
+        if answers.contains(&Relation::Holds) {
+            for value in boundary_values(&[&set, &whole]) {
+                prop_assert!(
+                    !member_full(&set, &value, &pool) || member_full(&whole, &value, &pool),
+                    "{:?} below {:?} at {:?}", set, whole, value
+                );
+            }
+        }
+        prop_assert!(shape != 2 || !answers.contains(&Relation::Fails), "{:?} below {:?}", set, whole);
+    }
+
+    // THEORY: a-sequence-splits-across-a-union
+    /// The branches of a union that agree in every part but one are one branch: over three
+    /// drawn schemas at a field, an optional field, a position, a position before a tail, a
+    /// conjunct and a refinement's base, the joined union holds the values the union holds,
+    /// and a fourth schema is never proved below one and refuted below the other. Two of the
+    /// three are held under one and the same rest, and the third under that rest or another.
+    #[test]
+    fn branches_joined_at_a_part_hold_the_values_of_their_union(
+        parts in (decidable_schema(), decidable_schema(), decidable_schema()),
+        rest in (decidable_schema(), decidable_schema()),
+        shape in 0usize..6,
+        asked in schema(),
+    ) {
+        let pool = const_pool();
+        let held = |part: &Schema, rest: &Schema| {
+            let (part, rest) = (built(part), built(rest));
+            let field = |name: &str, schema, required| Field { name: name.into(), schema, required };
+            match shape {
+                0 => Schema::keyed_map(vec![field("a", part, true), field("b", rest, true)], Vec::new()),
+                1 => Schema::keyed_map(
+                    vec![field("a", part, false)],
+                    vec![MapClause { key: Schema::Str, value: rest }],
+                ),
+                2 => Schema::tuple(SeqShape::fixed([part, rest])),
+                3 => Schema::list(SeqShape { prefix: vec![part].into(), tail: Some(rest.into()) }),
+                4 => Schema::Intersection(vec![rest, part].into()),
+                _ => Schema::refine(part, vec![Constraint::MinLen(1)]),
+            }
+        };
+        let (one, two, three) = parts;
+        let branches = [held(&one, &rest.0), held(&two, &rest.0), held(&three, &rest.1)];
+        let Some(joined) = crate::decision::joined_at_a_part(&branches, &[]) else {
+            return Ok(());
+        };
+        let (split, one_set) = (Schema::Union(branches.to_vec().into()), Schema::union(joined));
+        for value in boundary_values(&[&split, &one_set]) {
+            prop_assert_eq!(
+                member_full(&split, &value, &pool),
+                member_full(&one_set, &value, &pool),
+                "{:?} joined to {:?} at {:?}", split, one_set, value
+            );
+        }
+        for subject in [asked, held(&one, &rest.0)] {
+            let below = [&split, &one_set].map(|supertype| {
+                subject.subtype_relation_under(supertype, &NoLeafRelations, &[])
+            });
+            prop_assert!(
+                below[0] == below[1] || below.contains(&Relation::Unknown),
+                "{:?} is {:?} below {:?} and {:?}", subject, below, split, one_set
+            );
+        }
+    }
+
     // THEORY: lattice-theory
     /// A set is below its own split: `R ⊆ (R ∩ ¬B) ∪ (R ∩ B)` over a drawn `R`,
     /// built as a caller builds it, and a drawn set `B`, the split written raw

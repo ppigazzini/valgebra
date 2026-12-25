@@ -603,13 +603,16 @@ reads a member of the union that names a union as its branches (`with_the_branch
 anything, str: J}` splits across the record requiring `t` and `J`, whose dicts stand in its
 definition. Through the split a goal comes back to its own union under a constructor, so the trail
 proves a fixpoint below fixpoints that cover it between them: a chain is of an even length or an odd
-one. The splits multiply with the fixpoints, and a chain's lengths modulo five spend the steps.
+one. The links those fixpoints write differ in what follows them, so they are joined there
+(`below_its_split_joined`), and a link is one goal however many fixpoints cover the chain, where a
+split of each multiplies the goals at every link.
 A complement of a definition naming a union moves across as that union's does (`branches`): the
 lists of integers outside `J` are asked below `J` and the supertype, and there are none.
 `what_lies_below_two_sets_lies_less_one_below_the_other` holds the three spellings of one question
 to one proof, `a_record_splits_across_a_union_a_definition_names` the split, and
 `test_a_fixpoint_lies_below_fixpoints_that_cover_it_between_them` the chains, each answer against
-the chains' own values.
+the chains' own values, and `a_chain_lies_below_the_chains_by_their_length` the widest union of them
+read.
 
 A meet with no union left to distribute, still open, is read by the sets it complements
 (`a_meet_read_by_its_complements_below`), and so is one a refutation would stand on. The split of a
@@ -1617,11 +1620,13 @@ These are the readings that refute, each with the value it stands on:
   built as that kind's builtin is outside the class, and outside the inner
   schema because its kind is not that one — and `bool` is the kind it may not
   name against `~int`, every boolean being an integer.
-- `one_item_outside` — the subject is a sequence or a mapping below a union, and an
-  item it holds lies outside what every branch holds at one position. `[v]` is then
-  outside each branch, where every branch holds `[]` and so none is dropped. What a
-  branch holds is read wide, so the reading refutes alone: `[1, "s"]` is in
-  `list[int | str]` and neither of `list[int]` and `list[str]`.
+- `an_item_outside` — the subject is a sequence or a mapping below a union, under length
+  bounds or none, and an item it holds lies outside what every branch holds at one
+  position. `[v]` is then outside each branch, where every branch holds `[]` and so none is
+  dropped. Where each branch holds one set at every position, an item outside each is
+  enough: `[1, "s"]` is in `list[int | str]` and in neither of `list[int]` and `list[str]`,
+  and the subject's bounds admit a sequence of as many items as there are branches. What a
+  branch holds is read wide, so the reading refutes alone.
 - `shorter_than` — the supertype carries a length bound and the subject is a
   bare sequence shape, which holds the empty sequence that the bound leaves out.
   Read as a bare shape on purpose: a constraint on the subject may exclude the
@@ -1998,7 +2003,7 @@ stays the limit [the decidability page](../explanation/decidability.md) states.
 `dict[K, str]` below `{}` holds `{K(): ""}`, which the supertype refuses, and declines. Its
 one witness is a key that hashes, and what says so of a class is a new question on
 `LeafRelations`, for a row no caller has reported past a fuzz harness: a class may set
-`__hash__` to `None`, and `slice` takes no subclass to restore it. `one_item_outside` reads
+`__hash__` to `None`, and `slice` takes no subclass to restore it. `an_item_outside` reads
 a whole kind's key, which needs no such question.
 
 **A goal the rules decline is read by the sets once, and last.** The set reading of
@@ -2371,7 +2376,7 @@ goals (below).
 subterms finitely many: a schema is a finite tree with back edges into a finite
 table of definitions, and unfolding a reference reaches a body that table holds.
 A rule asks a pair of the children of the pair it was asked, or unfolds a
-reference, except in six places, and each builds out of the subterms rather
+reference, except in the places named here, and each builds out of the subterms rather
 than past them. The product rule meets a component with the complements of
 branch components, and the record rule a field with the complements of member
 fields, so what either asks is a meet of subterms and their complements.
@@ -2385,7 +2390,11 @@ which for a split's half, a meet of signed subterms, is the complement of such
 a meet: `¬set ⊆ ¬None ∪ ¬ℓ`, for a literal `ℓ`, asks `None ⊆ ¬(ℓ ∧ ¬set)`
 (`a_half_asked_below_a_complement_asks_inside_the_closure`). A
 sequence or a mapping below a union asks its one item against the union of
-what the branches hold at one position, which are children of the branches. A
+what the branches hold at one position, which are children of the branches. The
+branches of a union that agree in every part but one are asked as one branch, which holds
+at that part the union of what they hold there and at every other what each does
+(`a_pair_whose_complements_cancel_is_asked_inside_the_closure`,
+`a_field_asked_below_its_split_is_asked_inside_the_closure`). A
 meet of sequences is asked as the one sequence of its items' meets under the
 members' bounds, each item a meet of the items the members hold at one
 position. A meet of refinements of one base is asked as the one refinement of it,
@@ -2744,6 +2753,29 @@ normal form is what a rule downstream may assume and a fold comparing every
 pair of meets would be paid by every union built. The union arm and the meet
 arm read a union supertype holding such a pair with the two merged
 (`merged_split` in `decision.rs`), the same set, so both answers carry.
+
+Branches that agree in every part but one are read rather than built too.
+`{"id": int, str: J} | {"id": str, str: J}` is `{"id": int | str, str: J}`, at a field, a
+position, an attribute, a member of a meet or a refinement's base (`joined_at_a_part` in
+`decision.rs`), and the constructor leaves the union as the caller wrote it: its branches
+are what a report names and what a tag is read from. Where two branches are apart from
+the subject at one and the same part, as the halves of a split are, the joined union is
+asked first, one comparison of the part where the split asks it of each branch: a refusal
+nested eight records deep is one descent. Elsewhere it is asked last, so a wide union of
+records no branch of which is near the subject builds none, and past `BRANCHES_JOINED`
+branches it is not read, the pairs compared growing with the square of the width. A part
+holding a function joins as any does: `Annotated[int | None, f]` is below `Annotated[int,
+f] | Annotated[None, f]`, and no complement of `f` is read for it.
+
+A branch that holds the subject but for a set is read by that set. `A ⊆ (B ∩ ¬C) ∪ D` is
+`A ∩ C ⊆ D` where `A ⊆ B`, the difference moved across, and it asks a branch fewer
+(`inside_what_a_branch_leaves_out`). So a goal under a constructor asks it at any depth,
+where the split on a negated set is a root question's: `list[dict[str, int]]` is below the
+lists of those dicts that hold no `k` or hold one and are JSON values. A branch another
+conjunct of which is not proved to hold the subject is passed over: each such conjunct
+asked as a branch of its own is the same set too, and spends the steps of the goals beside.
+`C` denotes a set, as a complement moved across does everywhere, and the rule is read in the
+asking by leaves alone.
 
 ## The bounds are decided by emptiness, not by the atom
 

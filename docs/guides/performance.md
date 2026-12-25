@@ -1560,6 +1560,12 @@ as a list against a length-bounded list of the same element.
   by the two operands and their strictness (`reads_no_int_between` in `oracle.rs`): a
   guarded record of the JSON value takes 51 ms below a complement, where asking Python
   each time takes 75.
+- **What a goal reaches undecided is out of line.** The rules are inlined into one recursion,
+  and what a rule holds takes registers from every goal, one it is never asked of included. The
+  readings of a union's branches together (`split_by_the_branches` in `decision.rs`) and of a
+  meet no member of which is below the supertype (`a_meet_no_member_places`) are calls: written
+  in the recursion they cost `--decision-repeat` 0.5% and `--decision` 0.3%, and neither
+  workload asks one.
 - **A query carries its state behind one pointer.** The oracle, the
   definitions, the budget, the trail and the `visiting` list are one context
   per query (`Cx` in `decision.rs`), handed down by reference: a rule's call
@@ -1727,6 +1733,17 @@ as a list against a length-bounded list of the same element.
   beside the answer is compared whole. An answer is held where it rests on no hypothesis
   open around it. 16,542 relations between real JSON Schemas and edits of them take 3.6
   seconds, where asking every goal again takes 4.6.
+- **Branches apart at one part are asked as one.** A record below its split at one field is
+  the field below its split, once the two halves are joined there, where the split rule reads
+  each other field against each branch and the sets build the whole pair. So the halves are
+  looked for first, by one comparison of each branch with the subject, and a refusal nested
+  eight records deep is one descent. A branch that names a union is read as its branches
+  first, so a chain below the seven sets of chains by their length modulo seven takes 0.4 ms,
+  where the split of each set at every link takes 45. A join elsewhere in the union is asked
+  last. Two passes
+  keep a union that joins nowhere cheap: the kinds of its branches are read before any two
+  are compared, and two are found before a branch is copied, without which the relation
+  matrix reads 3% more instructions (`joined_at_a_part` in `decision.rs`).
 - **A table of constants beside its kind is the table.** A translation from JSON Schema
   writes an `enum` of strings as `str` met with the literals, and as a product of the
   automata of their words, 60 words against 400 take 79 ms, where the two tables' own

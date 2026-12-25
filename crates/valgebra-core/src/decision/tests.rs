@@ -15548,6 +15548,371 @@ fn a_complement_of_a_callback_is_read_at_the_least_it_holds() {
     assert_eq!(relation(&of_two, &at_most(class())), Relation::Unknown);
 }
 
+// THEORY: a-sequence-splits-across-a-union
+/// The branches of a union that agree in every part but one are one branch holding the
+/// union of what they hold there: at a field, a position, an attribute, a conjunct and a
+/// refinement's base, a class whose `isinstance` is code among them.
+#[test]
+fn branches_apart_in_one_part_are_joined_there() {
+    let shapes = shapes_holding_a_part();
+    let opaque = Schema::Instance(ClassIx::new(1));
+    for (name, held) in &shapes {
+        for (one, other) in [
+            (Schema::Int, Schema::Str),
+            (opaque.clone(), Schema::Bytes),
+            (Schema::Int, opaque.clone().complement()),
+        ] {
+            let both = Schema::union([one.clone(), other.clone()]);
+            let branches = [held(one.clone()), held(other.clone())];
+            assert!(two_hold_parts(&branches), "{name}");
+            assert_eq!(
+                joined_at_a_part(&branches, &[]),
+                Some(vec![held(both.clone())]),
+                "{name}"
+            );
+            assert!(splits_at_a_part(&held(both), &branches), "{name}");
+            // Each in turn, the third with what the first two are, and past a branch that
+            // joins none of them.
+            let third = held(Schema::NoneType);
+            let beside = Schema::set(Schema::Int);
+            for (branches, left) in [
+                (
+                    vec![held(one.clone()), third.clone(), held(other.clone())],
+                    1,
+                ),
+                (vec![held(one), beside.clone(), held(other), beside], 3),
+            ] {
+                let joined = joined_at_a_part(&branches, &[]);
+                assert_eq!(joined.map(|joined| joined.len()), Some(left), "{name}");
+            }
+            assert!(!two_hold_parts(&[
+                third.clone(),
+                Schema::Int,
+                Schema::NoneType
+            ]));
+            assert_eq!(joined_at_a_part(&[third], &[]), None, "{name}");
+        }
+    }
+}
+
+/// Holds that the two branches of each pair join at no part, in either order.
+fn assert_joined_nowhere(pairs: Vec<[Schema; 2]>) {
+    for branches in pairs {
+        assert_eq!(joined_at_a_part(&branches, &[]), None, "{branches:?}");
+        let [one, other] = &branches;
+        for (one, other) in [(one, other), (other, one), (one, one)] {
+            assert_eq!(the_part_apart(one, other), None, "{one:?} and {other:?}");
+        }
+    }
+}
+
+// THEORY: a-sequence-splits-across-a-union
+/// Sequences and sets join at no part a value repeats, and at none of two they are apart
+/// in: `[1, "a"]` is in `list[int | str]` and in neither of the two lists.
+#[test]
+fn branches_apart_elsewhere_are_not_joined() {
+    let int = || Schema::Int;
+    let text = || Schema::Str;
+    let lists = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let list = |items: Vec<Schema>| Schema::list(SeqShape::fixed(items));
+    let ahead = |first: Schema, tail: Schema| {
+        Schema::list(SeqShape {
+            prefix: vec![first].into(),
+            tail: Some(tail.into()),
+        })
+    };
+    let least = |base: Schema, n| Schema::refine(base, vec![Constraint::MinLen(n)]);
+    assert_joined_nowhere(vec![
+        [lists(int()), lists(text())],
+        [Schema::set(int()), Schema::set(text())],
+        [ahead(int(), int()), ahead(int(), text())],
+        [ahead(int(), int()), ahead(text(), text())],
+        [list(vec![int()]), Schema::tuple(SeqShape::fixed([text()]))],
+        [list(vec![int()]), list(vec![int(), text()])],
+        [list(vec![int()]), list(vec![text(), int()])],
+        [least(lists(int()), 1), least(lists(text()), 2)],
+        [int(), text()],
+    ]);
+    // A subject one branch is apart from at one part, and another at another, is not split.
+    let pair = |one: Schema, two: Schema| Schema::tuple(SeqShape::fixed([one, two]));
+    let either = Schema::union([int(), text()]);
+    let subject = pair(either.clone(), either.clone());
+    let crossed = [pair(int(), either.clone()), pair(either, text())];
+    assert!(!splits_at_a_part(&subject, &crossed));
+    assert_eq!(
+        subject.subtype_relation_under(&Schema::union(crossed), &NoLeafRelations, &[]),
+        Relation::Fails
+    );
+}
+
+// THEORY: a-sequence-splits-across-a-union
+/// Records join at no clause, at no field one of them lacks or requires alone, and at none
+/// of two; attributes and the members of a meet alike.
+#[test]
+fn records_and_meets_apart_elsewhere_are_not_joined() {
+    let int = || Schema::Int;
+    let text = || Schema::Str;
+    let map = |key, value| Schema::mapping(MapClause { key, value });
+    let open = |value: Schema, rest: Schema| {
+        let clause = MapClause {
+            key: Schema::Str,
+            value: rest,
+        };
+        Schema::keyed_map(vec![field("a", value, true)], vec![clause])
+    };
+    let closed = |fields: Vec<Field>| Schema::record(fields, Openness::Closed);
+    let attributes = |held: Vec<(&str, Schema)>| {
+        let held = held.into_iter().map(|(name, schema)| Attribute {
+            name: name.into(),
+            schema,
+        });
+        Schema::attr_record(held.collect())
+    };
+    let class = |at| Schema::Instance(ClassIx::new(at));
+    let written = |members: [Schema; 3]| Schema::Intersection(members.to_vec().into());
+    let one_field = || closed(vec![field("a", int(), true)]);
+    assert_joined_nowhere(vec![
+        [map(text(), int()), map(text(), text())],
+        [map(int(), int()), map(text(), int())],
+        [open(int(), int()), open(int(), text())],
+        [open(int(), int()), open(text(), text())],
+        [one_field(), closed(vec![field("a", text(), false)])],
+        [one_field(), closed(vec![field("b", int(), true)])],
+        [
+            one_field(),
+            closed(vec![field("a", text(), true), field("b", int(), true)]),
+        ],
+        [
+            attributes(vec![("a", int()), ("b", int())]),
+            attributes(vec![("a", text()), ("b", text())]),
+        ],
+        [
+            attributes(vec![("a", int()), ("b", int())]),
+            attributes(vec![("a", int()), ("c", int())]),
+        ],
+        [
+            attributes(vec![("a", int())]),
+            attributes(vec![("a", text()), ("b", int())]),
+        ],
+        [
+            Schema::meet([class(0), int()]),
+            Schema::meet([class(1), text()]),
+        ],
+        [
+            Schema::meet([class(0), int()]),
+            Schema::meet([class(0), class(1), text()]),
+        ],
+        [
+            written([class(0), class(0), int()]),
+            written([class(0), class(1), text()]),
+        ],
+    ]);
+}
+
+// THEORY: a-sequence-splits-across-a-union
+/// A container is placed against a union cut at one part as against the one branch the
+/// union is, whether a fixpoint, a wide record or a meet stands beside the part, and
+/// however deep the cut is nested: a refusal is a refusal at every level, in a number of
+/// steps that grows with the depth and not with its powers.
+#[test]
+fn a_union_cut_at_one_part_is_asked_as_the_branch_it_is() {
+    let either = Schema::union([Schema::Int, Schema::Str]);
+    for (name, held) in shapes_holding_a_part() {
+        let split = Schema::union([held(Schema::Int), held(Schema::Str)]);
+        for (part, expected) in [
+            (either.clone(), Relation::Holds),
+            (Schema::Int, Relation::Holds),
+            (
+                Schema::union([either.clone(), Schema::Bytes]),
+                held(Schema::union([either.clone(), Schema::Bytes])).subtype_relation_under(
+                    &held(either.clone()),
+                    &NoLeafRelations,
+                    &[],
+                ),
+            ),
+        ] {
+            let answer = held(part.clone()).subtype_relation_under(&split, &NoLeafRelations, &[]);
+            assert_eq!(answer, expected, "{name} holding {part:?}");
+        }
+    }
+    let record = |part: Schema| {
+        Schema::record(
+            vec![field("a", part, true), field("b", Schema::Int, true)],
+            Openness::Closed,
+        )
+    };
+    let steps = |depth: usize| {
+        let (mut subject, mut split) = (
+            Schema::union([either.clone(), Schema::Bytes]),
+            either.clone(),
+        );
+        for _ in 0..depth {
+            let halves = [split.clone(), Schema::NoneType].map(record);
+            subject = record(Schema::union([subject, Schema::NoneType]));
+            split = Schema::union(halves);
+        }
+        let budget = Budget::new(DECISION_BUDGET);
+        let answer = subject.subtype_relation(&split, &NoLeafRelations, &[], &budget);
+        assert_eq!(answer, Relation::Fails, "at depth {depth}");
+        DECISION_BUDGET - budget.left()
+    };
+    let (four, eight) = (steps(4), steps(8));
+    assert!(
+        eight <= 3 * four,
+        "{four} steps at depth 4 and {eight} at 8"
+    );
+}
+
+/// A subject apart from every branch in more than the part the union is cut at is asked
+/// below the joined branch too, once the union as written declines: attributes and a
+/// refined base are cut by no rule of their own.
+#[test]
+fn a_subject_apart_elsewhere_is_asked_below_the_joined_branch() {
+    let either = || Schema::union([Schema::Int, Schema::Str]);
+    let attributes = |one: Schema, two: Schema| {
+        Schema::attr_record(
+            [("a", one), ("b", two)]
+                .map(|(name, schema)| Attribute {
+                    name: name.into(),
+                    schema,
+                })
+                .to_vec(),
+        )
+    };
+    let ruled = |base: Schema, rules: &[usize]| {
+        let rules = rules.iter();
+        Schema::refine(
+            base,
+            rules
+                .map(|at| Constraint::Predicate(PredIx::new(*at)))
+                .collect(),
+        )
+    };
+    for (subject, split) in [
+        (
+            attributes(either(), Schema::Bool),
+            [Schema::Int, Schema::Str].map(|part| attributes(part, Schema::Int)),
+        ),
+        (
+            ruled(either(), &[0, 1]),
+            [Schema::Int, Schema::Str].map(|base| ruled(base, &[0])),
+        ),
+    ] {
+        assert!(!splits_at_a_part(&subject, &split));
+        let split = Schema::union(split);
+        let answer = subject.subtype_relation_under(&split, &NoLeafRelations, &[]);
+        assert_eq!(answer, Relation::Holds, "{subject:?}");
+    }
+}
+
+/// A meet below a union of meets apart in one member is asked below the joined one: a
+/// guarded record met with the JSON values, as a translation from JSON Schema writes an
+/// object with no `type`, one of whose fields a predicate reads and another of whose is
+/// split.
+#[test]
+fn a_meet_is_asked_below_the_meets_apart_in_one_member_joined() {
+    let json = Schema::Ref(DefIx::new(0));
+    let map = |key, value| Schema::mapping(MapClause { key, value });
+    let defs = [Schema::union([
+        Schema::NoneType,
+        Schema::Str,
+        Schema::list(SeqShape::homogeneous(json.clone())),
+        map(Schema::Str, json.clone()),
+    ])];
+    let rule = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let object = |part: Schema| {
+        let record = Schema::keyed_map(
+            vec![field("a", part, false), field("b", rule.clone(), false)],
+            vec![MapClause {
+                key: Schema::Str,
+                value: Schema::ANYTHING,
+            }],
+        );
+        let guard = map(Schema::ANYTHING, Schema::ANYTHING).complement();
+        Schema::meet([Schema::union([record, guard]), json.clone()])
+    };
+    let short = Schema::refine(Schema::Str, vec![Constraint::MaxLen(1)]);
+    let split = Schema::union([object(short.clone()), object(short.complement())]);
+    let answer = object(Schema::ANYTHING).subtype_relation_under(&split, &NoLeafRelations, &defs);
+    assert_eq!(answer, Relation::Holds);
+}
+
+/// The union past [`BRANCHES_JOINED`] branches is read as written.
+#[test]
+fn a_union_past_the_widest_kept_is_not_joined() {
+    let field_of = |at: usize| {
+        Schema::record(
+            vec![field("a", Schema::Literal(ConstIx::new(at)), true)],
+            Openness::Closed,
+        )
+    };
+    let wide = |width: usize| (0..width).map(field_of).collect::<Vec<_>>();
+    let joined = |width| joined_at_a_part(&wide(width), &[]).map(|joined| joined.len());
+    assert_eq!(joined(BRANCHES_JOINED), Some(1));
+    assert_eq!(joined(BRANCHES_JOINED + 1), None);
+}
+
+/// A container or a combinator, given the one part it holds.
+type Holder = Box<dyn Fn(Schema) -> Schema>;
+
+/// The containers and combinators holding one part a union may be cut at, by name.
+fn shapes_holding_a_part() -> Vec<(&'static str, Holder)> {
+    let json = || Schema::list(SeqShape::homogeneous(Schema::ANYTHING));
+    vec![
+        (
+            "a field",
+            Box::new(|part| {
+                Schema::record(
+                    vec![field("a", part, true), field("b", Schema::Int, true)],
+                    Openness::Closed,
+                )
+            }),
+        ),
+        (
+            "an optional field",
+            Box::new(move |part| {
+                Schema::keyed_map(
+                    vec![field("a", part, false)],
+                    vec![MapClause {
+                        key: Schema::Str,
+                        value: json(),
+                    }],
+                )
+            }),
+        ),
+        (
+            "a position",
+            Box::new(|part| Schema::tuple(SeqShape::fixed([Schema::Int, part]))),
+        ),
+        (
+            "a position before a tail",
+            Box::new(|part| {
+                Schema::list(SeqShape {
+                    prefix: vec![part].into(),
+                    tail: Some(Schema::Int.into()),
+                })
+            }),
+        ),
+        (
+            "an attribute",
+            Box::new(|part| {
+                Schema::attr_record(vec![Attribute {
+                    name: "a".into(),
+                    schema: part,
+                }])
+            }),
+        ),
+        (
+            "a conjunct",
+            Box::new(|part| Schema::meet([Schema::Instance(ClassIx::new(0)), part])),
+        ),
+        (
+            "a refinement's base",
+            Box::new(|part| Schema::refine(part, vec![Constraint::Predicate(PredIx::new(1))])),
+        ),
+    ]
+}
+
 // THEORY: an-opaque-part-has-two-bounds
 /// No record and no tuple is proved below its split by a callback, a predicate or a class
 /// whose `isinstance` is code, however wide the split: a value the callback answers apart is
@@ -16396,7 +16761,7 @@ mod one_item {
     fn refutes(subject: &Schema, members: &[Schema], defs: &[Schema]) -> bool {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, defs, &budget);
-        readings::one_item_outside(subject, members, &mut cx)
+        readings::an_item_outside(subject, members, &mut cx)
     }
 
     #[test]
@@ -16414,9 +16779,85 @@ mod one_item {
     fn an_item_inside_a_branch_refutes_nothing() {
         let branches = [list_of(Schema::Str), list_of(Schema::Int)];
         assert!(!refutes(&list_of(Schema::Int), &branches, &[]));
-        // Below the union of the two, and in neither on `[1, "s"]`: not this reading's.
+        // One of the two items lies in every branch, so nothing is outside each.
+        let wide = [list_of(Schema::union([Schema::Int, Schema::Str]))];
+        let either = list_of(Schema::union([Schema::Int, Schema::Str]));
+        assert!(!refutes(&either, &wide, &[]));
+        let [ints, words] = branches;
+        assert!(!refutes(&either, &[ints, words, wide[0].clone()], &[]));
+    }
+
+    /// `[1, "s"]` is in neither of `list[int]` and `list[str]`: one item outside each
+    /// branch, in one sequence the subject's bounds admit, and in one mapping under as many
+    /// keys. A branch that holds other sets at other positions, or reads other keys, may
+    /// hold that value.
+    #[test]
+    fn an_item_outside_each_branch_refutes_a_container_holding_them_all() {
         let either = Schema::union([Schema::Int, Schema::Str]);
-        assert!(!refutes(&list_of(either), &branches, &[]));
+        let branches = [list_of(Schema::Str), list_of(Schema::Int)];
+        assert!(refutes(&list_of(either.clone()), &branches, &[]));
+        let bounded = |bounds: Vec<Constraint>| Schema::refine(list_of(either.clone()), bounds);
+        for (bound, refuted) in [
+            (Constraint::MaxLen(1), false),
+            (Constraint::MaxLen(2), true),
+            (Constraint::MinLen(3), true),
+            (Constraint::Regex("a".into()), false),
+        ] {
+            let subject = bounded(vec![bound]);
+            assert_eq!(refutes(&subject, &branches, &[]), refuted, "{subject:?}");
+        }
+        // Two items for two branches, and three for three.
+        let three = [branches.to_vec(), vec![list_of(Schema::NoneType)]].concat();
+        let subject = bounded(vec![Constraint::MaxLen(2)]);
+        assert!(!refutes(&subject, &three, &[]));
+        // The first position alone is the branch's own, and `[1, "s"]` is in it.
+        let first = Schema::list(SeqShape {
+            prefix: vec![Schema::Int].into(),
+            tail: Some(either.clone().into()),
+        });
+        let words = list_of(Schema::Str);
+        assert!(!refutes(&list_of(either.clone()), &[first, words], &[]));
+        let maps = [Schema::Str, Schema::Int].map(|value| map_of(Schema::Str, value));
+        assert!(refutes(&map_of(Schema::Str, either.clone()), &maps, &[]));
+        // `{1: 1, "k": "s"}` is a value of the subject and no key of the second branch is
+        // an integer: which of the two keys the subject spells is not read.
+        let keys = Schema::union([Schema::Int, Schema::Str]);
+        let maps = [
+            map_of(keys.clone(), Schema::Int),
+            map_of(Schema::Str, either.clone()),
+        ];
+        assert!(!refutes(&map_of(keys, either.clone()), &maps, &[]));
+        let named = Schema::keyed_map(
+            vec![field("k", Schema::Int, false)],
+            vec![MapClause {
+                key: Schema::Str,
+                value: Schema::Str,
+            }],
+        );
+        let ints = map_of(Schema::Str, Schema::Int);
+        assert!(!refutes(&map_of(Schema::Str, either), &[named, ints], &[]));
+    }
+
+    /// A subject of at least two items holds no list of one, so a branch asking for two
+    /// positions is read at its first, and one holding what the subject repeats refutes
+    /// nothing: `[1, 1]` is in `[int, int]`.
+    #[test]
+    fn a_subject_of_two_items_is_read_against_the_branches_that_hold_two() {
+        let two = Schema::list(SeqShape::fixed([Schema::Int, Schema::Int]));
+        let words = Schema::list(SeqShape::fixed([Schema::Str, Schema::Int]));
+        let pairs = Schema::refine(
+            list_of(Schema::Int),
+            vec![Constraint::MinLen(2), Constraint::MaxLen(2)],
+        );
+        assert!(!refutes(&pairs, &[two.clone(), list_of(Schema::Str)], &[]));
+        assert!(refutes(&pairs, &[words, list_of(Schema::Str)], &[]));
+        let split = Schema::union([two, list_of(Schema::Str)]);
+        assert_ne!(
+            pairs.subtype_relation_under(&split, &NoLeafRelations, &[]),
+            Relation::Fails
+        );
+        let none = Schema::refine(list_of(Schema::Int), vec![Constraint::MaxLen(0)]);
+        assert!(!refutes(&none, &[list_of(Schema::Str)], &[]));
     }
 
     #[test]
@@ -16434,6 +16875,11 @@ mod one_item {
         assert!(!refutes(&two, &[list_of(Schema::Str)], &[]));
         let first = Schema::list(SeqShape::fixed([Schema::Int]));
         assert!(refutes(&first, &[list_of(Schema::Str)], &[]));
+        // One item, of either kind, is in one of the two.
+        let either = Schema::union([Schema::Int, Schema::Str]);
+        let first = Schema::list(SeqShape::fixed([either]));
+        let branches = [list_of(Schema::Int), list_of(Schema::Str)];
+        assert!(!refutes(&first, &branches, &[]));
     }
 
     #[test]
@@ -21725,13 +22171,12 @@ fn a_value_a_further_asking_finds_refutes_its_set_below_nothing() {
 }
 
 /// A pair the rules leave open is refuted past them where a reading there finds a value:
-/// `list[int | str]` holds one outside `list[int] | list[str]`.
+/// `set[int | str]` holds one outside `set[int] | set[str]`.
 #[test]
 fn a_pair_the_rules_leave_open_is_refuted_past_them_by_a_value() {
-    let lists_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
     let either = Schema::union([Schema::Int, Schema::Str]);
-    let apart = Schema::union([lists_of(Schema::Int), lists_of(Schema::Str)]);
-    let mixed = lists_of(either);
+    let apart = Schema::union([Schema::set(Schema::Int), Schema::set(Schema::Str)]);
+    let mixed = Schema::set(either);
     let budget = Budget::new(DECISION_BUDGET);
     let by_the_rules = mixed.is_subtype_rec(&apart, &mut Cx::new(&NoLeafRelations, &[], &budget));
     assert_eq!(by_the_rules, Relation::Unknown);
@@ -22859,6 +23304,146 @@ mod the_asking_by_leaves {
         let left = Schema::meet([chain, even.clone().complement()]);
         assert_eq!(ask(&left, &odd), Relation::Holds);
         assert_ne!(ask(&left, &odd_past_one), Relation::Holds);
+    }
+
+    /// The dicts of integers under words, and those of a `k` in them, required or not.
+    fn counts_and_a_name() -> (Schema, Schema, Schema) {
+        let map = |value| {
+            Schema::mapping(MapClause {
+                key: Schema::Str,
+                value,
+            })
+        };
+        let named = |required| {
+            let rest = MapClause {
+                key: Schema::Str,
+                value: Schema::ANYTHING,
+            };
+            Schema::keyed_map(vec![field("k", Schema::Int, required)], vec![rest])
+        };
+        (map(Schema::Int), named(true), named(false))
+    }
+
+    /// `set` below the union of `branches` by what one of them leaves out, in a question's
+    /// asking by leaves.
+    fn by_what_one_leaves_out(set: &Schema, branches: &[Schema]) -> Relation {
+        let (_, defs) = json();
+        asked_distributed(|budget| {
+            let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
+            cx.reads_leaves = true;
+            set.inside_what_a_branch_leaves_out(branches, &mut cx)
+        })
+    }
+
+    // THEORY: semantic-subtyping
+    /// A union one branch of which is the set less another holds the set where the other
+    /// branches hold what was left out, and holds it so inside a container: `A ⊆ (A ∩ ¬C) ∪ D`
+    /// is `A ∩ C ⊆ D`. The other branch is written `C ∩ J`, which is no `C`, so no two
+    /// branches merge, and one that leaves out more than the other holds proves nothing.
+    #[test]
+    fn a_part_is_below_a_branch_that_leaves_out_what_another_holds() {
+        let (value, _) = json();
+        let (counts, name, maybe) = counts_and_a_name();
+        let every = Schema::mapping(MapClause {
+            key: Schema::ANYTHING,
+            value: Schema::ANYTHING,
+        });
+        let word = Schema::refine(Schema::Str, vec![Constraint::MaxLen(1)]);
+        let class = Schema::meet([Schema::Instance(ClassIx::new(0)), counts.clone()]);
+        // The set, what a branch leaves out of it, and what holds more than that.
+        let sets = [
+            (counts.clone(), vec![name.clone()], maybe.clone()),
+            (counts, vec![name.clone(), Schema::NoneType], maybe.clone()),
+            (every.complement(), vec![word], Schema::Str),
+            (class, vec![name], maybe),
+        ];
+        let around: [&dyn Fn(Schema) -> Schema; 5] = [
+            &|part| part,
+            &list_of,
+            &|part| open(vec![field("a", part, false)]),
+            &|part| Schema::tuple(SeqShape::fixed([part, value.clone()])),
+            &|part| {
+                Schema::mapping(MapClause {
+                    key: Schema::Str,
+                    value: part,
+                })
+            },
+        ];
+        for (set, left_out, wider) in sets {
+            let less = |sets: &[Schema]| {
+                let out = sets.iter().map(|set| set.clone().complement());
+                Schema::Intersection(std::iter::once(set.clone()).chain(out).collect())
+            };
+            let inside = Schema::meet([set.clone(), left_out[0].clone(), value.clone()]);
+            let branches = [less(&left_out), inside.clone()];
+            assert_eq!(by_what_one_leaves_out(&set, &branches), Relation::Holds);
+            let whole = Schema::Union(branches.to_vec().into());
+            for shape in around {
+                let answer = relation(&shape(set.clone()), &shape(whole.clone()));
+                assert_eq!(answer, Relation::Holds, "{set:?} in {whole:?}");
+            }
+            let short = [less(&[wider]), inside];
+            assert_ne!(by_what_one_leaves_out(&set, &short), Relation::Holds);
+            let short = Schema::Union(short.to_vec().into());
+            assert_ne!(relation(&list_of(set), &list_of(short)), Relation::Holds);
+        }
+    }
+
+    // THEORY: semantic-subtyping
+    /// A branch is read so where its other conjuncts hold the set, where what it leaves out is
+    /// a set, and in the asking by leaves alone.
+    #[test]
+    fn a_branch_that_may_leave_out_more_is_passed_over() {
+        let (value, defs) = json();
+        let (counts, name, _) = counts_and_a_name();
+        let inside = Schema::meet([counts.clone(), name.clone(), value]);
+        let less = |held| Schema::Intersection(vec![held, name.clone().complement()].into());
+        // `~name` and no float is less than the dicts of integers but for a `k`.
+        for apart in [less(Schema::Float), Schema::NoneType, less(name.clone())] {
+            let answer = by_what_one_leaves_out(&counts, &[apart.clone(), inside.clone()]);
+            assert_eq!(answer, Relation::Unknown, "{apart:?}");
+        }
+        // A value a predicate answers two ways is in no branch.
+        let rule = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+        let no_rule = Schema::meet([Schema::Int, rule.clone().complement()]);
+        let answer = by_what_one_leaves_out(&Schema::Int, &[no_rule, rule]);
+        assert_eq!(answer, Relation::Unknown);
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
+        let branches = [less(counts.clone()), inside];
+        let answer = counts.inside_what_a_branch_leaves_out(&branches, &mut cx);
+        assert_eq!(answer, Relation::Unknown);
+        assert_eq!(by_what_one_leaves_out(&counts, &branches), Relation::Holds);
+    }
+
+    // THEORY: recursive-subtyping
+    /// The chains of each length modulo `n` hold every chain between them, each written in a
+    /// definition of its own: a link is asked once, for the union of what follows it in each.
+    /// Two branches a definition, thirty-two of them are the widest union read so.
+    #[test]
+    fn a_chain_lies_below_the_chains_by_their_length() {
+        let next = |schema: Schema| closed(vec![field("next", schema, true)]);
+        let links = |count, end: Schema| (0..count).fold(end, |end, _| next(end));
+        for (step, answer) in [
+            (5, Relation::Holds),
+            (32, Relation::Holds),
+            (33, Relation::Unknown),
+        ] {
+            let chain = Schema::Ref(DefIx::new(0));
+            let mut defs = vec![Schema::union([Schema::NoneType, next(chain.clone())])];
+            defs.extend((0..step).map(|start| {
+                let longer = links(step, Schema::Ref(DefIx::new(start + 1)));
+                Schema::union([links(start, Schema::NoneType), longer])
+            }));
+            let lengths = |of| Schema::union((of..=step).map(|at| Schema::Ref(DefIx::new(at))));
+            let ask = |sup| chain.subtype_relation_under(&sup, &NoLeafRelations, &defs);
+            assert_eq!(ask(lengths(1)), answer, "{step}");
+            assert_eq!(
+                ask(lengths(2)),
+                Relation::Fails,
+                "{step}, and no chain of none"
+            );
+        }
     }
 
     // THEORY: lattice-theory, semantic-subtyping
