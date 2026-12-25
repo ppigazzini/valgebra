@@ -179,9 +179,13 @@ member of a meet or a union where the others hold or fail, as `a ∧ ¬(a ∧ b)
 `a ∧ ¬b`. It is the same pair in fewer nodes, so the rules and every reading after
 them are asked it in place of the one written, and `is_empty` reads a set it leaves
 open so too. A member a caller's code answers is read beside no other, and a schema
-past `BESIDE_STEPS` comparisons is left as it was read by then. The constructors apply
-none of it: `¬(¬a ∧ ¬b)` folded there is no longer the complement of what it was built
-from, and `¬¬x` is `x` to `==`. The 1,008 relations between `x ∧ ¬(¬y ∧ ¬z)` and
+past `BESIDE_STEPS` comparisons is left as it was read by then. The question reads what
+every container holds. A goal inside it reads its own unions, meets and complements
+(`complements_canceled_at_the_top`), since what a container holds is a goal of its own:
+read whole at each goal, a relation between two halves of a published schema takes 44%
+longer, and no answer moves. The constructors apply none of it: `¬(¬a ∧ ¬b)` folded
+there is no longer the complement of what it was built from, and `¬¬x` is `x` to `==`.
+The 1,008 relations between `x ∧ ¬(¬y ∧ ¬z)` and
 `(x ∧ y) ∨ (x ∧ z)` over three of nine schemas, a class and a fixpoint among them, are
 proved with it, and without it 36 are open and they take sixteen times as long.
 It is asked before the readings of the pair as written, and a pair it reads in no

@@ -476,11 +476,20 @@ impl Schema {
     /// Not a law the constructors apply: `~(~A & ~B)` keeps its spelling, and with it
     /// `~~X == X` for `X` the meet.
     pub(crate) fn complements_canceled(&self, settled: &dyn Fn(&Schema) -> bool) -> Option<Schema> {
-        Beside {
-            settled,
-            left: Cell::new(BESIDE_STEPS),
-        }
-        .read(self)
+        Beside::of(settled, true).read(self)
+    }
+
+    /// [`complements_canceled`](Self::complements_canceled) of the unions, meets and
+    /// complements this schema is built of at its top, and of nothing a container holds.
+    ///
+    /// For a goal inside a question: the question's first reading looked in every container,
+    /// and what one holds is a goal of its own, so a goal that looked again would read the
+    /// whole of its schema once for each goal above its parts.
+    pub(crate) fn complements_canceled_at_the_top(
+        &self,
+        settled: &dyn Fn(&Schema) -> bool,
+    ) -> Option<Schema> {
+        Beside::of(settled, false).read(self)
     }
 
     /// The schema with every complement of a union or of a meet pushed past it, down to the
@@ -929,11 +938,28 @@ const BESIDE_STEPS: usize = 1 << 16;
 struct Beside<'a> {
     settled: &'a dyn Fn(&Schema) -> bool,
     left: Cell<usize>,
+    /// Whether what a container holds is read too.
+    in_containers: bool,
 }
 
-impl Beside<'_> {
+impl<'a> Beside<'a> {
+    fn of(settled: &'a dyn Fn(&Schema) -> bool, in_containers: bool) -> Self {
+        Beside {
+            settled,
+            left: Cell::new(BESIDE_STEPS),
+            in_containers,
+        }
+    }
+
     /// `schema` read from its parts up, and again while a reading changes it.
     fn read(&self, schema: &Schema) -> Option<Schema> {
+        let is_a_connective = matches!(
+            schema,
+            Schema::Union(_) | Schema::Intersection(_) | Schema::Complement(_)
+        );
+        if !(is_a_connective || self.in_containers) {
+            return None;
+        }
         let below = schema.mapped_children(&|child| self.read(child));
         let here = below.as_ref().unwrap_or(schema);
         let read = match here {

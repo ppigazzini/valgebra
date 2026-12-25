@@ -1604,7 +1604,10 @@ as a list against a length-bounded list of the same element.
   the ones below it again (`every_definition_denotes_a_set` in `oracle.rs`). The words a
   pattern lists are kept by the pattern, as its table is (`RegularSet::listed`). Over a chain
   of 120 definitions a relation takes 2.6 million instructions against 12.9, and one between
-  two schemas that list 2,442 words, asked again, 3.2 against 841.
+  two schemas that list 2,442 words, asked again, 3.2 against 841. A meet asked inside a
+  question reads its own unions, meets and complements against each other, and not what a
+  container holds, which is asked for itself (`complements_canceled_at_the_top`): read whole
+  at each goal, a relation between two halves of a published schema takes 44% longer.
 - **A query carries its state behind one pointer.** The oracle, the
   definitions, the budget, the trail and the `visiting` list are one context
   per query (`Cx` in `decision.rs`), handed down by reference: a rule's call

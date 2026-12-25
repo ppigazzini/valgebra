@@ -1127,8 +1127,8 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
 /// in a question's asking by leaves alone.
 ///
 /// Read with its complements against its other members first
-/// ([`Schema::complements_canceled`]), which is the same set in fewer nodes and is asked in
-/// its place. The split of a container leaves `R & ~(R & B)` of a part `R`, to ask below
+/// ([`Schema::complements_canceled_at_the_top`]), which is the same set in fewer nodes and is
+/// asked in its place. The split of a container leaves `R & ~(R & B)` of a part `R`, to ask below
 /// `R & ~B`, and canceled it is `R & ~B`, whatever its atoms are. With nothing to cancel,
 /// the sets it complements are asked on the other side
 /// ([`a_meet_below_what_it_leaves_out`]), and then the complement of each meet is read as
@@ -1149,7 +1149,7 @@ fn a_meet_read_by_its_complements_below(
         return Relation::Unknown;
     }
     let meet = Schema::Intersection(Arc::clone(members));
-    if let Some(fewer) = meet.complements_canceled(&|schema| cx.denotes_a_set(schema)) {
+    if let Some(fewer) = meet.complements_canceled_at_the_top(&|set| cx.denotes_a_set(set)) {
         return fewer.is_subtype_rec(other, cx);
     }
     a_meet_below_what_it_leaves_out(members, other, cx).or_else(|| {

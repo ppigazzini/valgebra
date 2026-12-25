@@ -2527,8 +2527,9 @@ fn complements_are_pushed_to_the_atoms_they_stand_on() {
 
 // THEORY: lattice-theory
 /// A complement of complements, and a member standing inside another of its meet or its
-/// union, are read as what they denote, at any depth; a schema holding neither is left as
-/// it is, and so is a member no one set answers for.
+/// union, are read as what they denote, at any depth, and above every container where a goal
+/// reads its own; a schema holding neither is left as it is, and so is a member no one set
+/// answers for.
 #[test]
 fn complements_are_read_against_each_other() {
     let list = |of: Schema| Schema::list(SeqShape::homogeneous(of));
@@ -2537,6 +2538,7 @@ fn complements_are_read_against_each_other() {
     let any = |members: &[&Schema]| Schema::union(members.iter().copied().cloned());
     let all = |members: &[&Schema]| Schema::meet(members.iter().copied().cloned());
     let read = |schema: &Schema| schema.complements_canceled(&|_| true);
+    let read_at_the_top = |schema: &Schema| schema.complements_canceled_at_the_top(&|_| true);
     let rows = [
         (not(&all(&[&not(&a), &not(&b)])), any(&[&a, &b])),
         (not(&any(&[&not(&a), &not(&b)])), all(&[&a, &b])),
@@ -2554,6 +2556,8 @@ fn complements_are_read_against_each_other() {
     for (spelled, denoted) in &rows {
         assert_eq!(read(spelled).as_ref(), Some(denoted), "{spelled:?}");
         assert_eq!(read(&list(spelled.clone())), Some(list(denoted.clone())));
+        assert_eq!(read_at_the_top(spelled).as_ref(), Some(denoted));
+        assert_eq!(read_at_the_top(&list(spelled.clone())), None);
         assert_eq!(read(denoted), None, "{denoted:?}");
     }
     // Two members are read beside one, one beside two, and one beside what another is read
