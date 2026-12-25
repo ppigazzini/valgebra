@@ -37,6 +37,7 @@ answer of its own, or a repair to a change not yet released.
 - perf: read a definition and a list of words once
 - perf: read a schema's depth with its references folded
 - perf: cancel a goal's complements above its containers -- internal
+- perf: skip the most of a pair open at the least -- internal
 
 -->
 

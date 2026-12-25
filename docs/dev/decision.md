@@ -1079,7 +1079,10 @@ Each pair is asked the rules and the values. Where it holds at the least and the
 it open at the most, the readings past the rules that may refute it are asked there
 (`Schema::relation_past_the_rules`), and the ones that only prove are not. Asking those
 too takes 45% more instructions over the 9,600 pairs and moves no answer, and asking
-none takes 3% more and leaves 19 more open.
+none takes 3% more and leaves 19 more open. Where the pair is open at the least, nothing
+is asked at the most, since the most holds the least and a proof there is one the least
+was owed: asked all the same, a relation between two published schemas takes 35% longer,
+and no answer moves over 40,000 drawn pairs.
 
 A record of a start and an end met with a rule on a third key, under a predicate comparing
 the two, fails to be an `int` where the predicate takes every record and is one where it

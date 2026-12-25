@@ -765,6 +765,32 @@ fn terms_under_rules() -> Vec<Schema> {
     terms
 }
 
+/// A pair left open at the least its code makes its difference is asked nothing at the most:
+/// a name no definition holds is a set no reading knows, so the integers are left open below
+/// it, whatever the predicate beside it takes.
+#[test]
+fn a_pair_open_at_the_least_is_not_asked_at_the_most() {
+    Python::attach(|py| {
+        let literals = pool(py, THREE_RULES);
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let unknown = Schema::Ref(DefIx::new(9));
+        let supertype = Schema::union([unknown, ruled_by(3, Schema::Str)]);
+        let asked = Cell::new(0);
+        let read = read_at_the_bounds_of_its_code(
+            py,
+            &oracle,
+            [&Schema::Int, &supertype],
+            &literals,
+            &[],
+            |_, _| {
+                asked.set(asked.get() + 1);
+                Ok(Relation::Unknown)
+            },
+        );
+        assert_eq!((read.unwrap(), asked.get()), (None, 1));
+    });
+}
+
 /// Code that stands twice in a pair is said to, which is where a place may be one both sides
 /// hold, whether a constant beside it is asked of it or none is.
 #[test]

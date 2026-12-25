@@ -419,6 +419,8 @@ pub(crate) fn bounded_by_facts(
 ///
 /// The pairs that part it hold none of the code, so the rules and the values mostly answer
 /// them, for less than the readings past the rules spend to decline the pair. One that
+/// is open at the least is left to its own readings, with nothing asked at the most: the most
+/// holds the least, so a proof there is one the least was owed. One that
 /// holds at the least and is open at the most is asked past the rules there, by the readings
 /// that may refute it ([`Schema::relation_past_the_rules`]): a refutation ends the question,
 /// where a proof is mostly one the pair's own readings reach. `by_values` reads a pair by its
@@ -487,6 +489,9 @@ pub(crate) fn read_at_the_bounds_of_its_code(
     let at_the_least = read_at(false, false, false)?;
     if at_the_least == Relation::Fails && stands(false, false, Relation::Fails)? {
         return Ok(Some(Relation::Fails));
+    }
+    if at_the_least == Relation::Unknown {
+        return Ok(None);
     }
     let holds_at_the_least = at_the_least == Relation::Holds;
     let at_the_most = read_at(true, false, holds_at_the_least)?;

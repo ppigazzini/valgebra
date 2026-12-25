@@ -1844,7 +1844,9 @@ as a list against a length-bounded list of the same element.
   the 9,600 pairs, asking those too takes 45% more instructions and moves no answer, and
   asking none takes 3% more and leaves 19 more open. A pair left open there costs what
   it does with no predicate: one of 16,800 takes 483 million instructions, where its own
-  readings decline it in half a million.
+  readings decline it in half a million. Where the least is left open the most is not
+  asked, since it holds the least: asked all the same, a relation between two published
+  schemas takes 35% longer, and no answer moves over 40,000 drawn pairs.
 - **A reading is not asked of what it cannot move.** The asking of a meet by its leaves
   proves it by moving two complements of one container across, and the complement of a set
   that runs a callback moves nowhere. Counted before the asking, such a meet asks it
