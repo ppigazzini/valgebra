@@ -1,12 +1,17 @@
 import dataclasses
 import enum
+import random
+import re
 import typing
 from typing import Annotated, Any, Literal, TypedDict
 
 import annotated_types as at
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from valgebra import (
+    MAX_DEFINITIONS,
     MAX_SCHEMA_DEPTH,
     Regex,
     Validator,
@@ -19,9 +24,8 @@ from valgebra import (
     union,
 )
 
-#: What the renderer prints where it gives up: past its depth bound, and for the
-#: transient self-reference a compiled validator never holds. Spelled here so the
-#: tests below read it from one place, as `docs/reference/api.md` names it in one place.
+#: What the renderer prints for the self-reference `recursive` hands its builder, the
+#: one node a caller can print that no expression spells.
 TRUNCATED = "<...>"
 
 
@@ -234,9 +238,9 @@ def test_a_render_that_is_not_an_expression_refuses_rather_than_rebuilding() -> 
     assert repr(Validator({"a??": int})) == "{'a??': int}"
 
     shape = "a sequence in a union"
-    given_up = Validator(_chain(shape, _CHAIN_SHAPES[shape][1]))
+    system = Validator(_chain(shape, _CHAIN_SHAPES[shape][1]))
     with pytest.raises(SyntaxError):
-        eval(repr(given_up), dict(_ROUNDTRIP_NS))  # noqa: S307
+        eval(repr(system), dict(_ROUNDTRIP_NS))  # noqa: S307
 
     predicate = Validator(Annotated[int, at.Predicate(lambda value: value > 0)])
     namespace = dict(_ROUNDTRIP_NS) | {"Predicate": at.Predicate}
@@ -442,20 +446,69 @@ def test_a_binder_is_a_name_the_body_does_not_print() -> None:
         assert rendered == f"recursive(lambda {binder}: {body})", name
 
 
-def test_a_name_holding_the_binder_mark_leaves_the_render_unreadable() -> None:
-    """A render whose printed names carry the mark it names binders with refuses.
+class _Dotted(str):
+    """A `__qualname__` whose parts read as identifiers, whatever it holds."""
 
-    Replacing the marks there would edit a class's name -- one spelling a whole
-    mark would print as the binder and read back as the back edge -- so the
-    render keeps them, and their control characters are a syntax error where it
-    is read.
+    __slots__ = ()
+
+    def split(self, *_: object, **__: object) -> list[str]:
+        return ["name"]
+
+
+class _Ruling:
+    """A predicate, and a constant, that prints by the name it is given."""
+
+    def __init__(self, name: str) -> None:
+        self.__qualname__ = _Dotted(name)
+
+    def __call__(self, _: object) -> bool:
+        return True
+
+    def __repr__(self) -> str:
+        return str.__str__(self.__qualname__)
+
+
+@pytest.mark.parametrize("name", [f"A{chr(mark)}B" for mark in range(1, 9)])
+def test_a_name_holding_a_mark_prints_as_it_stands(name: str) -> None:
+    """A control character in a printed name is the name's own, and is refused.
+
+    The renderer marks what it settles last with control characters, and a class's
+    name may hold any of them. Read as marks they would edit the name, or read back as
+    the binder; the name prints whole, in an expression, in a run of members and in a
+    system of equations, and Python reads none of them outside a string.
     """
-    for name in ("A\x01B", "\x010\x02"):
-        rendered = repr(_holding(type(name, (), {})))
-        assert rendered.count("\x01") == 3, rendered
-        assert f"'c': {name}," in rendered, rendered
+    named = type(name, (), {})
+    apart = type(f"{name}\x020\x03", (), {})
+    held = _holding(named)
+    assert repr(held) == f"recursive(lambda X: union(None, {{'c': {name}, 'n': X}}))"
+    run = recursive(lambda t: union([t], [named], [apart]))
+    assert (
+        repr(run)
+        == f"recursive(lambda X: list[X] | list[{apart.__name__}] | list[{name}])"
+    )
+    # A run that holds no reference is ordered with no mark written.
+    printed = " | ".join(["int", *sorted((name, apart.__name__))])
+    for members in ((named, apart), (apart, named)):
+        assert repr(Validator(union(int, *members))) == printed
+    fields = {"a": held, "b": _deep(int)}
+    system = repr(Validator(fields))
+    assert f"X = union(None, {{'c': {name}, 'n': X}})" in system
+    for rendered in (repr(held), repr(run), system):
         with pytest.raises(SyntaxError):
             eval(rendered, dict(_ROUNDTRIP_NS))  # noqa: S307
+
+    # So does every other text an object gives: a predicate's name, a constant's repr,
+    # the class of a marked constant and a protocol's member.
+    ruling, kind = _Ruling(name), type(name, (str,), {})
+    members = {"__annotations__": {name: int}, "__module__": __name__}
+    protocol = type(typing.Protocol)("Named", (typing.Protocol,), members)
+    for schema, printed in (
+        (Annotated[int, at.Predicate(ruling)], f"Annotated[int, Predicate({name})]"),
+        (Literal[ruling], f"Literal[{name}]"),  # ty: ignore[invalid-type-form]
+        (Literal[kind("a")], f"Literal[<{name}: 'a'>]"),  # ty: ignore[invalid-type-form]
+        (protocol, f"object({name}=int)"),
+    ):
+        assert repr(Validator(schema)) == printed
 
 
 def test_nested_binders_stay_apart_and_move_one_level_at_a_time() -> None:
@@ -686,9 +739,9 @@ def test_plain_nesting_never_reaches_the_renderer_s_bound() -> None:
     """One annotation's nesting is bounded below the renderer's own bound.
 
     The frontend refuses to compile a schema nested past `MAX_SCHEMA_DEPTH`, and
-    the renderer's bound sits above it, so no *single* annotation can be written
-    deep enough to truncate. Asserted at the deepest schema that compiles, so a
-    change to either bound that reversed the order fails here.
+    the renderer's bound sits above it, so every *single* annotation prints as an
+    expression. Asserted at the deepest schema that compiles, so a change to either
+    bound that reversed the order fails here.
 
     This is a fact about one annotation's depth and nothing more. A chain of
     definitions composes to a render deeper than either bound, which is what the
@@ -697,17 +750,16 @@ def test_plain_nesting_never_reaches_the_renderer_s_bound() -> None:
     deepest: object = int
     for _ in range(MAX_SCHEMA_DEPTH - 1):
         deepest = list[deepest]  # type: ignore[valid-type]
-    rendered = repr(Validator(deepest))
-    assert TRUNCATED not in rendered
-    assert rendered.startswith("list[")
+    nested = MAX_SCHEMA_DEPTH - 1
+    assert repr(Validator(deepest)) == "list[" * nested + "int" + "]" * nested
 
-    # One past what compiles is a refusal rather than a truncated rendering.
+    # One past what compiles is refused.
     with pytest.raises(ValueError, match="too deep"):
         Validator(list[deepest])  # type: ignore[valid-type]
 
 
-#: Each link shape of a chain of definitions, and the chain length at which its
-#: render first gives up.
+#: Each link shape of a chain of definitions, and the chain length at which it
+#: first prints as a system of equations.
 #:
 #: The renderer's bound counts *levels*, and a link is worth as many levels as
 #: its body has nodes -- so the length that reaches the bound is a property of
@@ -757,37 +809,57 @@ def test_a_chain_one_link_short_of_the_bound_renders_whole(shape: str) -> None:
     A single annotation cannot reach the renderer's bound -- the frontend
     refuses past `MAX_SCHEMA_DEPTH`, which is lower -- but a chain composes:
     the render descends into each definition in turn, so a hundred shallow
-    links reach a depth no one annotation can be written to. The bound is
-    therefore a behavior rather than dead code, and this is the side of it
-    where nothing is lost.
+    links reach a depth no one annotation can be written to. This is the side of
+    the bound where a render is an expression.
     """
     schema = _chain(shape, _CHAIN_SHAPES[shape][1] - 1)
     rendered = repr(Validator(schema))
-    assert TRUNCATED not in rendered
+    assert rendered.startswith("recursive(")
     rebuilt = Validator(eval(rendered, dict(_ROUNDTRIP_NS)))  # noqa: S307
     assert rebuilt == Validator(schema)
 
 
+def _read_system(text: str) -> Validator:
+    """Build the schema a render as a system of equations states."""
+    whole, _, equations = text.partition(" where ")
+    parts = re.split(r"(?:^|, )([A-Z]\w*) = ", equations)
+    bodies = dict(zip(parts[1::2], parts[2::2], strict=True))
+
+    def build(expression: str, scope: dict[str, object]) -> Validator:
+        names = {name for name in re.findall(r"\w+", expression) if name in bodies}
+        defined = {
+            name: scope[name] if name in scope else define(name, scope)
+            for name in sorted(names)
+        }
+        return Validator(eval(expression, dict(_ROUNDTRIP_NS) | defined))  # noqa: S307
+
+    def define(name: str, scope: dict[str, object]) -> Validator:
+        return recursive(lambda t: build(bodies[name], scope | {name: t}))
+
+    return build(whole, {})
+
+
 # BOUND: MAX_RENDER_DEPTH
 @pytest.mark.parametrize("shape", sorted(_CHAIN_SHAPES))
-def test_one_link_further_truncates_and_says_so(shape: str) -> None:
-    """Past the bound the render gives up, and the mark is not valid Python.
+def test_one_link_further_names_each_definition(shape: str) -> None:
+    """Past the depth bound each definition prints once, as an equation.
 
-    Every other render re-parses to the schema it came from. A truncated one
-    cannot -- what is past the bound is not in the string -- so the mark has to
-    be something no reader, and no `eval`, mistakes for a schema. An ellipsis is
-    valid Python inside a subscript, so a mark of `list[...]` would parse, build
-    and hand back a validator that is *not* the one printed: a lossy render with
-    nothing to say it is lossy.
+    The form says all the expression would, and is none: `where` is no Python, so
+    no `eval` mistakes it for a schema. Read as what it states it is the schema.
     """
-    rendered = repr(Validator(_chain(shape, _CHAIN_SHAPES[shape][1])))
-    assert TRUNCATED in rendered
+    links = _CHAIN_SHAPES[shape][1]
+    schema = Validator(_chain(shape, links))
+    rendered = repr(schema)
+    assert rendered.startswith("X where X = ")
+    assert rendered.count(" = ") == links
+    assert "recursive" not in rendered
     with pytest.raises(SyntaxError):
         eval(rendered, dict(_ROUNDTRIP_NS))  # noqa: S307
+    assert _read_system(rendered) == schema
 
 
 #: The chain length at which a link of two attribute-carrying classes first
-#: truncates. The link is a meet of a fixed dataclass and one made per link
+#: prints as equations. The link is a meet of a fixed dataclass and one made per link
 #: whose field carries the chain body, so the render descends through the
 #: attribute record's own arm, which the shapes above never reach: their
 #: records are keyed mappings. Held at the edge, as theirs are.
@@ -816,40 +888,243 @@ def test_an_attribute_record_costs_a_level_of_the_render() -> None:
     """A field of an attribute record is one level deeper than the record.
 
     The `object(...)` form is the one arm the keyed-mapping chains above never
-    render, so a record that stopped counting its fields as a level would
-    truncate at a length none of them notices. Both sides of the edge: the
-    chain one link short renders whole, and the chain at the bound gives up.
+    render, so a record that stopped counting its fields as a level would nest
+    past the bound at a length none of them notices. Both sides of the edge.
     """
     whole = repr(Validator(_attribute_chain(_ATTRIBUTE_CHAIN_BOUND - 1)))
-    assert TRUNCATED not in whole
+    assert whole.startswith("recursive(")
     assert "object(y=" in whole
-    cut = repr(Validator(_attribute_chain(_ATTRIBUTE_CHAIN_BOUND)))
-    assert TRUNCATED in cut
+    past = repr(Validator(_attribute_chain(_ATTRIBUTE_CHAIN_BOUND)))
+    assert past.startswith("X where X = ")
 
 
-def test_past_the_bound_a_longer_chain_renders_the_same() -> None:
-    """The bound is what makes the render finite, so past it nothing grows.
+def _lists(depth: int) -> object:
+    """Build `depth` lists of one element each, one inside the other."""
+    schema: object = int
+    for _ in range(depth):
+        schema = list[schema]  # type: ignore[valid-type]
+    return schema
 
-    A render that kept descending would reach the native stack; the whole
-    reason the mark exists is that the walk stops. Two chains of different
-    lengths, both past the bound, print the same string -- which is also what a
-    depth that stops counting would break, since nothing would ever stop.
+
+def test_the_depth_of_a_render_is_its_deepest_node() -> None:
+    """The bound reads how deep a definition's own tree goes, wherever in it that is.
+
+    Fifty links stand a hundred levels deep and the lists a hundred and one, before a
+    field that is shallower. A tree beside the chain adds nothing to its depth.
     """
-    fits = _CHAIN_SHAPES["a sequence in a union"][1] - 1
-    near = repr(Validator(_chain("a sequence in a union", fits + 3)))
-    far = repr(Validator(_chain("a sequence in a union", fits + 21)))
-    assert TRUNCATED in near
-    assert near == far
+    for depth, whole in ((99, True), (100, False)):
+        schema: object = {"a": _lists(depth), "b": int}
+        for _ in range(50):
+            schema = recursive(lambda t, below=schema: {"a": t, "b": below})
+        assert repr(Validator(schema)).startswith("recursive(") is whole, depth
+        chain = _chain("a keyed mapping", 50)
+        beside = repr(Validator({"a": _lists(depth), "b": chain}))
+        assert " where " not in beside
 
-    # Where it stops, spelled out. The bound counts levels rather than links,
-    # and a link is two of them, so the render gives up part-way through one:
-    # past the last whole link two more print their `recursive(` header and
-    # nothing under it. A bound one level off prints one header fewer, which is
-    # the whole difference between reading the bound as "past" and as "at" --
-    # and a truncated render that is merely *a* truncated render tells those
-    # two apart not at all.
-    assert near.count("recursive(") == fits + 2
-    assert near.count(TRUNCATED) == 2
+
+def _tower(links: int) -> Validator:
+    """Build a chain of `links` definitions, each naming the one before it twice."""
+    schema = recursive(lambda t: {"n?": t, "v": int})
+    for _ in range(links - 1):
+        schema = recursive(lambda t, below=schema: {"l": below, "n?": t, "r": below})
+    return schema
+
+
+def test_past_the_bounds_a_render_is_as_long_as_its_schema() -> None:
+    """A definition named twice prints once, so a link more is an equation more.
+
+    Written out at each reference the text doubles with each link: the shortest chain
+    named here would be 2^21 copies of the first, and the longest 2^127.
+    """
+    assert repr(Validator(_tower(3))).count("recursive(") == 7
+    for links in (22, 110, MAX_DEFINITIONS):
+        rendered = repr(Validator([_tower(links), int]))
+        # Named before it is asserted: a report would print megabytes.
+        equations = rendered.count(" = ")
+        assert equations == links
+        assert rendered.startswith("[X, int] where X = {'l': Y, 'n?': X, 'r': Y}, Y = ")
+        assert len(rendered) < 48 * links
+
+
+#: The bytes a render writes again before it names each definition instead.
+_REPEATED = 1 << 20
+
+
+def _weighing(size: int) -> Validator:
+    """Build a definition whose own text is `size` bytes, five for a reference."""
+    text = "a" * (size - len("{'n?': , 'v': Literal['']}") - 5)
+    return recursive(lambda t: {"n?": t, "v": Literal[text]})  # ty: ignore[invalid-type-form]
+
+
+# BOUND: MAX_REPEATED_TEXT
+@pytest.mark.parametrize(
+    ("size", "form"),
+    [
+        (_REPEATED, lambda one: [one, one]),
+        (_REPEATED // 2, lambda one: [one, one, one]),
+        (_REPEATED, lambda one: {"a": one, "b": recursive(lambda t: [t, one])}),
+        (_REPEATED, lambda one: {"a": recursive(lambda t: [t, one]), "b": one}),
+    ],
+    ids=["twice", "three times", "then inside another", "inside another first"],
+)
+def test_a_render_repeats_no_more_than_its_bound(
+    size: int, form: typing.Callable[[Validator], object]
+) -> None:
+    """Text written again is counted, however the copies are reached.
+
+    The first writing of a definition is free, so one of any size prints as an
+    expression. A copy more than the bound holds and each prints once.
+    """
+    at_the_bound = repr(Validator(form(_weighing(size))))
+    past = repr(Validator(form(_weighing(size + 1))))
+    # Named before they are asserted: a report would print the megabytes.
+    unfolded, equations = " where " not in at_the_bound, past.count("X = {'n?': X, ")
+    assert unfolded
+    assert equations + past.count("Y = {'n?': Y, ") == 1
+    assert len(past) < size + 200
+
+
+def test_a_definition_named_once_prints_as_an_expression_at_any_size() -> None:
+    rendered = repr(Validator([_weighing(4 * _REPEATED), int]))
+    unfolded = rendered.startswith("[recursive(lambda X: {'n?': X, 'v': Literal['aaa")
+    assert unfolded
+
+
+def _deep(leaf: object) -> Validator:
+    """Build definitions that nest past the depth bound, the last holding `leaf`."""
+    schema = leaf
+    for _ in range(4):
+        for _ in range(60):
+            schema = [schema]
+        schema = recursive(lambda t, below=schema: {"n?": t, "v": below})
+    return Validator(schema)
+
+
+# THEORY: a-schema-is-the-least-system-of-its-equations
+def test_definitions_the_text_does_not_tell_apart_are_one_equation() -> None:
+    """Two definitions stating one equation of each other print as one.
+
+    Written as an expression each has its own binder; the least system of equations
+    denoting the same set has one.
+    """
+    pair = recursive(
+        lambda t: {"n": t, "v": recursive(lambda u: {"n": u, "v": t})},
+    )
+    apart = recursive(
+        lambda t: {"n": t, "v": recursive(lambda u: {"n": u, "v": t, "w": int})},
+    )
+    inner = "recursive(lambda Y: {'n': Y, 'v': X"
+    assert repr(pair) == f"recursive(lambda X: {{'n': X, 'v': {inner}}})}})"
+    assert repr(apart) == f"recursive(lambda X: {{'n': X, 'v': {inner}, 'w': int}})}})"
+    rendered = repr(Validator([pair, _deep(int)]))
+    assert rendered.startswith(
+        "[X, Y] where X = {'n': X, 'v': X}, Y = {'n?': Y, 'v': list["
+    )
+    rendered = repr(Validator([apart, _deep(int)]))
+    assert rendered.startswith("[X, Y] where X = {'n': X, 'v': Z}, Y = {'n?': Y, ")
+    assert ", Z = {'n': Z, 'v': X, 'w': int}, " in rendered
+
+    # Members that are one equation are one member of their union.
+    own = recursive(lambda t: {"n": t, "v": t})
+    assert repr(union(own, pair)).count("recursive(") == 3
+    rendered = repr(Validator([union(int, own, pair), _deep(int)]))
+    assert rendered.startswith("[int | X, Y] where X = {'n': X, 'v': X}, Y = ")
+
+    # An expression writes each member it holds, those the text does not tell apart too.
+    ruled = [
+        recursive(lambda t, by=by: {"n": t, "v": Annotated[int, at.Predicate(by)]})
+        for by in (lambda value: value > 0, lambda value: value < 0)
+    ]
+    one = "recursive(lambda X: {'n': X, 'v': Annotated[int, Predicate(...)]})"
+    assert repr(union(*ruled)) == f"{one} | {one}"
+
+
+#: A schema with fixpoints, as what builds it: a leaf, a reference to the fixpoint so
+#: many levels out, or a form over others.
+_SPELLINGS = st.recursive(
+    st.one_of(
+        st.tuples(st.just("leaf"), st.sampled_from([int, str, None])),
+        st.tuples(st.just("back"), st.integers(0, 2)),
+    ),
+    lambda below: st.one_of(
+        st.tuples(st.just("record"), below, below),
+        st.tuples(st.just("union"), below, below, below),
+        st.tuples(st.just("meet"), below, below),
+        st.tuples(st.just("clauses"), below, below),
+        st.tuples(st.just("fixpoint"), below),
+    ),
+    max_leaves=12,
+)
+
+
+#: What each form of a spelling builds of its parts, each beside its place.
+_FORMS: dict[str, typing.Callable[[list[tuple[int, object]]], object]] = {
+    "record": lambda parts: {"ab"[at]: part for at, part in parts},
+    "clauses": lambda parts: {(int, str)[at]: [part] for at, part in parts},
+    "union": lambda parts: union(*(part for _, part in parts)),
+    "meet": lambda parts: intersection(*(complement([part]) for _, part in parts)),
+}
+
+
+def _spelled(
+    spelling: tuple[typing.Any, ...], order: random.Random | None, *scope: object
+) -> object:
+    """Build `spelling`, the parts no order tells apart met in the order drawn."""
+    kind, *parts = spelling
+    if kind == "leaf":
+        return parts[0]
+    if kind == "back":
+        return scope[-1 - parts[0]] if parts[0] < len(scope) else bool
+    if kind == "fixpoint":
+        body = ("record", ("back", 0), parts[0])
+        return recursive(lambda t: _spelled(body, order, *scope, t))
+    met = list(enumerate(parts))
+    if order is not None:
+        order.shuffle(met)
+    return _FORMS[kind]([(at, _spelled(part, order, *scope)) for at, part in met])
+
+
+# THEORY: a-schema-is-the-least-system-of-its-equations
+@given(spelling=_SPELLINGS, order=st.randoms(use_true_random=False))
+def test_equal_validators_print_alike_in_both_forms(
+    spelling: tuple[typing.Any, ...], order: random.Random
+) -> None:
+    """The order a table was numbered in shows in neither form of a render.
+
+    A union's members, a meet's and a map's clauses are met in the order they are
+    written, and so are a record's fields, which numbers the definitions below them
+    apart. The equations hold the schema whole: read back, they print the same.
+    """
+    rendered = ""
+    for whole in (spelling, ("record", ("leaf", _deep(int)), spelling)):
+        one, other = (Validator(_spelled(whole, by)) for by in (None, order))
+        assert one == other
+        rendered = repr(one)
+        assert repr(other) == rendered
+    assert " where " in rendered
+    assert repr(_read_system(rendered)) == rendered
+
+
+def test_a_definition_asks_what_it_prints_by_once() -> None:
+    """A constant's `repr` runs once a render, however often its definition prints."""
+    asked = []
+
+    class Told:
+        def __repr__(self) -> str:
+            asked.append(self)
+            return "Told()"
+
+    constant = Told()
+    once = recursive(lambda t: {"n?": t, "v": Literal[constant]})  # ty: ignore[invalid-type-form]
+    rendered = repr(Validator([once, once, {"k": once}]))
+    assert rendered.count("Told()") == 3
+    assert len(asked) == 1
+
+
+def test_the_reference_a_builder_is_handed_has_no_expression() -> None:
+    printed = []
+    recursive(lambda t: [printed.append(repr(t)), [t]][1])
+    assert printed == [TRUNCATED]
 
 
 def test_a_union_renders_its_literals_after_the_sets_they_sit_beside() -> None:

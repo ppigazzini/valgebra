@@ -637,6 +637,9 @@
     "platform": {
       "since": "3.11"
     },
+    "random": {
+      "since": "3.11"
+    },
     "re": {
       "since": "3.11"
     },

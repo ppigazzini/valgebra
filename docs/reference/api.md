@@ -103,21 +103,22 @@ dict literal reads every trailing `?` as optional -- and which prints marked,
 `<required: 'a?'>`, a syntax error where it is parsed:
 `TypedDict("TD", {"a?": int})` renders `{<required: 'a?'>: int, str: anything}`
 rather than the display of a record whose `a` is optional;
-and a **schema past the renderer's own depth bound**, which gives up and prints
-`<...>`. The bound is
-within reach: no *single* annotation can be written deep enough, since the
-frontend refuses past `MAX_SCHEMA_DEPTH` and the renderer's bound sits above
-it, but a chain of recursive definitions composes — the render descends into
-each in turn, so a hundred shallow links reach a depth one annotation cannot.
-The mark is deliberately not an ellipsis: `...` reads as a schema inside a
-subscript, so a truncated render would parse and hand back a *different*
-validator with nothing to say it had been cut. The bound is on depth, not on
-length: a render is as long as the schema unfolded, and a chain of definitions
-each naming the last twice prints the last once per path to it -- sixteen
-links of a hundred nodes print megabytes. A REPL, a debugger, `logging` with
-`%r` and pytest's assertion rewriting all ask for it. Do not parse a repr: it
-is for a person to read, and [inspection](../guides/inspection.md) says how to ask a
-schema questions instead.
+and a **schema whose definitions unfold too far**, which prints as a system of
+equations instead, each recursive definition once under a name:
+`X where X = {'l?': Y, 'r?': Y}, Y = {'n?': Y, 'v': int}`.
+An expression writes a definition out at every reference to it, so a chain of
+definitions each naming the last twice doubles with each link; past a mebibyte of text
+written again, or 200 levels of nesting, which Python's parser
+refuses to read back, the render names its definitions and is as long as the schema.
+`where` is no Python, so the form is a syntax error rather than another schema, and
+what it states is whole: a reader who writes each equation as a `recursive` has the
+schema back. Two definitions the text does not tell apart are one equation, as two are
+that differ in a lambda alone.
+
+A REPL, a debugger, `logging` with `%r` and pytest's assertion rewriting all ask for a
+repr. Equal validators print the same text. Do not parse it: it is for a person to
+read, and [inspection](../guides/inspection.md) says how to ask a schema questions
+instead.
 
 ## Lattice bounds
 

@@ -1439,6 +1439,15 @@ program that builds validators per request, and to no validation call.
   rather than rendered whole and cut, so reporting on a value nested twenty
   thousand deep takes about 23 us. A value small enough to print
   renders exactly as `repr` would.
+- **A `repr` prints each definition once and copies the text.** A tree is printed with a mark
+  where a definition stands, and the text put together from those (`Writer` in
+  `crates/valgebra-py/src/render.rs`), so a class or a constant is asked its name once per
+  definition, not once per reference. Four definitions that each name the last twice, a
+  dataclass in each, print in 53% fewer instructions than printed at every reference; a
+  record that names itself three times takes 19% more, the marks being read back. Text copied
+  past a mebibyte is not: each definition is written once under a name, which takes 6
+  milliseconds for a published schema of 100 KB whose expression is 244 MB and takes 11
+  seconds.
 
 ### What a relation between two validators costs
 

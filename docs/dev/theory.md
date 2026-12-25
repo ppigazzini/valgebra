@@ -51,7 +51,7 @@ preprint and the published version can number a result apart.
 | Label | Work | Owns here | Read in | Identifier |
 |---|---|---|---|---|
 | `ABC+22` | Attouche, Baazizi, Colazzo, Ghelli, Sartiani & Scherzinger, "Witness Generation for JSON Schema", *PVLDB* 15(13), 2022 | a value outside a schema built by pushing its negation through each operator | the published article | [doi:10.14778/3565838.3565852](https://doi.org/10.14778/3565838.3565852) |
-| `AC93` | Amadio & Cardelli, "Subtyping Recursive Types", *TOPLAS* 15(4), 1993 | the trail of recursive subtyping, the unfolding of a reference | the published article | [doi:10.1145/155183.155231](https://doi.org/10.1145/155183.155231) |
+| `AC93` | Amadio & Cardelli, "Subtyping Recursive Types", *TOPLAS* 15(4), 1993 | the trail of recursive subtyping, the unfolding of a reference, the least system of equations a schema is | the published article | [doi:10.1145/155183.155231](https://doi.org/10.1145/155183.155231) |
 | `Alu21` | Aluffi, *Algebra: Notes from the Underground*, Cambridge University Press, 2021 | the integers: a residue and a quotient, the common multiples, a congruence solved | the published book | [doi:10.1017/9781108955911](https://doi.org/10.1017/9781108955911) |
 | `BBC+26` | Baazizi, Ben Ali, Colazzo, Ghelli, Klessinger, Sartiani & Scherzinger, "JSON Schema Inclusion through Refutational Normalization" | the rules of a structural inclusion: the uninhabited subject, the unions on either side, the arrays | the preprint, v4 of 10 August 2026 | [arXiv:2603.25306v4](https://arxiv.org/abs/2603.25306v4) |
 | `BH98` | Brandt & Henglein, "Coinductive Axiomatization of Recursive Type Equality and Subtyping", *Fundamenta Informaticae* 33(4), 1998 | inclusion between recursive types as the greatest fixpoint of its rules, and assuming the goal as its proof principle | the authors' version | [doi:10.3233/FI-1998-33401](https://doi.org/10.3233/FI-1998-33401) |
@@ -64,7 +64,7 @@ preprint and the published version can number a result apart.
 | `HSHP20` | Habib, Shinnar, Hirzel & Pradel, "Type Safety with JSON Subschema" | a step entailed by a step it divides, and a number's bounds rounded to its multiples | the preprint, v2, of the ISSTA 2021 paper | [arXiv:1911.12651v2](https://arxiv.org/abs/1911.12651v2) |
 | `HVP05` | Hosoya, Vouillon & Pierce, "Regular Expression Types for XML", *TOPLAS* 27(1), 2005 | sequences as regular expression types, the classical algorithm, hash consing | the published article | [doi:10.1145/1053468.1053470](https://doi.org/10.1145/1053468.1053470) |
 | `JV20` | Jhala & Vazou, "Refinement Types: A Tutorial" | refined base types and their subtyping | the preprint, v1 | [arXiv:2010.07763v1](https://arxiv.org/abs/2010.07763v1) |
-| `LN26` | Laurent & Nguyễn, "Implementing Set-Theoretic Types", *PACMPL* 10(OOPSLA2), Article 334, 2026 | a node met during its own traversal read as empty, the assignment a type's emptiness turns on | the HAL copy, hal-05369012 | [doi:10.1145/3839466](https://doi.org/10.1145/3839466) |
+| `LN26` | Laurent & Nguyễn, "Implementing Set-Theoretic Types", *PACMPL* 10(OOPSLA2), Article 334, 2026 | a node met during its own traversal read as empty, the assignment a type's emptiness turns on, a type printed as named nodes | the HAL copy, hal-05369012 | [doi:10.1145/3839466](https://doi.org/10.1145/3839466) |
 | `Nak00` | Nakano, "A Modality for Recursion", LICS 2000 | guardedness: the variable of a recursive type under a guard | the published paper | [doi:10.1109/LICS.2000.855774](https://doi.org/10.1109/LICS.2000.855774) |
 | `New26` | Newton, "Type-Theoretic Habitation Checks in Symbolic Finite Automata under Three-Valued Subtyping" | a symbolic automaton whose guards may be open: the three answers of its emptiness, the two walks that read them | the preprint, v1 of 9 December 2026 | [arXiv:2612.15072v1](https://arxiv.org/abs/2612.15072v1) |
 | `To09` | To, "Unary Finite Automata vs. Arithmetic Progressions", *Information Processing Letters* 109(17), 2009 | a word of a length: the cycle a long path through an automaton passes, and less which it is a path still | the preprint, v1 | [doi:10.1016/j.ipl.2009.06.005](https://doi.org/10.1016/j.ipl.2009.06.005) |
@@ -592,6 +592,25 @@ regular tree, and the inductive one -- the finite values membership accepts --
 is its dual. **[LOAD-BEARING: a-cycle-is-caught-by-identity]**
 
 HELD-BY: test_a_cycle_is_caught_by_identity_rather_than_by_equality, test_a_value_containing_itself_reports_the_cycle
+
+**A schema is the least system of its equations.** Its definitions are a system of
+regular equations, one per definition, whose solution is a tuple of trees, and the
+variables of such a system are minimized as the states of a finite automaton are
+[AC93, §4.1.4]. A `repr` past its bounds prints that system: "For each node in the connected
+component" the form of its own definition, "referenced nodes are kept as symbolic
+references" [LN26, App. B.2]. The print is Moore's refinement read over text: every
+definition starts in one class, and a round parts those that print apart under the
+last one's classes, until none does. The classes are then numbered in the order their
+texts sort in, which no table's numbering enters, so equal validators, whose
+definitions differ by a renaming, print alike. A union's order is the text's too, and
+two members that are one class are one member. The paper then inlines a node where that
+shortens the text; here the expression is written wherever it is within the bounds, and
+nothing is inlined past them.
+**[LOAD-BEARING: a-schema-is-the-least-system-of-its-equations]**
+
+IMPLEMENTED-BY: valgebra-py/src/render.rs::named
+
+HELD-BY: test_equal_validators_print_alike_in_both_forms, test_definitions_the_text_does_not_tell_apart_are_one_equation
 
 **Amadio & Cardelli, "Subtyping Recursive Types" (1993).** Subtyping between
 recursive types is decided coinductively over a **trail** of address pairs:

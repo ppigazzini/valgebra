@@ -1080,9 +1080,9 @@ assert repr(free) == "{'name': str, anything: anything}"
 
 It is a **rendering**, not a serialization. A few forms cannot be written as an
 expression and do not read back, and [the API page](../reference/api.md) owns the list,
-each with the reason. A schema deeper than the renderer's own bound prints
-`<...>`, a mark chosen to be a syntax error, so a render that lost something
-cannot be read back as a schema that kept it. A required key whose name ends in
+each with the reason. Recursive definitions that would run past a mebibyte of repeated
+text print once each, under names, as `X where X = {...}, Y = [...]`: `where` is a
+syntax error, so the form cannot be read back as another schema. A required key whose name ends in
 `?`, which `TypedDict("TD", {"a?": int})` declares and no dict display spells
 ([above](#a-key-name-that-ends-in-a-question-mark)), prints marked for the same
 reason: `{<required: 'a?'>: int, str: anything}`. A class prints as its name

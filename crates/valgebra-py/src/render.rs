@@ -1,13 +1,15 @@
 //! Render a compiled schema back to a readable annotation/combinator string.
 
 use std::cell::{Cell, RefCell};
-use std::mem::{Discriminant, discriminant};
+use std::fmt::Write as _;
+use std::mem::{Discriminant, discriminant, replace};
+use std::ops::RangeInclusive;
 
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyComplex, PyFloat, PyInt, PyString, PyType};
 use pyo3::{PyTypeCheck, PyTypeInfo};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use valgebra_core::{
     Attribute, ClassIx, CollKind, Constraint, DefIx, Field, MapClause, Schema, SeqKind, Spelling,
 };
@@ -17,55 +19,81 @@ use crate::equality::{Side, subtrees_equal};
 use crate::errors::{UNREPRESENTABLE, class_label, stored, unless_fatal};
 use crate::oracle::keeps;
 
-/// The deepest render recursion before the walk stops and gives up. A cycle
-/// guard already bounds a single recursive definition, but a chain of *distinct*
-/// definitions, or a legitimately deep tree, recurses one native stack frame per
-/// level with a string allocation each, the heaviest per-level frame in the
-/// crate. This counter is the render path's own stack-safety guarantee: a chain
-/// past it prints [`GAVE_UP`] rather than overflowing the stack. It sits above
-/// the schema-depth bound, so a legal *tree* renders in full, and far enough
-/// below the smallest platform thread stack to hold on it.
+/// The deepest a schema unfolds in a render, counted in its nodes.
 ///
-/// A chain of definitions reaches it: `MAX_DEFINITIONS` links of a few levels
-/// each is more levels than this, and `tests/test_repr.py` asserts the step
-/// across for three shapes of link.
+/// A definition written out at each reference nests inside the one that names
+/// it, so a chain of definitions nests deeper than any one tree may
+/// (`MAX_SCHEMA_DEPTH`), and Python's own parser refuses a text of more than
+/// 200 brackets one inside the other: past that a render reads back as nothing.
+/// Past this the schema prints as [`named`] writes it. The bound is also the
+/// native frames [`Writer`] descends, one per definition open.
 const MAX_RENDER_DEPTH: usize = 200;
 
-/// What the renderer prints where it has no expression to give: past
-/// [`MAX_RENDER_DEPTH`], for a `Ref` naming no definition, and for the
-/// transient self-reference a compiled validator never holds.
+/// The most text a render writes again, in bytes, each definition's first
+/// writing apart.
+///
+/// A definition written out at each reference is written once per path to it,
+/// and the paths double with every definition that names the last one twice:
+/// twenty-one such links, a hundred bytes each, are two hundred megabytes. What
+/// is counted is the text, not the nodes, since a constant prints whole and one
+/// long pattern named a thousand times is a thousand copies of it. Past this
+/// the schema prints as [`named`] writes it, each definition once.
+const MAX_REPEATED_TEXT: usize = 1 << 20;
+
+/// What the renderer prints where it has no expression to give: for a `Ref`
+/// naming no definition, and for the transient self-reference a validator holds
+/// only while `recursive` builds it.
 ///
 /// Not an ellipsis. A render either re-parses to the schema it came from or
 /// names what it cannot spell -- a class by its name, a predicate as
 /// `Predicate(...)`, a constant in angle brackets where its `repr` is not an
-/// expression of it -- and `...` is valid Python inside a subscript, so a
-/// truncated one would parse and build a *different* validator with nothing to
-/// say it had been truncated. This form is a syntax error wherever it lands,
-/// which is what makes a lossy render announce itself. `tuple[T, ...]` is
-/// unrelated: that ellipsis is the annotation's own spelling and rebuilds
-/// exactly.
+/// expression of it -- and `...` is valid Python inside a subscript, so one
+/// standing for a schema would parse and build a *different* validator with
+/// nothing to say so. This form is a syntax error wherever it lands.
+/// `tuple[T, ...]` is unrelated: that ellipsis is the annotation's own spelling
+/// and rebuilds exactly.
 const GAVE_UP: &str = "<...>";
 
-/// The two characters around a binder's mark while a render is built, with the
-/// number of definitions open around the back edge between them.
+/// The marks a tree is printed with, for what is known only once every
+/// definition is printed: where a reference stands, the order of a run of
+/// members that holds one, and the name of a binder.
 ///
 /// Control characters, because a printed name or repr is the one place either
-/// can come from, and both are what [`name_binders`] reads before it replaces a
-/// mark.
-const MARK_OPEN: char = '\u{1}';
-const MARK_CLOSE: char = '\u{2}';
+/// can come from, and there each is written after an [`ESCAPE`] ([`outside`]).
+///
+/// A reference: the definition's place and the depth it stands at follow, a
+/// [`numeral`] each.
+const REFERENCE: char = '\u{1}';
+/// A binder, its number up to [`BINDER_END`].
+const BINDER: char = '\u{2}';
+const BINDER_END: char = '\u{3}';
+/// A run of members to be put in order, each between two [`ITEM`]s.
+const RUN: char = '\u{4}';
+const ITEM: char = '\u{5}';
+const RUN_END: char = '\u{6}';
+/// The character after it is text.
+const ESCAPE: char = '\u{7}';
+
+/// The character that stands for zero in a reference.
+const ZERO: char = '\u{100}';
+
+/// Every mark. Each is one byte, which no other character's encoding holds, so a
+/// text is searched for them by the byte ([`marked_at`]).
+const MARKS: RangeInclusive<char> = REFERENCE..=ESCAPE;
 
 /// Render a schema back to the annotation/combinator expression that produces
-/// it. A recursive `Ref` renders as the `recursive` call that builds it, with
-/// the back edge as the lambda's own parameter, so the printed form is finite
-/// *and* rebuilds the schema. Past [`MAX_RENDER_DEPTH`] the walk prints
-/// [`GAVE_UP`] -- a chain of definitions would otherwise overflow the native
-/// stack, and a truncated render says so by being unreadable as Python.
+/// it.
 ///
-/// The bound is reachable. A single annotation cannot be written deep enough --
-/// the frontend refuses past `MAX_SCHEMA_DEPTH`, which is lower -- but a chain
-/// of definitions composes: the render descends into each in turn, so a hundred
-/// shallow links reach a depth no one annotation can.
+/// A recursive `Ref` renders as the `recursive` call that builds it, with the
+/// back edge as the lambda's own parameter, so the printed form is finite *and*
+/// rebuilds the schema. A definition named twice is written out twice, since an
+/// expression has no other way to say it; where that would nest past
+/// [`MAX_RENDER_DEPTH`] or repeat more than [`MAX_REPEATED_TEXT`], each
+/// definition is written once, under a name ([`named`]).
+///
+/// Each tree is printed once, whichever form is written: what a class or a
+/// constant prints by is asked once per place it holds in the schema, and the
+/// form is put together from the printed text.
 ///
 /// A constant or a class is printed by its own `__repr__` or `__name__`, and a
 /// fatal signal one of them raises propagates, as it does from every other
@@ -76,41 +104,369 @@ pub(crate) fn render(
     pool: &[Py<PyAny>],
     defs: &[Schema],
 ) -> PyResult<String> {
-    let binders = Binders::default();
-    let text = render_at(py, schema, pool, defs, &binders, 0)?;
-    name_binders(py, text, binders.printed.get())
+    let reached = Reached::default();
+    let root = Printed::of(py, schema, pool, defs, &reached)?;
+    let mut bodies = Vec::new();
+    while let Some(id) = reached.definition(bodies.len()) {
+        bodies.push(match defs.get(id.get()) {
+            Some(body) => Printed::of(py, body, pool, defs, &reached)?,
+            None => Printed {
+                text: GAVE_UP.to_owned(),
+                height: 0,
+            },
+        });
+    }
+    let text = if bodies.is_empty() {
+        root.text
+    } else {
+        let mut text = String::with_capacity(root.text.len());
+        if Writer::new(&bodies, None).write(&root, 0, &mut text) {
+            text
+        } else {
+            named(&root, &bodies)
+        }
+    };
+    name_binders(py, text)
 }
 
-/// The definitions open while a render descends, by how many enclose each, and
-/// how many binder marks it has printed.
+/// The definitions a render has met, each at the place its references are
+/// marked with, and how deep the tree being printed has gone.
 #[derive(Default)]
-struct Binders {
-    open: RefCell<FxHashMap<DefIx, usize>>,
-    printed: Cell<usize>,
+struct Reached {
+    definitions: RefCell<Vec<DefIx>>,
+    deepest: Cell<usize>,
 }
 
-impl Binders {
-    /// The mark for the binder of a definition with `level` others open around
-    /// it.
-    fn mark(&self, level: usize) -> String {
-        self.printed.set(self.printed.get() + 1);
-        format!("{MARK_OPEN}{level}{MARK_CLOSE}")
+impl Reached {
+    fn definition(&self, place: usize) -> Option<DefIx> {
+        self.definitions.borrow().get(place).copied()
+    }
+
+    /// The mark of a reference to `id` standing at `depth`.
+    fn mark(&self, id: DefIx, depth: usize) -> String {
+        let mut definitions = self.definitions.borrow_mut();
+        let place = definitions
+            .iter()
+            .position(|met| *met == id)
+            .unwrap_or(definitions.len());
+        if place == definitions.len() {
+            definitions.push(id);
+        }
+        String::from_iter([REFERENCE, numeral(place), numeral(depth)])
     }
 }
 
-/// [`render`] at a recursion level, `depth`, printing each binder as its mark.
+/// One tree printed, its references marked, and the depth of its deepest node.
+struct Printed {
+    text: String,
+    height: usize,
+}
+
+impl Printed {
+    fn of(
+        py: Python<'_>,
+        tree: &Schema,
+        pool: &[Py<PyAny>],
+        defs: &[Schema],
+        reached: &Reached,
+    ) -> PyResult<Self> {
+        reached.deepest.set(0);
+        let text = render_at(py, tree, pool, defs, reached, 0)?;
+        Ok(Self {
+            text,
+            height: reached.deepest.get(),
+        })
+    }
+}
+
+/// What writes a printed tree out: a reference as the name its definition has,
+/// or as the definition itself, and a run of members in reading order.
+struct Writer<'a> {
+    bodies: &'a [Printed],
+    /// The number each definition is named by, or none where each is written
+    /// out at its references.
+    names: Option<&'a [usize]>,
+    /// The definitions being written out, each inside the one before it.
+    open: Vec<usize>,
+    /// Which have been written, and how much text has been written again.
+    written: Vec<bool>,
+    repeated: usize,
+}
+
+impl<'a> Writer<'a> {
+    fn new(bodies: &'a [Printed], names: Option<&'a [usize]>) -> Self {
+        Self {
+            bodies,
+            names,
+            open: Vec::new(),
+            written: vec![false; bodies.len()],
+            repeated: 0,
+        }
+    }
+
+    /// Write `tree`, which stands at `depth`, and whether it is whole: past a
+    /// bound the writer stops where it is.
+    ///
+    /// Which side of the bounds a schema falls on is a property of the schema,
+    /// not of the order its definitions are met in: each writing of a
+    /// definition but its first adds that definition's own text, whichever of
+    /// them came first.
+    fn write(&mut self, tree: &Printed, depth: usize, out: &mut String) -> bool {
+        if depth + tree.height > MAX_RENDER_DEPTH || self.repeated > MAX_REPEATED_TEXT {
+            return false;
+        }
+        // Where each item of the runs being written starts and ends in `out`.
+        let mut runs: Vec<Vec<usize>> = Vec::new();
+        let mut rest = tree.text.as_str();
+        while let Some((before, mark, after)) = split_mark(rest) {
+            out.push_str(before);
+            rest = after;
+            match mark {
+                REFERENCE => {
+                    let Some((place, at, after)) = reference(after) else {
+                        return false;
+                    };
+                    rest = after;
+                    if !self.refer(place, depth + at, out) {
+                        return false;
+                    }
+                }
+                RUN => runs.push(Vec::new()),
+                ITEM => {
+                    if let Some(run) = runs.last_mut() {
+                        run.push(out.len());
+                    }
+                }
+                RUN_END => {
+                    let run = runs.pop().unwrap_or_default();
+                    order_run(out, &run, self.names.is_some());
+                }
+                _ => {
+                    out.push(mark);
+                    let mut text = after.chars();
+                    out.extend(text.next());
+                    rest = text.as_str();
+                }
+            }
+        }
+        out.push_str(rest);
+        true
+    }
+
+    /// Write the definition at `place`, referred to at `depth`.
+    fn refer(&mut self, place: usize, depth: usize, out: &mut String) -> bool {
+        let named = match self.names {
+            Some(names) => names.get(place).copied(),
+            // A back edge into a definition being written is its lambda's own
+            // parameter, which is what makes the form finite.
+            None => self.open.iter().position(|open| *open == place),
+        };
+        if let Some(number) = named {
+            out.push_str(&binder_mark(number));
+            return true;
+        }
+        let (Some(body), Some(written)) = (self.bodies.get(place), self.written.get_mut(place))
+        else {
+            return false;
+        };
+        if replace(written, true) {
+            self.repeated += body.text.len();
+        }
+        let mark = binder_mark(self.open.len());
+        let _ = write!(out, "recursive(lambda {mark}: ");
+        self.open.push(place);
+        let whole = self.write(body, depth + 1, out);
+        self.open.pop();
+        out.push(')');
+        whole
+    }
+}
+
+/// Where the first mark of `text` stands.
+fn marked_at(text: &str) -> Option<usize> {
+    text.bytes()
+        .position(|byte| MARKS.contains(&char::from(byte)))
+}
+
+/// The text before the first mark of `text`, the mark, and the text after it.
+fn split_mark(text: &str) -> Option<(&str, char, &str)> {
+    let (before, from) = text.split_at_checked(marked_at(text)?)?;
+    let mut after = from.chars();
+    let mark = after.next()?;
+    Some((before, mark, after.as_str()))
+}
+
+/// Whether a printed tree holds a reference: a mark no [`ESCAPE`] stands before,
+/// which would make it a character of a printed name or repr.
+fn refers(mut text: &str) -> bool {
+    while let Some((_, mark, after)) = split_mark(text) {
+        if mark == REFERENCE {
+            return true;
+        }
+        let mut rest = after.chars();
+        if mark == ESCAPE {
+            rest.next();
+        }
+        text = rest.as_str();
+    }
+    false
+}
+
+/// `number` as one character, of two bytes for every place and depth a
+/// validator's bounds leave: a body is then as long under any numbering of the
+/// definitions, and its length is what [`MAX_REPEATED_TEXT`] counts.
+fn numeral(number: usize) -> char {
+    u32::try_from(number)
+        .ok()
+        .and_then(|number| char::from_u32(u32::from(ZERO) + number))
+        .unwrap_or(char::REPLACEMENT_CHARACTER)
+}
+
+/// The place and the depth a reference's mark holds, and the text after it.
+fn reference(text: &str) -> Option<(usize, usize, &str)> {
+    let mut after = text.chars();
+    let mut number =
+        || usize::try_from(u32::from(after.next()?).checked_sub(u32::from(ZERO))?).ok();
+    let (place, depth) = (number()?, number()?);
+    Some((place, depth, after.as_str()))
+}
+
+/// The mark of the binder numbered `number`.
+fn binder_mark(number: usize) -> String {
+    format!("{BINDER}{number}{BINDER_END}")
+}
+
+/// Sort a run of items at the end of `out`, given where each starts and ends,
+/// and where each is wanted `once` keep one of those that print alike.
+fn order_run(out: &mut String, bounds: &[usize], once: bool) {
+    let Some(start) = bounds.first().copied() else {
+        return;
+    };
+    let run = out.split_off(start);
+    let between = |from: usize, to: usize| run.get(from - start..to - start).unwrap_or_default();
+    let part = |bounds: &[usize]| match *bounds {
+        [from, to] => between(from, to),
+        _ => "",
+    };
+    let mut items: Vec<&str> = bounds.chunks(2).map(part).collect();
+    items.sort_unstable();
+    if once {
+        items.dedup();
+    }
+    let joint = bounds.get(1..3).map_or("", part);
+    out.push_str(&items.join(joint));
+}
+
+/// The schema as a system of equations, each definition written once: `X where
+/// X = {'next?': X}, Y = list[X]`, as [LN26, App. B.2] prints a graph of nodes.
+///
+/// `where` is no Python, so the form reads back as no schema, and it is as long
+/// as the schema where the expression is as long as its unfolding.
+///
+/// The names are the schema's own and not its table's, which is numbered in the
+/// order construction met the definitions: two equal validators number them
+/// apart and print alike. Definitions the text does not tell apart are one
+/// equation, and members of one union that name it are one member, the least
+/// system denoting the same trees, which is reached as a finite automaton is
+/// minimized [AC93, §4.1.4]. All definitions start under one number, and each
+/// round numbers them by the text they print under the last one's numbers, in
+/// its order, until no round parts two. A name then goes by where the text first
+/// mentions it.
+fn named(root: &Printed, bodies: &[Printed]) -> String {
+    let written = |tree: &Printed, names: &[usize]| {
+        let mut text = String::new();
+        Writer::new(bodies, Some(names)).write(tree, 0, &mut text);
+        text
+    };
+    let mut names = vec![0; bodies.len()];
+    let equations = loop {
+        let mut texts: Vec<(usize, String, usize)> = bodies
+            .iter()
+            .zip(&names)
+            .enumerate()
+            .map(|(place, (body, name))| (*name, written(body, &names), place))
+            .collect();
+        texts.sort_unstable();
+        let mut next = names.clone();
+        let alike = texts.chunk_by(|a, b| (a.0, &a.1) == (b.0, &b.1));
+        for (number, definitions) in alike.enumerate() {
+            for (_, _, place) in definitions {
+                if let Some(name) = next.get_mut(*place) {
+                    *name = number;
+                }
+            }
+        }
+        if next == names {
+            texts.dedup_by_key(|(name, _, _)| *name);
+            break texts;
+        }
+        names = next;
+    };
+    let mut parts = vec![written(root, &names)];
+    let mut met = FxHashSet::default();
+    let mut read = 0;
+    while let Some(part) = parts.get(read) {
+        let mut found = Vec::new();
+        let mut rest = part.as_str();
+        while let Some((number, after)) = split_binder(rest, &mut String::new()) {
+            if met.insert(number)
+                && let Some((_, equation, _)) = equations.get(number)
+            {
+                found.push(format!("{} = {equation}", binder_mark(number)));
+            }
+            rest = after;
+        }
+        parts.append(&mut found);
+        read += 1;
+    }
+    let equations = parts.split_off(1);
+    format!("{} where {}", parts.concat(), equations.join(", "))
+}
+
+/// The number of the first binder of `text` and the text after it, the text
+/// before it added to `before` with what was escaped in it read back.
+fn split_binder<'a>(mut text: &'a str, before: &mut String) -> Option<(usize, &'a str)> {
+    while let Some((plain, mark, after)) = split_mark(text) {
+        before.push_str(plain);
+        if mark == BINDER {
+            let (number, after) = after.split_once(BINDER_END)?;
+            return Some((number.parse().ok()?, after));
+        }
+        let mut escaped = after.chars();
+        before.extend(escaped.next());
+        text = escaped.as_str();
+    }
+    before.push_str(text);
+    None
+}
+
+/// A name or a repr a schema's own object gave, each mark in it escaped.
+fn outside(text: String) -> String {
+    if marked_at(&text).is_none() {
+        return text;
+    }
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if MARKS.contains(&c) {
+            escaped.push(ESCAPE);
+        }
+        escaped.push(c);
+    }
+    escaped
+}
+
+/// [`render`] at a level, `depth`, of the tree being printed, its references
+/// marked.
 fn render_at(
     py: Python<'_>,
     schema: &Schema,
     pool: &[Py<PyAny>],
     defs: &[Schema],
-    active: &Binders,
+    reached: &Reached,
     depth: usize,
 ) -> PyResult<String> {
-    if depth > MAX_RENDER_DEPTH {
-        return Ok(GAVE_UP.to_owned());
-    }
-    let r = |s: &Schema| render_at(py, s, pool, defs, active, depth + 1);
+    reached.deepest.set(reached.deepest.get().max(depth));
+    let r = |s: &Schema| render_at(py, s, pool, defs, reached, depth + 1);
     Ok(match schema {
         // The one place the spelling is read: `typing.Any` and `anything` are
         // the same set and the same node, and this gives back what was written.
@@ -163,15 +519,17 @@ fn render_at(
             CollKind::FrozenSet => format!("frozenset[{}]", r(element)?),
         },
         Schema::KeyedMap { fields, defaults } => {
-            render_keyed_map(py, fields, defaults, pool, defs, active, depth)?
+            render_keyed_map(py, fields, defaults, pool, defs, reached, depth)?
         }
         Schema::Union(members) => render_union(members, &r)?,
         Schema::Intersection(members) => {
-            render_meet(py, schema, members, pool, defs, active, depth)?
+            render_meet(py, schema, members, pool, defs, reached, depth)?
         }
         Schema::Complement(inner) => format!("complement({})", r(inner)?),
         Schema::Instance(i) => render_instance(py, pool, i.get())?,
-        Schema::AttrRecord { fields } => render_attr_record(py, fields, pool, defs, active, depth)?,
+        Schema::AttrRecord { fields } => {
+            render_attr_record(py, fields, pool, defs, reached, depth)?
+        }
         Schema::Refine { base, constraints } => {
             let mut markers = constraints
                 .iter()
@@ -197,30 +555,16 @@ fn render_at(
             parts.extend(markers.into_iter().map(|(_, text)| text));
             format!("Annotated[{}]", parts.join(", "))
         }
-        Schema::Ref(id) => {
-            // A back edge into a definition already being rendered is the
-            // lambda's parameter, which is what makes the form finite without
-            // an ellipsis nothing can rebuild.
-            let open = active.open.borrow().get(id).copied();
-            if let Some(level) = open {
-                return Ok(active.mark(level));
-            }
-            let level = active.open.borrow().len();
-            active.open.borrow_mut().insert(*id, level);
-            let body = defs.get(id.get()).map_or_else(|| Ok(GAVE_UP.to_owned()), r);
-            active.open.borrow_mut().remove(id);
-            format!("recursive(lambda {}: {})", active.mark(level), body?)
-        }
+        Schema::Ref(id) => reached.mark(*id, depth),
         // The transient marker `recursive` uses while its own body is being
         // built. A compiled validator holds no such node, so nothing a caller
-        // can print reaches this; it renders as the mark of a render that gave
-        // up, because there is no definition to name yet.
+        // can print reaches this; there is no definition to name yet.
         Schema::SelfRef(_) => GAVE_UP.to_owned(),
     })
 }
 
-/// The name a recursive definition's back edge is bound to, by how many are
-/// already open.
+/// The name a recursive definition is bound to, by how many the text has named
+/// before it.
 ///
 /// Single letters while they last, because one definition is the ordinary case
 /// and `X` reads as a type variable does. Past them the letter carries the depth,
@@ -250,16 +594,17 @@ fn binder(open: usize) -> String {
 /// the cost of the width is a suffixed name where a plain one would have read
 /// back as well.
 ///
-/// The names of different levels never meet: a level's names are its own
-/// letter, alone or with a numbered suffix after an underscore, and no letter
-/// has an underscore, so two nested definitions stay apart as [`binder`]
-/// keeps them.
+/// The binders are lettered in the order the text meets them, which in an
+/// expression is the order they nest in: one opens inside the last. The names
+/// of two never meet: a binder's names are its own letter, alone or with a
+/// numbered suffix after an underscore, and no letter has an underscore, so two
+/// stay apart as [`binder`] keeps them.
 ///
-/// A printed name or repr holding the mark's character is not rewritten, which
-/// would edit what was written: the render keeps its marks, and their control
-/// characters make it a syntax error wherever it is parsed.
-fn name_binders(py: Python<'_>, text: String, printed: usize) -> PyResult<String> {
-    if printed == 0 || text.matches(MARK_OPEN).count() != printed {
+/// A mark's character in a printed name or repr was escaped where it was read
+/// ([`outside`]) and is written back as it stood, a control character no Python
+/// reads outside a string.
+fn name_binders(py: Python<'_>, text: String) -> PyResult<String> {
+    if marked_at(&text).is_none() {
         return Ok(text);
     }
     let normalized;
@@ -275,25 +620,20 @@ fn name_binders(py: Python<'_>, text: String, printed: usize) -> PyResult<String
     let taken: FxHashSet<&str> = read
         .split(|c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '_')
         .collect();
-    let mut by_level: Vec<String> = Vec::new();
-    let mut named = String::with_capacity(text.len());
+    let mut names: Vec<(usize, String)> = Vec::new();
+    let mut written = String::with_capacity(text.len());
     let mut rest = text.as_str();
-    while let Some((before, after)) = rest.split_once(MARK_OPEN) {
-        let Some((level, after)) = after.split_once(MARK_CLOSE) else {
-            return Ok(text);
-        };
-        let Ok(level) = level.parse::<usize>() else {
-            return Ok(text);
-        };
-        while by_level.len() <= level {
-            by_level.push(unprinted(binder(by_level.len()), &taken));
+    while let Some((number, after)) = split_binder(rest, &mut written) {
+        if let Some((_, name)) = names.iter().find(|(met, _)| *met == number) {
+            written.push_str(name);
+        } else {
+            let name = unprinted(binder(names.len()), &taken);
+            written.push_str(&name);
+            names.push((number, name));
         }
-        named.push_str(before);
-        named.push_str(by_level.get(level).map_or("", String::as_str));
         rest = after;
     }
-    named.push_str(rest);
-    Ok(named)
+    Ok(written)
 }
 
 /// `name`, or the first of its numbered spellings no word of the render takes.
@@ -331,9 +671,27 @@ fn unprinted(name: String, taken: &FxHashSet<&str>) -> String {
 /// run the rendering is the key, because it is what the reader sees: two items
 /// that print the same print the same wherever they sit. A set's order is not
 /// part of what it names, so any order reads back as the same schema.
+///
+/// A run holding a reference is marked instead, and ordered by [`order_run`]
+/// once what stands for the reference is written.
 fn in_reading_order<K: PartialEq>(rendered: &mut [(K, String)]) {
     for run in rendered.chunk_by_mut(|a, b| a.0 == b.0) {
-        run.sort_by(|a, b| a.1.cmp(&b.1));
+        if run.len() == 1 {
+            continue;
+        }
+        if !run.iter().any(|(_, text)| refers(text)) {
+            run.sort_by(|a, b| a.1.cmp(&b.1));
+            continue;
+        }
+        for (_, text) in &mut *run {
+            *text = format!("{ITEM}{text}{ITEM}");
+        }
+        if let [first, ..] = run {
+            first.1.insert(0, RUN);
+        }
+        if let [.., last] = run {
+            last.1.push(RUN_END);
+        }
     }
 }
 
@@ -351,10 +709,10 @@ fn render_union(
     render: &impl Fn(&Schema) -> PyResult<String>,
 ) -> PyResult<String> {
     let mut rendered = rendered_members(members, render)?;
-    in_reading_order(&mut rendered);
     let displayed = rendered
         .iter()
         .any(|(_, text)| text.starts_with('{') || text.starts_with('['));
+    in_reading_order(&mut rendered);
     let texts = rendered
         .into_iter()
         .map(|(_, text)| text)
@@ -392,10 +750,10 @@ fn render_meet(
     members: &[Schema],
     pool: &[Py<PyAny>],
     defs: &[Schema],
-    active: &Binders,
+    reached: &Reached,
     depth: usize,
 ) -> PyResult<String> {
-    let r = |s: &Schema| render_at(py, s, pool, defs, active, depth + 1);
+    let r = |s: &Schema| render_at(py, s, pool, defs, reached, depth + 1);
     let named = match schema.object_class() {
         Some((class, declaration)) if names_the_pair(py, class, declaration, pool, defs)? => {
             Some(class)
@@ -494,14 +852,14 @@ fn render_attr_record(
     fields: &[Attribute],
     pool: &[Py<PyAny>],
     defs: &[Schema],
-    active: &Binders,
+    reached: &Reached,
     depth: usize,
 ) -> PyResult<String> {
     let entries: Vec<String> = fields
         .iter()
         .map(|field| {
-            let schema = render_at(py, &field.schema, pool, defs, active, depth + 1)?;
-            Ok(format!("{}={}", field.name, schema))
+            let schema = render_at(py, &field.schema, pool, defs, reached, depth + 1)?;
+            Ok(format!("{}={schema}", outside(field.name.to_string())))
         })
         .collect::<PyResult<_>>()?;
     Ok(format!("object({})", entries.join(", ")))
@@ -513,10 +871,10 @@ fn render_keyed_map(
     defaults: &[MapClause],
     pool: &[Py<PyAny>],
     defs: &[Schema],
-    active: &Binders,
+    reached: &Reached,
     depth: usize,
 ) -> PyResult<String> {
-    let r = |s: &Schema| render_at(py, s, pool, defs, active, depth + 1);
+    let r = |s: &Schema| render_at(py, s, pool, defs, reached, depth + 1);
     // A pure mapping — no named fields, one clause — is dict[K, V].
     if fields.is_empty()
         && let [clause] = defaults
@@ -578,7 +936,7 @@ fn render_constraint(
         Constraint::MaxLen(n) => format!("MaxLen({n})"),
         Constraint::MultipleOf(i) => format!("MultipleOf({})", operand_repr(py, pool, i.get())?),
         Constraint::Predicate(i) => match predicate_name(py, pool, i.get())? {
-            Some(name) => format!("Predicate({name})"),
+            Some(name) => format!("Predicate({})", outside(name)),
             None => "Predicate(...)".to_owned(),
         },
         Constraint::Regex(pattern) => format!("Regex({})", python_repr(py, pattern)?),
@@ -654,7 +1012,7 @@ fn python_repr(py: Python<'_>, text: &str) -> PyResult<String> {
 /// debug, a recognizable placeholder in release.
 fn pool_repr(py: Python<'_>, pool: &[Py<PyAny>], index: usize) -> PyResult<String> {
     if let Some(constant) = pool.get(index) {
-        let text = constant.bind(py).repr().map(|text| stored(&text));
+        let text = constant.bind(py).repr().map(|text| outside(stored(&text)));
         unless_fatal(text, py, UNREPRESENTABLE.to_owned())
     } else {
         debug_assert!(false, "pool index {index} out of range");
@@ -692,7 +1050,7 @@ fn literal_repr(py: Python<'_>, pool: &[Py<PyAny>], index: usize) -> PyResult<St
     if unless_fatal(spelled, py, None)?.as_deref() != Some(text.as_str()) {
         return Ok(text);
     }
-    let kind = class_label(constant.get_type().as_any())?;
+    let kind = outside(class_label(constant.get_type().as_any())?);
     Ok(format!("<{kind}: {text}>"))
 }
 
@@ -780,7 +1138,7 @@ fn render_instance(py: Python<'_>, pool: &[Py<PyAny>], index: usize) -> PyResult
 
 fn pool_class_name(py: Python<'_>, pool: &[Py<PyAny>], index: usize) -> PyResult<String> {
     if let Some(class) = pool.get(index) {
-        class_label(class.bind(py))
+        Ok(outside(class_label(class.bind(py))?))
     } else {
         debug_assert!(false, "pool index {index} out of range");
         Ok("<unknown>".to_owned())

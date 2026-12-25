@@ -22,6 +22,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: read a pair at the bounds its predicates give it
 - feat: decide the bounds and the steps of a number together
 - feat: report a failure two members of a meet share once
+- feat: print each recursive definition once where a repr would run long
 
 -->
 
@@ -90,6 +91,15 @@ answer of its own, or a repair to a change not yet released.
   each record. Two failures one member writes alike, as of two long texts of a set that a report
   cuts to one summary, stay two. `errors`, the count in the first line and `limit=n` read the shorter
   report, which still leads with the failures the full one does.
+
+- **A `repr` that would run long writes each recursive definition once.** An expression writes a
+  definition out wherever it is named, so the text doubles with each definition that names the last
+  one twice: twenty over `recursive(lambda t: {"n?": t, "v": int})` print 99 MB in 3.7 seconds with
+  0.0.43, and 807 characters in 5 milliseconds here, `X where X = {'l?': Y, 'n?': X, 'r?': Y},
+  Y = ...`. A published JSON Schema of 100 KB prints 200 KB in 6 milliseconds, where 0.0.43 prints
+  244 MB in 11 seconds. That form is written past a mebibyte of repeated text, and past 200 levels,
+  where 0.0.43 cuts the text with `<...>`. It is no Python and says all the expression would. Of
+  9,543 published JSON Schemas, 9,522 print as they did.
 
 ### Fixed
 

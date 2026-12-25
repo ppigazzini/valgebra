@@ -156,13 +156,21 @@ the full one. `test_a_meet_reports_each_failure_as_often_as_a_member_does` draws
 `render` produces the annotation that would compile to the schema, and it is what
 `repr(validator)` shows. Three properties it must keep:
 
-- **It terminates on a recursive schema.** A back edge shows as the parameter
-  of the `recursive` lambda that bound it, so the form is finite and reads back
-  as the schema it came from. `<...>` (`GAVE_UP` in `render.rs`) marks where the
-  renderer has no expression to give, which a compiled validator reaches only
-  past `MAX_RENDER_DEPTH`, through a chain of definitions. It is a syntax error
-  wherever it lands, so a truncated form cannot read back as a different schema;
-  `...` is only ever an annotation's own spelling, `tuple[T, ...]`.
+- **It terminates on a recursive schema, and does not outgrow it.** A
+  back edge shows as the parameter of the `recursive` lambda that bound it, so the
+  form is finite and reads back as the schema it came from. A definition referred to
+  twice is written twice, which doubles with each link of a chain; past
+  `MAX_REPEATED_TEXT` written again, or `MAX_RENDER_DEPTH` levels, the render is a
+  system of equations, `X where X = {...}, Y = [...]`, each definition once
+  [LN26, App. B.2]. Each tree is printed once, with marks where a definition's text or
+  a run's order waits on another definition, and `Writer` puts either form together
+  from that text, so a class or a constant is asked what it prints by once a place.
+  The equations are numbered by what they print, round by round until none parts, and
+  named in the order the text meets them (`named`), so a table's numbering shows in
+  neither form. `where` is a syntax error, so the form cannot read back as a different
+  schema; `...` is only ever an annotation's own spelling, `tuple[T, ...]`. `<...>`
+  (`GAVE_UP` in `render.rs`) is the reference `recursive` hands its builder, which has
+  no definition yet.
 - **It is stable under a rebuild.** A rendered form reads back as a schema that
   renders the same way, so `repr` is a fixed point rather than a form that
   drifts each time it is built again.

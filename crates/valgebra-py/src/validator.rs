@@ -41,11 +41,10 @@ use crate::render::render;
 pub(crate) const MAX_SCHEMA_DEPTH: usize = 128;
 /// The most recursive definitions a constructed schema may hold. A recursive
 /// schema needs a mere handful; a validator with more is one whose definitions
-/// were chained in an unbounded loop, and the render walk descends the chain one
-/// native stack frame per link (a chain of distinct definitions is invisible to
-/// the per-tree depth measure, which counts a `Ref` as a leaf). The decision
-/// descends it too, and counts its own depth, because a chain inside this bound
-/// still nests deeper than a stack holds.
+/// were chained in an unbounded loop, and the decision descends the chain (a
+/// chain of distinct definitions is invisible to the per-tree depth measure,
+/// which counts a `Ref` as a leaf). It counts its own depth, because a chain
+/// inside this bound still nests deeper than a stack holds.
 pub(crate) const MAX_DEFINITIONS: usize = 128;
 /// The most schema nodes a constructed schema may hold, across its tree and every
 /// definition. Bounds a schema that is shallow but exponentially wide — a
@@ -329,8 +328,8 @@ impl Validator {
             return Err(PyValueError::new_err(format!(
                 "schema holds too many recursive definitions: this validator has {} of \
                  them, past the limit of {MAX_DEFINITIONS}. A validator with this many \
-                 comes from chaining recursive schemas in an unbounded loop; rendering \
-                 or deciding it would risk a native stack overflow.",
+                 comes from chaining recursive schemas in an unbounded loop; deciding \
+                 it would risk a native stack overflow.",
                 definitions.len()
             )));
         }

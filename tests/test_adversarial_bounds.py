@@ -402,13 +402,10 @@ def test_a_chain_naming_each_link_twice_builds_at_the_bound() -> None:
             )
         )
     validator = Validator(schema)
-    # Named before they are asserted: a failing `assert validator.is_valid(..)`
-    # has pytest render the validator to explain it, and a render prints each
-    # link once per path to it -- 2^127 times here -- so the failure would never
-    # be reported.
-    accepted, refused = validator.is_valid([[]]), validator.is_valid(["a"])
-    assert accepted
-    assert not refused
+    assert validator.is_valid([[]])
+    assert not validator.is_valid(["a"])
+    # A failure above would print the validator: each link once, not once per path.
+    assert len(repr(validator)) < 100 * MAX_DEFINITIONS
 
 
 def test_the_published_bounds_are_positive() -> None:
