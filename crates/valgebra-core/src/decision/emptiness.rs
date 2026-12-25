@@ -137,6 +137,28 @@ impl Schema {
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> Verdict {
+        match self.read_further(oracle, defs, None) {
+            Verdict::Unknown
+                if asked_distributed(|budget| self.a_part_is_empty_alone(oracle, defs, budget)) =>
+            {
+                Verdict::Empty
+            }
+            verdict => verdict,
+        }
+    }
+
+    /// The readings of [`emptiness_asked_further`](Self::emptiness_asked_further) that read
+    /// the set whole, each under steps of its own, or all of them `within` one budget.
+    fn read_further(
+        &self,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+        within: Option<&Budget>,
+    ) -> Verdict {
+        let asked = |ask: &dyn Fn(&Budget) -> Verdict| match within {
+            Some(budget) => ask(budget),
+            None => asked_distributed(ask),
+        };
         let pushed = if a_meet_holding_a_union(self) {
             None
         } else {
@@ -144,7 +166,7 @@ impl Schema {
         };
         let read = pushed.as_ref().unwrap_or(self);
         if read.leaves_out_two_of_one_container(oracle, defs) {
-            let verdict = asked_distributed(|budget| {
+            let verdict = asked(&|budget| {
                 let mut cx = Cx::asked_further(oracle, defs, budget);
                 cx.reads_leaves = true;
                 read.emptiness_on(&mut cx)
@@ -156,18 +178,63 @@ impl Schema {
         if !a_meet_holding_a_union(read) {
             return Verdict::Unknown;
         }
-        let verdict = asked_distributed(|budget| {
-            read.emptiness_on(&mut Cx::asked_further(oracle, defs, budget))
-        });
+        let verdict =
+            asked(&|budget| read.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)));
         if verdict != Verdict::Unknown {
             return verdict;
         }
-        if asked_distributed(|budget| {
-            read.empty_a_branch_at_a_time(UNIONS_BRANCHED, oracle, defs, budget)
-        }) {
-            Verdict::Empty
-        } else {
-            Verdict::Unknown
+        asked(&|budget| {
+            if read.empty_a_branch_at_a_time(UNIONS_BRANCHED, oracle, defs, budget) {
+                Verdict::Empty
+            } else {
+                Verdict::Unknown
+            }
+        })
+    }
+
+    /// Whether a part every value of this set holds is empty, each part asked every reading
+    /// `is_empty` asks of a set: a product is empty exactly where a component is
+    /// [FCB08, Lem. 6.5], and a record where a field it requires is [Cas23, (11)].
+    ///
+    /// A meet of containers is read as the one container of its parts' meets, a meet of
+    /// products being the product of the components' [FCB08, Lem. 6.5] and one of maps their
+    /// pointwise meet [Cas23, (12)]. So `tuple[A, R]` met with `tuple[B, S]` is read empty
+    /// wherever `R` met with `S` is asked alone. The rules read a part by themselves, and no
+    /// member of the meet wrote that part.
+    ///
+    /// The parts share one budget, so a container of many a caller may hold is asked no more
+    /// than one set is, and a union is empty where each branch is.
+    pub(super) fn a_part_is_empty_alone(
+        &self,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+        budget: &Budget,
+    ) -> bool {
+        let one = match self {
+            Schema::Intersection(members) => {
+                super::readings::a_meet_as_the_one_container(members, defs)
+            }
+            _ => None,
+        };
+        let empty = |part: &Schema| {
+            budget.left() > 0
+                && descending(budget, false, || {
+                    let cx = &mut Cx::asked_further(oracle, defs, budget);
+                    let verdict = match part.emptiness_on(cx) {
+                        Verdict::Unknown => part.read_further(oracle, defs, Some(budget)),
+                        verdict => verdict,
+                    };
+                    verdict == Verdict::Empty
+                        || (verdict == Verdict::Unknown
+                            && part.a_part_is_empty_alone(oracle, defs, budget))
+                })
+        };
+        match one.as_ref().unwrap_or(self) {
+            Schema::Nothing => true,
+            Schema::Union(branches) => branches.iter().all(empty),
+            read => super::readings::parts_every_value_holds(read, defs)
+                .iter()
+                .any(empty),
         }
     }
 
@@ -217,6 +284,7 @@ impl Schema {
             let clause = Schema::meet_within(clause, defs);
             clause.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)) == Verdict::Empty
                 || clause.empty_a_branch_at_a_time(unions - 1, oracle, defs, budget)
+                || clause.a_part_is_empty_alone(oracle, defs, budget)
         })
     }
 

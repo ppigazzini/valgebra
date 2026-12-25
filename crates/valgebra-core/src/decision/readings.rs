@@ -18,7 +18,8 @@ use std::borrow::Cow;
 
 use crate::descr::regular::{Alphabet, RegularSet};
 use crate::ir::{
-    ClassIx, CollKind, ConstIx, Constraint, Field, MapClause, REACHED, Schema, SeqKind, name_order,
+    Attribute, ClassIx, CollKind, ConstIx, Constraint, Field, MapClause, REACHED, Schema, SeqKind,
+    name_order,
 };
 use crate::kind::{Kind, Region, Regions};
 use crate::verdict::{Relation, Verdict};
@@ -1191,6 +1192,84 @@ pub(crate) fn a_meet_of_sequences_as_one(members: &[Schema], defs: &[Schema]) ->
 pub(super) fn a_meet_as_one_container(members: &[Schema], cx: &Cx<'_>) -> Option<Schema> {
     a_meet_of_sequences_as_one(members, cx.defs)
         .or_else(|| a_meet_of_containers_as_one(members, cx.defs, cx.is_asked_by_leaves()))
+}
+
+/// [`a_meet_as_one_container`] with the records read as one in any asking.
+pub(super) fn a_meet_as_the_one_container(members: &[Schema], defs: &[Schema]) -> Option<Schema> {
+    a_meet_of_sequences_as_one(members, defs)
+        .or_else(|| a_meet_of_containers_as_one(members, defs, true))
+}
+
+/// The parts every value of `schema` holds a value of, so one of them empty leaves none: a
+/// position of a sequence, the value under a record's required key [Cas23, (11)] and an
+/// attribute, and in a container of at least so many items the item past those it names.
+/// A meet's values hold the parts of every member, and one attribute two members name is
+/// one part, their types' meet.
+///
+/// An item past a mapping's required keys stands under a key it may leave out or under a
+/// clause, so that part is the union of what those hold, a clause's the pair of its key and
+/// its value.
+pub(super) fn parts_every_value_holds(schema: &Schema, defs: &[Schema]) -> Vec<Schema> {
+    match schema {
+        Schema::Seq { shape, .. } => shape.prefix.to_vec(),
+        Schema::KeyedMap { fields, .. } => fields
+            .iter()
+            .filter(|field| field.required)
+            .map(|field| field.schema.clone())
+            .collect(),
+        Schema::AttrRecord { fields } => fields.iter().map(|f| f.schema.clone()).collect(),
+        Schema::Refine { base, constraints } => {
+            let mut parts = parts_every_value_holds(base, defs);
+            if shortest(constraints.iter()) > parts.len() {
+                parts.extend(an_item_past_the_parts(base));
+            }
+            parts
+        }
+        Schema::Intersection(members) => {
+            let mut parts = Vec::new();
+            let mut attributes: Vec<&Attribute> = Vec::new();
+            for member in members.iter() {
+                match member {
+                    Schema::AttrRecord { fields } => attributes.extend(fields.iter()),
+                    _ => parts.extend(parts_every_value_holds(member, defs)),
+                }
+            }
+            attributes.sort_by(|a, b| a.name.cmp(&b.name));
+            parts.extend(
+                attributes
+                    .chunk_by(|a, b| a.name == b.name)
+                    .map(|of_a_name| {
+                        absorbed(
+                            &of_a_name.iter().map(|f| &f.schema).collect::<Vec<_>>(),
+                            defs,
+                        )
+                    }),
+            );
+            parts
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// What a container holds past the parts it names, where it holds more items than those.
+fn an_item_past_the_parts(base: &Schema) -> Option<Schema> {
+    match base {
+        Schema::Seq { shape, .. } => shape.tail.as_deref().cloned(),
+        Schema::Coll { element, .. } => Some((**element).clone()),
+        Schema::KeyedMap { fields, defaults } => {
+            let optional = fields.iter().filter(|field| !field.required);
+            let clauses = defaults.iter().map(|clause| {
+                Schema::tuple(crate::ir::SeqShape {
+                    prefix: [clause.key.clone(), clause.value.clone()].into(),
+                    tail: None,
+                })
+            });
+            Some(Schema::union(
+                optional.map(|field| field.schema.clone()).chain(clauses),
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// A meet of sets of one container, or of mappings, read as the one set or mapping of

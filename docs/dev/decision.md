@@ -534,10 +534,31 @@ complement hides is one of them: `a ∧ ¬(¬(b ∪ c) ∪ d)` is asked as `a �
 the spelling does not decide: that set, its pushed form and `¬(¬a ∪ ¬(b ∪ c) ∪ d)` are read
 empty for the same number of 7,500 draws, where without the two 6, 6 and 72 of them are
 left open. The first clause not read empty ends the reading, so a set with a value costs
-one clause a union, as a lazy normalization does [BBC+26, §6.2, p. 9]. A union
-of such meets is read a member at a time and asked none, so the cost falls on a meet's
-question. The asking's flag is restored, not cleared, when one opened inside another
-closes.
+one clause a union, as a lazy normalization does [BBC+26, §6.2, p. 9]. The asking's flag is
+restored, not cleared, when one opened inside another closes.
+
+**A container is asked by its parts, last** (`a_part_is_empty_alone`). A product is empty
+exactly where a component is [FCB08, Lem. 6.5] and a record where a field it requires is
+[Cas23, (11)], so the part is asked what `is_empty` asks of a set alone: its complements
+read against each other, a meet as the relation it is, its unions a branch at a time. The
+rules ask a part of themselves alone, and the parts of a meet of containers are meets no
+member wrote, so the readings a root question is given are given to none of them:
+`tuple[A, R] ∧ tuple[B, S]` would be open where `R ∧ S` is empty. The meet is read as
+the one container of its parts' meets first (`a_meet_as_the_one_container`), then the
+parts every value holds are taken (`parts_every_value_holds`): a position, a required
+field, an attribute, and past those the items a length bound asks for, which in a
+mapping stand under an optional key or a clause. A container inside is asked by its own
+parts, and a union is empty where each branch is. The parts share the steps of one
+further asking, so a container of many costs what one set does, and it is asked after
+every other reading, so it takes no answer away: of 46,904 relations between real JSON
+Schemas and their halves none moves and the time is the same.
+
+An empty set is below every set [BBC+26, (uninhabited)], so a pair no difference is
+asked of leaves out the subject's branches empty by a part and asks the rest
+(`below_by_an_empty_part`), and the relation answers as `is_empty` does.
+`a_meet_of_containers_is_empty_where_its_parts_meet_is` holds each form of container to its
+part's own answer over drawn sets, both ways, and
+`a_container_that_may_leave_out_a_part_is_not_empty_by_it` the forms that keep a value.
 
 **A subject made of parts is asked with its goals read by their leaves**
 (`asked_by_its_leaves`, `is_asked_by_leaves`). A schema a translation from JSON Schema writes with

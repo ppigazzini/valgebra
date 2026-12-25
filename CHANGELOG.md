@@ -23,6 +23,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: decide the bounds and the steps of a number together
 - feat: report a failure two members of a meet share once
 - feat: print each recursive definition once where a repr would run long
+- feat: prove a container empty wherever a part it must hold is
 
 -->
 
@@ -53,7 +54,14 @@ answer of its own, or a repair to a change not yet released.
   even length and those of an odd one, and of the chains by their length modulo three and four. Such
   a union was `"undecided"` wherever no one branch holds the set. Modulo five the question runs out
   of steps and stays so.
-
+- **A container is proved empty wherever a part it must hold is.** The objects of `{"d": int}` that
+  are no JSON object with `d` over 3, and the JSON objects with `d` over 5, share no value, and now
+  two tuples, records, lists of at least one item or mappings of at least one entry that hold the
+  one and the other are proved to share none either, at any depth. 0.0.43 answers `is_empty()`
+  `True` for the two sets and leaves the meet of `tuple[str, ...]` of each `"undecided"` below
+  `nothing`. Such a container is `"subset"` of every set. Of 180,000 drawn meets of containers
+  1,227 more are proved empty than on 0.0.43, with no other answer moved, and none is left open
+  whose part alone is proved empty.
 - **A pair holding predicates is decided at the bounds they give it.** For a predicate `f`,
   `{"k": int, "n": str}` met with `union({"n": int, object: object}, complement({"k": int}))`, under
   `f`, is `"subset"` of `complement({"other": int})`, since it is with `f` taking every value, and

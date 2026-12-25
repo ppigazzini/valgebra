@@ -130,8 +130,10 @@ lives outside the aggregator that re-exports it --
 so no member imports its parent back and no call site spells a longer path.
 
 In `decision/`, the emptiness rules hand a goal to `decision/held.rs`, which asks
-them how many meets are being unfolded to say what an answer rests on, so the two
-are one cycle.
+them how many meets are being unfolded to say what an answer rests on. They ask
+`decision/readings.rs` for the parts every value of a container holds, and its
+readings of a pair ask them for the counts a length bound leaves and a refinement's
+verdict, so the three are one cycle.
 
 No cycle costs anything the build can see. rustc's compilation unit is the crate,
 and the shipped artifact is one `.so` statically linking `valgebra-core`, so at

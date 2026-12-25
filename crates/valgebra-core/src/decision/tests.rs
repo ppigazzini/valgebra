@@ -21631,12 +21631,11 @@ fn a_meet_is_read_by_the_branches_of_two_of_its_unions() {
     assert!(two.is_empty_with(&NoLeafRelations, &defs));
 }
 
-/// The further asking is a meet's alone, as the relation's is of a meet subject, so its
-/// cost falls on a meet's question. A union of two such meets is asked none, and is read
-/// empty a member at a time once its complements are read against each other, by
-/// `is_empty`, below `nothing` and as the complement the universe is asked below.
+/// A union is empty where each member is, and the further asking reads it a member at a
+/// time: two such meets are read empty by it, and by `is_empty`, below `nothing` and as the
+/// complement the universe is asked below. One member holding a value holds the union open.
 #[test]
-fn a_union_of_such_meets_is_asked_no_further_asking() {
+fn a_union_of_such_meets_is_asked_further_a_member_at_a_time() {
     let union = Schema::union([
         sides_that_differ_and_match(),
         Schema::meet([
@@ -21645,16 +21644,303 @@ fn a_union_of_such_meets_is_asked_no_further_asking() {
         ]),
     ]);
     assert!(matches!(&union, Schema::Union(_)));
-    assert_ne!(
-        union.emptiness_asked_further(&NoLeafRelations, &[]),
-        Verdict::Empty
-    );
+    let further = |schema: &Schema| schema.emptiness_asked_further(&NoLeafRelations, &[]);
+    assert_eq!(further(&union), Verdict::Empty);
+    let beside = Schema::Union(vec![union.clone(), Schema::Int].into());
+    assert_ne!(further(&beside), Verdict::Empty);
     assert!(union.is_empty_with(&NoLeafRelations, &[]));
     let outside = union.clone().complement();
     for (sub, sup) in [(&union, &Schema::Nothing), (&Schema::ANYTHING, &outside)] {
         let relation = sub.subtype_relation_under(sup, &NoLeafRelations, &[]);
         assert_eq!(relation, Relation::Holds, "{sub:?} below {sup:?}");
     }
+}
+
+/// A mapping's clauses beside the fields of a record.
+fn beside(fields: Vec<Field>, mapping: Schema) -> Schema {
+    match mapping {
+        Schema::KeyedMap { defaults, .. } => Schema::keyed_map(fields, defaults.to_vec()),
+        other => other,
+    }
+}
+
+/// The containers every value of which holds a value of `part`, each named by the form it
+/// is written in.
+fn containers_of(part: &Schema) -> Vec<(&'static str, Schema)> {
+    let words = || clauses(vec![(Schema::Str, part.clone())]);
+    let at_least = |base: Schema, least| Schema::refine(base, vec![Constraint::MinLen(least)]);
+    let list = |prefix: &[Schema]| {
+        Schema::list(SeqShape {
+            prefix: prefix.into(),
+            tail: Some(part.clone().into()),
+        })
+    };
+    let tuple = |parts: [Schema; 2]| Schema::tuple(SeqShape::fixed(parts));
+    let attributes = |name: &str| {
+        Schema::attr_record(vec![Attribute {
+            name: name.into(),
+            schema: part.clone(),
+        }])
+    };
+    vec![
+        ("a last position", tuple([Schema::Int, part.clone()])),
+        ("a first position", tuple([part.clone(), Schema::Int])),
+        ("a list of one", at_least(list(&[]), 1)),
+        (
+            "a list past its prefix",
+            at_least(list(&[Schema::Int, Schema::Int]), 3),
+        ),
+        ("a set of one", at_least(Schema::set(part.clone()), 1)),
+        (
+            "a required field",
+            closed(vec![field("a", part.clone(), true)]),
+        ),
+        ("a mapping of one", at_least(words(), 1)),
+        (
+            "a mapping keyed by it",
+            at_least(clauses(vec![(part.clone(), Schema::Int)]), 1),
+        ),
+        (
+            "a record past its required field",
+            at_least(
+                beside(
+                    vec![
+                        field("a", Schema::Int, true),
+                        field("b", part.clone(), false),
+                    ],
+                    words(),
+                ),
+                2,
+            ),
+        ),
+        ("an attribute", attributes("a")),
+        (
+            "a position of a position",
+            tuple([Schema::Int, tuple([Schema::Int, part.clone()])]),
+        ),
+        (
+            "a field of a position",
+            tuple([Schema::Int, closed(vec![field("a", part.clone(), true)])]),
+        ),
+    ]
+}
+
+/// The containers holding a value whatever `part` holds, beside the forms of
+/// [`containers_of`]: the part may be left out of each.
+fn containers_that_may_leave_out(part: &Schema) -> Vec<(&'static str, Schema)> {
+    let at_least = |base: Schema, least| Schema::refine(base, vec![Constraint::MinLen(least)]);
+    let list = |prefix: &[Schema]| {
+        Schema::list(SeqShape {
+            prefix: prefix.into(),
+            tail: Some(part.clone().into()),
+        })
+    };
+    let one_field = beside(
+        vec![field("a", Schema::Int, true)],
+        clauses(vec![(Schema::Str, part.clone())]),
+    );
+    let two_clauses = clauses(vec![
+        (Schema::Str, part.clone()),
+        (Schema::Int, Schema::Int),
+    ]);
+    let optional = beside(
+        vec![
+            field("a", Schema::Int, true),
+            field("b", Schema::Int, false),
+        ],
+        clauses(vec![(Schema::Str, part.clone())]),
+    );
+    vec![
+        ("a list", list(&[])),
+        ("a list of its prefix", at_least(list(&[Schema::Int]), 1)),
+        (
+            "an optional field",
+            closed(vec![field("a", part.clone(), false)]),
+        ),
+        ("a record of its required field", at_least(one_field, 1)),
+        ("a mapping of another clause", at_least(two_clauses, 1)),
+        ("a record of an optional field", at_least(optional, 2)),
+        (
+            "a branch",
+            Schema::union([Schema::Int, Schema::tuple(SeqShape::fixed([part.clone()]))]),
+        ),
+    ]
+}
+
+/// `R ∪ ¬J` and `(int ∪ list[int]) ∧ list[int]` over the definition of `J`: each holds a
+/// value, and their meet is empty by the branches of its two unions and by no asking before
+/// the last (`a_meet_is_read_by_the_branches_of_two_of_its_unions`).
+fn two_sets_their_branches_alone_part() -> (Vec<Schema>, Schema, Schema) {
+    let (defs, tagged, _) = values_and_two_records();
+    let ints = Schema::list(SeqShape::homogeneous(Schema::Int));
+    let past_values = Schema::union([tagged, Schema::Ref(DefIx::new(0)).complement()]);
+    let either = Schema::union([Schema::Int, ints.clone()]);
+    (defs, past_values, Schema::meet([either, ints]))
+}
+
+// THEORY: a-sequence-splits-across-a-union, records-maps-and-structs
+/// A container is empty where a part each of its values holds is [FCB08, Lem. 6.5]
+/// [Cas23, (11)], the part asked as `is_empty` asks a set alone, its last asking among
+/// them. `is_empty`, the relation below `nothing` and the one below a set of another kind
+/// read it, of the part written whole, of its members written in two containers that meet,
+/// with a third set beside them, in a union of such meets and in a meet of unions of them.
+#[test]
+fn a_container_is_empty_where_a_part_asked_alone_is() {
+    let (defs, one_part, other_part) = two_sets_their_branches_alone_part();
+    let part = Schema::meet([one_part.clone(), other_part.clone()]);
+    let budget = Budget::new(DECISION_BUDGET);
+    let first = part.emptiness_as_spelled(&mut Cx::new(&NoLeafRelations, &defs, &budget));
+    assert_eq!(first, Verdict::Unknown, "the first asking leaves it open");
+    assert!(part.is_empty_with(&NoLeafRelations, &defs));
+    for side in [&one_part, &other_part] {
+        assert!(!side.is_empty_with(&NoLeafRelations, &defs), "{side:?}");
+    }
+    let empty = |form: &str, schema: &Schema| {
+        assert!(
+            schema.is_empty_with(&NoLeafRelations, &defs),
+            "{form}: {schema:?}"
+        );
+        for other in [&Schema::Nothing, &Schema::Str] {
+            assert_eq!(
+                schema.subtype_relation_under(other, &NoLeafRelations, &defs),
+                Relation::Holds,
+                "{form} below {other:?}"
+            );
+        }
+    };
+    let both = containers_of(&one_part)
+        .into_iter()
+        .zip(containers_of(&other_part));
+    let mut each = Vec::new();
+    for ((form, whole), ((_, one), (_, other))) in containers_of(&part).into_iter().zip(both) {
+        empty(form, &whole);
+        let meet = Schema::meet([one.clone(), other.clone()]);
+        empty(form, &meet);
+        let kept = Schema::tuple(SeqShape::fixed([Schema::Str, Schema::Str])).complement();
+        empty(form, &Schema::meet([meet.clone(), kept.clone()]));
+        empty(form, &Schema::meet([whole, kept]));
+        // A value of any kind may carry an attribute, `bytes` among them.
+        if form != "an attribute" {
+            let either = [(one, Schema::Bytes), (other, Schema::Bool)];
+            let either = either.map(|(form, beside)| Schema::union([form, beside]));
+            empty(form, &Schema::meet(either));
+        }
+        each.push(meet);
+    }
+    empty("a union of them", &Schema::union(each));
+}
+
+// THEORY: semantic-subtyping
+/// A union with a branch empty by a part is below a set each other branch is below, by the
+/// rules or by the sets alone, as `[a-m]` is below `[a-f]` and `[g-m]` between them, and
+/// not below one a branch holds a value outside of, nor read below one a branch stays open
+/// against.
+#[test]
+fn a_branch_empty_by_a_part_is_left_out_of_a_subject() {
+    let (defs, one_part, other_part) = two_sets_their_branches_alone_part();
+    let part = Schema::meet([one_part, other_part]);
+    let words =
+        |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.to_owned())]);
+    let halves = Schema::union([words("[a-f]"), words("[g-m]")]);
+    for (form, empty) in containers_of(&part) {
+        for (beside, below) in [("[b-e]", true), ("[a-m]", true), ("[a-n]", false)] {
+            let either = Schema::Union(vec![empty.clone(), words(beside)].into());
+            let relation = either.subtype_relation_under(&halves, &NoLeafRelations, &defs);
+            assert_eq!(relation == Relation::Holds, below, "{form} or {beside}");
+        }
+        let open = Schema::Union(vec![empty, Schema::Instance(ClassIx::new(0))].into());
+        let relation = open.subtype_relation_under(&Schema::Str, &NoLeafRelations, &defs);
+        assert_eq!(relation, Relation::Unknown, "{form} or a class");
+    }
+}
+
+/// A container whose values may leave the empty part out holds one, and the reading by
+/// parts, asked of it beside no other reading, finds no part empty: an item past those a
+/// length asks for, an optional field, a clause another stands beside, a branch. Two
+/// attributes of two names are two parts, whatever their types would share.
+#[test]
+fn a_container_that_may_leave_out_a_part_is_not_empty_by_it() {
+    let (defs, one_part, other_part) = two_sets_their_branches_alone_part();
+    let part = Schema::meet([one_part.clone(), other_part.clone()]);
+    let of = |schema: &Schema| {
+        let budget = Budget::new(FURTHER_ASKING);
+        schema.a_part_is_empty_alone(&NoLeafRelations, &defs, &budget)
+    };
+    for (form, holds) in containers_that_may_leave_out(&part) {
+        assert!(!of(&holds), "{form}");
+        assert!(!holds.is_empty_with(&NoLeafRelations, &defs), "{form}");
+        let relation = holds.subtype_relation_under(&Schema::Nothing, &NoLeafRelations, &defs);
+        assert_ne!(relation, Relation::Holds, "{form}");
+    }
+    let named = |names: [&str; 2], schemas: [&Schema; 2]| {
+        let fields = names.into_iter().zip(schemas);
+        Schema::AttrRecord {
+            fields: fields
+                .map(|(name, schema)| attribute(name, schema.clone()))
+                .collect::<Vec<_>>()
+                .into(),
+        }
+    };
+    let whole = &Schema::ANYTHING;
+    let first = named(["a", "b"], [whole, &one_part]);
+    let apart = named(["b", "c"], [whole, &other_part]);
+    assert!(!of(&Schema::meet([first.clone(), apart])), "two attributes");
+    let shared = named(["a", "b"], [whole, &other_part]);
+    assert!(of(&Schema::meet([first, shared])), "one attribute of two");
+    let of_length = |length: usize| Schema::tuple(SeqShape::fixed(vec![Schema::Int; length]));
+    let of_two = Schema::Intersection(vec![of_length(1), of_length(2)].into());
+    assert!(of(&of_two), "tuples of two lengths");
+}
+
+proptest! {
+    // THEORY: a-sequence-splits-across-a-union, records-maps-and-structs
+    /// Over drawn sets, a meet of two containers is read empty wherever the meet of the
+    /// part each of their values holds is, the part drawn as a set less another met with
+    /// that other, which is empty, or as two drawn sets, which mostly is not. And none is
+    /// read empty whose part is refuted below `nothing`, nor one that may leave the part out.
+    #[test]
+    fn a_meet_of_containers_is_empty_where_its_parts_meet_is(
+        rest in schema(), taken in schema(), other in schema(), split in any::<bool>(),
+    ) {
+        let (one, other) = if split {
+            let less = Schema::meet([rest, taken.clone().complement()]);
+            (less, Schema::meet([taken, other]))
+        } else {
+            (rest, other)
+        };
+        let part = Schema::meet([one.clone(), other.clone()]);
+        let alone = part.is_empty_with(&NoLeafRelations, &[]);
+        let refuted = part.subtype_relation_under(&Schema::Nothing, &NoLeafRelations, &[])
+            == Relation::Fails;
+        for ((form, one), (_, other)) in containers_of(&one).into_iter().zip(containers_of(&other)) {
+            let read = Schema::meet([one, other]).is_empty_with(&NoLeafRelations, &[]);
+            prop_assert!(read || !alone, "{form} of {part:?} is left open");
+            prop_assert!(!(read && refuted), "{form} of {part:?} holds a value");
+        }
+        for (form, holds) in containers_that_may_leave_out(&part) {
+            prop_assert!(!holds.is_empty_with(&NoLeafRelations, &[]), "{form} of {part:?}");
+        }
+    }
+}
+
+/// The parts of one container are asked under one budget, whose steps each part left open
+/// spends before the part that is empty is asked, and none is asked with no step left.
+#[test]
+fn the_parts_of_a_container_share_the_steps_of_one_asking() {
+    let part = sides_that_differ_and_match();
+    let left_open = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let asked = |before: usize, steps: u32| {
+        let budget = Budget::new(steps);
+        let parts = std::iter::repeat_n(left_open.clone(), before).chain([part.clone()]);
+        let tuple = Schema::tuple(SeqShape::fixed(parts.collect::<Vec<_>>()));
+        let empty = tuple.a_part_is_empty_alone(&NoLeafRelations, &[], &budget);
+        (empty, steps - budget.left())
+    };
+    let (alone, beside) = (asked(0, FURTHER_ASKING), asked(40, FURTHER_ASKING));
+    assert!(alone.0 && beside.0);
+    assert!(beside.1 >= alone.1 + 40, "{beside:?} beside {alone:?}");
+    assert!(!asked(40, 20).0, "the parts before it spent every step");
+    assert_eq!(asked(0, 0), (false, 0));
 }
 
 // THEORY: lattice-theory

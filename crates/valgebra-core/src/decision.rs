@@ -337,6 +337,38 @@ fn may_hold_an_object_of_no_kind(schema: &Schema) -> bool {
     }
 }
 
+/// Whether a branch or more of a subject's is empty by a part each of its values holds
+/// ([`Schema::a_part_is_empty_alone`]) and every other is below `other`: an empty set is
+/// below every set [BBC+26, (uninhabited)], and a union where each branch is. So a list of
+/// at least one item no value fills is below `str`, as `is_empty` reads it below `nothing`.
+///
+/// Asked of a pair whose difference is not, a clause of the difference being read by its
+/// parts as any meet is, and under the steps of one further asking. A subject no branch of
+/// which is made of parts opens none.
+fn below_by_an_empty_part(
+    branches: &[Schema],
+    other: &Schema,
+    oracle: &dyn LeafRelations,
+    defs: &[Schema],
+) -> bool {
+    if !branches.iter().any(Schema::is_made_of_parts) {
+        return false;
+    }
+    asked_distributed(|budget| {
+        let (empty, held): (Vec<&Schema>, Vec<&Schema>) = branches
+            .iter()
+            .partition(|branch| branch.a_part_is_empty_alone(oracle, defs, budget));
+        !empty.is_empty()
+            && held.iter().all(|branch| {
+                let cx = &mut Cx::asked_further(oracle, defs, budget);
+                branch
+                    .is_subtype_rec(other, cx)
+                    .or_else(|| branch.read_past_the_rules(other, cx))
+                    .holds()
+            })
+    })
+}
+
 /// Whether `schema` is a meet, or a union with one among its members. A union of atoms is
 /// its own normal form [FCB08, Lem. 6.2], so the difference of two sets holding no meet is
 /// a clause for each member of the subject, of it and the complements of the supertype's
@@ -1653,11 +1685,15 @@ impl Schema {
     /// and a universe is asked no such reading, so `anything` below the complement of a
     /// set is answered as the set's emptiness is.
     fn is_asked_by_its_leaves(&self, other: &Schema) -> bool {
-        !matches!(other, Schema::Nothing)
-            && match self {
-                Schema::Refine { base, .. } => base.holds_parts(),
-                schema => schema.holds_parts(),
-            }
+        !matches!(other, Schema::Nothing) && self.is_made_of_parts()
+    }
+
+    /// Whether this set or the base it refines is made of parts ([`Self::holds_parts`]).
+    fn is_made_of_parts(&self) -> bool {
+        match self {
+            Schema::Refine { base, .. } => base.holds_parts(),
+            schema => schema.holds_parts(),
+        }
     }
 
     /// A root question whose subject is made of parts, asked by its leaves: its meets
@@ -1762,7 +1798,8 @@ impl Schema {
     /// ([`holds_a_meet`]), of a supertype that may be the universe
     /// ([`may_hold_an_object_of_no_kind`]), whose complement may be empty alone, and of one
     /// a callback stands in that holds a value whatever the callback answers, whose
-    /// complement is read at the least it holds ([`Cx::at_the_least`]).
+    /// complement is read at the least it holds ([`Cx::at_the_least`]). Of any other pair the
+    /// subject's branches empty by a part are left out ([`below_by_an_empty_part`]).
     fn below_by_its_difference(
         &self,
         other: &Schema,
@@ -1777,13 +1814,13 @@ impl Schema {
             || holds_a_meet(other)
             || may_hold_an_object_of_no_kind(other)
             || at_the_least().is_some();
-        if !reads_more {
-            return false;
-        }
         let clauses = match self {
             Schema::Union(members) => &members[..],
             _ => std::slice::from_ref(self),
         };
+        if !reads_more {
+            return below_by_an_empty_part(clauses, other, oracle, defs);
+        }
         let conjuncts = match other {
             Schema::Intersection(conjuncts) => &conjuncts[..],
             _ => std::slice::from_ref(other),

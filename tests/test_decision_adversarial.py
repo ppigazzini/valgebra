@@ -1537,6 +1537,49 @@ def test_a_meet_that_may_hold_no_kind_is_below_every_set() -> None:
     assert patterned.relation_to(Annotated[bytes, at.MinLen(3)]) == "subset"
 
 
+def _past(least: int) -> Validator:
+    """Give the JSON objects whose ``d`` is over ``least``, and no other key."""
+    return intersection({"d": Annotated[int, at.Gt(least)]}, _JSON)
+
+
+# THEORY: a-sequence-splits-across-a-union
+@pytest.mark.parametrize(
+    "holding",
+    [
+        lambda part: GenericAlias(tuple, (str, part)),
+        lambda part: GenericAlias(tuple, (part, str)),
+        lambda part: intersection(
+            GenericAlias(list, (part,)), Annotated[list[Any], at.MinLen(1)]
+        ),
+        lambda part: {"r": part},
+        lambda part: {"r": part, str: object},
+        lambda part: intersection(
+            GenericAlias(dict, (str, part)), Annotated[dict[str, Any], at.MinLen(1)]
+        ),
+        lambda part: GenericAlias(tuple, (str, Validator({"r": part}))),
+        lambda part: {"r": GenericAlias(tuple, (str, part))},
+    ],
+)
+def test_a_container_is_empty_wherever_a_part_it_must_hold_is(
+    holding: Callable[[object], object],
+) -> None:
+    """A container holds a value where each part it must hold does, and no other way.
+
+    The objects whose ``d`` is at most 3, written as a complement, and those whose ``d``
+    is over 5 share none, so neither do two tuples, records, lists or mappings of them.
+    The objects over 2 share a value with the first, and so do the containers.
+    """
+    at_most = intersection({"d": int}, complement(_past(3)))
+    for least, empty in ((5, True), (2, False)):
+        assert intersection(at_most, _past(least)).is_empty() is empty
+        meet = intersection(holding(at_most), holding(_past(least)))
+        whole = Validator(holding(intersection(at_most, _past(least))))
+        for schema in (meet, whole):
+            assert schema.is_empty() is empty
+            assert schema.is_subtype_of(bytes) is empty
+            assert (schema.relation_to(nothing) == "subset") is empty
+
+
 def test_a_mapping_holds_no_more_keys_than_its_key_type_holds() -> None:
     """A mapping's keys are counted as its key type holds them apart.
 
