@@ -68,8 +68,9 @@ pub fn a_text_of(pattern: &str) -> Option<String> {
 /// ([`words_listed`]).
 #[must_use]
 pub fn every_text_of(pattern: &str) -> Option<Vec<String>> {
-    let words = descr::regular::RegularSet::listed(pattern)?.into_iter();
-    words.map(|word| String::from_utf8(word).ok()).collect()
+    let words = descr::regular::RegularSet::listed(pattern)?;
+    let text = |word: &Vec<u8>| String::from_utf8(word.clone()).ok();
+    words.iter().map(text).collect()
 }
 
 /// A text every constraint of `kept` admits, some constraint of each refinement in `missed`

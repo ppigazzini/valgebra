@@ -34,6 +34,7 @@ answer of its own, or a repair to a change not yet released.
 - perf: read a dataclass by where its own instance stands
 - perf: ask the rules for a value before a set is built
 - perf: keep what the sets read for a whole question
+- perf: read a definition and a list of words once
 
 -->
 
@@ -154,6 +155,10 @@ answer of its own, or a repair to a change not yet released.
   what one pass reads of a set the later ones now keep. 10,000 drawn relations between classes,
   dataclasses and unions of them take 50% fewer instructions than on 0.0.43, and those left
   `"undecided"` 49% fewer. No answer is lost.
+
+- **Two long lists of words are read once.** The words a pattern lists are kept with it, as the
+  table of a shorter list is. `relation_to` between two JSON Schemas that list 2,442 words each
+  takes 25 ms, where 0.0.43 takes 43, and asked again of two equal ones 0.4 ms against 26.
 
 - **A pair that turns on a function is left `"undecided"` for less.** Where what a predicate takes
   decides the pair, the pair is declined at once, now also with the predicate on both sides of the

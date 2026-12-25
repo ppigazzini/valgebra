@@ -15057,6 +15057,8 @@ fn a_schema_denotes_a_set_where_its_definitions_do() {
         vec![list(&one), list(&one)],
         vec![list(&other), Schema::union([hidden.clone(), list(&one)])],
         vec![list(&one), hidden.clone()],
+        vec![list(&Schema::Ref(DefIx::new(7)))],
+        vec![list(&Schema::SelfRef(0))],
     ];
     let schemas = [
         one.clone(),
@@ -15089,6 +15091,41 @@ fn a_schema_denotes_a_set_where_its_definitions_do() {
                 );
             }
         }
+    }
+}
+
+/// A question asks of each of its definitions once whether it denotes a set, whatever
+/// definitions it names: a chain of them asks the oracle of each one's class one time, where
+/// a walk that followed each from its head would ask of the ones below it again.
+#[test]
+fn a_chain_of_definitions_is_read_once_a_definition() {
+    struct Asked(Cell<usize>);
+    impl Constants for Asked {}
+    impl LeafRelations for Asked {
+        fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
+            None
+        }
+        fn atom_denotes_a_set(&self, _: &Schema) -> Option<bool> {
+            self.0.set(self.0.get() + 1);
+            Some(true)
+        }
+    }
+    let class = Schema::Instance(ClassIx::new(0));
+    let named = |at: usize| Schema::Ref(DefIx::new(at));
+    let mut definitions: Vec<Schema> = (1..32)
+        .map(|next| {
+            closed(vec![
+                field("a", class.clone(), true),
+                field("b", named(next), false),
+            ])
+        })
+        .collect();
+    definitions.push(class);
+    let (oracle, budget) = (Asked(Cell::new(0)), Budget::new(DECISION_BUDGET));
+    let cx = Cx::new(&oracle, &definitions, &budget);
+    for _ in 0..2 {
+        assert!(cx.denotes_a_set(&named(0)));
+        assert_eq!(oracle.0.get(), definitions.len());
     }
 }
 

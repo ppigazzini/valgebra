@@ -16,7 +16,7 @@
 use std::rc::Rc;
 
 use crate::descr::lower::{Operand, WholeBound, a_pattern_keeps_to, float_multiples, whole_bound};
-use crate::descr::regular::{Alphabet, RegularSet};
+use crate::descr::regular::{Alphabet, RegularSet, WordList};
 use crate::ir::{Constraint, OperandIx, Schema};
 use crate::kind::Kind;
 use crate::verdict::{Relation, Verdict};
@@ -664,7 +664,7 @@ fn listed_words_keep_to(narrow: &[Constraint], wide: &[Constraint]) -> Relation 
     };
     let (narrow, wide) = (Reader::of_each(narrow), Reader::of_each(wide));
     let mut kept = Relation::Holds;
-    for word in &words {
+    for word in words.iter() {
         let is_ours = Reader::admits(&narrow, word);
         if is_ours == Some(false) {
             continue;
@@ -683,7 +683,7 @@ enum Reader {
     /// The table of a pattern.
     Table(RegularSet),
     /// The words of a pattern no table holds, in order.
-    Listed(Vec<Vec<u8>>),
+    Listed(WordList),
     /// The least and the most characters.
     Length(usize, usize),
     /// Nothing here: another constraint, or a pattern no table holds that lists none.

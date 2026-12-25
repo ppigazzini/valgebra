@@ -1699,14 +1699,19 @@ static EVERY_WORD: OnceLock<Arc<Dfa>> = OnceLock::new();
 /// the bound. A language heavier than the bound alone is built and not kept.
 pub(crate) const COMPILED_BYTES: usize = 4 * MAX_STATES * 256 * 4;
 
+/// The words a pattern lists, in order, as the memo of them hands them out.
+pub(crate) type WordList = Rc<[Vec<u8>]>;
+
 /// The languages this thread built, by the text built from: one map for text
 /// read as UTF-8 and one for text read as bytes, beside the word each pattern
-/// writes ([`RegularSet::word_written`]), and the bytes they hold together.
+/// writes ([`RegularSet::word_written`]) and the words each lists
+/// ([`RegularSet::listed`]), and the bytes they hold together.
 #[derive(Default)]
 struct Compiled {
     utf8: FxHashMap<Box<str>, Option<RegularSet>>,
     raw: FxHashMap<Box<str>, Option<RegularSet>>,
     written: FxHashMap<Box<str>, Option<Rc<str>>>,
+    listed: FxHashMap<Box<str>, Option<WordList>>,
     held: usize,
 }
 
@@ -1733,6 +1738,20 @@ impl Compiled {
         }
     }
 
+    /// Keep the `words` that `pattern` lists, weighed and bounded as
+    /// [`keep`](Self::keep) keeps a language.
+    fn keep_listed(&mut self, pattern: &str, words: Option<WordList>) {
+        let each = |word: &Vec<u8>| size_of::<Vec<u8>>() + word.len();
+        let weight = words
+            .iter()
+            .flat_map(|words| words.iter())
+            .map(each)
+            .sum::<usize>();
+        if self.makes_room_for(pattern.len() + weight) {
+            self.listed.insert(pattern.into(), words);
+        }
+    }
+
     /// Whether an entry of `weight` bytes is to be kept, its bytes counted: the
     /// memo starts over where it would pass [`COMPILED_BYTES`], and one heavier
     /// than the bound alone is not.
@@ -1744,6 +1763,7 @@ impl Compiled {
             self.utf8.clear();
             self.raw.clear();
             self.written.clear();
+            self.listed.clear();
             self.held = 0;
         }
         self.held += weight;
@@ -2236,11 +2256,19 @@ impl RegularSet {
     }
 
     /// Every word of `pattern`, in order, where it lists them ([`words_listed`]),
-    /// however many states their table takes.
+    /// however many states their table takes. Kept by the pattern, a parse being linear in
+    /// it: a relation between two lists of words asks for both at each reading of the pair.
     #[must_use]
-    pub(crate) fn listed(pattern: &str) -> Option<Vec<Vec<u8>>> {
-        let parsed = syntax::parse_with(pattern, &syntax::Config::new()).ok()?;
-        words_in_a_list(&parsed, pattern.len())
+    pub(crate) fn listed(pattern: &str) -> Option<WordList> {
+        if let Some(held) = COMPILED.with_borrow(|memo| memo.listed.get(pattern).cloned()) {
+            return held;
+        }
+        let words: Option<WordList> = syntax::parse_with(pattern, &syntax::Config::new())
+            .ok()
+            .and_then(|parsed| words_in_a_list(&parsed, pattern.len()))
+            .map(Rc::from);
+        COMPILED.with_borrow_mut(|memo| memo.keep_listed(pattern, words.clone()));
+        words
     }
 
     /// A text `pattern` may match, read off its parsed tree where its table is

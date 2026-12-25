@@ -38,7 +38,10 @@ use crate::kind::{Region, Regions};
 use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
 
-use crate::oracle::{denotes_a_set_beside, denotes_a_set_within, has_complementary_pair};
+use crate::oracle::{
+    denotes_a_set_beside, denotes_a_set_within, every_definition_denotes_a_set,
+    has_complementary_pair,
+};
 use constraints::{
     a_pattern_holds_a_word, constraint_entailed, is_a_step, numbers_keep_to, words_keep_to,
 };
@@ -4992,10 +4995,7 @@ impl<'a> Cx<'a> {
         let query = self.query();
         let (read_for, mut each_does) = EACH_DEFINITION_DENOTES_A_SET.get();
         if read_for != query {
-            each_does = self
-                .defs
-                .iter()
-                .all(|body| denotes_a_set_within(body, self.oracle, self.defs));
+            each_does = every_definition_denotes_a_set(self.defs, self.oracle);
             EACH_DEFINITION_DENOTES_A_SET.set((query, each_does));
         }
         if each_does {

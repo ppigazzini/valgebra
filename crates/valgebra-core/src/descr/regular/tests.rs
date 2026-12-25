@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use super::{
     Alphabet, COMPILED, COMPILED_BYTES, Compiled, Dfa, Handles, MAX_STATES, Product, Products,
     RegularSet, WITNESS_BYTES, WORDS_COUNTED,
@@ -1083,14 +1085,23 @@ fn the_memo_starts_over_at_its_bound() {
     memo.keep_written("d{3}", Some("ddd".into()));
     memo.keep_written("(", None);
     assert_eq!((memo.held, memo.written.len()), (9, 2));
+    let words: Rc<[Vec<u8>]> = [b"x".to_vec(), b"yz".to_vec()].into();
+    memo.keep_listed("x|yz", Some(words));
+    memo.keep_listed("[a-z]", None);
+    let listed = 4 + (1 + 2) + 2 * size_of::<Vec<u8>>() + 5;
+    assert_eq!((memo.held, memo.listed.len()), (9 + listed, 2));
     memo.keep(false, &"d".repeat(COMPILED_BYTES), None);
     assert_eq!(
         memo.held, COMPILED_BYTES,
         "a language as heavy as the bound is kept alone"
     );
-    assert!(memo.written.is_empty() && memo.utf8.is_empty());
+    assert!(memo.written.is_empty() && memo.listed.is_empty() && memo.utf8.is_empty());
     memo.keep_written(&"e".repeat(COMPILED_BYTES + 1), None);
-    assert!(memo.written.is_empty(), "a heavier one is not kept");
+    memo.keep_listed(&"e".repeat(COMPILED_BYTES + 1), None);
+    assert!(
+        memo.written.is_empty() && memo.listed.is_empty(),
+        "a heavier one is not kept"
+    );
     memo.keep(false, &"e".repeat(COMPILED_BYTES + 1), None);
     assert_eq!(memo.held, COMPILED_BYTES, "a heavier one is not kept");
     assert!(
@@ -1944,4 +1955,17 @@ fn the_crates_texts_of_a_pattern_are_the_words_it_lists() {
     let texts = crate::every_text_of("^(?:red|é|green|red)$");
     assert_eq!(texts, Some(["green", "red", "é"].map(str::to_owned).into()));
     assert_eq!(crate::every_text_of("[a-z]+"), None);
+}
+
+/// The words of a pattern are read off its text once, those of one that lists none too.
+#[test]
+fn the_words_a_pattern_lists_are_kept_by_the_pattern() {
+    let words = |pattern: &str| RegularSet::listed(pattern).map(|words| words.to_vec());
+    let of_two = || Some(vec![b"a".to_vec(), b"b".to_vec()]);
+    assert_eq!((words("b|a"), words("[a-z]+")), (of_two(), None));
+    COMPILED.with_borrow_mut(|memo| {
+        assert_eq!(memo.listed.get("[a-z]+"), Some(&None));
+        memo.listed.insert("b|a".into(), None);
+    });
+    assert_eq!(words("b|a"), None, "what is held is read back");
 }

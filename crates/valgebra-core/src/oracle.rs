@@ -498,6 +498,20 @@ pub(crate) fn denotes_a_set_beside(
     true
 }
 
+/// Whether each of `definitions` denotes a set ([`denotes_a_set_within`]), its own node
+/// and its references' alike.
+///
+/// Each body is read once and a reference to one of them where it stands, since what it
+/// names is read in its turn: a walk that followed it would read the bodies below each
+/// definition again for every definition above them.
+pub(crate) fn every_definition_denotes_a_set(
+    definitions: &[Schema],
+    oracle: &dyn LeafRelations,
+) -> bool {
+    let each = |body: &Schema| denotes_a_set_beside(body, oracle, definitions.len());
+    definitions.iter().all(each)
+}
+
 /// Whether one node runs no user code to answer membership: no predicate, and
 /// no class whose `isinstance` the bindings cannot vouch for.
 ///

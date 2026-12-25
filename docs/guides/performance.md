@@ -1593,6 +1593,12 @@ as a list against a length-bounded list of the same element.
   (`Question` in `decision.rs`), and the memo is opened only where the rules decline: a
   question they decide pays nothing. 10,000 drawn relations of classes read 37% fewer
   instructions than with each asking reading for itself, and none is answered otherwise.
+- **What a question reads again it reads once.** A definition is read where the table holds
+  it, for whether it holds a function, where a walk through the references of each reads
+  the ones below it again (`every_definition_denotes_a_set` in `oracle.rs`). The words a
+  pattern lists are kept by the pattern, as its table is (`RegularSet::listed`). Over a chain
+  of 120 definitions a relation takes 2.6 million instructions against 12.9, and one between
+  two schemas that list 2,442 words, asked again, 3.2 against 841.
 - **A query carries its state behind one pointer.** The oracle, the
   definitions, the budget, the trail and the `visiting` list are one context
   per query (`Cx` in `decision.rs`), handed down by reference: a rule's call

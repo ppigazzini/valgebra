@@ -497,8 +497,9 @@ the union of its halves, as a union of as many constants does (`words_in_halves`
 and the rule of two refinements reads it a word at a time (`listed_words_keep_to` in
 `decision/constraints.rs`): each word the subject's other constraints admit is asked
 of the supertype's, in a table, a sorted list or a length, so one refused is a value
-outside and none refused is a proof. Eight thousand words are related to as many and
-one more in 52 ms.
+outside and none refused is a proof. The words are kept by the pattern, as its table
+is (`RegularSet::listed`), since the goals of one question ask for them again. Eight
+thousand words are related to as many and one more in 52 ms.
 
 **A meet holding a union is asked as its clauses, in a further asking**
 (`a_meet_distributed_below`, `asked_distributed`). Where a root question every asking
