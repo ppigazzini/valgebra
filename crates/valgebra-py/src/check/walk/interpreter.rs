@@ -9761,6 +9761,38 @@ fn a_field_decided_by_its_own_value_is_read_first() {
     });
 }
 
+/// A tag declared after another field refuses a record nested in records as it does
+/// one alone: no walk reads the field to decide, and the report reads it once,
+/// however many records stand above.
+#[test]
+fn a_nested_record_is_refused_at_its_tag_and_explained_once() {
+    Python::attach(|py| {
+        let module = counting(py, "nested_tag");
+        let pool: Vec<Py<PyAny>> = vec![
+            module.getattr("count").expect("count").unbind(),
+            PyString::new(py, "x").into_any().unbind(),
+        ];
+        let mut record = Schema::record(
+            vec![
+                field("a", checked_by(0), true),
+                field("b", Schema::Literal(ConstIx::new(1)), true),
+            ],
+            Openness::Closed,
+        );
+        let mut value = "{'a': 1, 'b': 'y'}".to_owned();
+        for depth in 0..4 {
+            let refused = eval(py, &value);
+            assert!(!holds(py, &record, &refused, &pool, &[]));
+            assert_eq!(calls(&module), depth, "{depth} records above: decided");
+            let (_, report) = explain(py, &record, &refused, &pool, &[]);
+            assert_eq!(report.len(), 1, "{report:?}");
+            assert_eq!(calls(&module), depth + 1, "{depth} records above: told");
+            record = Schema::record(vec![field("n", record, true)], Openness::Closed);
+            value = format!("{{'n': {value}}}");
+        }
+    });
+}
+
 /// The deciding walk reads the fields of a record read among alternatives
 /// cheapest first: a field of a smaller schema before a larger one declared
 /// ahead of it, on both input paths, and a field reaching a reference after
