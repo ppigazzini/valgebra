@@ -1764,20 +1764,22 @@ impl Schema {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(oracle, defs, &budget);
         let mut first = self.is_subtype_rec(other, &mut cx);
-        if first == Relation::Unknown {
-            let by_the_rules = bounds_met();
-            if let Some(answer) = beside() {
-                return answer;
-            }
-            // A bound a question of `beside` met is none of this one's.
-            met += bounds_met() - by_the_rules;
-            first = self.read_past_the_rules(other, &mut cx);
-        }
         // A context that opened nothing owns nothing, and its drop is a call that frees
         // nothing: asked of every question, 3% of the decision workload.
-        if cx.open.is_none() {
-            std::mem::forget(cx);
+        if first != Relation::Unknown {
+            if cx.open.is_none() {
+                std::mem::forget(cx);
+            }
+            return first;
         }
+        let _question = Question::open(&cx);
+        let by_the_rules = bounds_met();
+        if let Some(answer) = beside() {
+            return answer;
+        }
+        // A bound a question of `beside` met is none of this one's.
+        met += bounds_met() - by_the_rules;
+        first = self.read_past_the_rules(other, &mut cx);
         let answer = if first == Relation::Unknown && asks_again(met, &budget) {
             asked_again(|budget| {
                 let mut cx = Cx::asked_further(oracle, defs, budget);
@@ -2082,7 +2084,7 @@ impl Schema {
         if read_alone != Relation::Unknown {
             return read_alone;
         }
-        self.descriptor_contained_in(other, cx.oracle, cx.defs)
+        cx.below_by_the_sets(self, other)
             .or_else(|| self.decided_past_the_whole_pair(other, cx, by_branch))
     }
 
@@ -2252,9 +2254,10 @@ impl Schema {
     /// times the query's time and answer nothing
     /// (`a_second_asking_does_not_read_the_whole_pair_again`).
     ///
-    /// Read once a query and held ([`Leaves`]), and charged each time it is asked,
-    /// so the memo changes no answer and no allowance: a query relating two
-    /// recursions over lists of patterns asked the sets of 8 pairs 346 times.
+    /// Read once a question and held ([`Pairs`]), and charged each time it is asked,
+    /// so the memo spares no step: a query relating two recursions over lists of patterns
+    /// asked the sets of 8 pairs 346 times. A goal holding a reference draws on the query's
+    /// pool, so what it leaves open is held for that query alone.
     #[inline(never)]
     fn a_goal_declined(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
         let connective = |schema: &Schema| {
@@ -2275,36 +2278,26 @@ impl Schema {
             a_bound_is_met();
             return Relation::Unknown;
         }
-        let query = cx.query();
-        let key = (query, Keyed(self.clone()), Keyed(other.clone()));
-        if let Some(answer) = LEAVES.with_borrow(|held| held.get(&key).copied()) {
-            return answer;
+        if !(self.has_reference() || other.has_reference()) {
+            return cx.below_by_the_sets(self, other);
         }
-        let answer = if self.has_reference() || other.has_reference() {
+        let query = cx.query();
+        cx.read_as_a_pair(self, other, query, || {
             let left = match GOALS_POOL.get() {
                 (owner, left) if owner == query => left,
                 _ => GOALS_WORK,
             };
             if left == 0 {
                 a_bound_is_met();
-                return Relation::Unknown;
+                return None;
             }
             let share = a_goal_s_share(left);
             let (answer, kept) = budget::pooled(share, || {
                 self.descriptor_contained_in(other, cx.oracle, cx.defs)
             });
             GOALS_POOL.set((query, left - (share - kept)));
-            answer
-        } else {
-            self.descriptor_contained_in(other, cx.oracle, cx.defs)
-        };
-        LEAVES.with_borrow_mut(|held| {
-            if held.len() >= READINGS_HELD {
-                held.clear();
-            }
-            held.insert(key, answer);
-        });
-        answer
+            Some(answer)
+        })
     }
 
     /// A side proved empty settles the pair without the difference. A supertype with
@@ -2581,7 +2574,7 @@ impl Schema {
                     .map(|side| {
                         let half = Schema::meet_within([self.clone(), side], cx.defs);
                         half.is_subtype_rec(other, cx)
-                            .or_else(|| half.descriptor_contained_in(other, cx.oracle, cx.defs))
+                            .or_else(|| cx.below_by_the_sets(&half, other))
                             .or_else(|| {
                                 if by_parts {
                                     half.decided_by_parts(other, cx, true)
@@ -2739,7 +2732,7 @@ impl Schema {
                 }
                 .or_else(|| {
                     if lowers {
-                        member.descriptor_contained_in(other, cx.oracle, cx.defs)
+                        cx.below_by_the_sets(member, other)
                     } else {
                         Relation::proven(member.holds_no_value(cx))
                     }
@@ -2770,7 +2763,7 @@ impl Schema {
                     Some(held) => Relation::proven(held >> at & 1 == 1),
                     None => self.is_subtype_rec(member, cx),
                 }
-                .or_else(|| self.descriptor_contained_in(member, cx.oracle, cx.defs))
+                .or_else(|| cx.below_by_the_sets(self, member))
                 .or_else(|| self.inside_what_it_complements(member, cx))
             }));
         }
@@ -2802,9 +2795,7 @@ impl Schema {
                         })
                         .any(|(_, branch)| {
                             (kept || self.is_subtype_rec(branch, cx) != Relation::Fails)
-                                && self
-                                    .descriptor_contained_in(branch, cx.oracle, cx.defs)
-                                    .holds()
+                                && cx.below_by_the_sets(self, branch).holds()
                         }),
             );
         }
@@ -3223,7 +3214,7 @@ impl Schema {
         if met.len() == branches.len() {
             return Relation::Unknown;
         }
-        self.descriptor_contained_in(&Schema::union(met), cx.oracle, cx.defs)
+        cx.below_by_the_sets(self, &Schema::union(met))
     }
 
     /// Whether `self` and `other` share no value, which is what decides `self ⊆
@@ -4688,20 +4679,88 @@ const BRANCHES_JOINED: usize = 64;
 ///
 /// Emptiness is held here. It is the reading the goals repeat -- the meet of a
 /// record's kept members, the inner set of a complement -- and the pairs the asking
-/// by leaves reads by the sets are held beside it ([`Leaves`]).
+/// by leaves reads by the sets are held beside it ([`Pairs`]).
 type Readings = FxHashMap<(u64, Keyed), bool>;
 
-/// The sets' answers to the goals the asking by leaves hands them
-/// ([`Schema::a_goal_declined`]), by the query and the pair, held for the reason
-/// [`Readings`] is and emptied at the same bound. A pair with no reference on either
-/// side is read by the sets with nothing open, so its answer rests on no open
-/// hypothesis: it is a function of the pair, the pool and the definitions, all fixed
-/// for the query, and a failed disjunct has nothing in it to roll back.
-type Leaves = FxHashMap<(u64, Keyed, Keyed), Relation>;
+/// What a reading by the sets is read under, by where each stands: the oracle and the
+/// definitions, borrowed for as long as a [`Question`] of them is open, so no other stands
+/// there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Sets {
+    oracle: *const (),
+    definitions: *const [Schema],
+}
+
+impl Sets {
+    fn of(cx: &Cx<'_>) -> Self {
+        Self {
+            oracle: std::ptr::from_ref(cx.oracle).cast(),
+            definitions: cx.defs,
+        }
+    }
+}
+
+/// The question whose askings are under way on this thread, which share the readings of
+/// [`Readings`], [`Pairs`] and [`Values`], closed when dropped, unwinding included.
+///
+/// A question the rules leave open is asked up to a dozen times more, each time a query of
+/// its own with steps of its own, and the askings meet the same sets: of the readings a
+/// class outside a union of ten makes, two in three repeat one of an earlier asking. A
+/// reading takes no step and rests on no hypothesis, being a function of its schema, the
+/// oracle and the definitions, so what one asking read is what the next would.
+///
+/// **Opened where the rules decline**, so a question they decide pays nothing for it, and
+/// under the number of the query that asked them. An asking of the same sets inside it, as
+/// the bindings make of the pair at the bounds of its code, joins it. One of other sets, as a
+/// callback makes, stands in its place, and closing that one leaves none open: the outer
+/// question's later askings read for themselves, which costs a reading and changes no
+/// answer. An oracle of no size has no address of its own, so none is opened for it.
+struct Question {
+    joined: bool,
+}
+
+#[derive(Clone, Copy)]
+struct OpenQuestion {
+    sets: Sets,
+    number: u64,
+}
+
+impl Question {
+    fn open(cx: &Cx<'_>) -> Self {
+        let sets = Sets::of(cx);
+        let joined = std::mem::size_of_val(cx.oracle) == 0
+            || QUESTION.get().is_some_and(|question| question.sets == sets);
+        if !joined {
+            let number = cx.query();
+            QUESTION.set(Some(OpenQuestion { sets, number }));
+        }
+        Self { joined }
+    }
+}
+
+impl Drop for Question {
+    fn drop(&mut self) {
+        if !self.joined {
+            QUESTION.set(None);
+        }
+    }
+}
+
+/// The sets' answers to the pairs a question asks them, by the question and the pair, held
+/// for the reason [`Readings`] is and emptied at the same bound. A pair is read by the sets
+/// with nothing open, so its answer rests on no open hypothesis: it is a function of the
+/// pair, the oracle and the definitions, and a failed disjunct has nothing in it to roll
+/// back.
+///
+/// Beside each answer stands the query it is held for, or zero where every asking of the
+/// question may read it back. A goal the asking by leaves declines draws on an allowance its
+/// query's goals share ([`GOALS_WORK`]), so what it leaves open another query's allowance may
+/// decide; what it decides, it decides for each.
+type Pairs = FxHashMap<(u64, Keyed, Keyed), (Relation, u64)>;
 
 /// Whether the sets read a value of a schema the asking by leaves hands them
-/// ([`Schema::a_value_the_sets_read`]), by the query and the schema, held for the
-/// reason [`Leaves`] is and emptied at the same bound. Every meet and complement
+/// ([`Schema::a_value_the_sets_read`]), by the question and the schema, held for the
+/// reason [`Pairs`] is and emptied at the same bound. Every meet and complement
 /// of a pair is one, and a query of drawn JSON shapes asked the sets of a meet of
 /// nine nodes 3,609 times, where a reading of one thread's queries asks it once.
 type Values = FxHashMap<(u64, Keyed), bool>;
@@ -4715,13 +4774,15 @@ type Values = FxHashMap<(u64, Keyed), bool>;
 const READINGS_HELD: usize = 4096;
 
 thread_local! {
+    /// The question open on this thread ([`Question`]).
+    static QUESTION: Cell<Option<OpenQuestion>> = const { Cell::new(None) };
     /// The readings of the queries on this thread, by query number.
     static READINGS: RefCell<Readings> = RefCell::new(Readings::default());
     /// The query whose declined goals [`GOALS_WORK`] last drew on, and the units
     /// left to them.
     static GOALS_POOL: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
-    /// The pairs the askings by leaves on this thread read by the sets, by query number.
-    static LEAVES: RefCell<Leaves> = RefCell::new(Leaves::default());
+    /// The pairs the questions on this thread read by the sets, by question number.
+    static PAIRS: RefCell<Pairs> = RefCell::new(Pairs::default());
     /// The query whose definitions were last read for whether each denotes a set, and
     /// whether each does ([`Cx::denotes_a_set`]).
     static EACH_DEFINITION_DENOTES_A_SET: Cell<(u64, bool)> = const { Cell::new((0, false)) };
@@ -4912,6 +4973,15 @@ impl<'a> Cx<'a> {
         self.query.get()
     }
 
+    /// The number this query's set readings are held under: that of the question it is
+    /// one asking of, and its own where it is no such asking ([`Question`]).
+    fn question(&self) -> u64 {
+        match QUESTION.get() {
+            Some(question) if question.sets == Sets::of(self) => question.number,
+            _ => self.query(),
+        }
+    }
+
     /// [`denotes_a_set_within`] this query's definitions, whose bodies are read once a
     /// query: a reading asks it of every complement it moves, and each such walk read the
     /// bodies of the references it met again.
@@ -4975,7 +5045,7 @@ impl<'a> Cx<'a> {
     /// Whether the set representation proves `schema` holds no value, read once
     /// a query ([`Readings`]).
     fn denotes_no_value(&self, schema: &Schema) -> bool {
-        let key = (self.query(), Keyed(schema.clone()));
+        let key = (self.question(), Keyed(schema.clone()));
         if let Some(known) = READINGS.with(|readings| readings.borrow().get(&key).copied()) {
             return known;
         }
@@ -4991,10 +5061,53 @@ impl<'a> Cx<'a> {
         answer
     }
 
+    /// What the set representation answers of `sub` below `sup`, read once a question
+    /// ([`Pairs`]).
+    fn below_by_the_sets(&self, sub: &Schema, sup: &Schema) -> Relation {
+        self.read_as_a_pair(sub, sup, 0, || {
+            Some(sub.descriptor_contained_in(sup, self.oracle, self.defs))
+        })
+    }
+
+    /// The answer held of a pair ([`Pairs`]), or `reading`'s, held in its turn. `query` is
+    /// the one whose allowance the reading draws on, or zero where it arms its own, and
+    /// what a reading leaves open under the one is held for that query alone. A `reading`
+    /// that is refused answers `None`, and holds nothing.
+    fn read_as_a_pair(
+        &self,
+        sub: &Schema,
+        sup: &Schema,
+        query: u64,
+        reading: impl FnOnce() -> Option<Relation>,
+    ) -> Relation {
+        let key = (self.question(), Keyed(sub.clone()), Keyed(sup.clone()));
+        let held = PAIRS.with_borrow(|pairs| pairs.get(&key).copied());
+        if let Some((answer, under)) = held
+            && (under == 0 || under == query)
+        {
+            return answer;
+        }
+        let Some(answer) = reading() else {
+            return Relation::Unknown;
+        };
+        let under = if answer == Relation::Unknown {
+            query
+        } else {
+            0
+        };
+        PAIRS.with_borrow_mut(|pairs| {
+            if pairs.len() >= READINGS_HELD {
+                pairs.clear();
+            }
+            pairs.insert(key, (answer, under));
+        });
+        answer
+    }
+
     /// Whether the set representation reads a value of `schema`, which holds no
-    /// reference, read once a query ([`Values`]).
+    /// reference, read once a question ([`Values`]).
     fn reads_a_value(&self, schema: &Schema) -> bool {
-        let key = (self.query(), Keyed(schema.clone()));
+        let key = (self.question(), Keyed(schema.clone()));
         if let Some(known) = VALUES.with_borrow(|values| values.get(&key).copied()) {
             return known;
         }

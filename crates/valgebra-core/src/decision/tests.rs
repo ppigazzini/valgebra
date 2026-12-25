@@ -15135,6 +15135,187 @@ fn a_query_keeps_its_readings_to_itself() {
     assert!(second.denotes_no_value(&schema));
 }
 
+/// An oracle standing at an address of its own, which knows nothing.
+struct Placed(#[expect(dead_code, reason = "a size, so two never share an address")] u8);
+
+impl Constants for Placed {}
+
+impl LeafRelations for Placed {
+    fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
+        None
+    }
+}
+
+// THEORY: a-memo-is-revertible-or-absent
+/// The askings of one question share what the sets read, each under steps and a number of
+/// its own, for as long as the question is open; an asking of another oracle or of other
+/// definitions shares nothing with it, and a question asked of an oracle of no size, whose
+/// address may be another's, opens nothing.
+#[test]
+fn the_askings_of_a_question_share_their_readings() {
+    let (oracle, other) = (Placed(0), Placed(0));
+    let definitions = [Schema::Int];
+    let budget = Budget::new(DECISION_BUDGET);
+    let ask = || Cx::new(&oracle, &[], &budget);
+    let schema = three_to_one_long();
+    let first = ask();
+    assert_ne!(ask().question(), first.question(), "none is open yet");
+    {
+        let _question = Question::open(&first);
+        let second = ask();
+        assert_ne!(second.query(), first.query());
+        assert_eq!(second.question(), first.query(), "an asking joins it");
+        assert!(second.denotes_no_value(&schema));
+        let key = (first.query(), Keyed(schema.clone()));
+        READINGS.with_borrow_mut(|held| assert_eq!(held.insert(key, false), Some(true)));
+        assert!(
+            !ask().denotes_no_value(&schema),
+            "what is held is read back"
+        );
+        assert!(schema.denotes_no_value(&oracle, &[]));
+
+        for apart in [
+            Cx::new(&other, &[], &budget),
+            Cx::new(&oracle, &definitions, &budget),
+            Cx::new(&NoLeafRelations, &[], &budget),
+        ] {
+            assert_eq!(
+                apart.question(),
+                apart.query(),
+                "other sets, another question"
+            );
+            assert!(apart.denotes_no_value(&schema));
+        }
+
+        drop(Question::open(&ask()));
+        assert_eq!(
+            ask().question(),
+            first.query(),
+            "one that joined closes nothing"
+        );
+        let beside = Cx::new(&other, &[], &budget);
+        let inner = Question::open(&beside);
+        assert_eq!(Cx::new(&other, &[], &budget).question(), beside.query());
+        drop(inner);
+        let alone = ask();
+        assert_eq!(
+            alone.question(),
+            alone.query(),
+            "and one of other sets ends it"
+        );
+    }
+    let closed = Question::open(&first);
+    assert_eq!(ask().question(), first.query());
+    drop(closed);
+    let after = ask();
+    assert_eq!(after.question(), after.query(), "none is open after");
+    assert!(QUESTION.get().is_none());
+    let sizeless = Cx::new(&NoLeafRelations, &[], &budget);
+    let _question = Question::open(&sizeless);
+    let next = Cx::new(&NoLeafRelations, &[], &budget);
+    assert_eq!(next.question(), next.query());
+}
+
+/// A question the rules leave open opens itself to its askings, a relation and an emptiness
+/// alike: asked of an oracle at an address of its own, the sets read fewer pairs than asked
+/// of one of no size, whose askings share nothing, and both leave it as open.
+#[test]
+fn a_question_left_open_reads_a_pair_once_over_its_askings() {
+    use super::goal_tests::goals::pairs_read_by_the_sets;
+    let word = |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.into())]);
+    let list = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let class = |at| Schema::Instance(ClassIx::new(at));
+    let subject = Schema::union([list(class(0)), list(word("a"))]);
+    let supertype = Schema::union([list(word("b")), list(class(1)), word("c")]);
+    let difference = Schema::meet([subject.clone(), supertype.clone().complement()]);
+    let read = |oracle: &dyn LeafRelations| {
+        let before = pairs_read_by_the_sets();
+        let relation = subject.subtype_relation_under(&supertype, oracle, &[]);
+        assert_eq!(relation, Relation::Unknown);
+        let related = pairs_read_by_the_sets();
+        assert!(!difference.is_empty_with(oracle, &[]));
+        (related - before, pairs_read_by_the_sets() - related)
+    };
+    let (shared, alone) = (read(&Placed(0)), read(&NoLeafRelations));
+    assert!(shared.0 < alone.0, "{shared:?} beside {alone:?}");
+    assert!(shared.1 < alone.1, "{shared:?} beside {alone:?}");
+}
+
+// THEORY: a-memo-is-revertible-or-absent
+/// A pair the sets decide is decided for every asking of its question, and one they leave
+/// open under an allowance a query's goals share is open for that query alone.
+#[test]
+fn a_pair_left_open_under_an_allowance_is_held_for_its_query() {
+    let oracle = Placed(0);
+    let budget = Budget::new(DECISION_BUDGET);
+    let ask = || Cx::new(&oracle, &[], &budget);
+    let (first, second) = (ask(), ask());
+    let _question = Question::open(&first);
+    let read = |cx: &Cx<'_>, sup: &Schema, under: u64, answer: Option<Relation>| {
+        let mut asked = false;
+        let read = cx.read_as_a_pair(&Schema::Int, sup, under, || {
+            asked = true;
+            answer
+        });
+        (read, asked)
+    };
+    let (mine, theirs) = (first.query(), second.query());
+    let open = Some(Relation::Unknown);
+    let (holds, fails) = (Some(Relation::Holds), Some(Relation::Fails));
+
+    assert_eq!(
+        read(&first, &Schema::Str, mine, open),
+        (Relation::Unknown, true)
+    );
+    assert_eq!(
+        read(&first, &Schema::Str, mine, holds),
+        (Relation::Unknown, false)
+    );
+    assert_eq!(
+        read(&second, &Schema::Str, theirs, fails),
+        (Relation::Fails, true)
+    );
+    assert_eq!(
+        read(&first, &Schema::Str, mine, open),
+        (Relation::Fails, false)
+    );
+
+    assert_eq!(
+        read(&first, &Schema::Bool, 0, open),
+        (Relation::Unknown, true)
+    );
+    assert_eq!(
+        read(&second, &Schema::Bool, theirs, holds),
+        (Relation::Unknown, false)
+    );
+
+    assert_eq!(
+        read(&first, &Schema::Float, mine, None),
+        (Relation::Unknown, true)
+    );
+    assert_eq!(
+        read(&first, &Schema::Float, mine, holds),
+        (Relation::Holds, true)
+    );
+
+    PAIRS.with_borrow_mut(|held| {
+        held.clear();
+        for query in 0..READINGS_HELD {
+            let key = (
+                u64::MAX - query as u64,
+                Keyed(Schema::Int),
+                Keyed(Schema::Int),
+            );
+            held.insert(key, (Relation::Holds, 0));
+        }
+    });
+    assert_eq!(
+        read(&first, &Schema::Bytes, 0, holds),
+        (Relation::Holds, true)
+    );
+    assert_eq!(PAIRS.with_borrow(std::collections::HashMap::len), 1);
+}
+
 /// The memo is emptied when it holds its bound, and what it holds after is the
 /// answer that found it full.
 #[test]

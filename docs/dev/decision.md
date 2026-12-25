@@ -2173,13 +2173,13 @@ rules can neither prove nor refute `A <= ~B`, the `Complement` arm of
 question is bounded by the lowering's own `Bounds` -- nodes read, nesting
 descended, multiplying work -- once for each goal that reaches it.
 
-**An emptiness reading is built once a query.** The goals a query asks repeat
+**An emptiness reading is built once a question.** The goals a query asks repeat
 one reading many times -- the meet of a record's kept members, the inner set of
 a complement -- and a relation between two records nested past the depth the
 sets descend asks one meet's emptiness a hundred and thirty-six times. The
 answer is a function of the schema, the pool and the definitions, all fixed for
 the query, and each build arms an allowance of its own, so `Cx::denotes_no_value`
-holds it under the query's number (`Readings` in `decision.rs`): the memo
+holds it under a number (`Readings` in `decision.rs`): the memo
 changes no answer and no allowance, and it rests on no open hypothesis, since a
 reading reads neither the trail nor the definitions being resolved. It is held
 beside the query rather than on its context, because a query the rules answer is
@@ -2188,6 +2188,21 @@ decision workload; a query is numbered at its first reading, a part of it read
 under the same sets shares the number, and the memo is emptied at
 `READINGS_HELD` answers. `a_query_keeps_its_readings_to_itself` and
 `the_readings_held_are_bounded` in `decision/tests.rs` hold the two claims.
+
+**The askings of one question share what the sets read.** A question the rules leave open
+is asked up to a dozen times more, each time a query with steps of its own, and the askings
+meet the same sets: a class outside a union of ten asks the sets of a hundred and thirty
+emptinesses, and ninety-three of them repeat one of an earlier asking. So the entry opens a
+`Question` where the rules decline, under the number of the query that asked them, and each
+asking of the same oracle and the same definitions holds its emptinesses, its pairs and its
+values there. The two are told by where they stand, which nothing else can take while the
+question borrows them, and an oracle of no size, which has no place of its own, opens none.
+A callback's question of other sets stands in its place and ends it, which costs the outer
+question's later askings a reading each and changes no answer. The goals and the verdicts
+the rules answer are not shared: they rest on the steps left, and each asking has its own.
+Of 10,000 drawn relations of classes no answer moves, and they take 182 billion instructions
+against 291 with each asking reading for itself. `the_askings_of_a_question_share_their_readings` and
+`a_question_left_open_reads_a_pair_once_over_its_askings` hold it.
 
 **A question answers a goal once** (`decision/held.rs`). A union distributed asks the goals
 beneath it again at every branch and every level, so the answers of the goals are held beside
@@ -2223,15 +2238,17 @@ started over at another's first answer: what is read back spares the steps of as
 memo holding the goals of the queries before, emptied at a count of them all, decided a question
 near a bound or not by its place among them (`the_goals_held_are_bounded_and_one_querys`).
 
-**A goal the asking by leaves hands the sets is read once a query.** `a_goal_declined`
+**A pair handed to the sets is read once a question.** `a_goal_declined`
 reads each goal the rules decline by the sets,
 and a query repeats those goals: an equivalence of two recursions over lists of
 patterns asked the sets of 8 pairs 346 times, 160 million instructions where one
 reading apiece takes a few. The pair's answer is a function of the pair, the pool
 and the definitions, with nothing open, so it is held beside the query under its
-number (`Leaves` in `decision.rs`), emptied at the same bound, and the steps are
+number (`Pairs` in `decision.rs`), emptied at the same bound, and the steps are
 spent before it is looked up, so a pair read back is charged as one read: the memo
-changes no answer and no allowance. Where no pair repeats, the key's two copies and
+spares no step. A goal holding a reference draws on an allowance its query's goals share, so
+what the sets leave open of it is held for that query alone, and what they decide for every
+asking (`a_pair_left_open_under_an_allowance_is_held_for_its_query`). Where no pair repeats, the key's two copies and
 its hash read the relation matrix +0.49%.
 `a_declined_goal_is_read_by_the_sets_once_a_query` holds it.
 

@@ -1585,7 +1585,14 @@ as a list against a length-bounded list of the same element.
   records share none, so `{"kind": "a", "name": str}` is below the complement of one that
   requires an `id` in 0.5 us, bounded or not, where the bound sends the pair to the sets for
   18.7. Over 20,000 drawn relations of records and containers the instructions fall by 81%,
-  and by 41% where the schemas hold functions, with no answer moved.
+  with no answer moved.
+- **What the sets read is kept for the whole question.** A question the rules leave open is
+  asked up to a dozen times more, each asking under steps of its own, and two in three of the
+  sets one asking reads are sets an earlier one read. A reading depends on the schema, the
+  constants and the definitions and on nothing an asking holds, so the askings share it
+  (`Question` in `decision.rs`), and the memo is opened only where the rules decline: a
+  question they decide pays nothing. 10,000 drawn relations of classes read 37% fewer
+  instructions than with each asking reading for itself, and none is answered otherwise.
 - **A query carries its state behind one pointer.** The oracle, the
   definitions, the budget, the trail and the `visiting` list are one context
   per query (`Cx` in `decision.rs`), handed down by reference: a rule's call

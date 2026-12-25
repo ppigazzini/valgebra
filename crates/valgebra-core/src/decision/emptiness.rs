@@ -46,7 +46,7 @@ use super::records::{
 };
 use super::{
     Budget, Cx, DECISION_BUDGET, DISTRIBUTING, LEAF_READING, LeafRelations, NARROWING,
-    NoLeafRelations, READINGS_HELD, a_bound_is_met, a_meet_holding_a_union, asked_again,
+    NoLeafRelations, Question, READINGS_HELD, a_bound_is_met, a_meet_holding_a_union, asked_again,
     asked_distributed, asks_again, bounds_met, descending, has_complementary_pair,
     has_disjoint_pair, pushed_complement_is_placed, respelling, spend, spend_at_once,
 };
@@ -104,10 +104,14 @@ impl Schema {
         let mut cx = Cx::new(oracle, defs, &budget);
         let first = self.emptiness_on(&mut cx);
         // As the relation's entry leaves one that opened nothing.
-        if cx.open.is_none() {
-            std::mem::forget(cx);
+        if first != Verdict::Unknown {
+            if cx.open.is_none() {
+                std::mem::forget(cx);
+            }
+            return first == Verdict::Empty;
         }
-        let answer = if first == Verdict::Unknown && asks_again(met, &budget) {
+        let _question = Question::open(&cx);
+        let answer = if asks_again(met, &budget) {
             asked_again(|budget| self.emptiness_on(&mut Cx::asked_further(oracle, defs, budget)))
         } else {
             first
@@ -375,7 +379,7 @@ impl Schema {
                 .iter()
                 .any(|member| matches!(member, Schema::Union(_)));
         (complements >= COMPLEMENTS_READ_DEARLY || read_again)
-            && self.descriptor_contained_in(&Schema::Nothing, cx.oracle, cx.defs) == Relation::Fails
+            && cx.below_by_the_sets(self, &Schema::Nothing) == Relation::Fails
     }
 
     /// A meet holding complements, read as the relations it is, at the root of
