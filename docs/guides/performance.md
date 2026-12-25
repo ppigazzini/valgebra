@@ -1776,18 +1776,33 @@ as a list against a length-bounded list of the same element.
   records that share one are refuted below `nothing` in 3.2 ms, where a record of one
   tried against each of the other is 2.25 million pairs.
 - **A pair holding predicates is read at two bounds that hold none.** A decider knows
-  nothing of what a predicate takes, so a pair that fails where its predicates leave the
+  little of what a predicate takes, so a pair that fails where its predicates leave the
   most values outside, and holds where they leave the least, is one no reading decides.
   Both are asked first, and neither holds a predicate, so they are cheap
-  (`read_at_its_predicates_bounds` in `crates/valgebra-py/src/finite.rs`). The dicts of a
+  (`read_at_the_bounds_of_its_code` in `crates/valgebra-py/src/finite.rs`). The dicts of a
   start, an end and a note that is not empty, under a predicate, are left open below `int`
-  in 5.1 us, where the readings past the values take 770 us to decline them.
-- **A half is asked only for the answer it can give.** Where a pair holds at the least and
-  the rules leave it open at the most, a refutation there ends the question, so the
-  readings that may give one are asked and the ones that only prove a pair are not: they
-  are three fifths of what such a half costs. Over 2,400 drawn pairs holding functions the
-  asking adds 6 to 8% to the instructions of the pairs, and decides 116 of 36,000 that no
-  reading of the pair as it stands does.
+  in 53 thousand instructions, where the readings past the values take 8.4 million to
+  decline them. A class whose metaclass answers `isinstance`, as an `abc.ABC` does, is a
+  predicate over every value and is read so too.
+- **A predicate is one variable for each side of a complement.** No reading joins its
+  answer in a set with its answer in the set's complement, so a pair the two may part is
+  left open at once, `str` below the union of the strings a predicate takes and of the
+  rest among them. Over 9,600 drawn pairs holding functions, one variable for both takes
+  12% more instructions, and 44% more over the emptiness of the pairs' differences.
+- **What a predicate answers of a constant narrows its bounds.** The constants a pair
+  names that a predicate takes are in the least it may be, and the ones it refuses are
+  outside the most, so a pair that asks it of one is parted at its bounds as any other
+  is (`bounds_of_code`). With each one asked of a constant left as it stands from the
+  start, the same pairs take 53% more instructions with no answer moved. An answer the
+  narrower bounds give is asked again with the predicate as it stands, since it may
+  answer the next call apart.
+- **A half is asked only for the answer it can give.** Where a pair holds at the least
+  and the rules leave it open at the most, a refutation there ends the question, so the
+  readings that may give one are asked and the ones that only prove a pair are not. Over
+  the 9,600 pairs, asking those too takes 45% more instructions and moves no answer, and
+  asking none takes 3% more and leaves 19 more open. A pair left open there costs what
+  it does with no predicate: one of 16,800 takes 483 million instructions, where its own
+  readings decline it in half a million.
 - **A reading is not asked of what it cannot move.** The asking of a meet by its leaves
   proves it by moving two complements of one container across, and the complement of a set
   that runs a callback moves nowhere. Counted before the asking, such a meet asks it

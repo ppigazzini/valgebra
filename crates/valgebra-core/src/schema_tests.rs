@@ -1497,9 +1497,10 @@ fn an_unknown_atom_is_cut_to_the_bound_its_place_asks() {
 }
 
 // THEORY: a-predicate-is-a-variable
-/// An assignment gives an atom one set wherever it stands: every value or none, with no
+/// An assignment gives an atom one set wherever it stands, every value or none with no
 /// complement above it turning the one into the other, and each atom its own. One it gives
-/// no set stays as it is.
+/// no set stays as it is, one it gives a set apart from those is met with it, and one it
+/// gives two is each on its side of a complement.
 #[test]
 fn an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands() {
     let rule = |at: usize| Constraint::Predicate(PredIx::new(at));
@@ -1508,8 +1509,17 @@ fn an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands() {
     let list_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
     let beside = |schema: Schema| Schema::Union(vec![schema, Schema::Int].into());
     let of = |schema: &Schema, sets: [Option<bool>; 2]| {
-        schema.assigned(&|atom| match atom {
-            Atom::Constraint(Constraint::Predicate(at)) => sets.get(at.get()).copied().flatten(),
+        schema.assigned(&|atom, _| match atom {
+            Atom::Constraint(Constraint::Predicate(at)) => {
+                let takes_all = sets.get(at.get()).copied().flatten();
+                takes_all.map(|all| {
+                    if all {
+                        Schema::ANYTHING
+                    } else {
+                        Schema::Nothing
+                    }
+                })
+            }
             _ => None,
         })
     };
@@ -1541,6 +1551,33 @@ fn an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands() {
         let one_left = if takes_all { ruled(1) } else { Schema::Nothing };
         assert_eq!(assigned(&both), Some(one_left));
     }
+
+    let constant = Schema::Literal(ConstIx::new(0));
+    let apart = |schema: &Schema| {
+        schema.assigned(&|atom, inside| match atom {
+            Atom::Constraint(Constraint::Predicate(at)) if at.get() == 0 => Some(if inside {
+                Schema::Str
+            } else {
+                constant.clone()
+            }),
+            _ => None,
+        })
+    };
+    let both = Schema::refine(list_of(ruled(0)), vec![rule(0), rule(1)]);
+    let met = |set: &Schema, base: Schema| Schema::meet([set.clone(), base]);
+    let read = |set: &Schema| {
+        let lists = list_of(met(set, long()));
+        met(set, Schema::refine(lists, vec![rule(1)]))
+    };
+    assert_eq!(apart(&both), Some(read(&constant)));
+    assert_eq!(
+        apart(&both.clone().complement()),
+        Some(read(&Schema::Str).complement())
+    );
+    assert_eq!(
+        apart(&both.complement().complement()),
+        Some(read(&constant))
+    );
 }
 
 /// An unfolding builds one body for each definition, unfoldings left and

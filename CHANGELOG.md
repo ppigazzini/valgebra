@@ -30,6 +30,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: prove a container below its kind cut by length
 - feat: find a set of any length on one member
 - feat: read a tag through a meet of mappings
+- perf: decline a pair at once where its functions part it
 
 -->
 
@@ -117,7 +118,18 @@ answer of its own, or a repair to a change not yet released.
   `{"n": Item, object: object}` for a class `Item`, less `{"k": Annotated[float, f], "n": int}`, is
   `"not_subset"` of `nothing`, since it holds a value whatever `f` takes. 0.0.43 reads `"undecided"`
   of both. Of 36,000 drawn pairs holding functions 116 are decided that are left open without
-  the change, and no answer is lost. No predicate is called for it.
+  the change, and no answer is lost. A predicate is asked of a constant
+  only where the pair names one its base admits.
+- **A pair that turns on a function is left `"undecided"` for less.** Where what a predicate takes
+  decides the pair, the pair is declined at once, now also with the predicate on both sides of the
+  pair or of a `complement`, with a constant named that the predicate's base admits, and with a
+  class that answers `isinstance` itself, as every `abc.ABC` does. With `R` the record
+  `{"kind": Literal["a", "b"], "name": Annotated[str, Predicate(str.isidentifier)], "n?": int}`, `R`
+  met with `union(complement({"kind": Literal["a"], object: object}), {"n": int, object: object})`
+  is declined below `R` with `MaxLen(9)` on its `name` in 0.05 ms against 1.8. Over 16,800 drawn
+  pairs that hold functions, relations take 22% fewer instructions than on 0.0.43, and `is_empty()`
+  of their differences 21% fewer. What a predicate answers of a constant proves nothing here, since
+  its code may answer the next call another way.
 - **A number's bounds and steps are decided together, whatever the size of the steps.**
   `Annotated[int, MultipleOf(5000), Ge(-1)]` is `"subset"` of `Annotated[int, Ge(0)]`, since 0 is
   the least such multiple, and `Annotated[float, MultipleOf(0.5), Gt(0), Lt(0.5)]` is `"subset"`

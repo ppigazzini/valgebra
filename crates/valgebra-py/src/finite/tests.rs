@@ -1,7 +1,10 @@
+use std::cell::Cell;
 use std::sync::Arc;
 
 use pyo3::types::PyList;
-use valgebra_core::{ConstIx, DefIx, Field, Openness, OperandIx, PredIx, SeqShape, Spelling};
+use valgebra_core::{
+    ClassIx, ConstIx, DefIx, Field, Openness, OperandIx, PredIx, SeqShape, Spelling,
+};
 
 use super::*;
 use crate::validator::read_by_values;
@@ -272,10 +275,7 @@ fn a_supertype_with_code_of_its_own_is_not_walked() {
             !alike(&from_its_own, &[]),
             "a bound of a class of the program's own"
         );
-        assert!(!alike(
-            &Schema::Instance(valgebra_core::ClassIx::new(0)),
-            &[]
-        ));
+        assert!(!alike(&Schema::Instance(ClassIx::new(0)), &[]));
         assert!(!alike(&literal(1), &[]), "a Decimal constant");
         let reference = Schema::Ref(DefIx::new(0));
         let recursive = Schema::Union(
@@ -337,7 +337,7 @@ fn a_schema_is_bounded_by_the_atoms_that_are_facts() {
             [Polarity::Narrow, Polarity::Widen]
                 .map(|side| bounded_by_facts(&oracle, schema, side, &defs))
         };
-        let class = |at: usize| Schema::Instance(valgebra_core::ClassIx::new(at));
+        let class = |at: usize| Schema::Instance(ClassIx::new(at));
         for fact in [
             literal(0),
             Schema::refine(Schema::Int, vec![Constraint::Ge(OperandIx::new(1))]),
@@ -373,83 +373,255 @@ fn a_schema_is_bounded_by_the_atoms_that_are_facts() {
     });
 }
 
+/// Two constants, a list, an enumeration, a class, a float zero, the class of `...`, a class
+/// no value is an instance of by its metaclass's code, and five predicates: one taking `1`
+/// and `None`, one taking every value, one that raises, one telling the zeros apart, and one
+/// taking every other value it is asked of, and then the class of `NotImplemented`.
+const RULES: &str = "[1, 'a', [1], __import__('enum').Enum('Shade', 'DARK LIGHT'), type('Plain', (), {}), 0.0, type(...),
+    type('Asks', (type,), {'__instancecheck__': lambda c, v: False})('Hooked', (), {}),
+    lambda value: value == 1 or value is None, lambda value: True, lambda value: value.missing,
+    lambda value: str(value) == '0.0', lambda value, asked=[]: asked.append(value) or len(asked) % 2 == 1,
+    type(NotImplemented)]";
+
+/// The code of [`RULES`].
+const HOOKED: usize = 7;
+const SOME: usize = 8;
+const EVERY: usize = 9;
+const RAISES: usize = 10;
+const ONE_ZERO: usize = 11;
+const IN_TURN: usize = 12;
+
+/// Where the pool holds `code`.
+fn pooled(code: Code) -> usize {
+    match code {
+        Code::Predicate(at) => at.get(),
+        Code::Class(at) => at.get(),
+    }
+}
+
+/// The class at `at`.
+fn class(at: usize) -> Schema {
+    Schema::Instance(ClassIx::new(at))
+}
+
+/// `base` refined by each predicate at `rules`.
+fn of_all(rules: &[usize], base: Schema) -> Schema {
+    let rules = rules
+        .iter()
+        .map(|&at| Constraint::Predicate(PredIx::new(at)));
+    Schema::refine(base, rules.collect())
+}
+
+/// The bounds of the code of `pair`, over the constants of [`RULES`].
+fn bounds_in(pair: [&Schema; 2], defs: &[Schema]) -> Vec<(usize, [Schema; 2])> {
+    Python::attach(|py| {
+        let literals = pool(py, RULES);
+        let oracle = PoolRelations::new(py, &literals, defs);
+        let (bounds, _) = bounds_of_code(py, &oracle, pair, &literals, defs);
+        let mut read: Vec<(usize, [Schema; 2])> = bounds
+            .into_iter()
+            .map(|(code, bounds)| (pooled(code), bounds))
+            .collect();
+        read.sort();
+        read
+    })
+}
+
+/// The bounds of the code of `ruled` beside `other`, on either side of the pair.
+fn bounds_beside(ruled: &Schema, other: &Schema) -> Vec<(usize, [Schema; 2])> {
+    let [below, above] = [[ruled, other], [other, ruled]].map(|pair| bounds_in(pair, &[]));
+    assert_eq!(below, above, "either side: {ruled:?}, {other:?}");
+    below
+}
+
+/// The bounds of code that takes the constant `set`, and of code that refuses it.
+fn takes(set: &Schema) -> [Schema; 2] {
+    [set.clone(), Schema::ANYTHING]
+}
+
+fn refuses(set: &Schema) -> [Schema; 2] {
+    [Schema::Nothing, set.clone().complement()]
+}
+
 // THEORY: a-predicate-is-a-variable
-/// A predicate is opaque where no decider asks it of a value: where its refinement takes no
-/// constant the pair names, no member of an enumeration, no `None`, and no text beside a
-/// pattern, and where no definition holds it.
+/// A predicate takes any set between two bounds: the constants a decider may ask it of and
+/// it takes, and every value but the ones it refuses. A constant outside every refinement
+/// holding it says nothing, and one in reach whose set holds another object, or a text of a
+/// pattern, leaves the predicate out.
 #[test]
-fn a_predicate_is_opaque_where_no_reading_asks_it() {
+fn a_predicate_is_bounded_by_the_constants_it_is_asked_of() {
+    let [one, text, a_list, zero] = [0, 1, 2, 5].map(literal);
+    let pattern = Schema::refine(Schema::Str, vec![Constraint::Regex("a|b".into())]);
+    let any = || [Schema::Nothing, Schema::ANYTHING];
+    for (base, other, bounds) in [
+        (Schema::Str, Schema::Int, Some(any())),
+        (Schema::Str, one.clone(), Some(any())),
+        (Schema::Str, Schema::NoneType, Some(any())),
+        (Schema::ANYTHING, Schema::Int, Some(any())),
+        (Schema::Str, text.clone(), Some(refuses(&text))),
+        (text.clone(), Schema::Int, Some(refuses(&text))),
+        (Schema::Int, one.clone(), Some(takes(&one))),
+        (
+            Schema::NoneType,
+            Schema::Int,
+            Some(takes(&Schema::NoneType)),
+        ),
+        (Schema::Float, zero.clone(), Some(refuses(&zero))),
+        (
+            Schema::ANYTHING,
+            Schema::union([one.clone(), text.clone()]),
+            Some([one.clone(), text.clone().complement()]),
+        ),
+        (Schema::Str.complement(), text.clone(), Some(any())),
+        (list_of(Schema::Int), one.clone(), Some(any())),
+        (list_of(Schema::Int), a_list, None),
+        (Schema::Str, pattern.clone(), None),
+        (Schema::Int, pattern, Some(any())),
+        (class(3), Schema::Int, None),
+        (Schema::Str, class(3), Some(any())),
+        (class(4), Schema::Int, Some(any())),
+        (Schema::ANYTHING, class(4), Some(any())),
+        (class(6), Schema::Int, None),
+        (Schema::Str, class(6), Some(any())),
+        (class(13), Schema::Int, None),
+        (
+            list_of(Schema::Str),
+            Schema::list(SeqShape::fixed([text.clone()])),
+            Some(any()),
+        ),
+    ] {
+        let read = bounds_beside(&of_all(&[SOME], base.clone()), &other);
+        let bounds: Vec<_> = bounds.map(|bounds| (SOME, bounds)).into_iter().collect();
+        assert_eq!(read, bounds, "{base:?}, {other:?}");
+    }
+    assert_eq!(bounds_beside(&Schema::Str, &one), [], "no predicate");
+}
+
+// THEORY: a-predicate-is-a-variable
+/// A class that answers `isinstance` itself is a predicate over every value, asked of every
+/// constant beside it, and one that does not is no code.
+#[test]
+fn a_class_that_answers_for_itself_is_bounded_as_a_predicate_is() {
+    let [one, text, a_list] = [0, 1, 2].map(literal);
+    let [hooked, plain] = [HOOKED, 4].map(class);
+    let any = [Schema::Nothing, Schema::ANYTHING];
+    assert_eq!(
+        bounds_beside(&hooked, &Schema::Int),
+        [(HOOKED, any.clone())]
+    );
+    assert_eq!(
+        bounds_beside(&list_of(hooked.clone()), &plain),
+        [(HOOKED, any)]
+    );
+    assert_eq!(bounds_beside(&hooked, &one), [(HOOKED, refuses(&one))]);
+    let constants = Schema::union([one, text]);
+    assert_eq!(
+        bounds_beside(&hooked, &constants),
+        [(HOOKED, refuses(&constants))]
+    );
+    let pattern = Schema::refine(Schema::Str, vec![Constraint::Regex("a|b".into())]);
+    for other in [a_list, pattern, class(3)] {
+        assert_eq!(bounds_beside(&hooked, &other), [], "{other:?}");
+    }
+    assert_eq!(bounds_beside(&plain, &Schema::Int), []);
+    let defs = [Schema::union([
+        hooked.clone(),
+        list_of(Schema::Ref(DefIx::new(0))),
+    ])];
+    assert_eq!(bounds_in([&hooked, &Schema::Ref(DefIx::new(0))], &defs), []);
+}
+
+// THEORY: a-predicate-is-a-variable
+/// A predicate is left out where its answers at a constant are no set of values: where it
+/// raises, where it tells two values of one set apart or two calls apart, and where a
+/// refusal may be another's. A definition's constants are named as the pair's are, and its
+/// predicates left out.
+#[test]
+fn a_predicate_whose_answers_are_no_set_is_left_out() {
+    let [one, text, zero] = [0, 1, 5].map(literal);
+    let any = [Schema::Nothing, Schema::ANYTHING];
+    assert_eq!(bounds_beside(&of_all(&[RAISES], Schema::Int), &one), []);
+    assert_eq!(
+        bounds_beside(&of_all(&[RAISES], Schema::Int), &text),
+        [(RAISES, any.clone())]
+    );
+    assert_eq!(
+        bounds_beside(&of_all(&[ONE_ZERO], Schema::Float), &zero),
+        []
+    );
+    let ruled = of_all(&[IN_TURN], Schema::Int);
+    let twice = Schema::union([ruled.clone(), list_of(ruled)]);
+    assert_eq!(bounds_beside(&twice, &one), []);
+
+    // Two predicates take what their refinement takes, and which of two refuses, or
+    // whether the base's code does, is not read.
+    let both = |base: Schema| of_all(&[SOME, EVERY], base);
+    assert_eq!(
+        bounds_beside(&both(Schema::Int), &one),
+        [(SOME, takes(&one)), (EVERY, takes(&one))]
+    );
+    assert_eq!(bounds_beside(&both(Schema::Str), &text), []);
+    let of_a_class = of_all(&[EVERY], class(HOOKED));
+    assert_eq!(bounds_beside(&of_a_class, &one), [(HOOKED, refuses(&one))]);
+    let under = Schema::union([of_all(&[SOME], Schema::Str), Schema::Int]);
+    let nested = of_all(&[EVERY], under);
+    assert_eq!(bounds_beside(&nested, &text), [(SOME, refuses(&text))]);
+
+    // A predicate is one wherever it stands, and is left out where one place leaves it out.
+    let places = Schema::union([
+        of_all(&[SOME], Schema::Str),
+        list_of(of_all(&[SOME], Schema::Int)),
+    ]);
+    assert_eq!(
+        bounds_beside(&places, &Schema::Float),
+        [(SOME, any.clone())]
+    );
+    assert_eq!(bounds_beside(&places, &one), [(SOME, takes(&one))]);
+    let raised = Schema::union([
+        of_all(&[RAISES], Schema::Int),
+        of_all(&[EVERY], Schema::Int),
+    ]);
+    assert_eq!(bounds_beside(&raised, &one), [(EVERY, takes(&one))]);
+
+    // A definition's constants are named as the pair's are, and its predicates left out.
+    let ruled = of_all(&[SOME], Schema::Str);
+    let defs = [
+        Schema::union([text.clone(), list_of(Schema::Ref(DefIx::new(0)))]),
+        Schema::union([ruled.clone(), list_of(Schema::Ref(DefIx::new(1)))]),
+    ];
+    let beside = |at: usize| bounds_in([&ruled, &Schema::Ref(DefIx::new(at))], &defs[..=at]);
+    assert_eq!(beside(0), [(SOME, refuses(&text))]);
+    assert_eq!(beside(1), []);
+}
+
+/// A predicate is asked of [`FINITE_VALUES`] constants and of none past them, where a
+/// constant in reach leaves it out.
+#[test]
+fn a_predicate_is_asked_of_so_many_constants() {
     Python::attach(|py| {
         let literals = pool(
             py,
-            "[1, 'a', [1], __import__('enum').Enum('Shade', 'DARK LIGHT'), type('Plain', (), {})]",
+            "[*range(65), lambda value, asked=[]: asked.append(value) or True, 'a']",
         );
-        let rule = |at: usize| Constraint::Predicate(PredIx::new(at));
-        let ruled = |base: Schema| Schema::refine(base, vec![rule(0)]);
-        let lists_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
-        let class = |at: usize| Schema::Instance(valgebra_core::ClassIx::new(at));
-        let pattern = Schema::refine(Schema::Str, vec![Constraint::Regex("a|b".into())]);
-        let defs = [
-            Schema::union([literal(1), lists_of(Schema::Ref(DefIx::new(0)))]),
-            Schema::union([ruled(Schema::Str), lists_of(Schema::Ref(DefIx::new(1)))]),
-        ];
-        let read = |pair: [&Schema; 2], defs: &[Schema]| {
-            let oracle = PoolRelations::new(py, &literals, defs);
-            let mut read: Vec<usize> = opaque_predicates(py, &oracle, pair, &literals, defs)
-                .into_iter()
-                .map(PredIx::get)
-                .collect();
-            read.sort_unstable();
-            read
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let asked = |count: usize, base: Schema| {
+            let rule = literals[65].bind(py);
+            let calls = rule.getattr("__defaults__").unwrap().get_item(0).unwrap();
+            calls.call_method0("clear").unwrap();
+            let constants = Schema::union((0..count).map(literal));
+            let pair = [&ruled_by(65, base), &constants];
+            let (bounds, _) = bounds_of_code(py, &oracle, pair, &literals, &[]);
+            let takes = bounds
+                .get(&Code::Predicate(PredIx::new(65)))
+                .map(|[least, _]| *least == constants);
+            (takes, calls.len().unwrap())
         };
-        let is_opaque = |ruled: &Schema, other: &Schema| {
-            let answers = [[ruled, other], [other, ruled]].map(|pair| read(pair, &[]) == [0]);
-            assert_eq!(answers[0], answers[1], "either side: {ruled:?}, {other:?}");
-            answers[0]
-        };
-        for (base, other, opaque) in [
-            (Schema::Str, Schema::Int, true),
-            (Schema::Str, literal(0), true),
-            (Schema::Str, literal(1), false),
-            (lists_of(Schema::Int), literal(1), true),
-            (lists_of(Schema::Int), literal(2), false),
-            (Schema::Str, pattern.clone(), false),
-            (Schema::Int, pattern.clone(), true),
-            (Schema::NoneType, Schema::Int, false),
-            (Schema::ANYTHING, Schema::Int, false),
-            (class(3), Schema::Int, false),
-            (Schema::Str, class(3), true),
-            (class(4), Schema::Int, true),
-            (Schema::Str.complement(), literal(1), false),
-            (
-                lists_of(Schema::Str),
-                Schema::list(SeqShape::fixed([literal(1)])),
-                true,
-            ),
-        ] {
-            assert_eq!(
-                is_opaque(&ruled(base.clone()), &other),
-                opaque,
-                "{base:?}, {other:?}"
-            );
-        }
-        assert!(
-            read([&Schema::Str, &Schema::Int], &[]).is_empty(),
-            "no predicate"
+        assert_eq!(
+            asked(FINITE_VALUES, Schema::Int),
+            (Some(true), FINITE_VALUES)
         );
-        // One predicate is one variable, asked of a value where any place of it is.
-        let places = Schema::union([ruled(Schema::Str), lists_of(ruled(Schema::Int))]);
-        assert!(is_opaque(&places, &Schema::Float));
-        assert!(!is_opaque(&places, &literal(0)));
-        let other = Schema::refine(Schema::Int, vec![rule(1)]);
-        assert_eq!(read([&ruled(Schema::Str), &other], &[]), [0, 1]);
-        let pair = [&ruled(Schema::Str), &Schema::union([other, literal(0)])];
-        assert_eq!(read(pair, &[]), [0]);
-        // A definition's constants are named as the pair's are, and its predicates left out.
-        let text = ruled(Schema::Str);
-        let none: [usize; 0] = [];
-        assert_eq!(read([&text, &Schema::Ref(DefIx::new(0))], &defs[..1]), none);
-        assert_eq!(read([&text, &Schema::Ref(DefIx::new(1))], &defs), none);
+        assert_eq!(asked(FINITE_VALUES + 1, Schema::Int), (None, 0));
+        assert_eq!(asked(FINITE_VALUES + 1, Schema::Str), (Some(false), 0));
     });
 }
 
@@ -496,7 +668,7 @@ fn a_class_inside_a_set_or_a_refinement_is_found() {
         let literals = pool(py, "[1]");
         let oracle = PoolRelations::new(py, &literals, &[]);
         let alike = |schema: &Schema| walked_alike(py, &oracle, schema, &literals, &[]);
-        let class = Schema::Instance(valgebra_core::ClassIx::new(0));
+        let class = Schema::Instance(ClassIx::new(0));
         assert!(alike(&Schema::set(Schema::Int)));
         assert!(
             !alike(&Schema::set(class.clone())),
@@ -518,7 +690,7 @@ fn a_class_inside_a_set_or_a_refinement_is_found() {
         );
         let oracle = PoolRelations::new(py, &literals, &[]);
         let alike = |at: usize| {
-            let class = Schema::Instance(valgebra_core::ClassIx::new(at));
+            let class = Schema::Instance(ClassIx::new(at));
             walked_alike(py, &oracle, &Schema::set(class), &literals, &[])
         };
         assert!(alike(0), "a class that denotes a set");
@@ -537,10 +709,28 @@ fn list_of(item: Schema) -> Schema {
     Schema::list(SeqShape::homogeneous(item))
 }
 
+/// The constants of [`terms_under_rules`], its two predicates, and its class that answers
+/// `isinstance` itself.
+const THREE_RULES: &str =
+    "[1, 'a', 'b', lambda value: value == 1 or value == 'a' or value is None, lambda value: False,
+    type('Asks', (type,), {'__instancecheck__': lambda c, v: v == 1})('Hooked', (), {})]";
+
+/// What `pair` is answered at the bounds of its predicates.
+fn at_the_bounds(
+    py: Python<'_>,
+    oracle: &PoolRelations<'_, '_>,
+    literals: &[Py<PyAny>],
+    pair: [&Schema; 2],
+) -> Option<Relation> {
+    let by_values =
+        |below: &Schema, above: &Schema| read_by_values(py, oracle, below, above, literals, &[]);
+    read_at_the_bounds_of_its_code(py, oracle, pair, literals, &[], by_values).unwrap()
+}
+
 /// Constants, patterns, classes and containers, each beside its refinement by the predicate
 /// at `3`, the list of one and the complement of one, and lists of lists by it and by the
 /// one at `4`, alone, in a union and in a meet with the other's complement.
-fn terms_under_two_rules() -> Vec<Schema> {
+fn terms_under_rules() -> Vec<Schema> {
     let constant = |at: usize| Schema::Literal(ConstIx::new(at));
     let ruled = |base: Schema| ruled_by(3, base);
     let lists_by = |at: usize| list_of(ruled_by(at, list_of(Schema::Int)));
@@ -565,54 +755,81 @@ fn terms_under_two_rules() -> Vec<Schema> {
     terms.extend([3, 4].map(lists_by));
     terms.extend([3, 4].map(|at| Schema::union([lists_by(at), Schema::Int])));
     terms.push(Schema::meet([lists_by(3), lists_by(4).complement()]));
+    let hooked = class(5);
+    terms.extend([
+        hooked.clone(),
+        hooked.clone().complement(),
+        ruled(hooked.clone()),
+    ]);
+    terms.extend([list_of(hooked.clone()), list_of(hooked.complement())]);
     terms
+}
+
+/// Code that stands twice in a pair is said to, which is where a place may be one both sides
+/// hold, whether a constant beside it is asked of it or none is.
+#[test]
+fn code_that_stands_twice_is_said_to_beside_a_constant_and_beside_none() {
+    Python::attach(|py| {
+        let literals = pool(py, THREE_RULES);
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let ruled = ruled_by(3, Schema::Int);
+        let constant = Schema::Literal(ConstIx::new(1));
+        let or_the_constant = |schema: Schema| Schema::union([schema, constant.clone()]);
+        let thrice = Schema::tuple(SeqShape::fixed([ruled.clone(), ruled.clone()]));
+        for (pair, twice) in [
+            ([ruled.clone(), Schema::Int], false),
+            ([ruled.clone(), list_of(ruled.clone())], true),
+            ([ruled.clone(), or_the_constant(Schema::Int)], false),
+            (
+                [ruled.clone(), or_the_constant(list_of(ruled.clone()))],
+                true,
+            ),
+            ([list_of(ruled.clone()), or_the_constant(thrice)], true),
+        ] {
+            let sides = [&pair[0], &pair[1]];
+            let (bounds, repeats) = bounds_of_code(py, &oracle, sides, &literals, &[]);
+            assert_eq!((bounds.len(), repeats), (1, twice), "{pair:?}");
+        }
+    });
 }
 
 // THEORY: a-predicate-is-a-variable
 /// The answer a pair is given at the bounds of its predicates stands under each assignment
-/// of sets to them, over every pair of [`terms_under_two_rules`]: one read as an inclusion is refuted under
-/// none, one refuted is proved under none, and one left undecided there is one two
-/// assignments part, which no reading of the rules decides. One whose predicate a reading
-/// asks of a constant or a text is left to it.
+/// of sets to them, one outside the complements of its sides and one inside, over every pair
+/// of [`terms_under_rules`]: one read as an inclusion is refuted under none, one refuted is
+/// proved under none, and one left undecided there is one two assignments part, which no
+/// reading of the rules decides. One whose predicate a reading asks of a text is left to it.
 #[test]
 fn an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment() {
     Python::attach(|py| {
-        let code = c"[1, 'a', 'b', lambda value: value == 1 or value == 'a' or value is None, lambda value: False]";
-        let literals: Vec<Py<PyAny>> = py.eval(code, None, None).unwrap().extract().unwrap();
+        let literals = pool(py, THREE_RULES);
         let oracle = PoolRelations::new(py, &literals, &[]);
-        let constant = |at: usize| Schema::Literal(ConstIx::new(at));
-        let ruled = |base: Schema| ruled_by(3, base);
-        let lists_by = |at: usize| list_of(ruled_by(at, list_of(Schema::Int)));
-        let at_the_bounds = |left: &Schema, right: &Schema| {
-            let by_values = |below: &Schema, above: &Schema| {
-                read_by_values(py, &oracle, below, above, &literals, &[])
-            };
-            let pair = [left, right];
-            read_at_its_predicates_bounds(py, &oracle, pair, &literals, &[], by_values).unwrap()
-        };
+        let at_the_bounds =
+            |left: &Schema, right: &Schema| at_the_bounds(py, &oracle, &literals, [left, right]);
         let related =
             |left: &Schema, right: &Schema| left.subtype_relation_under(right, &oracle, &[]);
-        let under = |takes_all: [bool; 2], [left, right]: [&Schema; 2]| {
-            let opaque = opaque_predicates(py, &oracle, [left, right], &literals, &[]);
-            let given = |atom: Atom<'_>| match atom {
-                Atom::Constraint(Constraint::Predicate(at)) if opaque.contains(at) => {
-                    Some(takes_all[at.get() - 3])
-                }
-                _ => None,
+        // One bit says whether code takes the most it may, on one side of a complement.
+        let under = |assignment: usize, [left, right]: [&Schema; 2]| {
+            let (bounds, _) = bounds_of_code(py, &oracle, [left, right], &literals, &[]);
+            let given = |atom: Atom<'_>, inside: bool| {
+                let code = Code::of(atom)?;
+                let place = 2 * (pooled(code) - 3) + usize::from(inside);
+                Some(bounds.get(&code)?[assignment >> place & 1].clone())
             };
             let [left, right] =
                 [left, right].map(|side| side.assigned(&given).unwrap_or_else(|| side.clone()));
             related(&left, &right)
         };
-        let terms = terms_under_two_rules();
+        let terms = terms_under_rules();
         let mut read = [0; 3];
         for left in &terms {
             for right in &terms {
                 let Some(answer) = at_the_bounds(left, right) else {
                     continue;
                 };
-                let answers = [[false, false], [false, true], [true, false], [true, true]]
-                    .map(|takes_all| under(takes_all, [left, right]));
+                let answers: Vec<Relation> = (0..64)
+                    .map(|assignment| under(assignment, [left, right]))
+                    .collect();
                 let of = |one: Relation| answers.contains(&one);
                 let (stands, at) = match answer {
                     Relation::Holds => (!of(Relation::Fails), 0),
@@ -629,12 +846,35 @@ fn an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment() {
             }
         }
         assert!(read.iter().all(|&pairs| pairs > 50), "{read:?} pairs read");
+    });
+}
 
+// THEORY: a-predicate-is-a-variable
+/// A pair is undecided at once where two assignments of its predicates part it, and decided
+/// where the bounds of its difference do. A predicate answers apart in a set and in the set's
+/// complement, and a place both sides of the pair hold is one set.
+#[test]
+fn a_pair_is_read_at_the_bounds_of_each_place_its_predicates_stand_in() {
+    Python::attach(|py| {
+        let literals = pool(py, THREE_RULES);
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let constant = |at: usize| Schema::Literal(ConstIx::new(at));
+        let ruled = |base: Schema| ruled_by(3, base);
+        let lists_by = |at: usize| list_of(ruled_by(at, list_of(Schema::Int)));
         let words = Schema::refine(Schema::Str, vec![Constraint::Regex("a|b".into())]);
         let of_two = Schema::union([constant(1), constant(2)]);
         let ruled_words = Schema::meet([of_two, ruled(words.clone())]);
         let text = ruled(list_of(Schema::Str));
         let texts_or_ruled = Schema::union([list_of(Schema::Str), list_of(ruled(Schema::Str))]);
+        let outside = ruled(Schema::Str).complement();
+        let rest = Schema::meet([Schema::Str, outside.clone()]);
+        let pair_of = |first, second| Schema::tuple(SeqShape::fixed([first, second]));
+        let both_ways = pair_of(ruled(Schema::Str), rest.clone());
+        let halves = Schema::union([ruled(Schema::Str), rest]);
+        let int_or_ruled = Schema::union([Schema::Int, ruled(Schema::Str)]);
+        let with_a_number = |other: Schema| Schema::union([ruled_by(4, Schema::Int), other]);
+        let hooked = class(5);
+        let either = Schema::union([hooked.clone(), hooked.clone().complement()]);
         for (left, right, answer) in [
             (&ruled(Schema::Str), Schema::Int, Some(Relation::Unknown)),
             (&Schema::Str, ruled(Schema::Str), Some(Relation::Unknown)),
@@ -647,18 +887,61 @@ fn an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment() {
             ),
             (&ruled(Schema::Str), Schema::Str, Some(Relation::Holds)),
             (&Schema::Int, ruled(Schema::Str), Some(Relation::Fails)),
-            // One predicate standing both ways bounds nothing, and two assignments agree.
+            // Its answers in a set and in the set's complement are two.
+            (&Schema::Str, halves, Some(Relation::Unknown)),
+            // So they are of the two places of one side, where the other holds neither.
+            (
+                &both_ways,
+                pair_of(Schema::Str, Schema::Int),
+                Some(Relation::Unknown),
+            ),
+            // A place both sides hold is one set, and the assignments giving it two bound the
+            // pair, whether they decide it or not.
             (&text, text.clone(), None),
+            (&outside, outside.clone(), None),
+            (
+                &ruled(Schema::Int),
+                int_or_ruled.clone(),
+                Some(Relation::Holds),
+            ),
+            (&int_or_ruled, ruled(Schema::Str), Some(Relation::Fails)),
             (&Schema::Str, Schema::Int, None),
-            // Asked of a text and of a constant.
+            // A class that answers `isinstance` itself is read as a predicate is.
+            (&hooked, Schema::Str, Some(Relation::Unknown)),
+            (&hooked, hooked.clone(), None),
+            (&Schema::ANYTHING, either, Some(Relation::Unknown)),
+            (&hooked, Schema::union([hooked.clone(), Schema::Int]), None),
+            // One answer of its code parts a pair and decides none, which is left to a decider
+            // that asks for it.
+            (&constant(0), hooked.clone(), None),
+            (&ruled(constant(1)), Schema::Int, None),
+            (&ruled(constant(2)), Schema::Int, None),
+            (&with_a_number(ruled(constant(2))), Schema::Int, None),
+            (
+                &with_a_number(constant(1)),
+                int_or_ruled.clone(),
+                Some(Relation::Holds),
+            ),
+            (
+                &with_a_number(constant(2)),
+                ruled(Schema::Str),
+                Some(Relation::Fails),
+            ),
+            (
+                &ruled(Schema::Str),
+                Schema::union([constant(1), Schema::Int]),
+                Some(Relation::Unknown),
+            ),
+            // Asked of a text.
             (&words, ruled(Schema::Str), None),
             (&ruled_words, constant(1), None),
         ] {
-            assert_eq!(at_the_bounds(left, &right), answer, "{left:?} <= {right:?}");
+            let read = at_the_bounds(py, &oracle, &literals, [left, &right]);
+            assert_eq!(read, answer, "{left:?} <= {right:?}");
         }
         for (left, right) in [(&words, ruled(Schema::Str)), (&ruled_words, constant(1))] {
             assert_ne!(
-                related(left, &right),
+                left.subtype_relation_under(&right, &oracle, &[]),
                 Relation::Unknown,
                 "{left:?} <= {right:?}"
             );
@@ -671,7 +954,8 @@ fn an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment() {
 /// rules decides where it takes every value, is decided at its bounds: undecided for a
 /// record of a `datetime` and an integer under three rules, which holds a value, the search
 /// for one building no instance and the rules leaving it open, and proved for the lists of
-/// integers and texts below the ones of integers and the rest of them. The set alone holds
+/// integers and instances below the ones of integers and the rest of them, where a class
+/// that denotes a set stands on both sides. The set alone holds
 /// no predicate to read it at.
 #[test]
 fn a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there() {
@@ -690,9 +974,12 @@ fn a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there() {
         let closed = |name| record(&[(name, Schema::Int)], Openness::Closed);
         let empty = record(&[], Openness::Closed);
         let not_empty = empty.clone().complement();
-        let made = Schema::Instance(valgebra_core::ClassIx::new(0));
+        let made = class(0);
         let set = Schema::meet([
-            record(&[("at", made), ("gone", Schema::Int)], Openness::Closed),
+            record(
+                &[("at", made.clone()), ("gone", Schema::Int)],
+                Openness::Closed,
+            ),
             Schema::union([not_empty.clone(), closed("yellow")]),
             Schema::union([not_empty.clone(), closed("green")]),
             Schema::union([
@@ -709,19 +996,14 @@ fn a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there() {
             by_the_rules == Relation::Unknown
         };
         assert!(is_open(&set, &Schema::Nothing));
-        let at_the_bounds = |left: &Schema, right: &Schema| {
-            let by_values = |below: &Schema, above: &Schema| {
-                read_by_values(py, &oracle, below, above, &literals, &[])
-            };
-            let pair = [left, right];
-            read_at_its_predicates_bounds(py, &oracle, pair, &literals, &[], by_values).unwrap()
-        };
+        let at_the_bounds =
+            |left: &Schema, right: &Schema| at_the_bounds(py, &oracle, &literals, [left, right]);
         let under_the_rule = |schema: &Schema| ruled_by(1, schema.clone());
         assert_eq!(
             at_the_bounds(&under_the_rule(&set), &Schema::Nothing),
             Some(Relation::Unknown)
         );
-        let lists = list_of(Schema::union([Schema::Int, Schema::Str]));
+        let lists = list_of(Schema::union([Schema::Int, made]));
         let ints = list_of(Schema::Int);
         let split = Schema::union([
             ints.clone(),
@@ -732,6 +1014,48 @@ fn a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there() {
             at_the_bounds(&under_the_rule(&lists), &split),
             Some(Relation::Holds)
         );
+        let or_ruled_texts = Schema::union([split.clone(), under_the_rule(&Schema::Str)]);
+        assert_eq!(
+            at_the_bounds(&under_the_rule(&lists), &or_ruled_texts),
+            Some(Relation::Holds)
+        );
         assert_eq!(at_the_bounds(&set, &Schema::Nothing), None);
+        // Open where the predicate takes nothing too, a pair is left to its own readings.
+        let or_ruled_text = Schema::union([lists, under_the_rule(&Schema::Str)]);
+        let or_text = Schema::union([split, Schema::Str]);
+        assert_eq!(at_the_bounds(&or_ruled_text, &or_text), None);
+    });
+}
+
+// THEORY: a-predicate-is-a-variable
+/// A pair read at its bounds is read by values once at each, and not again for its answer to
+/// stand: neither where no constant is asked of its predicate, so the bounds are the pair the
+/// answer stands on, nor where one is, so that pair is the one asked.
+#[test]
+fn a_pair_is_asked_again_only_where_its_answer_stands_on_another() {
+    Python::attach(|py| {
+        let literals = pool(
+            py,
+            "[__import__('datetime').datetime, lambda value: False, 'a']",
+        );
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let ints = list_of(Schema::Int);
+        let lists = list_of(Schema::union([Schema::Int, class(0)]));
+        let rest = Schema::meet([lists.clone(), ints.clone().complement()]);
+        for (left, right, answer, readings) in [
+            (lists, Schema::union([ints, rest]), Some(Relation::Holds), 1),
+            (Schema::Literal(ConstIx::new(2)), Schema::Int, None, 0),
+        ] {
+            let read = Cell::new(0);
+            let by_values = |below: &Schema, above: &Schema| {
+                read.set(read.get() + 1);
+                read_by_values(py, &oracle, below, above, &literals, &[])
+            };
+            let pair = [&ruled_by(1, left), &right];
+            let at_its_bounds =
+                read_at_the_bounds_of_its_code(py, &oracle, pair, &literals, &[], by_values);
+            assert_eq!(at_its_bounds.unwrap(), answer, "{pair:?}");
+            assert_eq!(read.get(), readings, "{pair:?}");
+        }
     });
 }

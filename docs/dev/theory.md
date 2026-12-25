@@ -743,20 +743,23 @@ positive variables to 1 and negative variables to 0" [LN26, §5.1], and where ea
 predicate stands one way in the difference that one holds what every other leaves, since
 every constructor but the complement is covariant. So a pair that holds there holds, one
 that fails where the difference is least fails, and a pair the two part is undecided with
-nothing more asked of it. A predicate standing both ways takes every value in the first and
-none in the second, which bound nothing, and a pair they do not part is asked on, since the
-assignments between them may. A predicate a decider asks of a value,
-a constant the pair names or a text of a pattern it holds, is known at that value and is
-given no assignment. A predicate is asked once a place, and nothing makes its answer in a
-set and its answer in the set's complement one answer, so a proof stands where the places
-under a complement take a set of their own: `P & ~P` is not proved empty, nor
-`anything` below `P | ~P`. The work goes on to decide the pairs with variables, in a model where
-every type with a value has infinitely many; here such a pair stays undecided where the
-readings leave it. **[LOAD-BEARING: a-predicate-is-a-variable]**
+nothing more asked of it. A predicate is asked once a place, and nothing makes its answer
+in a set and its answer in the set's complement one answer, so it is two variables, one for
+its places outside the complements of a side of the pair and one for those under one:
+`P & ~P` is not proved empty, nor `anything` below `P | ~P`. A variable both sides hold
+stands both ways in the difference. Given one set it may part the pair and bounds nothing,
+and given a set for each side it stands at the bounds again. A predicate a decider asks of
+a constant the pair names is known there, so the sets that part a pair lie between the
+constants it takes and every value but the ones it refuses, and an answer is given with
+that predicate as it stands. One it may ask of a text of a pattern is given no assignment.
+A class whose metaclass answers `isinstance` is a predicate over every value. The work goes
+on to decide the pairs with variables, in a model where every type with a value has
+infinitely many; here such a pair stays undecided where the readings leave it.
+**[LOAD-BEARING: a-predicate-is-a-variable]**
 
-IMPLEMENTED-BY: ir/transform.rs::Schema::assigned, valgebra-py/src/finite.rs::read_at_its_predicates_bounds
+IMPLEMENTED-BY: ir/transform.rs::Schema::assigned, valgebra-py/src/finite.rs::read_at_the_bounds_of_its_code
 
-HELD-BY: an_answer_stands_under_every_assignment_of_the_predicates, an_answer_stands_where_a_predicate_answers_a_set_and_its_complement_apart, an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands, a_predicate_is_opaque_where_no_reading_asks_it, an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment, a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there, test_a_predicate_asked_of_a_value_decides_its_pair, test_a_pair_is_decided_where_its_predicates_bound_the_difference
+HELD-BY: an_answer_stands_under_every_assignment_of_the_predicates, an_answer_stands_where_a_predicate_answers_a_set_and_its_complement_apart, an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands, a_predicate_is_bounded_by_the_constants_it_is_asked_of, a_class_that_answers_for_itself_is_bounded_as_a_predicate_is, a_predicate_whose_answers_are_no_set_is_left_out, an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment, a_pair_is_read_at_the_bounds_of_each_place_its_predicates_stand_in, a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there, a_pair_is_asked_again_only_where_its_answer_stands_on_another, test_a_predicate_asked_of_a_value_decides_its_pair, test_a_pair_is_decided_where_its_predicates_bound_the_difference
 
 ## Refinement types
 

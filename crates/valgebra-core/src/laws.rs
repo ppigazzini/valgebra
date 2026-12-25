@@ -10778,8 +10778,10 @@ proptest! {
         let relation = |left: &Schema, right: &Schema| {
             left.subtype_relation_under(right, &NoLeafRelations, &defs)
         };
-        let assignment = |atom: Atom<'_>| match atom {
-            Atom::Constraint(Constraint::Predicate(at)) => takes_all.get(at.get()).copied(),
+        let assignment = |atom: Atom<'_>, _: bool| match atom {
+            Atom::Constraint(Constraint::Predicate(at)) => {
+                takes_all.get(at.get()).map(|&all| every_value_or_none(all))
+            }
             _ => None,
         };
         let assigned =
@@ -10793,12 +10795,21 @@ proptest! {
     }
 }
 
+/// The set of a predicate that takes every value, or of one that takes none.
+fn every_value_or_none(all: bool) -> Schema {
+    if all {
+        Schema::ANYTHING
+    } else {
+        Schema::Nothing
+    }
+}
+
 /// `schema` with the predicate `at` answering `outside` where it stands under no complement
 /// and `inside` where it stands under one, a set apiece.
 fn answered_apart(schema: &Schema, at: usize, outside: bool, inside: bool) -> Schema {
     let is_it = |atom: Atom<'_>| matches!(atom, Atom::Constraint(Constraint::Predicate(one)) if one.get() == at);
     let read = if outside == inside {
-        schema.assigned(&|atom| is_it(atom).then_some(outside))
+        schema.assigned(&|atom, _| is_it(atom).then(|| every_value_or_none(outside)))
     } else {
         let side = if outside {
             Polarity::Widen

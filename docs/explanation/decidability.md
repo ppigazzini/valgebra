@@ -1872,7 +1872,10 @@ message or treats them opaquely — it never guesses.
     it, and belonging runs the predicate — so `is_subtype_of` and `is_equivalent`
     execute user code, as `is_empty` executes a rich comparison when it orders two
     refinement bounds. A predicate with side effects, or one that is slow, is one
-    a type query pays for. The constant speaks for its literal only where it is
+    a type query pays for. A relation the rules leave open asks it of every
+    constant the pair names that its base admits, where they are 64 at most, to
+    learn where the pair turns on it, and asks a class whose metaclass answers
+    `isinstance` so too. The constant speaks for its literal only where it is
     the literal's one value: `Literal[0.0]` also holds `-0.0`, and
     `Literal[Decimal("1.00")]` holds `Decimal("1.0")`, which a predicate can
     tell apart, so such a literal below a predicate is not proven.

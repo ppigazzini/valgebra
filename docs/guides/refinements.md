@@ -49,15 +49,16 @@ assert Validator(Annotated[int, at.Ge(0), at.Le(10)]).is_subtype_of(
 assert Validator(Annotated[int, at.Ge(10), at.Le(0)]).is_empty()  # no such int
 ```
 
-A predicate marker is checked at validation time, and nothing is inferred from it
-— its satisfiability is undecidable in general, so two refinements relate through
-a predicate only when they carry the same one. A decision query may still call it:
-asking whether a literal is a subtype of a refinement asks whether that literal's
-value belongs to it, which runs the predicate. A slow or side-effecting predicate
-is one `is_subtype_of` pays for. The answer stands for the literal only where its
-constant is its one value: `Literal[0.0]` also holds `-0.0` and
-`Literal[Decimal("1.00")]` holds `Decimal("1.0")`, which a predicate can tell
-apart, so such a literal below a predicate is not proven.
+A predicate marker is checked at validation time, and nothing is inferred from
+it — its satisfiability is undecidable in general, so two refinements relate
+through a predicate only when they carry the same one. A decision query may
+still call it: asking whether a literal is a subtype of a refinement asks
+whether that literal's value belongs to it, which runs the predicate, and a
+relation left open asks it of the constants the two schemas name. A slow or
+side-effecting predicate is one `is_subtype_of` pays for. The answer stands for
+the literal only where its constant is its one value: `Literal[0.0]` also holds
+`-0.0` and `Literal[Decimal("1.00")]` holds `Decimal("1.0")`, which a predicate
+can tell apart, so such a literal below a predicate is not proven.
 
 A predicate is the last thing asked of a value, in whatever order the schema is
 written. A refinement and an `intersection` ask it only of a value every other

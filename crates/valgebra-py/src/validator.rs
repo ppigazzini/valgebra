@@ -25,7 +25,7 @@ use crate::check::{
     compile_patterns, member, root_scalar,
 };
 use crate::errors::{into_pyerr, refused_memory_is_memory_error};
-use crate::finite::read_at_its_predicates_bounds;
+use crate::finite::read_at_the_bounds_of_its_code;
 use crate::input::{JsonInput, Value, decode_json_input, parse_json};
 use crate::oracle::PoolRelations;
 use crate::render::render;
@@ -1108,8 +1108,8 @@ mod tests;
 /// many ([`finite`](crate::finite)), and failing that, a value the subject admits
 /// and the supertype refuses, searched for in the two spellings
 /// ([`difference`](crate::difference)), which refutes and proves nothing. A pair holding
-/// predicates is then read where they make its difference the most it can be and the least
-/// ([`read_at_its_predicates_bounds`]).
+/// code of the caller's is then read where it makes its difference the most and the least
+/// ([`read_at_the_bounds_of_its_code`]).
 ///
 /// The value readings ask the walks, which run in Python and spend no decision
 /// step, so the finite one is asked only of a subject of at most
@@ -1133,7 +1133,7 @@ fn relation_between(
     let relation = subject.subtype_relation_beside(supertype, oracle, definitions, || {
         let read = read_by_values(py, oracle, subject, supertype, literals, definitions);
         read.and_then(|read| match read {
-            Relation::Unknown => read_at_its_predicates_bounds(
+            Relation::Unknown => read_at_the_bounds_of_its_code(
                 py,
                 oracle,
                 [subject, supertype],

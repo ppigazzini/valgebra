@@ -25,12 +25,14 @@
 //! refutes the pair.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use rustc_hash::{FxHashMap, FxHashSet};
 use valgebra_core::{
-    Atom, Constraint, DefIx, Field, LeafRelations as _, Polarity, PredIx, Relation, Schema, SeqKind,
+    Atom, ClassIx, Constraint, DefIx, Field, LeafRelations as _, Polarity, PredIx, Relation,
+    Schema, SeqKind,
 };
 
 use crate::oracle::{PoolRelations, is_exact_rational};
@@ -40,7 +42,8 @@ use crate::oracle::{PoolRelations, is_exact_rational};
 /// **This bound is cost.** Each value is built as a Python object and walked
 /// through the supertype, where the deciders spend no step: a `const` of a
 /// translation from JSON Schema is one value, an `enum` a handful, and a fixed
-/// sequence of choices multiplies them.
+/// sequence of choices multiplies them. A predicate is asked of as many
+/// constants to be read at its bounds ([`bounds_of_code`]).
 pub(crate) const FINITE_VALUES: usize = 64;
 
 /// The parts -- items or fields -- one value may hold for this reading to
@@ -390,30 +393,37 @@ pub(crate) fn bounded_by_facts(
         .unwrap_or_else(|| schema.clone())
 }
 
-/// The answer of a pair read where its predicates make its difference the most it can be
-/// and the least; `None` where the two leave it open.
+/// The answer of a pair read where the code it holds makes its difference the most it can
+/// be and the least; `None` where the two leave it open.
 ///
-/// A decider knows which predicate it reads and nothing of what it takes, as a type
-/// variable is read, so an inclusion it proves holds under every assignment of sets to
-/// them [CX11, (7)], and one it refutes fails under every assignment. A difference is empty
-/// under every one only where it is with each predicate that grows it taking every value
-/// and each that shrinks it taking none [LN26, §5.1], and no assignment leaves it more than
-/// that one, or less than the one the other way round. So a pair that holds at the most
-/// holds, one that fails at the least fails, and one that fails at the most and holds at
-/// the least is one no reading decides, `Unknown` with nothing more asked.
+/// A decider knows which predicate it reads and little of what it takes, as a type variable
+/// is read, and a class that answers `isinstance` itself is a predicate over every value
+/// ([`Code`]). So an inclusion it proves holds under every assignment of sets to them
+/// [CX11, (7)], and one it refutes fails under every assignment. A difference is empty under
+/// every one only where it is with each that grows it taking every value and each that
+/// shrinks it taking none [LN26, §5.1], and no assignment leaves it more than that one, or
+/// less than the one the other way round. So a pair that holds at the most holds, one that
+/// fails at the least fails, and one that fails at the most and holds at the least is one no
+/// reading decides, `Unknown` with nothing more asked.
 ///
-/// A predicate that grows the difference in one place and shrinks it in another takes every
-/// value at the first and none at the second, which are then two assignments and no bounds:
-/// a pair they part is `Unknown` all the same, and one they do not is left open.
+/// Code is a variable for each [`Place`] it stands in, since no reading joins its answers in
+/// a set and in the set's complement. A place both sides of the pair hold grows the
+/// difference on one and shrinks it on the other, and stands for one set, so the assignments
+/// that part the pair give it one. What the code answers of a constant bounds the sets they
+/// give ([`bounds_of_code`]).
 ///
-/// Neither pair holds one of those predicates, so the rules and the values mostly answer
-/// it, for less than the readings past the rules spend to decline the pair as it stands. A
-/// pair that holds at the least and is open at the most is asked past the rules there, by the
-/// readings that may refute it ([`Schema::relation_past_the_rules`]): a refutation ends the
-/// question, where a proof is mostly one the pair's own readings reach. A predicate a decider
-/// may ask of a value is no variable and stays as it is ([`opaque_predicates`]). `by_values`
-/// reads a pair by its values, where the rules decline it.
-pub(crate) fn read_at_its_predicates_bounds(
+/// Where these prove the pair, or refute it, the answer is asked for again of the pair it
+/// stands on: each side's place at its own bound, and code a constant is asked of as it
+/// stands, for a decider to ask where it reads one. Code may answer two calls apart, so what
+/// it answered here is no proof.
+///
+/// The pairs that part it hold none of the code, so the rules and the values mostly answer
+/// them, for less than the readings past the rules spend to decline the pair. One that
+/// holds at the least and is open at the most is asked past the rules there, by the readings
+/// that may refute it ([`Schema::relation_past_the_rules`]): a refutation ends the question,
+/// where a proof is mostly one the pair's own readings reach. `by_values` reads a pair by its
+/// values, where the rules decline it.
+pub(crate) fn read_at_the_bounds_of_its_code(
     py: Python<'_>,
     oracle: &PoolRelations<'_, '_>,
     pair: [&Schema; 2],
@@ -421,162 +431,285 @@ pub(crate) fn read_at_its_predicates_bounds(
     definitions: &[Schema],
     by_values: impl Fn(&Schema, &Schema) -> PyResult<Relation>,
 ) -> PyResult<Option<Relation>> {
-    let opaque = opaque_predicates(py, oracle, pair, literals, definitions);
-    if opaque.is_empty() {
+    let (bounds, repeats) = bounds_of_code(py, oracle, pair, literals, definitions);
+    if bounds.is_empty() {
         return Ok(None);
     }
-    let [grow, shrink] = standing_in_the_difference(pair, &opaque);
-    let are_bounds = grow.is_disjoint(&shrink);
-    let pair_at = |the_most: bool| {
-        let takes_all = |atom: Atom<'_>| match atom {
-            Atom::Constraint(Constraint::Predicate(at)) if opaque.contains(at) => {
-                Some(grow.contains(at) == the_most)
-            }
-            _ => None,
-        };
-        pair.map(|side| side.assigned(&takes_all).unwrap_or_else(|| side.clone()))
+    let any_set = [Schema::Nothing, Schema::ANYTHING];
+    let asked = bounds.values().filter(|sets| **sets != any_set).count();
+    let [subject, supertype] = pair;
+    let mut shared = FxHashSet::default();
+    if repeats {
+        shared = places_of_code(subject);
+        let above = places_of_code(supertype);
+        shared.retain(|place| bounds.contains_key(&place.0) && above.contains(place));
+    }
+    let pair_at = |the_most: bool, to_stand: bool| {
+        [(subject, true), (supertype, false)].map(|(side, grows)| {
+            let set_of = |atom: Atom<'_>, inside: bool| {
+                let code = Code::of(atom)?;
+                let sets = bounds.get(&code)?;
+                if to_stand && *sets != any_set {
+                    return None;
+                }
+                let is_one_set = !to_stand && shared.contains(&(code, inside));
+                let takes_most = (is_one_set || grows != inside) == the_most;
+                let [least, most] = sets;
+                Some(if takes_most { most } else { least }.clone())
+            };
+            side.assigned(&set_of).unwrap_or_else(|| side.clone())
+        })
     };
-    let answer_of = |[below, above]: &[Schema; 2]| {
+    let read_at = |the_most: bool, to_stand: bool, past_the_rules: bool| {
+        let [below, above] = &pair_at(the_most, to_stand);
         let mut read = Ok(Relation::Unknown);
         let by_the_rules = below.subtype_relation_beside(above, oracle, definitions, || {
             read = by_values(below, above);
             Some(Relation::Unknown)
         });
-        match by_the_rules {
-            Relation::Unknown => read,
-            answer => oracle.answer(answer),
+        let answer = match by_the_rules {
+            Relation::Unknown => read?,
+            answer => oracle.answer(answer)?,
+        };
+        if answer == Relation::Unknown && past_the_rules {
+            return oracle.answer(below.relation_past_the_rules(above, oracle, definitions));
         }
+        Ok(answer)
     };
-    let at_the_least = answer_of(&pair_at(false))?;
-    if are_bounds && at_the_least == Relation::Fails {
+    let stands = |the_most: bool, past_the_rules: bool, answer: Relation| {
+        if asked == 0 && shared.is_empty() {
+            return Ok(true);
+        }
+        // Where a constant is asked of all the code, the pair to stand on is the pair itself,
+        // and its own readings follow.
+        Ok::<_, PyErr>(asked < bounds.len() && read_at(the_most, true, past_the_rules)? == answer)
+    };
+    let at_the_least = read_at(false, false, false)?;
+    if at_the_least == Relation::Fails && stands(false, false, Relation::Fails)? {
         return Ok(Some(Relation::Fails));
     }
-    let widest = pair_at(true);
-    let at_the_most = answer_of(&widest)?;
-    let at_the_most = match (at_the_least, at_the_most) {
-        (Relation::Holds, Relation::Unknown) => {
-            let [below, above] = &widest;
-            oracle.answer(below.relation_past_the_rules(above, oracle, definitions))?
-        }
-        (_, read) => read,
-    };
-    Ok(match (at_the_least, at_the_most) {
-        (_, Relation::Holds) if are_bounds => Some(Relation::Holds),
-        (Relation::Holds, Relation::Fails) | (Relation::Fails, Relation::Holds) => {
-            Some(Relation::Unknown)
-        }
-        _ => None,
-    })
-}
-
-/// The predicates of `opaque` that grow the difference of `pair`, `subject ∧ ¬supertype`,
-/// as they take more values, and those that shrink it: the ones standing in it under an
-/// even number of complements, and under an odd number. One may stand both ways.
-fn standing_in_the_difference(
-    [subject, supertype]: [&Schema; 2],
-    opaque: &FxHashSet<PredIx>,
-) -> [FxHashSet<PredIx>; 2] {
-    let [mut grow, mut shrink] = [FxHashSet::default(), FxHashSet::default()];
-    let mut pending = vec![(subject, true), (supertype, false)];
-    let mut children = Vec::new();
-    while let Some((node, grows)) = pending.pop() {
-        if let Schema::Refine { constraints, .. } = node {
-            let standing = if grows { &mut grow } else { &mut shrink };
-            standing.extend(predicates_of(constraints).filter(|at| opaque.contains(at)));
-        }
-        let grows = grows != matches!(node, Schema::Complement(_));
-        pushed_children(node, &mut children);
-        pending.extend(children.drain(..).map(|child| (child, grows)));
+    let holds_at_the_least = at_the_least == Relation::Holds;
+    let at_the_most = read_at(true, false, holds_at_the_least)?;
+    if at_the_most == Relation::Holds && stands(true, holds_at_the_least, Relation::Holds)? {
+        return Ok(Some(Relation::Holds));
     }
-    [grow, shrink]
+    let are_parted = matches!(
+        (at_the_least, at_the_most),
+        (Relation::Holds, Relation::Fails) | (Relation::Fails, Relation::Holds)
+    );
+    Ok(are_parted.then_some(Relation::Unknown))
 }
 
-/// The predicates of `pair` no reading of it asks of a value, so that a decider knows
-/// which one each is and nothing of what it takes.
+/// Code of the caller's that an atom asks about a value: a predicate, or a class, whose
+/// metaclass may answer `isinstance` itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Code {
+    Predicate(PredIx),
+    Class(ClassIx),
+}
+
+impl Code {
+    /// The code `atom` names, a class whether it runs any or not.
+    fn of(atom: Atom<'_>) -> Option<Self> {
+        match atom {
+            Atom::Constraint(Constraint::Predicate(at)) => Some(Self::Predicate(*at)),
+            Atom::Node(Schema::Instance(at)) => Some(Self::Class(*at)),
+            _ => None,
+        }
+    }
+
+    /// The code `node` names itself, and none its parts do.
+    fn at(node: &Schema) -> impl Iterator<Item = Self> + '_ {
+        let constraints: &[Constraint] = match node {
+            Schema::Refine { constraints, .. } => constraints,
+            _ => &[],
+        };
+        let constraints = constraints.iter().map(Atom::Constraint);
+        constraints.chain([Atom::Node(node)]).filter_map(Self::of)
+    }
+}
+
+/// Code where it stands in one side of a pair, and whether that is under an odd number of
+/// the side's complements.
+type Place = (Code, bool);
+
+/// The places `side` holds code in.
+fn places_of_code(side: &Schema) -> FxHashSet<Place> {
+    let mut places = FxHashSet::default();
+    let mut pending = vec![(side, false)];
+    let mut children = Vec::new();
+    while let Some((node, inside)) = pending.pop() {
+        places.extend(Code::at(node).map(|code| (code, inside)));
+        let inside = inside != matches!(node, Schema::Complement(_));
+        pushed_children(node, &mut children);
+        pending.extend(children.drain(..).map(|child| (child, inside)));
+    }
+    places
+}
+
+/// The least and the most the code of `pair` may take, given the answers a reading of the
+/// pair has of it; code whose answers are no set of values is left out. Beside them, whether
+/// two nodes of the pair hold one code, without which no place is on both sides.
 ///
 /// A decider asks a schema of a value in two ways alone: of a constant the pair names,
 /// `None` and the members of an enumeration among them (`PoolRelations::leaf_subtype`),
-/// and of a text of a pattern it holds (`PoolRelations::strings_admitted`). So a
-/// predicate is opaque where each refinement holding it, whatever its code answers, takes
-/// none of those constants, and no text where the pair holds a pattern. One a definition
-/// holds is left out, since a definition is read as it stands.
-pub(crate) fn opaque_predicates(
+/// and of a text of a pattern it holds (`PoolRelations::strings_admitted`). Of a class that
+/// runs code it is told nothing else, neither its order nor its kinds. So code takes at the
+/// least the constants it takes, and at the most every value but the ones it refuses. Code
+/// that may be asked of a text is left out, and so is a definition's, which is read as it
+/// stands.
+pub(crate) fn bounds_of_code(
     py: Python<'_>,
     oracle: &PoolRelations<'_, '_>,
     pair: [&Schema; 2],
     literals: &[Py<PyAny>],
     definitions: &[Schema],
-) -> FxHashSet<PredIx> {
-    let mut asked = FxHashSet::default();
-    let mut refined = Vec::new();
-    let mut named = Vec::new();
+) -> (FxHashMap<Code, [Schema; 2]>, bool) {
+    let mut left_out = FxHashSet::default();
+    let mut running = Vec::new();
+    let mut named = BTreeSet::new();
     let mut holds_a_pattern = false;
     for (mut pending, defined) in [(pair.to_vec(), false), (definitions.iter().collect(), true)] {
         while let Some(node) = pending.pop() {
+            let is_a_class = matches!(node, Schema::Instance(_));
+            if !(is_a_class && an_atom_is_a_fact(oracle, Atom::Node(node))) {
+                let code: Vec<Code> = Code::at(node).collect();
+                if defined {
+                    left_out.extend(code);
+                } else if !code.is_empty() {
+                    running.push((node, code));
+                }
+            }
             match node {
                 Schema::Refine { constraints, .. } => {
                     holds_a_pattern |= constraints
                         .iter()
                         .any(|constraint| matches!(constraint, Constraint::Regex(_)));
-                    if defined {
-                        asked.extend(predicates_of(constraints));
-                    } else if predicates_of(constraints).next().is_some() {
-                        refined.push((node, constraints));
-                    }
                 }
-                Schema::Literal(_) | Schema::Instance(_) => named.push(node),
+                Schema::Literal(_) | Schema::Instance(_) | Schema::NoneType => {
+                    named.insert(node);
+                }
                 _ => {}
             }
             pushed_children(node, &mut pending);
         }
     }
-    if refined.is_empty() {
-        return FxHashSet::default();
+    if running.is_empty() {
+        return (FxHashMap::default(), false);
     }
-    let mut constants: Vec<Bound<'_, PyAny>> = vec![
-        py.None().into_bound(py),
-        py.Ellipsis().into_bound(py),
-        py.NotImplemented().into_bound(py),
-    ];
-    for node in named {
-        match node {
+    let constants = constants_named(py, oracle, named, literals);
+    let mut told: FxHashMap<Code, [Vec<Schema>; 2]> = FxHashMap::default();
+    let mut repeats = false;
+    for (node, code) in running {
+        // Asked of no constant and of no text, code tells nothing of what it takes.
+        if constants.is_empty() && !holds_a_pattern {
+            for code in code {
+                repeats |= told.insert(code, Default::default()).is_some();
+            }
+            continue;
+        }
+        let most = bounded_by_facts(oracle, node, Polarity::Widen, definitions);
+        // A refusal is the code's where nothing else in the node runs any.
+        let refuses_alone = || {
+            holds_no_other(node, definitions, &|atom| {
+                an_atom_is_a_fact(oracle, atom) || Code::of(atom).as_ref() == code.first()
+            })
+        };
+        let answers = answers_at(oracle, [node, &most], &constants, refuses_alone).filter(|_| {
+            !holds_a_pattern || Schema::meet([most, Schema::Str]).is_empty_with(oracle, definitions)
+        });
+        for code in code {
+            let Some(answers) = &answers else {
+                left_out.insert(code);
+                continue;
+            };
+            repeats |= told.contains_key(&code);
+            for (sets, read) in told.entry(code).or_default().iter_mut().zip(answers) {
+                sets.extend(read.iter().cloned());
+            }
+        }
+    }
+    let bounds = told
+        .into_iter()
+        .filter(|(code, [takes, refuses])| {
+            !left_out.contains(code) && !takes.iter().any(|set| refuses.contains(set))
+        })
+        .map(|(code, [takes, refuses])| {
+            let bounds = [Schema::union(takes), Schema::union(refuses).complement()];
+            (code, bounds)
+        })
+        .collect();
+    (bounds, repeats)
+}
+
+/// The constants the schemas of `named` hold, each beside the schema it is the whole set of,
+/// or one of the two zeros of; `None` for a member of an enumeration, for the one value of
+/// `...` and `NotImplemented`'s classes, and for a constant equal to another object
+/// ([`a_whole_set`]).
+///
+/// Each is asked of every node that runs code, so past [`FINITE_VALUES`] none has its set.
+fn constants_named<'a, 'py>(
+    py: Python<'py>,
+    oracle: &PoolRelations<'py, '_>,
+    named: BTreeSet<&'a Schema>,
+    literals: &[Py<PyAny>],
+) -> Vec<(Option<&'a Schema>, Bound<'py, PyAny>)> {
+    let mut constants = Vec::new();
+    for schema in named {
+        let object_at = |at: usize| literals.get(at).map(|object| object.bind(py));
+        match schema {
+            Schema::NoneType => constants.push((Some(schema), py.None().into_bound(py))),
             Schema::Literal(at) => {
-                constants.extend(literals.get(at.get()).map(|one| one.bind(py).clone()));
+                if let Some(constant) = object_at(at.get()) {
+                    match constant_values(py, constant) {
+                        Some(all) => {
+                            constants.extend(all.into_iter().map(|one| (Some(schema), one)));
+                        }
+                        None => constants.push((None, constant.clone())),
+                    }
+                }
             }
             Schema::Instance(at) => {
-                let class = literals.get(at.get()).map(|class| class.bind(py));
-                let members = class.and_then(|class| oracle.enum_members(class));
-                constants.extend(members.into_iter().flatten());
+                if let Some(class) = object_at(at.get()) {
+                    let alone = [py.Ellipsis(), py.NotImplemented()].map(|one| one.into_bound(py));
+                    let alone = alone.into_iter().filter(|one| class.is(one.get_type()));
+                    let members = oracle.enum_members(class).into_iter().flatten();
+                    constants.extend(alone.chain(members).map(|one| (None, one)));
+                }
             }
             _ => {}
         }
     }
-    let mut opaque = FxHashSet::default();
-    for (node, constraints) in refined {
-        let most = bounded_by_facts(oracle, node, Polarity::Widen, definitions);
-        let is_asked = constants
-            .iter()
-            .any(|constant| oracle.is_member(&most, constant) != Some(false))
-            || (holds_a_pattern
-                && !Schema::meet([most, Schema::Str]).is_empty_with(oracle, definitions));
-        if is_asked {
-            asked.extend(predicates_of(constraints));
-        } else {
-            opaque.extend(predicates_of(constraints));
+    if constants.len() > FINITE_VALUES {
+        for (set, _) in &mut constants {
+            *set = None;
         }
     }
-    opaque.retain(|at| !asked.contains(at));
-    opaque
+    constants
 }
 
-/// The predicates among `constraints`.
-fn predicates_of(constraints: &[Constraint]) -> impl Iterator<Item = PredIx> + '_ {
-    constraints
-        .iter()
-        .filter_map(|constraint| match constraint {
-            Constraint::Predicate(at) => Some(*at),
-            _ => None,
-        })
+/// The sets among `constants` that the code `node` names takes, and the ones it refuses where
+/// it `refuses_alone`, of the constants within `most`, what the node holds at the most;
+/// `None` where one of those says neither.
+fn answers_at(
+    oracle: &PoolRelations<'_, '_>,
+    [node, most]: [&Schema; 2],
+    constants: &[(Option<&Schema>, Bound<'_, PyAny>)],
+    refuses_alone: impl Fn() -> bool,
+) -> Option<[Vec<Schema>; 2]> {
+    let [mut takes, mut refuses] = [Vec::new(), Vec::new()];
+    for (set, value) in constants {
+        if oracle.is_member(most, value) == Some(false) {
+            continue;
+        }
+        let set = (*set)?.clone();
+        match oracle.is_member(node, value) {
+            Some(true) => takes.push(set),
+            Some(false) if refuses_alone() => refuses.push(set),
+            _ => return None,
+        }
+    }
+    Some([takes, refuses])
 }
 
 /// Whether every atom of `schema` is one `known` takes, through every definition a

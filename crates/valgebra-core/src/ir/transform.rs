@@ -552,34 +552,28 @@ impl Schema {
             } else {
                 side
             };
-            (!known(atom)).then_some(side)
+            (!known(atom)).then(|| side.cut())
         })
     }
 
-    /// The set this schema denotes under the assignment `takes_all` gives its atoms, each
-    /// of them every value or none, and `None` where it gives one no set and the atom stays
-    /// what it is [CX11, (7)]. `None` where it gives no atom of the schema a set.
+    /// The set this schema denotes under the assignment `set_of` gives its atoms, a set of
+    /// values apiece [CX11, (7)], an atom it gives none staying what it is. `None` where it
+    /// gives no atom of the schema a set.
     ///
-    /// An atom is one set wherever it stands, whatever complements are above it, where
-    /// [`materialized`](Self::materialized) reads two places of one atom apart.
-    pub fn assigned(&self, takes_all: &impl Fn(Atom<'_>) -> Option<bool>) -> Option<Schema> {
-        self.cut_at_the_unknown(false, &|atom, _| {
-            takes_all(atom).map(|all| {
-                if all {
-                    Polarity::Widen
-                } else {
-                    Polarity::Narrow
-                }
-            })
-        })
+    /// `set_of` is told whether the atom stands under an odd number of complements, since an
+    /// atom that runs code is asked once a place and may answer the two apart. One it gives
+    /// one set on both sides is that set wherever it stands.
+    pub fn assigned(&self, set_of: &impl Fn(Atom<'_>, bool) -> Option<Schema>) -> Option<Schema> {
+        self.cut_at_the_unknown(false, set_of)
     }
 
-    /// The schema with each atom cut to the bound `cut` names for it, an atom it names none
+    /// The schema with each atom cut to the set `cut` names for it, an atom it names none
     /// for kept, which is told whether the atom stands under an odd number of complements.
+    /// A constraint is met with the set, since a refinement is a meet with its constraints.
     fn cut_at_the_unknown(
         &self,
         under_a_complement: bool,
-        cut: &impl Fn(Atom<'_>, bool) -> Option<Polarity>,
+        cut: &impl Fn(Atom<'_>, bool) -> Option<Schema>,
     ) -> Option<Schema> {
         let read = |child: &Schema| child.cut_at_the_unknown(under_a_complement, cut);
         match self {
@@ -587,9 +581,9 @@ impl Schema {
             | Schema::Instance(_)
             | Schema::AttrRecord { .. }
             | Schema::Ref(_)
-            | Schema::SelfRef(_) => cut(Atom::Node(self), under_a_complement)
-                .map(Polarity::cut)
-                .or_else(|| self.mapped_children(&read)),
+            | Schema::SelfRef(_) => {
+                cut(Atom::Node(self), under_a_complement).or_else(|| self.mapped_children(&read))
+            }
             Schema::Complement(inner) => inner
                 .cut_at_the_unknown(!under_a_complement, cut)
                 .map(Schema::complement),
@@ -600,29 +594,28 @@ impl Schema {
                 mapped_members(members, &read).map(|read| Schema::meet(read.iter().cloned()))
             }
             Schema::Refine { base, constraints } => {
-                let cut = |constraint: &&Constraint| {
-                    cut(Atom::Constraint(constraint), under_a_complement)
-                };
-                if constraints
-                    .iter()
-                    .all(|constraint| cut(&constraint).is_none())
-                {
+                let set_of = |constraint| cut(Atom::Constraint(constraint), under_a_complement);
+                if constraints.iter().all(|one| set_of(one).is_none()) {
                     return read(base).map(|base| Schema::refine(base, constraints.to_vec()));
                 }
-                if constraints
-                    .iter()
-                    .any(|constraint| cut(&constraint) == Some(Polarity::Narrow))
-                {
-                    return Some(Schema::Nothing);
+                // The top and the bottom need no meet built, and most sets are one of them.
+                let mut sets = Vec::new();
+                let mut kept = Vec::new();
+                for constraint in constraints.iter() {
+                    match set_of(constraint) {
+                        Some(Schema::Nothing) => return Some(Schema::Nothing),
+                        Some(Schema::Anything(_)) => {}
+                        Some(set) => sets.push(set),
+                        None => kept.push(constraint.clone()),
+                    }
                 }
-                Some(Schema::refine(
-                    read(base).unwrap_or_else(|| (**base).clone()),
-                    constraints
-                        .iter()
-                        .filter(|constraint| cut(constraint).is_none())
-                        .cloned()
-                        .collect(),
-                ))
+                let base = read(base).unwrap_or_else(|| (**base).clone());
+                let refined = Schema::refine(base, kept);
+                if sets.is_empty() {
+                    return Some(refined);
+                }
+                sets.push(refined);
+                Some(Schema::meet(sets))
             }
             _ => self.mapped_children(&read).map(|read| {
                 if read.lacks_a_part() {

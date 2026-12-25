@@ -1014,43 +1014,73 @@ rules left it, and a pair the values leave open is asked as it would be with no 
 at all.
 
 **A pair holding predicates is read at the two bounds they give its difference.** A
-decider knows which predicate it reads and nothing of what it takes, so an inclusion it
-proves holds whatever sets the predicates are, as one between types with variables does
-[CX11, (7)], and one it refutes fails whatever they are. A difference is empty under every
-assignment only where it is with each predicate that grows it, standing under an even number
-of complements, taking every value and each that shrinks it taking none [LN26, §5.1], and
-that assignment leaves the most of it, the one the other way round the least. So a pair
-that holds at the most holds, one that fails at the least fails, and one that fails at the
-most and holds at the least is `"undecided"` at once, since no reading decides it
-(`read_at_its_predicates_bounds` in `finite.rs`, over `Schema::assigned`). A predicate that
-stands both ways bounds nothing: the two are two assignments then, and a pair they part is
-undecided all the same.
+decider knows which predicate it reads and nothing of what it takes past the constants it
+asks it of, so an inclusion it proves holds whatever sets the predicates are, as one
+between types with variables does [CX11, (7)], and one it refutes fails whatever they are.
+A difference is empty under every assignment only where it is with each predicate that
+grows it, standing under an even number of complements, taking every value and each that
+shrinks it taking none [LN26, §5.1], and that assignment leaves the most of it, the one the
+other way round the least. So a pair that holds at the most holds, one that fails at the
+least fails, and one that fails at the most and holds at the least is `"undecided"` at
+once, since no reading decides it (`read_at_the_bounds_of_its_code` in `finite.rs`, over
+`Schema::assigned`). A class whose metaclass answers `isinstance` itself, an `abc.ABC` among
+them, is a predicate over every value, since a decider is told neither its order nor its
+kinds.
 
-Each of the two is asked the rules and the values. Where the pair holds at the least and
-these leave it open at the most, the readings past the rules that may refute it are asked
-there (`Schema::relation_past_the_rules`), and the ones that only prove are not: three
-fifths of the time a half left open takes over 12,000 drawn pairs holding functions is
-spent in those, for proofs the pair's own readings mostly reach. Asking every reading there
-in place of the pair's own reads a twentieth more instructions over such pairs, and leaves
-ten open that the two together prove, against three the other way.
+**A predicate is two variables, one on each side of a complement.** No reading joins its
+answer in a set with its answer in the set's complement, so the places a side of the
+pair holds outside its complements take one set and those under one take another. `str`
+below the union of `Annotated[str, P]` and of `str` without it fails where the first set
+is empty and the second is not, and is undecided at once. Given one set in all its
+places, `P` proves the pair whichever set that is, and the pair is read whole: over
+9,600 drawn pairs holding functions that takes 12% more instructions, and 44% more over
+the emptiness of their differences.
+
+**A place both sides hold is one set to part a pair, and two to bound it.** Such a place
+grows the difference on one side and shrinks it on the other. The two assignments that
+may part the pair give it one set, since `P` is below `P`. Where these prove the pair,
+or refute it, it is asked again with each side's place at its own bound, which no
+assignment passes: `int` or `Annotated[str, P]` is outside the second on an integer
+whatever strings `P` takes. Declined there instead, the 9,600 pairs take 5% fewer
+instructions and 10 more of them are left open.
+
+**What a predicate answers of a constant parts a pair, and decides none there.** A
+decider asks one of a constant the pair names and of a text of a pattern it holds. A
+constant it takes is in the least it may be and one it refuses is outside the most
+(`bounds_of_code` in `finite.rs`), so a pair that asks one is undecided at once too,
+where the sets its answers allow part it. Code may answer two calls apart ([the trust
+base](../explanation/soundness.md#what-this-argument-assumes)), so an answer given at
+those sets is asked again with that predicate as it stands, for a decider to ask at the
+place it reads: a record of `Literal["b"]` under a `P` that refuses `"b"` is left open
+below `nothing`. A refusal is read where nothing else in the refinement runs code, and a
+predicate is left as it stands from the start where its answer says nothing of a set:
+beside a pattern whose texts its base holds, in a definition, at a constant equal to
+other objects, at the member of an enumeration, where it raises, and past
+`FINITE_VALUES` constants. With each one asked of a constant left as it stands from the
+start, the 9,600 pairs take 53% more instructions, and no answer moves.
+
+Each pair is asked the rules and the values. Where it holds at the least and these leave
+it open at the most, the readings past the rules that may refute it are asked there
+(`Schema::relation_past_the_rules`), and the ones that only prove are not. Asking those
+too takes 45% more instructions over the 9,600 pairs and moves no answer, and asking
+none takes 3% more and leaves 19 more open.
 
 A record of a start and an end met with a rule on a third key, under a predicate comparing
 the two, fails to be an `int` where the predicate takes every record and is one where it
-takes none: read so in 5.1 µs, against the 0.77 ms the readings past the values spend to
-decline it.
+takes none: read so in 53 thousand instructions, against the 8.4 million the readings past
+the values spend to decline it.
 `an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment` holds the three
-answers to every assignment of two predicates, and
-`a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there` the reading past the rules.
-
-The predicates given an assignment are the ones no reading asks of a value
-(`opaque_predicates` in `finite.rs`). A decider asks one of a constant the pair names and
-of a text of a pattern it holds: `Annotated[str, Regex("a|b")]` is outside
-`Annotated[str, Predicate(f)]` on a text `f` refuses. With every predicate given one,
-387 answers of 180,000 drawn pairs are lost, and none is as it stands.
+answers to every assignment of two predicates and a class,
+`a_pair_is_read_at_the_bounds_of_each_place_its_predicates_stand_in` each reading of a place,
+`a_predicate_is_bounded_by_the_constants_it_is_asked_of`,
+`a_class_that_answers_for_itself_is_bounded_as_a_predicate_is` and
+`a_predicate_whose_answers_are_no_set_is_left_out` the sets,
+`a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there` the reading past the rules,
+and `a_pair_is_asked_again_only_where_its_answer_stands_on_another` the askings.
 
 **A pair whose sides share no value is not asked as its subject's emptiness.** The two
 are one question, and the emptiness is the cheaper to decline. Asked in place of the
-pair it loses 5 answers of those 180,000, a subject the pair's readings take by its parts
+pair it loses 5 answers of 180,000 drawn ones, a subject the pair's readings take by its parts
 and the emptiness leaves open.
 
 **Reading an exhausted search as a proof is refused.** The method it bounds decides
