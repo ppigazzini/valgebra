@@ -327,23 +327,45 @@ body adds nothing, so a union written as unions of its records, named or recursi
 under a rule or in a meet, reports what it does written flat, which
 `test_a_union_inside_another_reports_as_the_one_they_are` draws. The branch named reads
 the tag again among its own members. `pydantic` flattens a tagged union inside another,
-and reads a definition's tags, the same way. A mapping, a keyed map that names no field, pins no key and keeps
-at each the values of the clauses that claim it, so `dict[str, int]` refuses a tag that
-is a text. It is asked by the kinds of its clauses alone (`by_its_kind`), so reading a
-tag calls no predicate and walks no container; where a kind does not answer, the
-mapping may hold the entry, and it is explained beside the branch the tag names.
-One report unfolds `DEFINITIONS_UNFOLDED` definitions, and a branch past them may hold any dict.
+and reads a definition's tags, the same way. One report unfolds `DEFINITIONS_UNFOLDED`
+definitions, and a branch past them may hold any dict.
+
+**Each branch is asked what it keeps at the key** (`Keeps`), its projection there
+[Cas23, (14)]. A record keeps the constants it pins. A mapping, a keyed map that names
+no field, pins no key and keeps at each the values of the clauses that claim it, so
+`dict[str, int]` refuses a tag that is a text. It is asked by the kinds of its clauses
+alone (`by_its_kind`), so reading a tag calls no predicate and walks no container; where
+a kind does not answer, the mapping may hold the entry, and it is explained beside the
+branch the tag names. A record that pins no key and has clauses, `{"v": int, str: int}`,
+tells a key it does not name the same way where its clauses refuse the entry, and
+otherwise tells nothing.
+
+A meet lies in each of its members, so it keeps no more at a key than any of them does:
+the first that refuses the entry refuses it for the meet, and what that one keeps is what
+the report names. `dict[str, int] & dict[str, Any]` refuses a text as `dict[str, int]`
+does, in either order. Where a member is records that each pin a key, those alone are
+asked: a mapping beside them can refuse a key that is no tag of the meet, and the
+report would name a branch by it. `a_meet_tells_what_one_of_its_members_refuses` and
+`a_meet_is_told_by_its_records_before_its_mappings` hold the two readings.
+
+A branch that is one record or mapping, as most are, is asked where it stands in the
+union, and a meet of mappings with one record that pins a key is told as that record.
+Only the sets another branch lies in are listed, and the constants refused at a key are
+gathered once no branch is found to hold it. A closed record that pins no key leaves
+every key free, so where one stands before any record with a tag, no key is looked up.
+`a_tag_is_looked_up_only_where_a_record_may_be_told` holds these readings, whose reports
+are those of the general one.
 
 **A tag no record holds is the report.** The least field type a union of records
 keeps at a key is the union of its records' fields there [Cas23, (14)], so a union
 whose records all pin a key is inside the record that holds the key under all
 their constants, and a value outside that record is refused whatever its other
 fields hold. `read_the_tags` reports it as that record does: one failure at the
-key naming every constant, and every value a mapping keeps there, or `missing_key` where the value leaves out a key every
-branch requires. A record's own report would hold the value to fields its tag does
-not ask for. `pydantic-core`'s tagged union reports one error naming its tags, and
-`msgspec` one at the tag. Every such key is reported, and a key that names a branch
-is read before any of them. The union is inside the joined record only where every
+key naming every constant, and every value a mapping keeps there, or `missing_key` where
+the value leaves out a key every branch requires. A record's own report would hold the
+value to fields its tag does not ask for. `pydantic-core`'s tagged union reports one
+error naming its tags, and `msgspec` one at the tag. Every such key is reported, and a
+key that names a branch is read before any of them. The union is inside the joined record only where every
 branch that may hold the dict is in records: beside one that may hold a dict outside them, as a
 complement may, the tag may be that branch's, and the report is chosen
 as with no tag. A branch refused by its kind alone, as `None` or a list refuses a
@@ -351,6 +373,9 @@ dict, holds no tag and changes nothing. `a_key_no_record_holds_is_the_report` an
 `a_tag_is_read_through_what_stands_for_records` hold it,
 and `test_a_tag_no_record_holds_is_the_whole_report` draws unions and asks the decider
 that each is below its joined record, whose report the union's is.
+`test_a_meet_of_mappings_tells_the_tags_none_of_its_dicts_holds` draws meets of mappings
+beside tagged records and asks the decider whether any dict of the union holds the entry:
+the tag is the whole report exactly where none does.
 
 With no tag to read it is the one whose deciding pass admitted the most before refusing --
 fields, in the order the plan reads them, or entries where the record is read

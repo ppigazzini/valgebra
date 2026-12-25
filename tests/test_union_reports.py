@@ -582,6 +582,69 @@ def test_a_union_inside_another_reports_as_the_one_they_are(
     assert told[0] == told[1]
 
 
+#: What a clause keeps: sets the walk tells a value of by its kind.
+_KINDS: tuple[object, ...] = (
+    int,
+    str,
+    None,
+    Any,
+    int | None,
+    str | bytes,
+    Literal["k1", "k9"],
+    intersection(int, complement(bool)),
+    intersection(int | str, str | None),
+)
+
+#: What a set of dicts that pins no key is written as, given what its clause keeps.
+_UNTAGGED: tuple[Callable[[object], object], ...] = (
+    lambda kept: {str: kept},
+    lambda kept: {"a?": int, str: kept},
+    lambda kept: _ruled({str: kept}, at.Predicate(_is_even_sized)),
+    lambda kept: recursive(lambda _: union(None, {str: kept})),
+    lambda kept: union({str: kept}, {str: bytes, int: int}),
+    lambda kept: intersection({str: kept}, {"b?": str, object: object}),
+)
+
+
+# THEORY: a-tag-no-record-holds
+@given(
+    members=st.lists(
+        st.tuples(st.sampled_from(_UNTAGGED), st.sampled_from(_KINDS)),
+        min_size=1,
+        max_size=3,
+    ),
+    carried=st.sampled_from(("k0", "k1", "k9", 1, True, None, b"")),
+    fields=st.dictionaries(st.sampled_from(("a", "b")), st.sampled_from((1, "x", 1.5))),
+)
+def test_a_meet_of_mappings_tells_the_tags_none_of_its_dicts_holds(
+    members: list[tuple[Callable[[object], object], object]],
+    carried: object,
+    fields: dict,
+) -> None:
+    """The tag is the report exactly where no dict of the union holds the entry.
+
+    The decider says where, of the union met with the dicts that hold it. Beside records
+    of other tags a meet refuses, the report is the one record's the tag names.
+    """
+    records = [{"kind": f"k{number}", "a": int} for number in range(2)]
+    meet = intersection(*(write(kept) for write, kept in members))
+    schema, value = union(*records, meet), {"kind": carried, **fields}
+    if Validator(schema).is_valid(value):
+        return
+    tag: Any = Literal
+    there = {"kind": None if carried is None else tag[carried], object: object}
+    errors = _errors(schema, value)
+    names = ("the literal 'k0'", "the literal 'k1'")
+    told = [e["path"] for e in errors if all(name in e["expected"] for name in names)]
+    if not Validator(intersection(schema, there)).is_empty():
+        assert told == []
+        if Validator(intersection(meet, there)).is_empty():
+            named = [record for record in records if record["kind"] == carried]
+            assert errors == _errors(*named, value)
+        return
+    assert (len(errors), told) == (1, [("kind",)])
+
+
 def test_a_class_beside_the_record_a_tag_names_is_reported() -> None:
     """A branch refused by its class before its record is read is named all the same."""
 

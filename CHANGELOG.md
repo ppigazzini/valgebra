@@ -29,6 +29,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: read branches apart in one part as one branch
 - feat: prove a container below its kind cut by length
 - feat: find a set of any length on one member
+- feat: read a tag through a meet of mappings
 
 -->
 
@@ -138,9 +139,9 @@ answer of its own, or a repair to a change not yet released.
   `string_pattern_mismatch`; it stays so where the records share one constant. Beside a member that
   may hold a dict no record does, as a `complement` may, the tag may be that member's and the report
   is 0.0.43's. Which values the union admits does not change. With three
-  records that refusal takes 17,983 instructions against 33,976 on 0.0.43, and a missing tag 11,735
-  against 29,750. With twenty it takes 73,624 against 44,450, since the report names the twenty
-  tags: a `Literal` of them is refused in 41,945.
+  records that refusal takes 22,287 instructions against 38,998 on 0.0.43, and a missing tag 13,125
+  against 35,220. With twenty it takes 78,744 against 48,028, since the report names the twenty
+  tags: a `Literal` of them is refused in 48,845.
 
 - **A tag is read through a union inside the union.** `union({"kind": "num", "v": int}, S)`, with `S`
   a recursive set of `let` and `print` records, reports as the three records written flat do: a
@@ -150,9 +151,20 @@ answer of its own, or a repair to a change not yet released.
   A mapping tells what it keeps at the key too: beside `dict[str, int]` a tag no member holds
   names `int` among the constants, where 0.0.43 names `int` alone, or one record's. Where the tag
   names the only branch of records there is, a rule over it that refuses is the report, and no
-  longer the union's summary. The refused `print` takes 18,446 instructions against 29,681 and the
-  `loop` 21,451 against 27,401; two records beside `dict[str, int]` take 19,084 against 11,615, for
+  longer the union's summary. The refused `print` takes 19,432 instructions against 34,645 and the
+  `loop` 22,897 against 31,180; two records beside `dict[str, int]` take 20,139 against 13,103, for
   a report that names three types where it named one.
+
+- **A tag is read through a meet of mappings.** Beside records tagged `a` and `b`,
+  `intersection(dict[str, int], dict[str, Any])` refuses the tag `zz` as `dict[str, int]` does, with
+  one failure at the tag, `expected one of: int, the literal 'a', the literal 'b'`, where 0.0.43
+  names `a` alone. Each member of the meet is asked, in either order, under a rule or a name. A
+  record that pins no key and has clauses, `{"v": int, str: int}`, tells the tag the same way, and so
+  does a mapping whose value is a meet, `dict[str, intersection(int, complement(bool))]`. Which
+  values the union admits does not change. The refused `zz` takes 22,469 instructions against
+  33,585 where each record has a field of its own, and 22,328 against 20,222 where the value has
+  every field of them. A tag one record names, beside `dict[str, int]`, takes 14,637 against 12,377
+  for the report 0.0.43 gives, the tag being read there.
 
 - **A failure two members of a meet share is reported once.** `intersection({"k": str, "y?": int},
   {"k": str, "x": int})` reports `missing_key` at `k` once on `{"x": 1}`, where 0.0.43 reports it for

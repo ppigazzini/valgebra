@@ -81,6 +81,12 @@ pub(super) enum Reading {
     /// A tuple of a list of tuples of scalar positions, of another arity than
     /// two, tested by each position's kind rather than walked.
     PositionKinds,
+    /// A meet of mappings and one record with a key pinned, told as that record where a
+    /// refused union's tags are read, rather than by a reading of its members.
+    MetRecord,
+    /// The entry at a key of a refused union's tags, looked up. None is where no key tells
+    /// a record: the union has one, or its first is closed and pins none.
+    TagLookup,
 }
 
 thread_local! {

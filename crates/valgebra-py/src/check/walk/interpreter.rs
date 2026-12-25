@@ -10186,6 +10186,17 @@ fn a_key_that_tells_no_record_apart_names_none() {
             tagged(Schema::Int, Schema::Int),
         ];
         assert_eq!(union_report(py, free, "{'a': 'x', 't': 1}", &pool), first);
+        // It may where another record holds the entry too, and here it admits the more.
+        let further = record(vec![
+            field("a", Schema::Str, true),
+            field("t", Schema::Int, true),
+            field("u", Schema::Int, true),
+        ]);
+        let holding = vec![tagged(Schema::Int, literal(1)), further];
+        assert_eq!(
+            union_report(py, holding, "{'a': 'x', 't': 1, 'u': 'x'}", &pool),
+            [at("int_type", "u")]
+        );
         // One reads it as a constant or any text, so it pins none.
         let partly = Schema::Union(vec![Schema::Str, literal(1)].into());
         let open_ended = vec![tagged(Schema::Int, literal(0)), tagged(Schema::Int, partly)];
@@ -10264,6 +10275,30 @@ fn a_key_no_record_holds_is_the_report() {
         assert_eq!(report[0].expected, "the literal 0");
         let first = walked(twice.clone(), "{'t': 3, 'u': 2}", WalkMode::ExplainFailFast);
         assert_eq!(codes_at(&first), both[..1]);
+        // The first is all a limit of one reads, and no entry after it is written out.
+        let module = helpers(
+            py,
+            "class Entry:\n\
+             \x20   calls = 0\n\
+             \x20   def __repr__(self):\n\
+             \x20       Entry.calls += 1\n\
+             \x20       return 'e'\n",
+            "entries_told",
+        );
+        let class = module.getattr("Entry").expect("a class");
+        let written = |mode| {
+            let value = PyDict::new(py);
+            for key in ["t", "u"] {
+                let entry = class.call0().expect("an entry");
+                value.set_item(key, entry).expect("a str key");
+            }
+            let union = Schema::Union(twice.clone().into());
+            let before = count_of(&module, "Entry", "calls");
+            assert!(!explain_in(py, &union, &value.into_any(), &pool, &[], mode).0);
+            count_of(&module, "Entry", "calls") - before
+        };
+        let both = written(WalkMode::Explain);
+        assert_eq!(written(WalkMode::ExplainFailFast) * 2, both);
         let absent = walked(twice, "{'t': 3}", WalkMode::Explain);
         assert_eq!(
             codes_at(&absent),
@@ -10450,6 +10485,15 @@ fn a_branch_a_tag_names_reads_it_among_its_own() {
             let told = report(&or_none, "{'a': 1, 't': 1}");
             assert_eq!(told, [("too_short", String::new())]);
         }
+        // The one branch of records tells what else refuses the value beside their tag.
+        for (records, code) in [(named(0), "union_error"), (tagged_by(1), "literal_error")] {
+            let met = vec![records, mapping(Schema::Str, Schema::Int)];
+            let or_none = of(vec![Schema::NoneType, Schema::Intersection(met.into())]);
+            let mut told = report(&or_none, "{'a': 'x', 't': 9}");
+            told.sort_unstable();
+            let beside = [("int_type", "a".to_owned()), (code, "t".to_owned())];
+            assert_eq!(told, beside);
+        }
         // A tag that is none of a lone record's tells no branch, so the rule's refusal at
         // the union's own location leaves the union none to report.
         let or_none = of(vec![Schema::NoneType, long(tagged_by(1))]);
@@ -10574,15 +10618,311 @@ fn a_tag_names_one_branch_of_those_that_stand_for_records() {
         assert_eq!(report(two(named(1)), absent), [at("missing_key", "t")]);
         // A record met with a mapping may leave the key free, and be the one meant.
         let free = Schema::record(vec![field("b", Schema::Str, true)], Openness::Open);
-        let free = meet(vec![free, numbers(Schema::ANYTHING)]);
-        assert_eq!(
-            report(
-                vec![free, tagged_by(1), tagged_by(2)],
-                "{'a': 'x', 't': 1, 'b': 1}"
-            ),
-            [at("string_type", "b")]
+        for beside in [numbers(Schema::ANYTHING), Schema::ANYTHING] {
+            let far = Schema::Refine {
+                base: beside.into(),
+                constraints: vec![Constraint::MinLen(1)].into(),
+            };
+            let free = meet(vec![free.clone(), far]);
+            let beside = vec![free, tagged_by(1), tagged_by(2)];
+            let told = report(beside, "{'a': 'x', 't': 1, 'b': 1}");
+            assert_eq!(told, [at("string_type", "b")]);
+        }
+        // Two records that do leave it as free, so the one that admits the more is told.
+        let texts = |name| Schema::record(vec![field(name, Schema::Str, true)], Openness::Open);
+        let told = report(
+            vec![tagged_by(0), meet(vec![texts("b"), texts("c")])],
+            "{'a': 1, 't': 9, 'b': 1}",
         );
+        assert_eq!(told[0], at("literal_error", "t"));
     });
+}
+
+/// What the failure of `value` by `union` is, and the set it names first.
+fn told_by(union: &Schema, value: &str, defs: &[Schema]) -> (Vec<(&'static str, String)>, String) {
+    Python::attach(|py| {
+        let pool = tag_pool(py, 5);
+        let value = eval(py, value);
+        let (admitted, out) = explain_in(py, union, &value, &pool, defs, WalkMode::Explain);
+        assert!(!admitted, "{union:?}");
+        (codes_at(&out), out[0].expected.clone())
+    })
+}
+
+// THEORY: a-tag-no-record-holds
+/// A meet keeps at a key no more than each of its members does, so a tag one of them
+/// refuses is refused by the meet, whichever it is, and the types named are that one's. A
+/// member that tells nothing of the key leaves it to the others.
+#[test]
+fn a_meet_tells_what_one_of_its_members_refuses() {
+    let of = |members: &[Schema]| Schema::Union(members.to_vec().into());
+    let meet = |members: &[Schema]| Schema::Intersection(members.to_vec().into());
+    let named = |at: usize| Schema::Ref(DefIx::new(at));
+    let ruled = |base: Schema| Schema::Refine {
+        base: base.into(),
+        constraints: vec![Constraint::MinLen(1)].into(),
+    };
+    let texts = |value: Schema| mapping(Schema::Str, value);
+    let open = |name: &str, schema: Schema| {
+        Schema::record(vec![field(name, schema, true)], Openness::Open)
+    };
+    let below = |name: &str, value: Schema| {
+        let clause = MapClause {
+            key: Schema::Str,
+            value,
+        };
+        Schema::keyed_map(vec![field(name, Schema::Int, false)], vec![clause])
+    };
+    let everything = || texts(Schema::ANYTHING);
+    let integers = || texts(Schema::Int);
+    let defs = [
+        of(&[Schema::NoneType, integers()]),
+        of(&[integers(), texts(Schema::Bytes)]),
+        // `D2 = dict[str, bytes] | (D2 & dict[str, int])`, whose second branch adds none.
+        of(&[texts(Schema::Bytes), meet(&[named(2), integers()])]),
+    ];
+    // Each beside the records of 0 and 4, with what the tags are beside those, for a text.
+    let rows = [
+        (meet(&[everything(), integers()]), Some("int")),
+        (meet(&[ruled(everything()), named(0)]), Some("int")),
+        (meet(&[everything(), named(1)]), Some("int, bytes")),
+        (meet(&[named(1), texts(Schema::Str)]), Some("int, bytes")),
+        (
+            meet(&[texts(Schema::Str), texts(Schema::Float)]),
+            Some("float"),
+        ),
+        (
+            of(&[meet(&[everything(), integers()]), texts(Schema::Bytes)]),
+            Some("int, bytes"),
+        ),
+        // Each member unfolds the definition it names, and so does the union after them.
+        (meet(&[named(1), named(1)]), Some("int, bytes")),
+        (
+            meet(&[named(1), of(&[integers(), named(1)])]),
+            Some("int, bytes"),
+        ),
+        (
+            of(&[meet(&[named(1), integers()]), named(1)]),
+            Some("int, bytes"),
+        ),
+        (named(2), Some("bytes")),
+        // The empty dict alone holds no tag.
+        (Schema::record(Vec::new(), Openness::Closed), Some("")),
+        // A record that pins no key leaves this one to the mapping, and tells it by a clause.
+        (meet(&[open("b", Schema::Str), integers()]), Some("int")),
+        (meet(&[integers(), open("b", Schema::Str)]), Some("int")),
+        (meet(&[everything(), below("b", Schema::Int)]), Some("int")),
+        (below("b", Schema::Int), Some("int")),
+        // None refuses it, or the record forbids the key or may hold any value there.
+        (meet(&[everything(), texts(Schema::Str)]), None),
+        (meet(&[everything(), texts(ruled(Schema::Str))]), None),
+        (
+            meet(&[open("b", Schema::Str), open("c", Schema::Str)]),
+            None,
+        ),
+        (
+            Schema::record(vec![field("b", Schema::Int, false)], Openness::Closed),
+            None,
+        ),
+        (below("b", Schema::Str), None),
+        (below("t", Schema::Int), None),
+    ];
+    let at_the_tag = [("union_error", "t".to_owned())];
+    for ((beside, types), is_first) in rows.iter().flat_map(|row| [(row, false), (row, true)]) {
+        let mut branches = vec![tagged_by(0), tagged_by(4)];
+        branches.insert(if is_first { 0 } else { 2 }, beside.clone());
+        let union = of(&branches);
+        let (codes, expected) = told_by(&union, "{'a': 1, 't': 'x', 'b': 1.5}", &defs);
+        let Some(types) = types else {
+            assert!(
+                codes != at_the_tag || !expected.contains("literal 4"),
+                "{union:?}"
+            );
+            continue;
+        };
+        let mut told: Vec<_> = expected
+            .trim_start_matches("one of: ")
+            .split(", ")
+            .collect();
+        told.retain(|name| !["the literal 0", "the literal 4"].contains(name));
+        assert_eq!(
+            (&codes[..], told.join(", ")),
+            (&at_the_tag[..], (*types).to_owned()),
+            "{union:?}"
+        );
+        // The tag a record holds names it beside a meet that refuses it.
+        if ["bytes", "float"].contains(types) {
+            let named = told_by(&union, "{'a': 'x', 't': 4}", &defs).0;
+            assert_eq!(named, [("int_type", "a".to_owned())], "{union:?}");
+        }
+    }
+}
+
+// THEORY: a-tag-no-record-holds
+/// The records of a meet tell its tags, each those it pins, and a mapping beside them is
+/// asked of none: it may refuse the entry at a key that is no tag of the meet, which would
+/// name another branch. A class that refuses the value is told by the branch its record's
+/// tag names, and holds no dict where no record is met with it.
+#[test]
+fn a_meet_is_told_by_its_records_before_its_mappings() {
+    let of = |members: &[Schema]| Schema::Union(members.to_vec().into());
+    let meet = |members: &[Schema]| Schema::Intersection(members.to_vec().into());
+    let literal = |at: usize| Schema::Literal(ConstIx::new(at));
+    let pinning = |pins: &[(&str, Schema)], openness| {
+        let fields = pins.iter().map(|(name, to)| field(name, to.clone(), true));
+        Schema::record(fields.collect(), openness)
+    };
+    let open = |pins: &[(&str, Schema)]| pinning(pins, Openness::Open);
+    let texts = |value: Schema| mapping(Schema::Str, value);
+    let either = |name: &str, one: usize, other: usize| {
+        of(&[
+            open(&[(name, literal(one))]),
+            open(&[(name, literal(other))]),
+        ])
+    };
+    let long = |base: Schema| Schema::Refine {
+        base: base.into(),
+        constraints: vec![Constraint::MinLen(9)].into(),
+    };
+    let at = |code: &'static str, location: &str| (code, location.to_owned());
+    let told = |members: &[Schema], value: &str| told_by(&of(members), value, &[]);
+
+    // `c` is a tag of the first record alone, and `t` is the one of both. The second is a
+    // meet, a meet inside another, and the one record the meet is.
+    let first = open(&[("c", literal(0)), ("t", literal(0))]);
+    let kept = of(&[Schema::Str, literal(1)]);
+    let (second, clause) = (open(&[("t", literal(1))]), texts(kept.clone()));
+    let twice = meet(&[second.clone(), either("t", 1, 2)]);
+    let one = Schema::keyed_map(
+        vec![field("t", literal(1), true)],
+        vec![MapClause {
+            key: Schema::Str,
+            value: kept,
+        }],
+    );
+    for beside in [
+        meet(&[clause.clone(), second.clone()]),
+        meet(&[second, clause.clone()]),
+        meet(&[twice.clone(), clause.clone()]),
+        meet(&[clause, long(twice)]),
+        one,
+    ] {
+        let (codes, _) = told(&[first.clone(), beside.clone()], "{'c': 0, 't': 1}");
+        assert!(
+            codes.contains(&at("union_error", "c")),
+            "{beside:?} {codes:?}"
+        );
+    }
+    // Two records of a meet pin a key each, and both are tags of the union, each told once
+    // and in order.
+    let tags = [at("union_error", "c"), at("union_error", "t")];
+    let plain = |tag: usize| {
+        meet(&[
+            open(&[("t", literal(tag))]),
+            open(&[("c", literal(tag + 2))]),
+        ])
+    };
+    let (codes, _) = told(&[plain(0), plain(1)], "{'c': 0, 't': 2}");
+    assert_eq!(codes, tags);
+    let crossed = |tag: usize| meet(&[either("t", tag, tag), either("c", 3, 4)]);
+    let both = [crossed(0), crossed(1)];
+    assert_eq!(told(&both, "{'c': 0, 't': 2}").0, tags);
+    assert_eq!(told(&both, "{'c': 3, 't': 2}").0, tags[1..]);
+    assert_eq!(told(&both, "{'t': 2}").0[0], at("missing_key", "c"));
+    // A tag one record of a meet holds and another refuses is none of the meet's.
+    let narrowed = meet(&[either("t", 0, 1), open(&[("t", literal(0))])]);
+    let (codes, expected) = told(&[narrowed, tagged_by(2)], "{'a': 1, 't': 1}");
+    assert_eq!(codes, tags[1..]);
+    assert_eq!(expected, "one of: the literal 0, the literal 2");
+    // Records that may hold any dict beside them tell the tags a mapping refuses.
+    let partly = meet(&[
+        of(&[tagged_by(1), long(Schema::ANYTHING)]),
+        texts(Schema::Int),
+    ]);
+    let (codes, expected) = told(&[tagged_by(0), partly], "{'a': 1, 't': 'x'}");
+    assert_eq!(codes, tags[1..]);
+    assert_eq!(expected, "one of: int, the literal 0");
+    // A meet that may hold the entry stands beside the branch the tag names, though another
+    // record admits more of the value: one of sets of any dict, and one of a mapping its
+    // kind does not answer for with a mapping that holds every entry.
+    let further = open(&[("b", Schema::Int), ("t", literal(1)), ("u", Schema::Int)]);
+    let ruled = texts(Schema::Refine {
+        base: Schema::Int.into(),
+        constraints: vec![Constraint::MultipleOf(OperandIx::new(4))].into(),
+    });
+    let everything = texts(Schema::ANYTHING);
+    for (one, other) in [
+        (
+            long(Schema::ANYTHING),
+            long(everything.clone()).complement(),
+        ),
+        (everything.clone(), ruled.clone()),
+        (ruled, everything),
+    ] {
+        let union = [tagged_by(0), further.clone(), meet(&[one, other])];
+        let (codes, _) = told(&union, "{'a': 'x', 'b': 1, 't': 0, 'u': 1}");
+        assert_eq!(codes[0], at("int_type", "a"), "{union:?}");
+    }
+    // Every dict of the first two has integer keys alone, so no set is there to name.
+    let nowhere = |tag: usize| {
+        let texts = texts(Schema::Str);
+        meet(&[
+            mapping(Schema::Int, Schema::Str),
+            of(&[open(&[("t", literal(tag))]), texts]),
+        ])
+    };
+    let (codes, _) = told(&[nowhere(0), nowhere(1)], "{'t': 0}");
+    assert_eq!(codes[0], at("int_type", "t"));
+}
+
+/// A clause's value is asked by the kinds it is made of: a meet of them holds what each
+/// does and refuses what one does, a complement refuses what its set holds, and a rule
+/// refuses what its base does.
+#[test]
+fn a_clause_is_asked_by_the_kinds_its_value_is_made_of() {
+    let of = |members: &[Schema]| Schema::Union(members.to_vec().into());
+    let no_flag = Schema::Intersection(vec![Schema::Int, Schema::Bool.complement()].into());
+    let ruled = Schema::Refine {
+        base: of(&[Schema::Bytes, Schema::NoneType]).into(),
+        constraints: vec![Constraint::MinLen(1)].into(),
+    };
+    let told = |kept: &Schema, value: &str| {
+        let beside = mapping(Schema::Str, kept.clone());
+        told_by(&of(&[tagged_by(0), tagged_by(4), beside]), value, &[])
+    };
+    let types = |of: &str| {
+        let at_the_tag = vec![("union_error", "t".to_owned())];
+        (
+            at_the_tag,
+            format!("one of: the literal 0, the literal 4, {of}"),
+        )
+    };
+    for value in ["{'a': 1, 't': 'x'}", "{'a': 1, 't': True}"] {
+        assert_eq!(told(&no_flag, value), types("int and not bool"));
+    }
+    let held = told(&no_flag, "{'a': 1, 't': 9, 'b': 1.5}");
+    assert_eq!(held.0, [("int_type", "b".to_owned())]);
+    let refused = told(&ruled, "{'a': 1, 't': 'x'}");
+    assert_eq!(refused, types("(bytes or None) and length >= 1"));
+}
+
+/// The kinds a clause is made of are asked as deep as the walk goes and no deeper, so
+/// definitions that nest past it take no more of the stack than a value does.
+#[test]
+fn a_clause_is_asked_by_its_kind_within_the_depth_bound() {
+    let of = |members: &[Schema]| Schema::Union(members.to_vec().into());
+    let defs: Vec<Schema> = (1..DEFINITIONS_UNFOLDED)
+        .map(|next| {
+            (0..100).fold(Schema::Ref(DefIx::new(next)), |inner, _| {
+                Schema::Intersection(vec![of(&[inner, Schema::NoneType]), Schema::Int].into())
+            })
+        })
+        .chain([Schema::Int])
+        .collect();
+    let nested = mapping(Schema::Str, Schema::Ref(DefIx::new(0)));
+    let union = of(&[tagged_by(0), tagged_by(4), nested]);
+    let (codes, _) = told_by(&union, "{'a': 1, 't': 9}", &defs);
+    assert_eq!(codes, [("literal_error", "t".to_owned())]);
 }
 
 /// A report unfolds the definitions of a union up to a bound, counted over its
@@ -10783,6 +11123,24 @@ fn a_signal_the_reports_tag_lookup_raises_is_recorded() {
         let (fatal, violations) = walked(py.get_type::<PyValueError>().into_any());
         assert!(fatal.is_none(), "{fatal:?}");
         assert_eq!(violations[0].code, "int_type", "{violations:?}");
+        // One raised at the second tag leaves the first unreported.
+        let both = |tag: usize| {
+            let pinned = |name| field(name, Schema::Literal(ConstIx::new(tag)), true);
+            Schema::record(vec![pinned("s"), pinned("t")], Openness::Closed)
+        };
+        let union = Schema::Union(vec![both(0), both(1)].into());
+        let raised = |error: Bound<'_, PyAny>| {
+            let value = PyDict::new(py);
+            value.set_item("s", 7i64).expect("a str key");
+            let class = module.getattr("Once").expect("a class");
+            let key = class.call1((error,)).expect("a key");
+            value.set_item(key, 1i64).expect("a key hashing as 't'");
+            codes_at(&recorded(py, &union, &value.into_any(), &pool).1)
+        };
+        let ordinary = raised(py.get_type::<PyValueError>().into_any());
+        assert_eq!(ordinary, [("union_error", "s".to_owned())]);
+        let signaled = raised(py.get_type::<PyKeyboardInterrupt>().into_any());
+        assert_eq!(signaled, [("union_error", String::new())]);
     });
 }
 

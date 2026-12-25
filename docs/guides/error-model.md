@@ -358,7 +358,8 @@ for value, path, expected in told:
 
 A mapping beside the records, as `dict[str, int]` is, holds a tag its clauses hold and
 refuses any other, and a tag none of them holds is reported with the mapping's own
-value type among the constants.
+value type among the constants. An `intersection` of mappings refuses what any one of
+them does, and names the value type of the first that refuses the tag.
 
 Where the keys tell nothing — a record leaves the tag free, or may leave it out of
 a value that has none, or two members hold it, or a member that may hold a dict no

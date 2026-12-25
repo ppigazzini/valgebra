@@ -24,7 +24,7 @@ use crate::input::Value;
 /// What a refused value's tags say of the records of a union.
 pub(super) struct Tags {
     /// The position of the branch the report is at: the one whose records alone hold
-    /// the value's entry at a key, or the first of them all where none does.
+    /// the value's entry at a key, or the first of the union where none does.
     pub(super) at: usize,
     /// Where no branch holds it, the failure at each key every one refuses.
     pub(super) report: Option<Vec<Violation>>,
@@ -57,9 +57,10 @@ pub(super) struct Tags {
 /// requires the key. Each such key is a failure of its own, and all are reported.
 ///
 /// A mapping, as `dict[str, int]` is, pins no key and keeps at each the values of the
-/// clauses that claim it, so it is asked of the entry too ([`Records::kept_by`]). Beside a branch that
-/// may hold a dict outside every record, or a mapping its kind does not answer for, a
-/// key names a branch or tells nothing, and that branch stands beside the one named.
+/// clauses that claim it, and a meet keeps no more than each of its members, so both are
+/// asked of the entry too ([`Keeps`]). Beside a branch that may hold a dict outside every
+/// record, or a mapping its kind does not answer for, a key names a branch or tells
+/// nothing, and that branch stands beside the one named.
 ///
 /// Read off the members rather than off a [`TaggedPlan`](crate::check::index::TaggedPlan),
 /// which a union holds only where it is three records or more and nothing else, and
@@ -86,63 +87,50 @@ pub(super) fn read_the_tags(
         return None;
     }
     let records = Records::of_the_branches(members, refused, value, ctx);
-    let first = records.held.first()?.0;
-    let is_lone = records.held.last()?.0 == first;
-    // The one record of a union is explained whatever its tag says. A rule over one refuses
-    // at the union's own location, where the tag tells which branch was meant.
-    if is_lone && matches!(members.get(first), Some(Schema::KeyedMap { .. })) {
+    // The one record of a union is explained whatever its tag says, so the tag is not looked
+    // up. A rule over one refuses at the union's own location, where the tag tells which
+    // branch was meant.
+    let is_lone = records.alone + records.held.len() == 1;
+    if is_lone && records.held.is_empty() {
         return None;
     }
-    // Every record pins a tag, so any one of them names them all.
-    let leading = records
-        .held
-        .iter()
-        .find(|(_, one)| mapping(one).is_none())?;
-    let mut outside: Vec<(&Arc<str>, Option<Bound<'_, PyAny>>)> = Vec::new();
-    let named = in_its_records(leading.1, &mut |fields| {
-        fields
-            .iter()
-            .filter(|field| pinned(&field.schema, ctx).is_some())
-            .find_map(|key| {
-                // A lookup that raises tells nothing of the key, and a fatal
-                // signal it raised unwinds the walk.
-                let entry = match dict.get_item(&*key.name) {
-                    Ok(entry) => entry,
-                    Err(err) => {
-                        if is_fatal(&err, dict.py()) {
-                            record_fatal(err, ctx);
-                        }
-                        return None;
-                    }
-                };
-                match records.holder_of(&key.name, entry.as_ref())? {
-                    // An absent key names no record, though one alone may leave it out.
-                    Holder::Branch { at, unanswered } => entry.and(Some((at, unanswered))),
-                    Holder::NoBranch => {
-                        // Two records of one meet may each pin the key.
-                        if outside.iter().all(|(told, _)| *told != &key.name) {
-                            outside.push((&key.name, entry));
-                        }
-                        None
-                    }
+    let mut outside = Vec::new();
+    for key in records.tags() {
+        #[cfg(test)]
+        super::taken::note(super::taken::Reading::TagLookup);
+        // A lookup that raises tells nothing of the key, and a fatal signal it raised
+        // unwinds the walk.
+        let entry = match dict.get_item(&**key) {
+            Ok(entry) => entry,
+            Err(err) => {
+                if is_fatal(&err, dict.py()) {
+                    record_fatal(err, ctx);
                 }
-            })
-    });
-    if let Some((at, unanswered)) = named {
-        return Some(Tags {
-            at,
-            report: None,
-            refused_there: records.whole & !unanswered,
-        });
+                continue;
+            }
+        };
+        let mut kept = Vec::new();
+        match records.holder_of(key, entry.as_ref(), &mut kept) {
+            // An absent key names no record, though one alone may leave it out.
+            Some(Holder::Branch { at, stands }) if entry.is_some() => {
+                return Some(Tags {
+                    at,
+                    report: None,
+                    refused_there: !stands,
+                });
+            }
+            Some(Holder::NoBranch) => outside.push((key, entry, kept)),
+            _ => {}
+        }
     }
-    // The theorem is of a union below the records [Cas23, (14)], and a lone branch of them
-    // tells it itself.
-    if is_lone || !records.are_all || outside.is_empty() || ctx.state.signals.fatal_seen.get() {
+    // The theorem is of a union below the records [Cas23, (14)], and one of them alone tells
+    // the rest of what refuses the value too.
+    if is_lone || outside.is_empty() || ctx.state.signals.fatal_seen.get() {
         return None;
     }
     let mut report = Vec::new();
     let mut explaining = Frame::new(&mut *frame.path, &mut report, ctx);
-    for (key, entry) in outside {
+    for (key, entry, mut kept) in outside {
         if reported_enough(&explaining) {
             break;
         }
@@ -150,25 +138,64 @@ pub(super) fn read_the_tags(
             explaining.out.push(missing_key(explaining.path, key));
             continue;
         };
+        // Each type once, in the order a union of them holds.
+        kept.sort_unstable();
+        kept.dedup();
         explaining.path.push(PathSegment::Key(Arc::clone(key)));
-        let kept = records.kept_at(key, tag.py());
         refused_by_each(&kept, &Value::Py(&tag), &mut explaining);
         explaining.path.pop();
     }
     Some(Tags {
-        at: first,
+        at: 0,
         report: Some(report),
-        refused_there: records.whole,
+        refused_there: u64::MAX,
     })
 }
 
 /// Which branch of a union holds a value's entry at a key.
 enum Holder {
-    /// None: every record refuses it.
+    /// None: every one refuses it.
     NoBranch,
-    /// The one at `at` alone, beside a bit for each probed branch that holds a mapping
-    /// its kind does not answer for.
-    Branch { at: usize, unanswered: u64 },
+    /// The one at `at` alone, beside a bit for each probed branch whose kind does not
+    /// answer for the entry.
+    Branch { at: usize, stands: u64 },
+}
+
+/// What a set of dicts keeps at a key, asked of a value's entry there: the least field type
+/// it keeps, its projection on the key [Cas23, (14)]. In order: a union keeps the greatest
+/// of what its members do, and a meet no more than the least.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Keeps {
+    /// No set the entry is in.
+    Others,
+    /// A set that may hold the entry: its kind does not answer.
+    Unanswered,
+    /// A set that holds the entry.
+    TheEntry,
+    /// What a record leaves free: a value may be meant for it whatever its entry.
+    Free,
+}
+
+/// One of the sets the dicts of a branch, or of a member of a meet, are in, beside the
+/// position of that branch or member.
+type Held<'s> = (usize, Part<'s>);
+
+/// A set the dicts of a branch are in.
+enum Part<'s> {
+    /// A record, or a mapping, which names no field.
+    Dicts(&'s [Field], &'s [MapClause]),
+    /// A meet, as the sets the dicts of each of its members are in.
+    Meet(Vec<Held<'s>>),
+    /// Every dict there is.
+    Every,
+}
+
+/// What a branch of a union is in.
+enum Branch<'p, 's> {
+    /// One record or mapping, which it often is itself.
+    Alone(&'s [Field], &'s [MapClause]),
+    /// Those its schema was read to hold.
+    Read(&'p [Held<'s>]),
 }
 
 /// The bit of the branch at `at`, or none past the probe.
@@ -188,22 +215,23 @@ fn bit(at: usize) -> u64 {
 /// every record, and the report is chosen as with no tag.
 pub(super) const DEFINITIONS_UNFOLDED: usize = 256;
 
-/// The records the dicts of a union's branches are in, read of a refused `value`,
-/// each beside the position of its branch.
+/// The records and mappings the dicts of a union's branches are in, read of a refused
+/// `value`, each beside the position of its branch.
 ///
-/// A rule, a meet, a definition and a union inside another add no dict to what their
-/// records hold: `R & P` is inside `R`, a definition is its body, and the records of a
-/// union are those of its branches [FCB08, Def. 4.1]. A definition met inside its own
-/// body adds none, its set being the least one its body holds.
+/// A rule, a definition and a union inside another add no dict to what their records hold:
+/// a definition is its body, and the records of a union are those of its branches
+/// [FCB08, Def. 4.1]. The dicts of a meet are in each of its members. A definition met inside
+/// its own body adds none, its set being the least one its body holds.
 struct Records<'v, 'py, 's> {
     value: &'v Value<'v, 'py>,
     ctx: Ctx<'s>,
-    held: Vec<(usize, &'s Schema)>,
-    /// A bit for each probed branch whose every dict is in the records held of it.
-    whole: u64,
-    /// Whether every branch is so.
-    are_all: bool,
-    /// The definitions the branch being read has unfolded.
+    /// The union's branches. One that is a record itself is asked where it stands.
+    members: &'s [Schema],
+    /// How many of them are.
+    alone: usize,
+    /// What the others are in.
+    held: Vec<Held<'s>>,
+    /// The definitions the union being read has unfolded, whose dicts it holds.
     unfolded: Vec<DefIx>,
     /// The unfoldings left to the report.
     left: Cell<usize>,
@@ -220,144 +248,333 @@ impl<'v, 'py, 's> Records<'v, 'py, 's> {
         let mut records = Self {
             value,
             ctx,
-            held: Vec::with_capacity(members.len()),
-            whole: 0,
-            are_all: true,
+            members,
+            alone: 0,
+            held: Vec::new(),
             unfolded: Vec::new(),
             left: Cell::new(DEFINITIONS_UNFOLDED),
         };
-        // The refused branches are in the union's order, each asked of once.
-        let mut walked = refused.iter().map(|(at, _)| *at).peekable();
         for (at, branch) in members.iter().enumerate() {
+            if let Schema::KeyedMap { .. } = branch {
+                records.alone += 1;
+                continue;
+            }
+            if let Some((fields, clauses)) = records.the_record_met(branch) {
+                #[cfg(test)]
+                super::taken::note(super::taken::Reading::MetRecord);
+                records.held.push((at, Part::Dicts(fields, clauses)));
+                continue;
+            }
             // One inside the probe and not walked was refused by its kind, unless it is a
             // record its class refused.
-            if walked.next_if_eq(&at).is_none()
-                && at < CLOSEST_BRANCH_PROBE_LIMIT
+            if at < CLOSEST_BRANCH_PROBE_LIMIT
                 && !holds_a_record(branch)
+                && !refused.iter().any(|(walked, _)| *walked == at)
             {
                 continue;
             }
-            if records.hold_the_dicts_of(at, branch) {
-                records.whole |= bit(at);
-            } else {
-                records.are_all = false;
-            }
+            records.unfolded.clear();
+            records.read(at, branch);
         }
         records
     }
 
-    /// Which branch's records hold `entry` at the key `name`, the projection of each
-    /// [Cas23, (14)] asked of it, or `None` where the key tells nothing: a record leaves it free, two branches hold the entry, or none does beside a
-    /// mapping its kind does not answer for. An absent entry is held by a record that may
-    /// leave the key out, and by every mapping.
-    fn holder_of(&self, name: &str, entry: Option<&Bound<'_, PyAny>>) -> Option<Holder> {
-        let mut holder = None;
-        let (mut unanswered, mut is_answered) = (0, true);
-        for (at, record) in &self.held {
-            let holds = if let Some(clauses) = mapping(record) {
-                let held = entry.map_or(Some(true), |tag| self.kept_by(clauses, name, tag));
-                if held.is_none() {
-                    unanswered |= bit(*at);
-                    is_answered = false;
-                }
-                held == Some(true)
-            } else {
-                let (constants, required) = pinned_at(record, name, self.ctx)?;
-                entry.map_or(!required, |tag| {
-                    constants.iter().any(|constant| {
-                        let mut unwritten = Unwritten::default();
-                        let frame = &mut unwritten.frame(self.ctx);
-                        field_holds(constant, &Value::Py(tag), true, frame)
-                    })
-                })
+    /// The branches that may hold a dict, in the union's order.
+    fn branches(&self) -> impl Iterator<Item = (usize, Branch<'_, 's>)> {
+        let mut read = by_member(&self.held).peekable();
+        let members = self.members.iter().enumerate();
+        members.filter_map(move |(at, member)| {
+            if let Schema::KeyedMap { fields, defaults } = member {
+                return Some((at, Branch::Alone(fields, defaults)));
+            }
+            let parts = read.next_if(|parts| parts.first().is_some_and(|(of, _)| *of == at))?;
+            if let [(_, Part::Dicts(fields, clauses))] = parts {
+                return Some((at, Branch::Alone(fields, clauses)));
+            }
+            Some((at, Branch::Read(parts)))
+        })
+    }
+
+    /// The one record with a key pinned among the members of a meet of records and mappings,
+    /// which tells the meet's tags alone ([`read_a_meet`](Self::read_a_meet)).
+    fn the_record_met(&self, branch: &'s Schema) -> Option<(&'s [Field], &'s [MapClause])> {
+        let Schema::Intersection(members) = branch else {
+            return None;
+        };
+        let mut told = None;
+        for member in members.iter() {
+            let Schema::KeyedMap { fields, defaults } = member else {
+                return None;
             };
-            if holds && holder.replace(*at).is_some_and(|held| held != *at) {
+            let tells = pins(fields, self.ctx).next().is_some();
+            if tells && told.replace((&**fields, &**defaults)).is_some() {
                 return None;
             }
         }
-        match holder {
-            Some(at) => Some(Holder::Branch { at, unanswered }),
-            None => is_answered.then_some(Holder::NoBranch),
-        }
+        told
     }
 
-    /// The types the records keep at the key `name`, whose union is what theirs keeps there
-    /// [Cas23, (14)], each once and in the order a union of them holds.
-    fn kept_at(&self, name: &str, py: Python<'_>) -> Vec<&'s Schema> {
-        let mut kept = Vec::new();
-        for (_, record) in &self.held {
-            if let Some(clauses) = mapping(record) {
-                self.claimed(clauses, name, py, &mut kept);
-            } else if let Some((constants, _)) = pinned_at(record, name, self.ctx) {
-                kept.extend(constants);
+    /// The keys a tag of the union is among, in order. A record with a key pinned tells no
+    /// other, so the first there is names them all. A closed one that pins none leaves every
+    /// key free, and names none. Where there are only meets, whose members may each pin
+    /// their own, they are the keys of every one.
+    fn tags(&self) -> impl Iterator<Item = &'s Arc<str>> + use<'s> {
+        let ctx = self.ctx;
+        let record = self.branches().find_map(|(_, branch)| match branch {
+            Branch::Alone(fields, clauses) => {
+                let is_closed = !fields.is_empty() && clauses.is_empty();
+                (is_closed || pins(fields, ctx).next().is_some()).then_some(fields)
+            }
+            Branch::Read(parts) => parts.iter().find_map(|(_, part)| {
+                let Part::Dicts(fields, _) = part else {
+                    return None;
+                };
+                pins(fields, ctx).next().map(|_| *fields)
+            }),
+        });
+        let mut met = Vec::new();
+        if record.is_none() {
+            pinned_in_meets(&self.held, ctx, &mut met);
+            met.sort_unstable();
+            met.dedup();
+        }
+        let own = record.into_iter().flat_map(move |fields| pins(fields, ctx));
+        own.chain(met)
+    }
+
+    /// Whether each of `parts` is told by its own records, which pin a key.
+    fn are_records(&self, parts: &[Held<'s>]) -> bool {
+        parts.iter().all(|(_, part)| match part {
+            Part::Dicts(fields, _) => pins(fields, self.ctx).next().is_some(),
+            Part::Meet(met) => by_member(met).any(|parts| self.are_records(parts)),
+            Part::Every => false,
+        })
+    }
+
+    /// Which branch holds `entry` at the key `name`, the projection of each
+    /// [Cas23, (14)] asked of it, or `None` where the key tells nothing: a record leaves it
+    /// free, two branches hold the entry, or none does beside one its kind does not answer
+    /// for. Where none does, `kept` is what they keep there.
+    fn holder_of(
+        &self,
+        name: &str,
+        entry: Option<&Bound<'_, PyAny>>,
+        kept: &mut Vec<&'s Schema>,
+    ) -> Option<Holder> {
+        let (mut holder, mut stands, mut is_answered) = (None, 0, true);
+        for (at, branch) in self.branches() {
+            let keeps = match branch {
+                Branch::Alone(fields, clauses) => {
+                    self.kept_by_a_dict(fields, clauses, name, entry, kept)
+                }
+                Branch::Read(parts) => self.kept_by_a_union(parts, name, entry, kept),
+            };
+            match keeps {
+                Keeps::Others => {}
+                Keeps::Unanswered => {
+                    is_answered = false;
+                    stands |= bit(at);
+                }
+                Keeps::TheEntry if holder.is_none() => holder = Some(at),
+                Keeps::TheEntry | Keeps::Free => return None,
             }
         }
-        kept.sort_unstable();
-        kept.dedup();
-        kept
+        if let Some(at) = holder {
+            return Some(Holder::Branch { at, stands });
+        }
+        if !is_answered {
+            return None;
+        }
+        for (_, branch) in self.branches() {
+            match branch {
+                Branch::Alone(fields, _) => kept.extend(self.constants_at(fields, name)),
+                Branch::Read(parts) => self.add_the_constants(parts, name, kept),
+            }
+        }
+        // A union of empty meets may keep nothing there, and no type is the one to name.
+        (!kept.is_empty()).then_some(Holder::NoBranch)
     }
 
-    /// Hold the records the dicts of the branch at `at` are in, and answer whether every one
-    /// is in them. A union that holds some outside holds its records all the same.
-    fn hold_the_dicts_of(&mut self, at: usize, branch: &'s Schema) -> bool {
-        if matches!(branch, Schema::KeyedMap { .. }) {
-            self.held.push((at, branch));
-            return true;
+    /// What the union of `parts` keeps at the key `name`, the union of what each does
+    /// [Cas23, (14)]. The types of clauses and meets are added to `kept`, and the constants
+    /// of fields once the union is known to refuse the entry
+    /// ([`add_the_constants`](Self::add_the_constants)).
+    fn kept_by_a_union(
+        &self,
+        parts: &[Held<'s>],
+        name: &str,
+        entry: Option<&Bound<'_, PyAny>>,
+        kept: &mut Vec<&'s Schema>,
+    ) -> Keeps {
+        let mut keeps = Keeps::Others;
+        for (_, part) in parts {
+            keeps = keeps.max(match part {
+                Part::Dicts(fields, clauses) => {
+                    self.kept_by_a_dict(fields, clauses, name, entry, kept)
+                }
+                Part::Meet(met) => self.kept_by_a_meet(met, name, entry, kept),
+                Part::Every => Keeps::Unanswered,
+            });
         }
-        self.unfolded.clear();
-        self.read(at, branch)
+        keeps
     }
 
-    fn read(&mut self, at: usize, branch: &'s Schema) -> bool {
-        let ctx = self.ctx;
-        let mut pins_a_key = |fields: &'s [Field]| {
-            let pins = |field: &Field| pinned(&field.schema, ctx).is_some();
-            fields.iter().any(pins).then_some(())
-        };
-        if matches!(branch, Schema::KeyedMap { .. })
-            || in_its_records(branch, &mut pins_a_key).is_some()
-        {
-            self.held.push((at, branch));
-            return true;
+    /// What a meet keeps at the key `name`: no more than each member does, a set being
+    /// below the record that holds the key under its projection there [Cas23, (14)]. The
+    /// first that refuses the entry refuses it for the meet, and what that one keeps is
+    /// left in `kept`.
+    fn kept_by_a_meet(
+        &self,
+        met: &[Held<'s>],
+        name: &str,
+        entry: Option<&Bound<'_, PyAny>>,
+        kept: &mut Vec<&'s Schema>,
+    ) -> Keeps {
+        let before = kept.len();
+        let mut keeps = Keeps::Free;
+        for parts in by_member(met) {
+            kept.truncate(before);
+            keeps = keeps.min(self.kept_by_a_union(parts, name, entry, kept));
+            if keeps == Keeps::Others {
+                self.add_the_constants(parts, name, kept);
+                break;
+            }
         }
-        let Some(_level) = ctx.descend() else {
-            return false;
+        keeps
+    }
+
+    /// Add to `kept` the constants the records among `parts` pin the key `name` to.
+    fn add_the_constants(&self, parts: &[Held<'s>], name: &str, kept: &mut Vec<&'s Schema>) {
+        for (_, part) in parts {
+            if let Part::Dicts(fields, _) = part {
+                kept.extend(self.constants_at(fields, name));
+            }
+        }
+    }
+
+    /// The constants the record of `fields` pins the key `name` to, or none.
+    fn constants_at(&self, fields: &'s [Field], name: &str) -> &'s [Schema] {
+        let field = fields.iter().find(|field| &*field.name == name);
+        field
+            .and_then(|field| pinned(&field.schema, self.ctx))
+            .unwrap_or_default()
+    }
+
+    /// What the dicts of `fields` and `clauses` keep at the key `name`: the constants a field
+    /// pins it to, or the values of the clauses that claim it, which are added to `kept`
+    /// [Cas23, (14)]. An absent entry is held by a record that may leave the key out, and by
+    /// a mapping.
+    ///
+    /// A record that pins no key and does not name this one tells it as a mapping does
+    /// where a clause claims it and refuses the entry. One that forbids the key tells
+    /// nothing: the value may be meant for it without the key.
+    fn kept_by_a_dict(
+        &self,
+        fields: &'s [Field],
+        clauses: &'s [MapClause],
+        name: &str,
+        entry: Option<&Bound<'_, PyAny>>,
+        kept: &mut Vec<&'s Schema>,
+    ) -> Keeps {
+        if let Some(field) = fields.iter().find(|field| &*field.name == name) {
+            let Some(constants) = pinned(&field.schema, self.ctx) else {
+                return Keeps::Free;
+            };
+            let holds = entry.map_or(!field.required, |tag| {
+                constants.iter().any(|constant| {
+                    let mut unwritten = Unwritten::default();
+                    let frame = &mut unwritten.frame(self.ctx);
+                    field_holds(constant, &Value::Py(tag), true, frame)
+                })
+            });
+            return if holds {
+                Keeps::TheEntry
+            } else {
+                Keeps::Others
+            };
+        }
+        let before = kept.len();
+        let holds = entry.map_or(Some(true), |tag| self.claimed(clauses, name, tag, kept));
+        if !fields.is_empty() {
+            let is_told = holds == Some(false) && kept.len() > before;
+            return if is_told && pins(fields, self.ctx).next().is_none() {
+                Keeps::Others
+            } else {
+                Keeps::Free
+            };
+        }
+        match holds {
+            Some(false) => Keeps::Others,
+            Some(true) => Keeps::TheEntry,
+            None => Keeps::Unanswered,
+        }
+    }
+
+    /// Hold what the dicts of `branch` are in, or nothing where the value is refused
+    /// whatever its entries are.
+    fn read(&mut self, at: usize, branch: &'s Schema) {
+        if let Schema::KeyedMap { fields, defaults } = branch {
+            self.held.push((at, Part::Dicts(fields, defaults)));
+            return;
+        }
+        let Some(_level) = self.ctx.descend() else {
+            self.held.push((at, Part::Every));
+            return;
         };
         match branch {
-            Schema::Union(members) => {
-                let mut are_all = true;
-                for member in members.iter() {
-                    are_all &= self.read(at, member);
-                }
-                are_all
-            }
+            Schema::Union(members) => members.iter().for_each(|member| self.read(at, member)),
             Schema::Refine { base, .. } => self.read(at, base),
             Schema::Intersection(members) => self.read_a_meet(at, members),
-            Schema::Ref(id) if self.unfolded.contains(id) => true,
+            Schema::Ref(id) if self.unfolded.contains(id) => {}
             Schema::Ref(id) => {
                 self.unfolded.push(*id);
-                self.body_of(*id).is_some_and(|body| self.read(at, body))
+                match self.body_of(*id) {
+                    Some(body) => self.read(at, body),
+                    None => self.held.push((at, Part::Every)),
+                }
             }
-            // Refused by its kind, whatever the entries of the dict are.
-            _ => self.by_its_kind(branch, self.value) == Some(false),
+            _ if self.by_its_kind(branch, self.value) == Some(false) => {}
+            _ => self.held.push((at, Part::Every)),
         }
     }
 
-    /// Hold the records of the first member whose dicts are all in them, which are the
-    /// meet's too, or none. A mapping met with a union of records, as `dict[str, Any]` is,
-    /// pins no key of theirs, so it is read after them.
-    fn read_a_meet(&mut self, at: usize, members: &'s [Schema]) -> bool {
-        let is_plain = |member: &&Schema| matches!(member, Schema::KeyedMap { .. });
-        let (plain, other): (Vec<_>, Vec<_>) = members.iter().partition(is_plain);
+    /// Hold the members of a meet, whose dicts are in each. Those that are records with a
+    /// key pinned tell the meet's tags, and the others are held only where none is: a
+    /// mapping would tell of a key that is no tag of theirs. A member that refuses the value
+    /// whatever its entries are, as a class does, refuses it for the meet, and is told by the
+    /// branch the records' tag names.
+    ///
+    /// Each member is read as if alone: a definition one unfolds holds more dicts than the
+    /// meet does, so the next to name it unfolds it again.
+    fn read_a_meet(&mut self, at: usize, members: &'s [Schema]) {
         let (held, unfolded) = (self.held.len(), self.unfolded.len());
-        other.into_iter().chain(plain).any(|member| {
-            let is_whole = self.read(at, member);
-            if !is_whole {
-                self.held.truncate(held);
-                self.unfolded.truncate(unfolded);
+        let (mut is_refused, mut is_told) = (false, false);
+        for (one, member) in members.iter().enumerate() {
+            let from = self.held.len();
+            self.read(one, member);
+            self.unfolded.truncate(unfolded);
+            let parts = self.held.get(from..).unwrap_or_default();
+            is_refused |= parts.is_empty();
+            let is_every = parts.iter().all(|(_, part)| matches!(part, Part::Every));
+            let tells = !is_every && self.are_records(parts);
+            if tells && !is_told {
+                self.held.drain(held..from);
+                is_told = true;
+            } else if is_every || is_told && !tells {
+                self.held.truncate(from);
             }
-            is_whole
-        })
+        }
+        let met = self.held.split_off(held);
+        if is_refused && !is_told {
+            return;
+        }
+        // A set of every dict tells no key.
+        let part = if met.is_empty() {
+            Part::Every
+        } else {
+            Part::Meet(met)
+        };
+        self.held.push((at, part));
     }
 
     /// The body of the definition `id`, or `None` once the report has unfolded all it may.
@@ -366,21 +583,27 @@ impl<'v, 'py, 's> Records<'v, 'py, 's> {
         self.ctx.defs.get(id.get())
     }
 
-    /// What `schema` answers of `value` by its kind, or `None` where it would take a walk of the
-    /// value or a caller's code: a metaclass whose instance test is code has run it once.
+    /// What `schema` answers of `value` by its kind, or `None` where it would take a walk of
+    /// the value or a caller's code: a metaclass whose instance test is code has run it
+    /// once. One member of a union that holds the value decides it, and one of a meet that
+    /// does not [FCB08, Def. 4.1].
     fn by_its_kind(&self, schema: &'s Schema, value: &Value<'_, '_>) -> Option<bool> {
+        let _level = self.ctx.descend()?;
         match schema {
-            Schema::Union(members) => {
-                let mut answer = Some(false);
+            Schema::Union(members) | Schema::Intersection(members) => {
+                let decides = matches!(schema, Schema::Union(_));
+                let mut answer = Some(!decides);
                 for member in members.iter() {
                     match self.by_its_kind(member, value) {
-                        Some(false) => {}
-                        Some(true) => return Some(true),
+                        Some(holds) if holds == decides => return Some(decides),
+                        Some(_) => {}
                         None => answer = None,
                     }
                 }
                 answer
             }
+            Schema::Refine { base, .. } => self.by_its_kind(base, value).filter(|holds| !holds),
+            Schema::Complement(inner) => self.by_its_kind(inner, value).map(|holds| !holds),
             Schema::Ref(id) => self.by_its_kind(self.body_of(*id)?, value),
             Schema::Instance(index)
                 if !class_at(self.ctx, *index, value.py()).is_some_and(made_by_type) =>
@@ -391,76 +614,64 @@ impl<'v, 'py, 's> Records<'v, 'py, 's> {
         }
     }
 
-    /// Whether a mapping of `clauses` holds `entry` at the key `name`, by its kind: some
-    /// clause claims the key and holds the value.
-    fn kept_by(
+    /// Whether some of `clauses` claims the key `name` and holds `entry`, by its kind, the
+    /// values of those that claim it added to `kept`, a union as its members.
+    fn claimed(
         &self,
         clauses: &'s [MapClause],
         name: &str,
         entry: &Bound<'_, PyAny>,
+        kept: &mut Vec<&'s Schema>,
     ) -> Option<bool> {
         let key = PyString::new(entry.py(), name).into_any();
         let mut answer = Some(false);
         for clause in clauses {
             match self.by_its_kind(&clause.key, &Value::Py(&key)) {
                 Some(false) => {}
-                Some(true) => match self.by_its_kind(&clause.value, &Value::Py(entry)) {
-                    Some(false) => {}
-                    Some(true) => return Some(true),
-                    None => answer = None,
-                },
+                Some(true) => {
+                    match &clause.value {
+                        Schema::Union(members) => kept.extend(members.iter()),
+                        value => kept.push(value),
+                    }
+                    match self.by_its_kind(&clause.value, &Value::Py(entry)) {
+                        Some(false) => {}
+                        Some(true) => return Some(true),
+                        None => answer = None,
+                    }
+                }
                 None => answer = None,
             }
         }
         answer
     }
-
-    /// Add to `kept` the values of the `clauses` that claim the key `name`, a union as its
-    /// members.
-    fn claimed(
-        &self,
-        clauses: &'s [MapClause],
-        name: &str,
-        py: Python<'_>,
-        kept: &mut Vec<&'s Schema>,
-    ) {
-        let key = PyString::new(py, name).into_any();
-        for clause in clauses {
-            if self.by_its_kind(&clause.key, &Value::Py(&key)) == Some(true) {
-                match &clause.value {
-                    Schema::Union(members) => kept.extend(members.iter()),
-                    value => kept.push(value),
-                }
-            }
-        }
-    }
-}
-
-/// The clauses of a mapping, a keyed map that names no field.
-fn mapping(schema: &Schema) -> Option<&[MapClause]> {
-    match schema {
-        Schema::KeyedMap { fields, defaults } if fields.is_empty() => Some(defaults),
-        _ => None,
-    }
-}
-
-/// The constants a record branch pins the key `name` to, and whether it requires
-/// the key, or `None` where it leaves the key free.
-fn pinned_at<'s>(record: &'s Schema, name: &str, ctx: Ctx<'_>) -> Option<(&'s [Schema], bool)> {
-    in_its_records(record, &mut |fields| {
-        fields
-            .iter()
-            .filter(|field| &*field.name == name)
-            .find_map(|field| {
-                pinned(&field.schema, ctx).map(|constants| (constants, field.required))
-            })
-    })
 }
 
 /// Whether every value of `branch` is one of a record's: it is a record, or a
 /// rule or a meet over one.
 fn holds_a_record(branch: &Schema) -> bool {
     in_its_records(branch, &mut |_| Some(())).is_some()
+}
+
+/// The parts of each member of a union or a meet, in its order.
+fn by_member<'p, 's>(parts: &'p [Held<'s>]) -> impl Iterator<Item = &'p [Held<'s>]> {
+    parts.chunk_by(|one, next| one.0 == next.0)
+}
+
+/// Add to `keys` those the records of `parts` pin.
+fn pinned_in_meets<'s>(parts: &[Held<'s>], ctx: Ctx<'s>, keys: &mut Vec<&'s Arc<str>>) {
+    for (_, part) in parts {
+        match part {
+            Part::Dicts(fields, _) => keys.extend(pins(fields, ctx)),
+            Part::Meet(met) => pinned_in_meets(met, ctx, keys),
+            Part::Every => {}
+        }
+    }
+}
+
+/// The keys a record of `fields` pins to constants.
+fn pins<'s>(fields: &'s [Field], ctx: Ctx<'s>) -> impl Iterator<Item = &'s Arc<str>> {
+    let is_pinned = move |field: &&Field| pinned(&field.schema, ctx).is_some();
+    fields.iter().filter(is_pinned).map(|field| &field.name)
 }
 
 /// The constants a field's value is one of, where its schema pins it to some:

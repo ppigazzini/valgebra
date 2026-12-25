@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use jiter::JsonValue;
-use pyo3::types::{PyDict, PyModule};
-use valgebra_core::{Constraint, Field, MapClause, SeqShape};
+use pyo3::types::{PyDict, PyInt, PyModule};
+use valgebra_core::{ConstIx, Constraint, Field, MapClause, Openness, SeqShape};
 
 use super::record::{RecordReading, SMALL_OBJECT, keyed_map_matches_json};
 use super::sequence::SNAPSHOT_BAND;
@@ -2474,6 +2474,75 @@ fn a_list_of_a_tagged_union_stops_where_the_scan_stops() {
             )
         });
         assert_eq!((answer, taken), (Some(false), 0));
+    });
+}
+
+/// A refused union looks its tag up once, and not at all where no key tells a record: it
+/// has one alone, or its first is closed and pins none. The first record that pins a key
+/// names those looked up. A meet of mappings and one record that pins a key, on either side
+/// of it, is told as that record. A meet of two such records, or with a rule in it, is
+/// read.
+#[test]
+fn a_tag_is_looked_up_only_where_a_record_may_be_told() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = (0..3)
+            .map(|tag| PyInt::new(py, tag).into_any().unbind())
+            .collect();
+        let field = |name: &str, schema| Field {
+            name: name.into(),
+            schema,
+            required: true,
+        };
+        let literal = |at| Schema::Literal(ConstIx::new(at));
+        let open = |fields| Schema::record(fields, Openness::Open);
+        let tagged = |at| open(vec![field("a", Schema::Str), field("t", literal(at))]);
+        let clause = |value| MapClause {
+            key: Schema::Str,
+            value,
+        };
+        let keeping = |value| Schema::keyed_map(Vec::new(), vec![clause(value)]);
+        let mapping = || keeping(Schema::ANYTHING);
+        let ruled = |base: Schema| Schema::Refine {
+            base: base.into(),
+            constraints: vec![Constraint::MinLen(1)].into(),
+        };
+        let meet = |of: Vec<Schema>| Schema::Intersection(of.into());
+        let closed = || Schema::record(vec![field("a", Schema::Str)], Openness::Closed);
+        let clauses = Schema::keyed_map(vec![field("a", Schema::Str)], vec![clause(Schema::Str)]);
+        let twice = open(vec![field("t", literal(0)), field("u", literal(0))]);
+        let nested = Schema::Union(vec![tagged(0), tagged(2)].into());
+        let both = |at| meet(vec![tagged(at), open(vec![field("u", literal(at))])]);
+        let value = evaluated(py, None, "{'a': 1, 't': 1, 'u': 1}");
+        for (members, lookups, met) in [
+            (vec![tagged(0), tagged(1)], 1, 0),
+            (vec![Schema::NoneType, tagged(1)], 0, 0),
+            (vec![closed(), tagged(1)], 0, 0),
+            (vec![ruled(closed()), tagged(1)], 0, 0),
+            (vec![tagged(1), closed()], 1, 0),
+            (vec![nested, twice], 1, 0),
+            (vec![clauses, tagged(0), tagged(1)], 1, 0),
+            (vec![tagged(0), meet(vec![tagged(1), mapping()])], 1, 1),
+            (vec![meet(vec![mapping(), tagged(1)]), tagged(0)], 1, 1),
+            (vec![both(0), both(1)], 1, 0),
+            (
+                vec![tagged(0), meet(vec![tagged(1), ruled(mapping())])],
+                1,
+                0,
+            ),
+            (
+                vec![tagged(0), meet(vec![mapping(), keeping(Schema::Bytes)])],
+                1,
+                0,
+            ),
+        ] {
+            let union = Schema::Union(members.into());
+            let index = build_index(py, &union, &[], &pool);
+            for (reading, times) in [(Reading::TagLookup, lookups), (Reading::MetRecord, met)] {
+                let at = (&union, &[][..], &pool[..]);
+                let walked = taken(reading, at, &index, &value, WalkMode::Explain);
+                assert_eq!(walked, (false, times), "{reading:?} {union:?}");
+            }
+        }
     });
 }
 
