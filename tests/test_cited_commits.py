@@ -139,6 +139,16 @@ def test_every_cited_commit_is_reachable() -> None:
     )
 
 
+def _an_orphan() -> str:
+    """Write a commit no ref reaches, over the tree `HEAD` holds, and name it.
+
+    The tree is read off `HEAD`: `git write-tree` takes the index's lock, and
+    two workers of one run asking it at once leave one of them with no answer.
+    """
+    written = _git("commit-tree", "HEAD^{tree}", "-m", "an orphan, for this row")
+    return written.stdout.strip()
+
+
 @SHALLOW
 def test_the_check_would_see_an_orphan() -> None:
     """The plant: an unreachable commit is refused rather than skipped.
@@ -146,8 +156,7 @@ def test_the_check_would_see_an_orphan() -> None:
     Built rather than searched for: an empty commit is written with no parent
     and never referenced, which is exactly the shape a rewrite leaves behind.
     """
-    tree = _git("write-tree").stdout.strip()
-    orphan = _git("commit-tree", tree, "-m", "an orphan, for this row").stdout.strip()
+    orphan = _an_orphan()
     assert orphan, "the plant could not write a commit"
     resolved = _git("rev-parse", "--verify", "--quiet", f"{orphan}^{{commit}}")
     assert not resolved.returncode, "the plant's commit does not resolve"
@@ -214,8 +223,7 @@ def test_the_check_would_see_an_orphaned_tag() -> None:
     repository, because a plant that left a ref behind would be a change to the
     tree rather than a test of it.
     """
-    tree = _git("write-tree").stdout.strip()
-    orphan = _git("commit-tree", tree, "-m", "an orphan, for this row").stdout.strip()
+    orphan = _an_orphan()
     assert orphan, "the plant could not write a commit"
     assert _orphaned({"v9.9.9": orphan}) == [f"v9.9.9 -> {orphan[:12]}"]
     # And the same predicate says nothing about a tag the branch does reach.
