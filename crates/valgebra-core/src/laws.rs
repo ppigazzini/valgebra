@@ -10566,6 +10566,98 @@ proptest! {
     }
 }
 
+/// `schema` with the predicate `at` answering `outside` where it stands under no complement
+/// and `inside` where it stands under one, a set apiece.
+fn answered_apart(schema: &Schema, at: usize, outside: bool, inside: bool) -> Schema {
+    let is_it = |atom: Atom<'_>| matches!(atom, Atom::Constraint(Constraint::Predicate(one)) if one.get() == at);
+    let read = if outside == inside {
+        schema.assigned(&|atom| is_it(atom).then_some(outside))
+    } else {
+        let side = if outside {
+            Polarity::Widen
+        } else {
+            Polarity::Narrow
+        };
+        schema.materialized(side, &|atom| !is_it(atom))
+    };
+    read.unwrap_or_else(|| schema.clone())
+}
+
+/// One part in a container, the shapes a split reads part by part among them.
+fn holding(shape: usize, part: Schema) -> Schema {
+    let field = |name: &str, required: bool, schema: Schema| Field {
+        name: name.into(),
+        required,
+        schema,
+    };
+    let record = |fields: Vec<Field>| Schema::KeyedMap {
+        fields: fields.into(),
+        defaults: Vec::new().into(),
+    };
+    match shape {
+        0 => part,
+        1 => record(vec![field("a", true, part)]),
+        2 => record(vec![field("a", false, part), field("b", true, Schema::Int)]),
+        3 => Schema::tuple(SeqShape::fixed(vec![Schema::Int, part])),
+        4 => Schema::list(SeqShape::homogeneous(part)),
+        _ => record(vec![field("a", true, holding(3, part))]),
+    }
+}
+
+proptest! {
+    // THEORY: a-predicate-is-a-variable
+    /// A predicate is asked once for each place it stands in, and nothing makes its answer
+    /// in a set and its answer in that set's complement one answer. So an answer of a pair
+    /// holding predicates stands where each takes a set outside every complement and another
+    /// under one, and in every container: none is proved below its split by a predicate.
+    #[test]
+    fn an_answer_stands_where_a_predicate_answers_a_set_and_its_complement_apart(
+        left in schema_with_rules(),
+        right in schema_with_rules(),
+        beside in 0usize..5,
+        shape in 0usize..6,
+        answers in [any::<[bool; 2]>(), any::<[bool; 2]>()],
+    ) {
+        let held = |part: Schema| holding(shape, part);
+        let (subject, supertype) = match beside {
+            0 => (held(left), held(right)),
+            1 => {
+                let halves = [right.clone(), right.complement()];
+                (held(left.clone()), Schema::union(halves.map(|half| held(Schema::meet([left.clone(), half])))))
+            }
+            2 => (held(left), Schema::union([held(right.clone()), held(right.complement())])),
+            3 => {
+                let outside = Schema::meet([left.clone(), right.clone()]).complement();
+                (Schema::meet([held(left.clone()), held(right.clone()).complement()]), held(Schema::meet([left, outside])))
+            }
+            _ => (Schema::meet([held(left.clone()), held(left).complement()]), held(right)),
+        };
+        let defs = [Schema::union([
+            Schema::Int,
+            Schema::list(SeqShape::homogeneous(Schema::Ref(DefIx::new(0)))),
+        ])];
+        let relation = |left: &Schema, right: &Schema| {
+            left.subtype_relation_under(right, &NoLeafRelations, &defs)
+        };
+        let assigned = |schema: &Schema| {
+            answers.iter().enumerate().fold(schema.clone(), |read, (at, [outside, inside])| {
+                answered_apart(&read, at, *outside, *inside)
+            })
+        };
+        let open = relation(&subject, &supertype);
+        let closed = relation(&assigned(&subject), &assigned(&supertype));
+        prop_assert!(
+            open == closed || [open, closed].contains(&Relation::Unknown),
+            "{subject:?} <= {supertype:?}: {open:?}, and {closed:?} under {answers:?}"
+        );
+        if subject.is_empty_with(&NoLeafRelations, &defs) {
+            prop_assert_ne!(
+                assigned(&subject).verdict_under_defs(&defs), Verdict::Inhabited, "{:?}", subject
+            );
+        }
+    }
+}
+
 /// [`Schema::asks_a_predicate`] by every member and every constraint, where that
 /// reads the last of each.
 fn asks_by_every_member(schema: &Schema) -> bool {

@@ -321,6 +321,11 @@ The soundness is relative to a small, explicit trust base:
   the pair for no class, because it holds no class object to ask whether a hook
   answers `isinstance`, so the meet keeps its spelling.
 
+  A container is declined with its part. `{"c": int}` is `"undecided"` below the union of
+  the records whose `c` is `P` and of those whose `c` is not, since a `P` that refuses a
+  value once and admits it once leaves it in neither. It is proved below its split by a
+  set, a predicate standing beside the set or not.
+
   **A hook is read where Python dispatches it.** `isinstance`, `issubclass`,
   `==`, `<`, `math.floor`, `len`, `iter`, a call and a descriptor's `__set__`
   run what the type's own namespaces hold along the order Python laid down,

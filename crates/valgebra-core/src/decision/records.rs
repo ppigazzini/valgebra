@@ -1644,12 +1644,12 @@ impl Slot {
 
     /// `self ∖ theirs` in `T⊥`, the narrowing `R(ℓ) ∧ not(B(ℓ))` of
     /// [Cas23, (13)], absent where this allows it and that does not, since
-    /// `not` flips `⊥` [Cas23, §4.1].
-    fn without(&self, theirs: &Slot) -> Slot {
-        Slot {
-            ty: Schema::meet([self.ty.clone(), theirs.ty.clone().complement()]),
-            absent: self.absent && !theirs.absent,
-        }
+    /// `not` flips `⊥` [Cas23, §4.1], and whether it is that or holds more
+    /// ([`Cx::split_past`]).
+    fn without(&self, theirs: &Slot, cx: &Cx<'_>) -> (Slot, bool) {
+        let (ty, exact) = cx.split_past(&self.ty, &theirs.ty);
+        let absent = self.absent && !theirs.absent;
+        (Slot { ty, absent }, exact)
     }
 
     /// Whether the two slots share no value, absence included: their meet in
@@ -1818,7 +1818,7 @@ fn phi(subject: &Labels<'_>, branches: &[Branch<'_>], cx: &mut Cx<'_>) -> Relati
             if here == Relation::Holds {
                 continue;
             }
-            let narrowed = mine.without(&theirs);
+            let (narrowed, exact) = mine.without(&theirs, cx);
             // A required key narrowed to no value empties the record
             // [Cas23, (11)], which
             // every union covers; asked here, for the one slot that moved,
@@ -1829,6 +1829,7 @@ fn phi(subject: &Labels<'_>, branches: &[Branch<'_>], cx: &mut Cx<'_>) -> Relati
                 let narrowed = subject.with(name, narrowed);
                 descending(cx.budget, Relation::Unknown, || phi(&narrowed, rest, cx))
             };
+            let covered = if exact { covered } else { covered.proof_only() };
             match (here, covered) {
                 (_, Relation::Holds) => {}
                 (Relation::Fails, Relation::Fails) => break 'labels Relation::Fails,

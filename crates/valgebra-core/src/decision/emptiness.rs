@@ -23,12 +23,13 @@ use rustc_hash::FxHashMap;
 
 use crate::descr::classes::Reach;
 use crate::descr::lower::{
-    Constants, Operand, an_empty_reading_stands, float_multiples, read_widened, words_narrowed_to,
+    Operand, an_empty_reading_stands, float_multiples, read_widened, words_narrowed_to,
 };
 use crate::ir::{
     Attribute, ClassIx, ConstIx, Constraint, Constraints, Field, MapClause, REACHED, Schema,
 };
 use crate::kind::{Kind, Region, Regions};
+use crate::oracle::denotes_a_set_within;
 use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
 
@@ -718,25 +719,26 @@ impl Schema {
     /// superset the reading can only find inhabited proves nothing here, and
     /// is not built. A proof the label check refuses is no answer, and the
     /// reading that leaves a scalar past the depth out is asked after it.
-    pub(super) fn denotes_no_value(&self, pool: &dyn Constants, defs: &[Schema]) -> bool {
+    pub(super) fn denotes_no_value(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
         // A term of length bounds over one base is read as its lengths, which
         // decide it either way, so the build is not asked ([`lengths`]).
-        if let Some(lengths) = self.read_as_lengths() {
+        if let Some(lengths) = self.read_as_lengths(|base| denotes_a_set_within(base, oracle, defs))
+        {
             return lengths.holds_none();
         }
         read_widened(
             self,
             defs,
-            pool,
+            oracle,
             crate::descr::lower::BUDGET,
             |read| !the_rules_find_a_value(read),
             |set, kept| {
                 (set.emptiness() == Verdict::Empty
                     && match kept {
-                        None => an_empty_reading_stands(&[self], &[], defs, pool),
+                        None => an_empty_reading_stands(&[self], &[], defs, oracle),
                         Some(kept) => {
                             let kept: Vec<&Schema> = kept.iter().collect();
-                            an_empty_reading_stands(&kept, &[], defs, pool)
+                            an_empty_reading_stands(&kept, &[], defs, oracle)
                         }
                     })
                 .then_some(())

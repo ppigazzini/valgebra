@@ -658,6 +658,30 @@ fn merged_split(members: &[Schema], cx: &Cx<'_>) -> Option<Schema> {
     None
 }
 
+/// `theirs` without the conjuncts and the predicates `mine` holds as its own: every value
+/// of `mine` is in those, so `mine` less the one is `mine` less the other.
+fn beside_what_it_holds(mine: &Schema, theirs: &Schema) -> Schema {
+    let held = conjuncts_of(mine);
+    let asked = |constraint: &Constraint| {
+        matches!(constraint, Constraint::Predicate(_))
+            && held.iter().any(|conjunct| {
+                matches!(conjunct, Schema::Refine { constraints, .. } if constraints.contains(constraint))
+            })
+    };
+    Schema::meet(
+        conjuncts_of(theirs)
+            .into_iter()
+            .filter(|conjunct| !held.contains(conjunct))
+            .map(|conjunct| match conjunct {
+                Schema::Refine { base, constraints } => Schema::refine(
+                    (**base).clone(),
+                    constraints.iter().filter(|c| !asked(c)).cloned().collect(),
+                ),
+                other => other.clone(),
+            }),
+    )
+}
+
 /// The conjuncts of `schema`, a nested meet's own in its place: a schema that
 /// is no meet is its own one conjunct.
 fn conjuncts_of(schema: &Schema) -> Vec<&Schema> {
@@ -1132,7 +1156,7 @@ impl Schema {
     pub(crate) fn descriptor_contained_in(
         &self,
         other: &Schema,
-        pool: &dyn Constants,
+        oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> Relation {
         #[cfg(test)]
@@ -1148,7 +1172,9 @@ impl Schema {
         };
         // A term of length bounds over one base is the lengths it holds, read
         // without a build ([`lengths`]).
-        if let Some(answer) = self.related_by_lengths(other) {
+        if let Some(answer) =
+            self.related_by_lengths(other, |base| denotes_a_set_within(base, oracle, defs))
+        {
             return answer;
         }
         // The two sides are unfolded in opposite directions, which is what makes
@@ -1215,7 +1241,7 @@ impl Schema {
         let theirs = OnceCell::new();
         let theirs = || {
             theirs
-                .get_or_init(|| lower_unfolded(read, defs, side, pool))
+                .get_or_init(|| lower_unfolded(read, defs, side, oracle))
                 .as_ref()
         };
         let negate = side == Polarity::Narrow;
@@ -1230,7 +1256,7 @@ impl Schema {
         read_widened(
             self,
             defs,
-            pool,
+            oracle,
             nodes,
             |kept| !the_rules_find_a_value(kept) || theirs().is_some(),
             |mine, kept| {
@@ -1239,12 +1265,12 @@ impl Schema {
                 // read.
                 if mine.emptiness() == Verdict::Empty {
                     let stands = match kept {
-                        None => an_empty_reading_stands(&[self], &[], defs, pool),
+                        None => an_empty_reading_stands(&[self], &[], defs, oracle),
                         Some(kept) => an_empty_reading_stands(
                             &kept.iter().collect::<Vec<_>>(),
                             &[],
                             defs,
-                            pool,
+                            oracle,
                         ),
                     };
                     return stands.then_some(Relation::Holds);
@@ -1271,17 +1297,17 @@ impl Schema {
                 })?;
                 inhabited |= emptiness == Verdict::Inhabited;
                 let stands = || match (kept, negate) {
-                    (None, true) => an_empty_reading_stands(&[self], &[read], defs, pool),
-                    (None, false) => an_empty_reading_stands(&[self, read], &[], defs, pool),
+                    (None, true) => an_empty_reading_stands(&[self], &[read], defs, oracle),
+                    (None, false) => an_empty_reading_stands(&[self, read], &[], defs, oracle),
                     (Some(kept), true) => an_empty_reading_stands(
                         &kept.iter().collect::<Vec<_>>(),
                         &[read],
                         defs,
-                        pool,
+                        oracle,
                     ),
                     (Some(kept), false) => {
                         let widened: Vec<&Schema> = kept.iter().chain([read]).collect();
-                        an_empty_reading_stands(&widened, &[], defs, pool)
+                        an_empty_reading_stands(&widened, &[], defs, oracle)
                     }
                 };
                 let relation = if emptiness == Verdict::Empty && !stands() {
@@ -1296,7 +1322,7 @@ impl Schema {
         )
         .unwrap_or_else(|| {
             if inhabited {
-                self.refuted_narrowed(read, side, defs, pool)
+                self.refuted_narrowed(read, side, defs, oracle)
             } else {
                 Relation::Unknown
             }
@@ -4537,6 +4563,29 @@ impl<'a> Cx<'a> {
                 Atom::Constraint(constraint) => !matches!(constraint, Constraint::Predicate(_)),
             })
             .filter(|least| *least != Schema::Nothing)
+    }
+
+    /// What a split of a part leaves of `mine` past the branch holding `theirs`, and whether
+    /// it is `mine ∖ theirs` or a set that holds it, which proves a cover and refutes none.
+    ///
+    /// The split proves a value of `mine` in `theirs` or in what is left. A callback asked on
+    /// both sides may answer the two apart, and put the value in neither. So a callback `mine`
+    /// carries too is left out of `theirs`, since it admits the values of `mine` as it stands
+    /// ([`beside_what_it_holds`]), and what is left of `theirs` is read at the least it holds
+    /// ([`at_the_least`](Self::at_the_least), [CD24, §2.2]): what it holds on every answer
+    /// it holds on that one.
+    fn split_past(&self, mine: &Schema, theirs: &Schema) -> (Schema, bool) {
+        let less = |held: Schema| Schema::meet([mine.clone(), held.complement()]);
+        if self.denotes_a_set(theirs) {
+            return (less(theirs.clone()), true);
+        }
+        let theirs = beside_what_it_holds(mine, theirs);
+        let held = if self.denotes_a_set(&theirs) {
+            Some(theirs)
+        } else {
+            self.at_the_least(&theirs)
+        };
+        (held.map_or_else(|| mine.clone(), less), false)
     }
 
     /// Whether the set representation proves `schema` holds no value, read once

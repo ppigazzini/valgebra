@@ -15548,6 +15548,115 @@ fn a_complement_of_a_callback_is_read_at_the_least_it_holds() {
     assert_eq!(relation(&of_two, &at_most(class())), Relation::Unknown);
 }
 
+// THEORY: an-opaque-part-has-two-bounds
+/// No record and no tuple is proved below its split by a callback, a predicate or a class
+/// whose `isinstance` is code, however wide the split: a value the callback answers apart is
+/// in neither half. Its split by a set beside the callback is proved, the callback being one
+/// answer on both sides, and so is a cover by what a branch holds whatever the callback
+/// answers. A value outside every branch refutes the pair as it does without one.
+#[test]
+fn a_part_is_split_by_a_set_and_by_no_callback() {
+    let predicate =
+        |base: Schema| Schema::refine(base, vec![Constraint::Predicate(PredIx::new(0))]);
+    let class = Schema::Instance(ClassIx::new(0));
+    let field = |name: &str, required: bool, schema: Schema| Field {
+        name: name.into(),
+        required,
+        schema,
+    };
+    let record = |fields: Vec<Field>| Schema::KeyedMap {
+        fields: fields.into(),
+        defaults: Vec::new().into(),
+    };
+    let either = Schema::union([Schema::Int, Schema::Str]);
+    let holders: [&dyn Fn(Schema) -> Schema; 4] = [
+        &|part| record(vec![field("a", true, part)]),
+        &|part| {
+            record(vec![
+                field("a", false, part),
+                field("b", true, either.clone()),
+            ])
+        },
+        &|part| Schema::tuple(SeqShape::fixed(vec![part])),
+        &|part| Schema::list(SeqShape::fixed(vec![Schema::Bytes, part])),
+    ];
+    let relation = |subject: &Schema, branches: Vec<Schema>| {
+        subject.subtype_relation_under(&Schema::union(branches), &NoLeafRelations, &[])
+    };
+    for held in holders {
+        for callback in [
+            predicate(Schema::ANYTHING),
+            predicate(Schema::Int),
+            class.clone(),
+        ] {
+            for part in [Schema::ANYTHING, Schema::Int, either.clone()] {
+                let half = |half: Schema| held(Schema::meet([part.clone(), half]));
+                let (whole, outside) = (held(part.clone()), callback.clone().complement());
+                for halves in [
+                    vec![held(callback.clone()), held(outside.clone())],
+                    vec![half(callback.clone()), half(outside.clone())],
+                    vec![half(outside.clone()), half(callback.clone())],
+                    vec![
+                        half(Schema::meet([callback.clone(), Schema::Int])),
+                        half(Schema::meet([callback.clone(), Schema::Int.complement()])),
+                        half(outside),
+                    ],
+                ] {
+                    assert_eq!(
+                        relation(&whole, halves.clone()),
+                        Relation::Unknown,
+                        "{halves:?}"
+                    );
+                    let difference =
+                        Schema::meet([whole.clone(), Schema::union(halves).complement()]);
+                    assert!(
+                        !difference.is_empty_with(&NoLeafRelations, &[]),
+                        "{difference:?}"
+                    );
+                }
+            }
+            let beside = |set: Schema| held(Schema::meet([callback.clone(), set]));
+            for set in [Schema::NoneType, Schema::Int, Schema::Str] {
+                let ruled = Schema::meet([callback.clone(), set.clone()]);
+                for outside in [set.clone().complement(), ruled.complement()] {
+                    let mut halves = vec![beside(set.clone()), beside(outside)];
+                    for _ in 0..2 {
+                        halves.reverse();
+                        assert_eq!(
+                            relation(&held(callback.clone()), halves.clone()),
+                            Relation::Holds,
+                            "{halves:?}"
+                        );
+                    }
+                }
+            }
+            let at_the_least = vec![
+                held(Schema::union([Schema::Int, callback.clone()])),
+                held(Schema::Str),
+            ];
+            assert_eq!(
+                relation(&held(either.clone()), at_the_least),
+                Relation::Holds
+            );
+        }
+        let ruled = predicate(Schema::Int);
+        let outside = Schema::meet([predicate(Schema::ANYTHING), ruled.clone().complement()]);
+        assert_eq!(
+            relation(
+                &held(predicate(Schema::ANYTHING)),
+                vec![held(outside), held(ruled.clone())]
+            ),
+            Relation::Holds
+        );
+        // The pair holds where the class takes every `int`, and fails where it takes none.
+        let of_the_class = Schema::meet([Schema::Int, class.clone()]);
+        let halves = vec![held(of_the_class), held(Schema::Int.complement())];
+        assert_eq!(relation(&held(Schema::ANYTHING), halves), Relation::Unknown);
+        let short = vec![held(ruled), held(Schema::Int)];
+        assert_eq!(relation(&held(either.clone()), short), Relation::Fails);
+    }
+}
+
 /// A base of each kind a length bound counts over: a word, a byte string, a
 /// list and a tuple of one element type.
 fn bases_counting_lengths() -> [Schema; 4] {
@@ -15572,30 +15681,33 @@ fn a_term_of_length_bounds_is_decided_as_the_lengths_it_holds() {
         let long = bounded(vec![Constraint::MinLen(5000)]);
         let longer_than_four = bounded(vec![Constraint::MinLen(4000)]);
         assert_eq!(
-            long.related_by_lengths(&longer_than_four),
+            long.related_by_lengths(&longer_than_four, |_| true),
             Some(Relation::Holds)
         );
         assert_eq!(
-            longer_than_four.related_by_lengths(&long),
+            longer_than_four.related_by_lengths(&long, |_| true),
             Some(Relation::Fails)
         );
         let difference = Schema::meet([long.clone(), longer_than_four.clone().complement()]);
         assert!(
             difference
-                .read_as_lengths()
+                .read_as_lengths(|_| true)
                 .is_some_and(|read| read.holds_none())
         );
         assert!(difference.is_empty());
         let other_way = Schema::meet([longer_than_four.clone(), long.clone().complement()]);
         assert!(
             other_way
-                .read_as_lengths()
+                .read_as_lengths(|_| true)
                 .is_some_and(|read| !read.holds_none())
         );
         assert!(!other_way.is_empty());
         let between = bounded(vec![Constraint::MinLen(3000), Constraint::MaxLen(9000)]);
         let either = Schema::union([bounded(vec![Constraint::MaxLen(5000)]), longer_than_four]);
-        assert_eq!(between.related_by_lengths(&either), Some(Relation::Holds));
+        assert_eq!(
+            between.related_by_lengths(&either, |_| true),
+            Some(Relation::Holds)
+        );
         assert_eq!(
             between.subtype_relation_under(&either, &NoLeafRelations, &[]),
             Relation::Holds
@@ -15619,15 +15731,21 @@ fn a_complement_of_length_bounds_holds_the_values_outside_its_base() {
     let outside = at_least.complement();
     let short_or_other = Schema::union([at_most.clone(), Schema::Bytes.complement()]);
     assert_eq!(
-        outside.related_by_lengths(&short_or_other),
+        outside.related_by_lengths(&short_or_other, |_| true),
         Some(Relation::Holds)
     );
-    assert_eq!(outside.related_by_lengths(&at_most), Some(Relation::Fails));
-    assert_eq!(at_most.related_by_lengths(&outside), Some(Relation::Holds));
+    assert_eq!(
+        outside.related_by_lengths(&at_most, |_| true),
+        Some(Relation::Fails)
+    );
+    assert_eq!(
+        at_most.related_by_lengths(&outside, |_| true),
+        Some(Relation::Holds)
+    );
     assert!(
         Schema::Bytes
             .complement()
-            .read_as_lengths()
+            .read_as_lengths(|_| true)
             .is_some_and(|read| !read.holds_none())
     );
 }
@@ -15640,11 +15758,11 @@ fn a_difference_of_lengths_past_the_reached_length_is_declined() {
     for base in bases_counting_lengths() {
         let at_least = |least| Schema::refine(base.clone(), vec![Constraint::MinLen(least)]);
         assert_eq!(
-            at_least(REACHED + 1).related_by_lengths(&Schema::Nothing),
+            at_least(REACHED + 1).related_by_lengths(&Schema::Nothing, |_| true),
             Some(Relation::Unknown)
         );
         assert_eq!(
-            at_least(REACHED).related_by_lengths(&Schema::Nothing),
+            at_least(REACHED).related_by_lengths(&Schema::Nothing, |_| true),
             Some(Relation::Fails)
         );
         let none_longer = Schema::meet([
@@ -15653,7 +15771,7 @@ fn a_difference_of_lengths_past_the_reached_length_is_declined() {
         ]);
         assert!(
             none_longer
-                .read_as_lengths()
+                .read_as_lengths(|_| true)
                 .is_some_and(|read| read.holds_none())
         );
     }
@@ -15667,15 +15785,15 @@ fn a_difference_of_lengths_past_the_reached_length_is_declined() {
 fn a_term_of_length_bounds_is_read_over_one_base_holding_every_length() {
     let word = Schema::refine(Schema::Str, vec![Constraint::MinLen(5)]);
     let bytes = Schema::refine(Schema::Bytes, vec![Constraint::MinLen(5)]);
-    assert_eq!(word.related_by_lengths(&bytes), None);
+    assert_eq!(word.related_by_lengths(&bytes, |_| true), None);
     assert!(
         Schema::union([word.clone(), bytes.clone()])
-            .read_as_lengths()
+            .read_as_lengths(|_| true)
             .is_none()
     );
     assert!(
         Schema::meet([word.clone(), bytes.complement()])
-            .read_as_lengths()
+            .read_as_lengths(|_| true)
             .is_none()
     );
     let prefixed = Schema::tuple(SeqShape {
@@ -15684,7 +15802,7 @@ fn a_term_of_length_bounds_is_read_over_one_base_holding_every_length() {
     });
     assert!(
         Schema::refine(prefixed, vec![Constraint::MinLen(1)])
-            .read_as_lengths()
+            .read_as_lengths(|_| true)
             .is_none()
     );
     let of_no_value = Schema::list(SeqShape::homogeneous(Schema::meet([
@@ -15693,18 +15811,60 @@ fn a_term_of_length_bounds_is_read_over_one_base_holding_every_length() {
     ])));
     assert!(
         Schema::refine(of_no_value, vec![Constraint::MinLen(1)])
-            .read_as_lengths()
+            .read_as_lengths(|_| true)
             .is_none()
     );
-    assert!(Schema::Nothing.read_as_lengths().is_none());
-    assert_eq!(Schema::ANYTHING.related_by_lengths(&Schema::Nothing), None);
+    assert!(Schema::Nothing.read_as_lengths(|_| true).is_none());
     assert_eq!(
-        Schema::ANYTHING.related_by_lengths(&word),
+        Schema::ANYTHING.related_by_lengths(&Schema::Nothing, |_| true),
+        None
+    );
+    assert_eq!(
+        Schema::ANYTHING.related_by_lengths(&word, |_| true),
         Some(Relation::Fails)
     );
     assert_eq!(
-        Schema::Nothing.related_by_lengths(&word),
+        Schema::Nothing.related_by_lengths(&word, |_| true),
         Some(Relation::Holds)
+    );
+}
+
+// THEORY: a-length-is-a-count-beside-the-automaton
+/// A base asking a callback is one set to a reading holding no complement, which reads each
+/// occurrence on one side of the question, and none to a reading holding one: a list the
+/// callback answers apart is in the base and in its complement, so their meet is not read as
+/// holding no length, nor the base as none of the lengths its complement holds.
+#[test]
+fn a_base_asking_a_callback_is_read_as_lengths_beside_no_complement() {
+    let callback = Schema::refine(
+        Schema::ANYTHING,
+        vec![Constraint::Predicate(PredIx::new(0))],
+    );
+    let base = Schema::list(SeqShape::homogeneous(Schema::list(SeqShape::homogeneous(
+        callback,
+    ))));
+    let is_a_set = |base: &Schema| denotes_a_set_within(base, &NoLeafRelations, &[]);
+    let long = Schema::refine(base.clone(), vec![Constraint::MinLen(9)]);
+    assert!(long.read_as_lengths(is_a_set).is_some());
+    assert_eq!(
+        long.related_by_lengths(&base, is_a_set),
+        Some(Relation::Holds)
+    );
+    let outside = base.clone().complement();
+    let both = Schema::meet([base.clone(), outside.clone()]);
+    assert!(both.read_as_lengths(is_a_set).is_none());
+    assert_eq!(base.related_by_lengths(&outside, is_a_set), None);
+    assert_eq!(outside.related_by_lengths(&base, is_a_set), None);
+    assert!(!both.is_empty());
+    let of_a_set = Schema::list(SeqShape::homogeneous(Schema::Int));
+    let outside = of_a_set.clone().complement();
+    assert!(
+        Schema::meet([
+            Schema::refine(of_a_set, vec![Constraint::MinLen(9)]),
+            outside
+        ])
+        .read_as_lengths(is_a_set)
+        .is_some_and(|read| read.holds_none())
     );
 }
 
@@ -15724,8 +15884,8 @@ fn a_term_read_as_lengths_is_bounded_by_its_depth_and_its_nodes() {
         })
     };
     let levels = usize::try_from(MAX_DECISION_DEPTH).expect("the depth bound is small");
-    assert!(nested(levels - 1).read_as_lengths().is_some());
-    assert!(nested(levels).read_as_lengths().is_none());
+    assert!(nested(levels - 1).read_as_lengths(|_| true).is_some());
+    assert!(nested(levels).read_as_lengths(|_| true).is_none());
     let wide = |members: u64| {
         Schema::Union(
             (0..members)
@@ -15735,8 +15895,8 @@ fn a_term_read_as_lengths_is_bounded_by_its_depth_and_its_nodes() {
         )
     };
     let work = crate::descr::lower::WORK;
-    assert!(wide(work - 1).read_as_lengths().is_some());
-    assert!(wide(work).read_as_lengths().is_none());
+    assert!(wide(work - 1).read_as_lengths(|_| true).is_some());
+    assert!(wide(work).read_as_lengths(|_| true).is_none());
 }
 
 /// The members of a meet the narrowing reads: `(int | str) & ~str`, which
@@ -19779,7 +19939,7 @@ mod a_length_past_a_table {
         assert!(literals::spills_past_a_table(&refined, &table, &cx));
         let joined = Schema::Union(vec![words(Schema::Str, 0, 0), refined].into());
         assert!(
-            joined.read_as_lengths().is_some(),
+            joined.read_as_lengths(|_| true).is_some(),
             "the premise: its lengths read"
         );
         assert!(!literals::spills_past_a_table(&joined, &table, &cx));
@@ -19812,17 +19972,17 @@ mod a_length_past_a_table {
     #[test]
     fn a_length_holds_the_alphabet_to_its_power_in_words() {
         let two = words(Schema::Bytes, 2, 2);
-        let two = two.read_as_lengths().expect("a length bound");
+        let two = two.read_as_lengths(|_| true).expect("a length bound");
         assert!(two.holds_more_words_than(65_535));
         assert!(!two.holds_more_words_than(65_536));
         let three = words(Schema::Bytes, 2, 3);
-        let three = three.read_as_lengths().expect("a length bound");
+        let three = three.read_as_lengths(|_| true).expect("a length bound");
         assert!(three.holds_more_words_than(65_536));
         let empty = words(Schema::Str, 0, 0);
-        let empty = empty.read_as_lengths().expect("a length bound");
+        let empty = empty.read_as_lengths(|_| true).expect("a length bound");
         assert!(!empty.holds_more_words_than(0));
         let one = words(Schema::Str, 1, 1);
-        let one = one.read_as_lengths().expect("a length bound");
+        let one = one.read_as_lengths(|_| true).expect("a length bound");
         assert!(one.holds_more_words_than(1_114_111));
         assert!(!one.holds_more_words_than(1_114_112));
     }

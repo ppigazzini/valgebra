@@ -17,6 +17,7 @@ use crate::ir::{
     SeqShape,
 };
 use crate::kind::Kind;
+use crate::oracle::LeafRelations;
 use crate::verdict::{Relation, Verdict};
 
 /// A pool that answers from a list, which is what the bindings do from the
@@ -37,6 +38,21 @@ impl Constants for Pool {
     fn class(&self, index: ClassIx) -> Option<Class> {
         match self.0.get(index.get()) {
             Some(Operand::Instance(class)) => Some(class.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// The pool relates no atom, and a class it holds denotes a set, as one the bindings
+/// snapshot does.
+impl LeafRelations for Pool {
+    fn leaf_subtype(&self, _sub: &Schema, _sup: &Schema) -> Option<bool> {
+        None
+    }
+
+    fn atom_denotes_a_set(&self, atom: &Schema) -> Option<bool> {
+        match atom {
+            Schema::Instance(index) => self.class(*index).map(|_| true),
             _ => None,
         }
     }
@@ -3428,6 +3444,16 @@ impl Counted {
 
     fn ask(&self) {
         self.asked.set(self.asked.get() + 1);
+    }
+}
+
+impl LeafRelations for Counted {
+    fn leaf_subtype(&self, sub: &Schema, sup: &Schema) -> Option<bool> {
+        self.pool.leaf_subtype(sub, sup)
+    }
+
+    fn atom_denotes_a_set(&self, atom: &Schema) -> Option<bool> {
+        self.pool.atom_denotes_a_set(atom)
     }
 }
 

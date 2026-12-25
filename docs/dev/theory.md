@@ -708,11 +708,16 @@ whatever the opaque parts are, so it refutes. The converse is not read: a pair t
 consistent is no inclusion, and stays undecided where nothing else decides it. A set
 inside the least of another is a proof, though: it leaves no value in a meet with that
 one's complement, whatever the opaque parts are, so `list[nothing] ∧ ¬list[C]` is empty
-for any class `C`. **[LOAD-BEARING: an-opaque-part-has-two-bounds]**
+for any class `C`. `Φ` splits a part of a product or a record the same way: past a branch it
+leaves the part less the least the branch holds there, a predicate the part carries too
+left out of the branch, since it admits the part's values as it stands. So a record is
+proved below its split by a set beside a predicate, and never below its split by the
+predicate, whose two answers no split joins.
+**[LOAD-BEARING: an-opaque-part-has-two-bounds]**
 
-IMPLEMENTED-BY: ir/transform.rs::Schema::materialized, valgebra-py/src/finite.rs::bounded_by_facts, decision.rs::Cx::at_the_least, decision/emptiness.rs::Schema::below_the_set_it_complements
+IMPLEMENTED-BY: ir/transform.rs::Schema::materialized, valgebra-py/src/finite.rs::bounded_by_facts, decision.rs::Cx::at_the_least, decision.rs::Cx::split_past, decision/emptiness.rs::Schema::below_the_set_it_complements
 
-HELD-BY: a_schema_lies_between_its_bounds_whatever_is_unknown, an_unknown_atom_is_cut_to_the_bound_its_place_asks, a_schema_is_bounded_by_the_atoms_that_are_facts, a_complement_of_a_callback_is_read_at_the_least_it_holds, a_meet_read_empty_holds_nothing_whatever_a_class_answers, test_a_set_inside_what_a_schema_holds_at_the_least_is_below_it, test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers, test_no_pair_is_refuted_that_a_reading_of_its_predicates_proves
+HELD-BY: a_part_is_split_by_a_set_and_by_no_callback, test_a_container_is_not_proved_below_its_split_by_a_callback, a_schema_lies_between_its_bounds_whatever_is_unknown, an_unknown_atom_is_cut_to_the_bound_its_place_asks, a_schema_is_bounded_by_the_atoms_that_are_facts, a_complement_of_a_callback_is_read_at_the_least_it_holds, a_meet_read_empty_holds_nothing_whatever_a_class_answers, test_a_set_inside_what_a_schema_holds_at_the_least_is_below_it, test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers, test_no_pair_is_refuted_that_a_reading_of_its_predicates_proves
 
 **A pair with a predicate is related as one with a type variable is.** A variable is
 assigned a set of values, and one type is below another where it is under every
@@ -729,13 +734,16 @@ nothing more asked of it. A predicate standing both ways takes every value in th
 none in the second, which bound nothing, and a pair they do not part is asked on, since the
 assignments between them may. A predicate a decider asks of a value,
 a constant the pair names or a text of a pattern it holds, is known at that value and is
-given no assignment. The work goes on to decide the pairs with variables, in a model where
+given no assignment. A predicate is asked once a place, and nothing makes its answer in a
+set and its answer in the set's complement one answer, so a proof stands where the places
+under a complement take a set of their own: `P & ~P` is not proved empty, nor
+`anything` below `P | ~P`. The work goes on to decide the pairs with variables, in a model where
 every type with a value has infinitely many; here such a pair stays undecided where the
 readings leave it. **[LOAD-BEARING: a-predicate-is-a-variable]**
 
 IMPLEMENTED-BY: ir/transform.rs::Schema::assigned, valgebra-py/src/finite.rs::read_at_its_predicates_bounds
 
-HELD-BY: an_answer_stands_under_every_assignment_of_the_predicates, an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands, a_predicate_is_opaque_where_no_reading_asks_it, an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment, a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there, test_a_predicate_asked_of_a_value_decides_its_pair, test_a_pair_is_decided_where_its_predicates_bound_the_difference
+HELD-BY: an_answer_stands_under_every_assignment_of_the_predicates, an_answer_stands_where_a_predicate_answers_a_set_and_its_complement_apart, an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands, a_predicate_is_opaque_where_no_reading_asks_it, an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment, a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there, test_a_predicate_asked_of_a_value_decides_its_pair, test_a_pair_is_decided_where_its_predicates_bound_the_difference
 
 ## Refinement types
 
@@ -1758,7 +1766,9 @@ HELD-BY: an_inhabited_difference_over_a_cut_reference_refutes_only_past_the_cut,
 the descriptor.** A Boolean term of length bounds over one base holds the
 values of that base whose length lies in a set of lengths, the connectives
 being set operations on the set [FCB08, Def. 4.1], and the decision reads it
-so at any length (`decision/lengths.rs`). The descriptor holds the same bound
+so at any length (`decision/lengths.rs`). A term holding a complement counts over a
+base that is a set alone: a list a predicate answers apart is in `list[list[P]]` and in
+its complement. The descriptor holds the same bound
 as a state for each counted element beside a pattern's automaton, and
 refuses one past 584 code points, 4,094 bytes or 2,046 list elements, so one
 set is held one way by one decider and refused by the other. A component
@@ -1770,7 +1780,7 @@ SOURCE: §14.5 "`RegularSet`: a minimized DFA per word kind"
 
 IMPLEMENTED-BY: decision/lengths.rs, decision/lengths.rs::lengths_of
 
-HELD-BY: a_term_of_length_bounds_is_decided_as_the_lengths_it_holds, a_length_bound_costs_two_units_an_element
+HELD-BY: a_term_of_length_bounds_is_decided_as_the_lengths_it_holds, a_base_asking_a_callback_is_read_as_lengths_beside_no_complement, a_length_bound_costs_two_units_an_element
 
 **The dict key partition is by kind.** `1` and `True` are one key to a dict and
 two labels to the partition, so an atom requiring both under distinct values

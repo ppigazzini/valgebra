@@ -268,6 +268,60 @@ def test_a_hooked_class_is_not_reported_empty_against_itself() -> None:
     assert pure.is_empty(), "and the law still decides that"
 
 
+# THEORY: an-opaque-part-has-two-bounds
+@pytest.mark.parametrize("callback", ["predicate", "hooked class"])
+@pytest.mark.parametrize(
+    ("held", "value"),
+    [
+        (lambda part: {"c": part}, {"c": 7}),
+        (lambda part: {"c?": part, "d": str}, {"c": 7, "d": ""}),
+        (lambda part: {"c": part, object: object}, {"c": 7}),
+        (lambda part: tuple[part, str], (7, "")),
+        (lambda part: [tuple[part, str]], [(7, "")]),
+        (lambda part: {"d": {"c": part}}, {"d": {"c": 7}}),
+    ],
+    ids=["record", "optional", "open", "tuple", "list of tuples", "nested"],
+)
+def test_a_container_is_not_proved_below_its_split_by_a_callback(
+    callback: str, held: Callable[[object], object], value: object
+) -> None:
+    """A value the callback answers apart is in the whole and in neither half.
+
+    The halves ask the callback once each, so an answer that alternates refuses a value
+    in the first and, through the complement, in the second. ``"subset"`` would tell a
+    caller to skip the check that refuses it.
+    """
+    part = Annotated[int, _alternating()] if callback == "predicate" else _Coin
+    whole = Validator(held(Validator(int)))
+    outside = complement(part)
+    for halves in (
+        union(held(Validator(part)), held(outside)),
+        union(
+            held(intersection(int, part)),
+            held(intersection(int, outside)),
+        ),
+    ):
+        answers = [halves.is_valid(value) for _ in range(4)]
+        assert whole.is_valid(value)
+        assert not all(answers), "the split refuses a value of the whole"
+        assert whole.relation_to(halves) == "undecided"
+        assert not whole.is_subtype_of(halves)
+        assert not whole.is_equivalent(halves)
+        assert not intersection(whole, complement(halves)).is_empty()
+
+
+def test_a_list_of_lists_is_not_reported_empty_against_itself() -> None:
+    """The complement law asks for a set at any depth, and under a length bound."""
+    answers = iter([True, False] * 8)
+    coin = at.Predicate(lambda _value: next(answers))
+    rows = Validator([Validator([Annotated[int, coin]])])
+    meet = intersection(rows, complement(rows))
+    assert meet.is_valid([[7]]), "the two answers admit the value"
+    assert not meet.is_empty()
+    assert meet.relation_to(nothing) == "undecided"
+    assert Validator(anything).relation_to(union(rows, complement(rows))) == "undecided"
+
+
 def test_a_pattern_over_text_and_bytes_holds_no_byte_string() -> None:
     """A pattern matches the text of a ``str``, so its set holds no ``bytes``.
 

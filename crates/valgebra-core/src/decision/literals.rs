@@ -276,7 +276,7 @@ pub(super) fn spills_past_a_table(subject: &Schema, other: &Schema, cx: &Cx<'_>)
         subject.holds_a_boundless_kind_whole(cx)
             || (matches!(subject, Schema::Refine { .. })
                 && subject
-                    .read_as_lengths()
+                    .read_as_lengths(|base| cx.denotes_a_set(base))
                     .is_some_and(|read| read.holds_more_words_than(table.len())))
     })
 }

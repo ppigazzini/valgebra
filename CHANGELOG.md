@@ -25,8 +25,25 @@ answer of its own, or a repair to a change not yet released.
 - feat: print each recursive definition once where a repr would run long
 - feat: prove a container empty wherever a part it must hold is
 - feat: read a tag through a union inside the union
+- fix: prove no container below its split by a callback
 
 -->
+
+### Security
+
+- **No record and no tuple is proved below its split by a function.** For a predicate `f` and `P` as
+  `Annotated[int, Predicate(f)]`, `{"c": int}` is `"undecided"` below `union({"c": P},
+  {"c": complement(P)})`, and `tuple[int, str]` below its split at the first place, as `int` below
+  `union(P, complement(P))` with `int` met on each side always was. Every release from 0.0.1 to
+  0.0.43 proves one of these: the tuple from 0.0.10, the record from 0.0.20, and
+  `list[list[P]]` met with its own `complement` `is_empty()` on 0.0.1 to 0.0.9 and from 0.0.23. An
+  `f` that answers two calls apart, as one that admits a value once does, refuses in both halves a
+  value of the whole, which a caller skipping the check on the proof's word takes. A class whose
+  metaclass answers `isinstance` is read so too. A split by a set beside the function is proved,
+  `{"c": P}` below the union of `{"c": Q}` and `{"c": intersection(P, complement(Q))}` for `Q` as
+  `Annotated[P, Ge(1)]`, where 0.0.43 reads `"undecided"`. Of 48,000 drawn pairs that hold
+  functions, 0.0.43 proves 449 that a function may refute and leaves open 560 that are proved
+  here.
 
 ### Added
 

@@ -40,6 +40,9 @@ pub(super) struct ByLength<'a> {
     base: Option<&'a Schema>,
     lengths: IntervalSet,
     beyond: bool,
+    /// Whether a complement is read over the base, which is then taken as one set on the two
+    /// sides of it.
+    complemented: bool,
 }
 
 impl Schema {
@@ -47,27 +50,43 @@ impl Schema {
     /// Boolean term of length bounds over one base whose values hold every
     /// length.
     ///
+    /// A base a complement is read over is asked of `is_a_set`: `B` met with `¬B` holds no
+    /// length only where `B` answers its two occurrences alike, which a base asking a callback
+    /// does not promise.
+    ///
     /// Each node read spends a unit of the lowering's allowance ([`WORK`]),
     /// and the term nests at most [`MAX_DECISION_DEPTH`] levels, so a term
     /// the reading refuses costs what the lowering's refusal does: a schema
     /// shares its subterms, and a tree read whole is exponential in a term
     /// built of shared ones.
-    pub(super) fn read_as_lengths(&self) -> Option<ByLength<'_>> {
+    pub(super) fn read_as_lengths(
+        &self,
+        is_a_set: impl Fn(&Schema) -> bool,
+    ) -> Option<ByLength<'_>> {
         let read = budget::under(WORK, || lengths_of(self, MAX_DECISION_DEPTH))?;
-        read.base.is_some_and(holds_every_length).then_some(read)
+        read.base
+            .is_some_and(|base| holds_every_length(base) && (!read.complemented || is_a_set(base)))
+            .then_some(read)
     }
 
     /// The relation of two terms of length bounds over one base, read as
     /// their lengths ([`ByLength::relation_to`]); `None` where either is no
-    /// such term, or the two count over different bases.
-    pub(super) fn related_by_lengths(&self, other: &Schema) -> Option<Relation> {
+    /// such term, or the two count over different bases, or over one a complement is read
+    /// over that is no set.
+    pub(super) fn related_by_lengths(
+        &self,
+        other: &Schema,
+        is_a_set: impl Fn(&Schema) -> bool,
+    ) -> Option<Relation> {
         let mine = budget::under(WORK, || lengths_of(self, MAX_DECISION_DEPTH))?;
         let theirs = budget::under(WORK, || lengths_of(other, MAX_DECISION_DEPTH))?;
         if !agree(mine.base, theirs.base) {
             return None;
         }
         let base = one_base(mine.base, theirs.base)?;
-        holds_every_length(base).then(|| mine.relation_to(&theirs))
+        let complemented = mine.complemented || theirs.complemented;
+        (holds_every_length(base) && (!complemented || is_a_set(base)))
+            .then(|| mine.relation_to(&theirs))
     }
 }
 
@@ -106,6 +125,7 @@ impl ByLength<'_> {
             base: None,
             lengths: IntervalSet::empty(),
             beyond: false,
+            complemented: false,
         }
     }
 
@@ -115,6 +135,7 @@ impl ByLength<'_> {
             base: None,
             lengths: IntervalSet::all(),
             beyond: true,
+            complemented: false,
         }
     }
 
@@ -194,12 +215,14 @@ fn lengths_of(schema: &Schema, depth: u32) -> Option<ByLength<'_>> {
                 base: Some(base),
                 lengths: IntervalSet::between(Some(WideInt::from(least)), most.map(WideInt::from)),
                 beyond: false,
+                complemented: false,
             })
         }
         bare if counts_lengths(bare) => Some(ByLength {
             base: Some(bare),
             lengths: IntervalSet::all(),
             beyond: false,
+            complemented: false,
         }),
         Schema::Nothing => Some(ByLength::nothing()),
         Schema::Anything(_) => Some(ByLength::anything()),
@@ -209,6 +232,7 @@ fn lengths_of(schema: &Schema, depth: u32) -> Option<ByLength<'_>> {
                 base: inner.base,
                 lengths: inner.lengths.complement(),
                 beyond: !inner.beyond,
+                complemented: true,
             })
         }
         Schema::Union(members) => joined(members, depth, ByLength::nothing, |a, b| {
@@ -216,6 +240,7 @@ fn lengths_of(schema: &Schema, depth: u32) -> Option<ByLength<'_>> {
                 base: one_base(a.base, b.base),
                 lengths: a.lengths.union(&b.lengths),
                 beyond: a.beyond || b.beyond,
+                complemented: a.complemented || b.complemented,
             })
         }),
         Schema::Intersection(members) => joined(members, depth, ByLength::anything, |a, b| {
@@ -223,6 +248,7 @@ fn lengths_of(schema: &Schema, depth: u32) -> Option<ByLength<'_>> {
                 base: one_base(a.base, b.base),
                 lengths: a.lengths.intersect(&b.lengths),
                 beyond: a.beyond && b.beyond,
+                complemented: a.complemented || b.complemented,
             })
         }),
         _ => None,

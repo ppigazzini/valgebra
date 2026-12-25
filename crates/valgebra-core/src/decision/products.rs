@@ -120,20 +120,21 @@ pub(super) fn product_subtype(
         // mapping rather than by writing at an index: the position comes from
         // the same enumeration as the component, so an index write cannot go
         // out of range and cannot be seen not to.
+        let (left, exact) = cx.split_past(mine, theirs);
         let narrowed: Vec<Schema> = components
             .iter()
             .enumerate()
-            .map(|(index, component)| {
-                if index == position {
-                    Schema::meet([mine.clone(), theirs.clone().complement()])
-                } else {
-                    component.clone()
-                }
-            })
+            .map(|(index, component)| if index == position { &left } else { component })
+            .cloned()
             .collect();
         let rest_covers = descending(cx.budget, Relation::Unknown, || {
             product_subtype(&narrowed, rest, cx)
         });
+        let rest_covers = if exact {
+            rest_covers
+        } else {
+            rest_covers.proof_only()
+        };
         match (here, rest_covers) {
             (_, Relation::Holds) => {}
             (Relation::Fails, Relation::Fails) => return Relation::Fails,
