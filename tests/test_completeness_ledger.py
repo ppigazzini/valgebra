@@ -1227,6 +1227,20 @@ _DECIDED = [
     # their sixty-four corners decide, as six tuple components do, which is the
     # number the decidability page gives.
     pytest.param("subtype", *_record_split(6), id="map:six-field-record<=its-corners"),
+    # Six flags, each read as its type and not as its two constants: the rules
+    # spend `FURTHER_ASKING` on the split, and the record's sixty-four values,
+    # asked one at a time, prove the pair.
+    pytest.param(
+        "subtype",
+        dict.fromkeys("abcdef", bool),
+        union(
+            *[
+                dict(zip("abcdef", map(Validator, flags), strict=True))
+                for flags in itertools.product((False, True), repeat=6)
+            ]
+        ),
+        id="map:record-of-six-flags<=its-values",
+    ),
     # A record whose tag takes three values against records that each fix the
     # tag: covered where no member asks for more, refuted on
     # `{"kind": "a", "order": 0}` where one requires a key the subject leaves
