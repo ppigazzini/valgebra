@@ -2188,10 +2188,10 @@ fn a_guard_holds_no_value_of_the_container_of_anything_it_complements() {
     }
 }
 
-/// The JSON values beside the shapes a translation from JSON Schema writes over
-/// an object: `dict[str, J]`, a record holding `J` in every field, and the
-/// guard `~dict` beside it.
-mod translated {
+/// The JSON values beside the sets JSON Schema's keywords mean over an object:
+/// `dict[str, J]`, a record holding `J` in every field, and the guard `~dict`
+/// beside it.
+mod json_schema {
     use super::*;
 
     pub(super) struct Object {
@@ -2247,7 +2247,7 @@ mod translated {
             Schema::union([self.holding(keys), self.guard.clone()])
         }
 
-        /// The translation's `not`: the complement met with the JSON values.
+        /// JSON Schema's `not`: the complement met with the JSON values.
         pub(super) fn not(&self, schema: Schema) -> Schema {
             Schema::meet([schema.complement(), self.json.clone()])
         }
@@ -2270,14 +2270,14 @@ mod translated {
 /// the meet narrowed by what that leaves: a complemented union as its branches'
 /// complements, and a complemented meet all of whose conjuncts but one are
 /// members as that conjunct's complement. `D ∧ ¬(¬(A ∪ ~dict) ∧ J) ∧ J`, the
-/// translation of `not not A` over an object `D = dict[str, J]`, is `D ∧ A ∧ J`:
+/// set of `not not A` over an object `D = dict[str, J]`, is `D ∧ A ∧ J`:
 /// within `J`, `¬(¬X ∧ J)` is `X`, and the guard `~dict` meets `D` in nothing.
 /// The member read as written still drops the branch it complements, and stays
 /// as written where what it reads as narrows nothing; a complement holding a
 /// predicate is not pushed in, since a predicate obeys neither law.
 #[test]
 fn a_complement_among_a_meet_s_members_is_pushed_in() {
-    let object = translated::Object::new();
+    let object = json_schema::Object::new();
     let budget = Budget::new(DECISION_BUDGET);
     let cx = Cx::new(&NoLeafRelations, &object.defs, &budget);
     let narrowed = |members: &[Schema]| {
@@ -2301,7 +2301,7 @@ fn a_complement_among_a_meet_s_members_is_pushed_in() {
     assert!(!read.iter().any(|member| matches!(member, Schema::Union(_))));
     assert_eq!(
         Schema::Intersection(twice.into()).subtype_relation_under(
-            &translated::Object::carrying_k(),
+            &json_schema::Object::carrying_k(),
             &NoLeafRelations,
             &object.defs
         ),
@@ -2359,18 +2359,17 @@ fn a_complement_among_a_meet_s_members_is_pushed_in() {
 }
 
 // THEORY: a-meet-is-distributed-four-clauses-wide
-/// A union's branch that is a meet is read in the clause it makes with the
-/// members beside it [FCB08, Def. 4.1], dropped where a conjunct shares no value
-/// with them, and its own unions narrowed. `R ∧ ((¬(R ∪ ~dict) ∧ J) ∪ ((R ∪
-/// ~dict) ∧ (A ∪ ~dict) ∧ J))`, the translation of `if R then A` over the
-/// record `R` requiring `j`, is `R ∧ A ∧ J`; `D ∧ (((B ∪ ~dict) ∧ J) ∪ ((A ∪
-/// ~dict) ∧ J))`, of `anyOf [A, B]`, is `D ∧ ((B ∧ J) ∪ (A ∧ J))`. A branch none
-/// of whose conjuncts narrows is kept as written. And the complement of a
-/// reference shares no value with a member its definition holds as a branch:
-/// `D ∧ (A ∪ ¬J)` is `D ∧ A`.
+/// A union's branch that is a meet is read in the clause it makes with the members beside
+/// it [FCB08, Def. 4.1], dropped where a conjunct shares no value with them, and its own
+/// unions narrowed. `R ∧ ((¬(R ∪ ~dict) ∧ J) ∪ ((R ∪ ~dict) ∧ (A ∪ ~dict) ∧ J))`, the set
+/// of `if R then A` over the record `R` requiring `j`, is `R ∧ A ∧ J`;
+/// `D ∧ (((B ∪ ~dict) ∧ J) ∪ ((A ∪ ~dict) ∧ J))`, of `anyOf [A, B]`, is
+/// `D ∧ ((B ∧ J) ∪ (A ∧ J))`. A branch none of whose conjuncts narrows is kept as
+/// written. And the complement of a reference shares no value with a member its
+/// definition holds as a branch: `D ∧ (A ∪ ¬J)` is `D ∧ A`.
 #[test]
 fn a_branch_of_a_union_is_read_in_its_clause() {
-    let object = translated::Object::new();
+    let object = json_schema::Object::new();
     let budget = Budget::new(DECISION_BUDGET);
     let cx = Cx::new(&NoLeafRelations, &object.defs, &budget);
     let narrowed = |members: &[Schema]| {
@@ -2417,7 +2416,7 @@ fn a_branch_of_a_union_is_read_in_its_clause() {
     for members in [&if_then[..], &any_of[..]] {
         assert_eq!(
             Schema::Intersection(members.to_vec().into()).subtype_relation_under(
-                &translated::Object::carrying_k(),
+                &json_schema::Object::carrying_k(),
                 &NoLeafRelations,
                 &object.defs
             ),
@@ -10816,18 +10815,16 @@ fn a_meet_of_records_beside_another_member_proves_or_declines() {
 /// A meet shares no value with what one of its members shares none with, and a
 /// union is read against it branch by branch first.
 ///
-/// A pattern guarded to its kind, `str & (~str | P)`, is how a translation from
-/// JSON Schema applies a keyword to its own kind alone. `int` is disjoint from
-/// it by the meet's `str`, so `int` met with a union of two such guards is
-/// empty by the rules' first pass, where the set representation refuses the
-/// whole for its depth. `int & str` is disjoint from `str | int` only when the
-/// union is read first: each branch by the other member, and neither member
-/// from the whole union. A member is read where it has a kind of its own or is
-/// a union of such, one level in and no further, which bounds the walk on a
-/// shared tower: `(int | bytes) & (int | str)`, which is `int`, shares no value
-/// with `str | bytes`, each word kind by the member that lacks it, while a
-/// member that is a meet is not opened. And a complement member reads nothing:
-/// `int & ~str` shares every integer with `int`.
+/// A pattern guarded to its kind, `str & (~str | P)`, is how JSON Schema applies a keyword to its
+/// own kind alone. `int` is disjoint from it by the meet's `str`, so `int` met with a union of
+/// two such guards is empty by the rules' first pass, where the set representation refuses the
+/// whole for its depth. `int & str` is disjoint from `str | int` only when the union is read
+/// first: each branch by the other member, and neither member from the whole union. A member is
+/// read where it has a kind of its own or is a union of such, one level in and no further, which
+/// bounds the walk on a shared tower: `(int | bytes) & (int | str)`, which is `int`, shares no
+/// value with `str | bytes`, each word kind by the member that lacks it, while a member that is a
+/// meet is not opened. And a complement member reads nothing: `int & ~str` shares every integer
+/// with `int`.
 #[test]
 fn a_meet_is_disjoint_from_what_one_of_its_members_is() {
     let pattern = |words: &str| Schema::Refine {
@@ -11219,8 +11216,8 @@ fn a_meet_of_unions_is_read_at_a_plain_value_of_one_kind() {
         Schema::Int,
     ])];
     let held = [
-        // A bounded integer as a translation from JSON Schema writes it, and between 0
-        // and 1, where `0` and `1` are plain integers `~bool` holds.
+        // A bounded integer as JSON Schema means it, and between 0 and 1, where `0` and `1`
+        // are plain integers `~bool` holds.
         vec![ranged(1, 200), integer.clone(), not(Schema::Bool)],
         vec![ranged(0, 1), integer.clone(), not(Schema::Bool)],
         // As many unions as the meet holds, each naming one interval of the kind.
@@ -16450,10 +16447,9 @@ fn a_subject_apart_elsewhere_is_asked_below_the_joined_branch() {
     }
 }
 
-/// A meet below a union of meets apart in one member is asked below the joined one: a
-/// guarded record met with the JSON values, as a translation from JSON Schema writes an
-/// object with no `type`, one of whose fields a predicate reads and another of whose is
-/// split.
+/// A meet below a union of meets apart in one member is asked below the joined one: a guarded
+/// record met with the JSON values, what JSON Schema means by `properties` with no `type`, one of
+/// whose fields a predicate reads and another of whose is split.
 #[test]
 fn a_meet_is_asked_below_the_meets_apart_in_one_member_joined() {
     let json = Schema::Ref(DefIx::new(0));
@@ -18894,8 +18890,8 @@ mod an_empty_position {
     /// Every sequence of a meet is read at once: the bound that names a position
     /// may sit on a member whose items meet the others'. Each pair of `list[int]`,
     /// `list[str]` and a list of at least one item holds `[]` or `[1]` or `["s"]`,
-    /// and the three hold none -- the shape a translation from JSON Schema writes
-    /// for `minItems` beside the items' own type.
+    /// and the three hold none -- the shape JSON Schema means by
+    /// `minItems` beside the items' own type.
     #[test]
     fn every_sequence_of_a_meet_is_read_at_once() {
         let budget = Budget::new(DECISION_BUDGET);
@@ -20218,9 +20214,9 @@ mod a_meet_holding_complements {
         )
     }
 
-    /// `{"type": "integer", "minimum": low, "maximum": high}`, as a translation
-    /// from JSON Schema writes it: a bounded `float` or `int`, met with
-    /// `int | float & MultipleOf(1)` and the complement of `bool`.
+    /// `{"type": "integer", "minimum": low, "maximum": high}`, as JSON Schema means it: a
+    /// bounded `float` or `int`, met with `int | float & MultipleOf(1)` and the complement of
+    /// `bool`.
     fn number(low: usize, high: usize) -> Schema {
         Schema::meet([
             Schema::union([
@@ -20314,8 +20310,8 @@ mod a_meet_holding_complements {
         assert!(cell(8, true).is_empty_with(&Indexed, &[]));
     }
 
-    /// A bound over a number as a translation from JSON Schema writes one when it
-    /// spells each kind apart: `int` and `float` each under `op`.
+    /// A bound over a number as JSON Schema means one when it spells each kind apart: `int`
+    /// and `float` each under `op`.
     fn per_kind(op: Constraint) -> Schema {
         Schema::union([
             Schema::refine(Schema::Int, vec![op.clone()]),
@@ -21537,12 +21533,12 @@ fn zero_is_a_multiple_of_an_exact_rational_step() {
 /// A set the deciders place inside `c`, and that holds a value, is refuted below
 /// `¬c` [FCB08, §4.1], where only the readings past the rules prove it inside.
 ///
-/// The record a translation from JSON Schema writes for an object of named
-/// properties and a property pattern. The constant `{"foo": 1, "vroom": 1}` lies
-/// inside it, which the rules cannot prove under an oracle that matches no
-/// pattern, and the set representation does, reading the pattern as the
-/// language it denotes. The pair below the record's complement is asked bare and
-/// as the translation writes `not`, the complement met with the JSON values.
+/// The record JSON Schema means by an object of named properties and a property
+/// pattern. The constant `{"foo": 1, "vroom": 1}` lies inside it, which the
+/// rules cannot prove under an oracle that matches no pattern, and the set
+/// representation does, reading the pattern as the language it denotes. The pair
+/// below the record's complement is asked bare and as JSON Schema means `not`,
+/// the complement met with the JSON values.
 #[test]
 fn a_set_inside_c_that_holds_a_value_is_refuted_below_the_complement_of_c() {
     let json = Schema::Ref(DefIx::new(0));
@@ -21619,8 +21615,8 @@ fn a_set_inside_c_that_holds_a_value_is_refuted_below_the_complement_of_c() {
 /// [LN26, §3.1, Def. 3.3] and a union below `T` where each member is
 /// [FCB08, Def. 4.1].
 ///
-/// `J ⊆ 1 ∪ (J ∧ ¬1)` is the excluded middle a translation from JSON Schema
-/// writes for `anyOf [Y, not Y]`, `J` the JSON values, and holds for every `J`;
+/// `J ⊆ 1 ∪ (J ∧ ¬1)` is the excluded middle JSON Schema means by
+/// `anyOf [Y, not Y]`, `J` the JSON values, and holds for every `J`;
 /// the negated set may be a union whose members the supertype holds flattened.
 /// A half refuted refutes the pair. A half already holding the set is not split
 /// on it again, and a set a predicate answers is not split on at all, since a
@@ -21819,9 +21815,9 @@ mod a_meet_of_sequences {
     }
 
     // THEORY: a-sequence-splits-across-a-union
-    /// The meet a translation from JSON Schema writes for `minItems` beside the items:
-    /// the union of `[]` and the items' list is distributed, the `[]` branch holds
-    /// none of the bound's values, and the JSON values absorb `str`.
+    /// The meet JSON Schema means by `minItems` beside the items: the union of `[]` and
+    /// the items' list is distributed, the `[]` branch holds none of the bound's
+    /// values, and the JSON values absorb `str`.
     #[test]
     fn the_json_spelling_of_min_items_is_one_refined_list() {
         let (json, defs) = json();
@@ -21902,9 +21898,9 @@ mod a_meet_of_sequences {
     }
 
     // THEORY: a-sequence-splits-across-a-union
-    /// A list of at least one word, as a translation from JSON
-    /// Schema writes it, is refuted below a list of records with a required key, on
-    /// `["x"]`, and is still proved below the list of words it refines.
+    /// A list of at least one word, as JSON Schema means it, is refuted below a list of
+    /// records with a required key, on `["x"]`, and is still proved below the list of words
+    /// it refines.
     #[test]
     fn a_list_of_at_least_one_word_is_refuted_below_a_list_of_records() {
         let (json, defs) = json();
@@ -21943,9 +21939,8 @@ mod a_meet_of_sequences {
         Schema::refine(base, vec![Constraint::MaxLen(n)])
     }
 
-    /// The meet a translation from JSON Schema writes for an array of words under one
-    /// length bound: the items' list, the union of `[]` and the words' list, and the
-    /// bound over every list.
+    /// The meet JSON Schema means by an array of words under one length bound: the items'
+    /// list, the union of `[]` and the words' list, and the bound over every list.
     fn words_under(json: &Schema, bound: Schema) -> Schema {
         Schema::meet([
             list_of(json.clone()),
@@ -21954,7 +21949,7 @@ mod a_meet_of_sequences {
         ])
     }
 
-    /// `dict[str, J] & {"a?": field}`, a closed object as the translation writes it.
+    /// `dict[str, J] & {"a?": field}`, a closed object as JSON Schema means it.
     fn object_of(json: &Schema, value: Schema) -> Schema {
         let map = Schema::keyed_map(
             Vec::new(),
@@ -22611,7 +22606,7 @@ fn a_word_is_written_where_one_pattern_stands_beside_lengths() {
 
 // THEORY: a-long-word-passes-a-state-twice
 /// A `str` under a pattern and a length past the sets is related as one refinement and as
-/// the meet a translation writes, and a record requiring it as its other fields part.
+/// the meet of a refinement by each, and a record requiring it as its other fields part.
 #[test]
 fn a_pattern_beside_a_length_past_the_sets_is_related() {
     let ask = |sub: &Schema, sup: &Schema| sub.subtype_relation_under(sup, &NoLeafRelations, &[]);
@@ -22708,11 +22703,9 @@ fn a_meet_of_atoms_is_one_clause_and_a_meet_of_unions_is_not() {
     assert!(!normal_form_within(&[nested], 4));
 }
 
-/// Records over objects as a translation from JSON Schema writes them: each holding
-/// `rest` at any other key and guarded to its kind with `| ~dict`, over two disjoint
-/// values,
-/// the condition `I` of an `if`, its branches `T` and `E`, and the record `Z` requiring
-/// both keys.
+/// Records over objects as JSON Schema means them: each holding `rest` at any other key
+/// and guarded to its kind with `| ~dict`, over two disjoint values, the condition `I`
+/// of an `if`, its branches `T` and `E`, and the record `Z` requiring both keys.
 fn guarded_records(rest: &Schema) -> [Schema; 6] {
     let every_dict = Schema::mapping(MapClause {
         key: Schema::ANYTHING,
@@ -22751,11 +22744,10 @@ fn guarded_records(rest: &Schema) -> [Schema; 6] {
     ]
 }
 
-/// Two records of `a` and `b`, one whose sides differ and one whose sides match,
-/// each a record of two `int | str` fields met with a union of guarded records met
-/// with their kind, `({a?, b?} | ~dict) & dict`, the shape a translation of an
-/// `anyOf` of records beside `properties` writes: a meet holding a union whose
-/// every branch is a meet holding a union.
+/// Two records of `a` and `b`, one whose sides differ and one whose sides match, each a record of
+/// two `int | str` fields met with a union of guarded records met with their kind,
+/// `({a?, b?} | ~dict) & dict`, the shape of an `anyOf` of records beside `properties`: a meet
+/// holding a union whose every branch is a meet holding a union.
 fn sides(pairs: &[(Schema, Schema)]) -> Schema {
     let every_dict = Schema::mapping(MapClause {
         key: Schema::ANYTHING,
@@ -22780,8 +22772,8 @@ fn sides(pairs: &[(Schema, Schema)]) -> Schema {
     ])
 }
 
-/// The meet of the records whose sides differ with those whose sides match, the
-/// pair a translation of two `anyOf`s writes.
+/// The meet of the records whose sides differ with those whose sides match, the pair of two
+/// `anyOf`s.
 fn sides_that_differ_and_match() -> Schema {
     let differ = sides(&[(Schema::Int, Schema::Str), (Schema::Str, Schema::Int)]);
     let matching = sides(&[(Schema::Int, Schema::Int)]);
@@ -23608,8 +23600,8 @@ fn a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone
 }
 
 /// A question whose subject is made of parts is asked by its leaves, with steps of the
-/// asking's own ([`Schema::asked_by_its_leaves`]): schemas as a translation from JSON
-/// Schema writes them with no `type`, a guard at every level.
+/// asking's own ([`Schema::asked_by_its_leaves`]): schemas as JSON Schema means them
+/// with no `type`, a guard at every level.
 mod the_asking_by_leaves {
     use super::super::readings::{
         a_meet_as_one_container, a_meet_of_containers_as_one, two_of_one_container,
@@ -23847,9 +23839,9 @@ mod the_asking_by_leaves {
         assert_eq!(twice(&mut cx, &below), (Relation::Holds, true, true));
     }
 
-    /// What a translation writes for `{"type": "object", "oneOf": [{"required": [name]},
-    /// ...]}`, over the JSON values or over `value`: each alternative a guard beside the
-    /// complements of the others.
+    /// What JSON Schema means by `{"type": "object", "oneOf": [{"required": [name]}, ...]}`,
+    /// over the JSON values or over `value`: each alternative a guard beside the complements of
+    /// the others.
     fn one_of(names: &[&str], value: &Schema) -> Schema {
         let clause = |key| MapClause {
             key,
@@ -24739,7 +24731,7 @@ mod the_asking_by_leaves {
     }
 
     /// Past the rules a root question is split first, then asked by its leaves, then put to
-    /// the sets whole: the excluded middle a translation writes is proved with no asking
+    /// the sets whole: the excluded middle over the JSON values is proved with no asking
     /// by leaves begun, and two lists of words, which the sets relate whole, by one.
     #[test]
     fn the_readings_past_the_rules_are_asked_in_order() {

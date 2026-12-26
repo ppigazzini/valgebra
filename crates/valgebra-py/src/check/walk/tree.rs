@@ -194,12 +194,11 @@ fn held(
     admitted
 }
 
-/// A list whose element is a reference to a definition the index reads as a
-/// tree of scalars -- `list[J]`, which a JSON Schema translation meets every
-/// array with -- each element read as [`tree_member`] reads it at the element's
-/// reference, or `None` where that reading would decline at every element: a
-/// walk in another mode, a prefix, or a reference's level or its pair past a
-/// bound. In a walk with a memo armed, [`kept_list_read`] reads it.
+/// A list whose element is a reference to a definition the index reads as a tree of
+/// scalars -- `list[J]`, the arrays of the JSON values -- each element read as
+/// [`tree_member`] reads it at the element's reference, or `None` where that reading would
+/// decline at every element: a walk in another mode, a prefix, or a reference's level or
+/// its pair past a bound. In a walk with a memo armed, [`kept_list_read`] reads it.
 ///
 /// The general loop pays each element's level, its reference's arm and the
 /// reading's own entry around a question the element's type answers. Here the
@@ -246,14 +245,14 @@ pub(super) fn tree_list_read(
     })
 }
 
-/// A mapping of `str` keys to a reference to a definition the index reads as
-/// a tree of scalars -- `dict[str, J]`, which a JSON Schema translation meets
-/// every object with -- each entry read as the general scan reads it, its key
-/// an instance of `str` and its value read as [`tree_list_read`] reads a
-/// list's element, or `None` where that reading would decline at every value.
-/// In a walk with a memo armed, [`kept_dict_read`] reads it. A key of another type
-/// refuses the mapping, or belongs with any value where the mapping is `OPENED`
-/// to it, which a walk with a memo armed declines.
+/// A mapping of `str` keys to a reference to a definition the index reads as a
+/// tree of scalars -- `dict[str, J]`, the objects of the JSON values -- each
+/// entry read as the general scan reads it, its key an instance of `str` and its
+/// value read as [`tree_list_read`] reads a list's element, or `None` where that
+/// reading would decline at every value. In a walk with a memo armed,
+/// [`kept_dict_read`] reads it. A key of another type refuses the mapping, or
+/// belongs with any value where the mapping is `OPENED` to it, which a walk with
+/// a memo armed declines.
 ///
 /// The scan asks each value through its clause, the reference's arm and the
 /// reading's own entry; here the bounds are asked once, as each value's
@@ -465,7 +464,7 @@ fn kept_dict_read(
 ///
 /// It names no type ([`Seen`]): a second caller of [`Seen::name`] left it out
 /// of line in [`element_read`], and a list of a thousand integers against the
-/// companion's `integer` counted 28 instructions an element more on the
+/// numbers with no fractional part counted 28 instructions an element more on the
 /// profiled `CPython` 3.15 wheel.
 fn kept_element_read(
     plan: &TreePlan,

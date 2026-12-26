@@ -738,9 +738,8 @@ impl Schema {
     /// included, and what is outside one holds none [FCB08, Def. 4.1]. `None` for
     /// any other schema. The kind walk reads only `tuple` and `frozenset` whole,
     /// since a map's key readings take a kind it holds whole for a key to build a
-    /// dict on, and no list, set or dict is a key. This is the guard a
-    /// translation from JSON Schema writes for a keyword of one kind, `~list | X`
-    /// and `~dict | X`.
+    /// dict on, and no list, set or dict is a key. This is the guard JSON Schema
+    /// means by a keyword of one kind, `~list | X` and `~dict | X`.
     pub(super) fn kinds_a_guard_holds(&self) -> Option<Kinds> {
         let Schema::Complement(inner) = self else {
             return None;
@@ -785,18 +784,17 @@ impl Schema {
     }
 
     /// Whether this schema is a guard ([`kinds_a_guard_holds`](Self::kinds_a_guard_holds))
-    /// that may hold no kind some member of a meet other than the one at `at` may,
-    /// where `kinds` are what each member may hold: a value is of one kind
-    /// [FCB08, (5)], so the two share none. Each member is read over, a reference
-    /// through its definition, which reads no hypothesis, as the part of a
-    /// supertype is told apart from a subject. This is what a translation from
-    /// JSON Schema's guard needs beside a member it does not spell: `~dict | R`
-    /// met with `{"a": int}` is `R` met with it, and `[T] | ~list` met with
-    /// `list[str]` is `[T]`. A branch of another shape is left to the complements
-    /// beside it: dropped by its kinds, the JSON values' `None` beside a string, a
-    /// narrowed meet is found wherever the JSON values meet a constant, and each
-    /// is read under an allowance a declining reading spends, which costs a record
-    /// guarded three deep its proof and five times its time.
+    /// that may hold no kind some member of a meet other than the one at `at` may, where
+    /// `kinds` are what each member may hold: a value is of one kind [FCB08, (5)], so the
+    /// two share none. Each member is read over, a reference through its definition, which
+    /// reads no hypothesis, as the part of a supertype is told apart from a subject. This
+    /// is what a guard needs beside a member of its kind spelled another way: `~dict | R`
+    /// met with `{"a": int}` is `R` met with it, and `[T] | ~list` met with `list[str]` is
+    /// `[T]`. A branch of another shape is left to the complements beside it: dropped by
+    /// its kinds, the JSON values' `None` beside a string, a narrowed meet is found
+    /// wherever the JSON values meet a constant, and each is read under an allowance a
+    /// declining reading spends, which costs a record guarded three deep its proof and
+    /// five times its time.
     pub(super) fn a_guard_apart_from(&self, kinds: &[Kinds], at: usize) -> bool {
         self.kinds_a_guard_holds().is_some_and(|held| {
             kinds
@@ -1131,11 +1129,11 @@ pub(super) fn spills_a_kind_into(subject: &Schema, other: &Schema, cx: &Cx<'_>) 
 /// [JV20, §3.2], so the bounds stand on the one sequence. A fixed member shorter than
 /// another's prefix holds no value of the meet. So `list[str]` met with
 /// `Annotated[list[Any], MinLen(1)]` is `Annotated[list[str], MinLen(1)]`, and the
-/// meet a translation from JSON Schema writes for `minItems` beside the items,
-/// `list[J] & ([] | list[str]) & Annotated[list[Any], MinLen(1)]`, is
-/// `Annotated[list[J & str], MinLen(1)]`, its `[]` branch holding none of the bound's
-/// values: the one spelling the rules read a refinement of a sequence in. `None`
-/// where the meet holds fewer than two such members.
+/// meet JSON Schema means by `minItems` beside the items, `list[J] & ([] | list[str])
+/// & Annotated[list[Any], MinLen(1)]`, is `Annotated[list[J & str], MinLen(1)]`, its
+/// `[]` branch holding none of the bound's values: the one spelling the rules read a
+/// refinement of a sequence in. `None` where the meet holds fewer than two such
+/// members.
 ///
 /// The rules ask it of every meet their other readings decline, and most hold fewer
 /// than two, so those are counted first and nothing is allocated where they are.
@@ -1275,13 +1273,12 @@ fn an_item_past_the_parts(base: &Schema) -> Option<Schema> {
 /// A meet of sets of one container, or of mappings, read as the one set or mapping of
 /// their parts' meets under every bound.
 ///
-/// A meet of powersets is the powerset of the meet [FCB08, Lem. 6.30], two map atoms
-/// meet pointwise [Cas23, (12)] ([`one_mapping`]), and a refinement is its base met with
-/// the bound [JV20, §3.2], so the one denotes what the meet does. A length written over
-/// every value is a length of the one. So `dict[str, int]` met with `Annotated[dict[str,
-/// Any], MinLen(1)]`, the meet a translation from JSON Schema writes for `minProperties`,
-/// is `Annotated[dict[str, int], MinLen(1)]`, the one spelling the rules read a refinement
-/// of a mapping in.
+/// A meet of powersets is the powerset of the meet [FCB08, Lem. 6.30], two map atoms meet
+/// pointwise [Cas23, (12)] ([`one_mapping`]), and a refinement is its base met with the bound
+/// [JV20, §3.2], so the one denotes what the meet does. A length written over every value is a
+/// length of the one. So `dict[str, int]` met with `Annotated[dict[str, Any], MinLen(1)]`, the
+/// meet JSON Schema means by `minProperties`, is `Annotated[dict[str, int], MinLen(1)]`, the one
+/// spelling the rules read a refinement of a mapping in.
 ///
 /// One member may be a record, or a mapping of several clauses, where each other mapping
 /// reads its names alike ([`reads_every_name`]); past that the mappings of one clause are
@@ -1930,9 +1927,9 @@ impl Schema {
     /// ([`constraints_on_a_plain_value`]), and the group is the one refinement its bounds
     /// make [JV20, §3.2], [HSHP20, §4.2]. No union is distributed, so the reading costs the
     /// members where the normal form [FCB08, Def. 4.1] costs the product of the unions'
-    /// widths. A translation from JSON Schema writes a bounded `integer` as
-    /// `(Annotated[int, Ge(1)] | Annotated[float, Ge(1)]) & (int | Annotated[float,
-    /// MultipleOf(1)]) & ~bool`, whose group of `int` is `Annotated[int, Ge(1)]`.
+    /// widths. JSON Schema reads a bounded `integer` as `(Annotated[int, Ge(1)] |
+    /// Annotated[float, Ge(1)]) & (int | Annotated[float, MultipleOf(1)]) & ~bool`, whose
+    /// group of `int` is `Annotated[int, Ge(1)]`.
     ///
     /// The value the rules name for the refinement is a plain one, an `int`, a `float` or a
     /// word of the exact type ([`refinement_verdict`]), so `0` and not `False` for the

@@ -772,8 +772,7 @@ fn a_pattern_narrows(base: &Schema, constraints: &[Constraint]) -> bool {
 ///
 /// The word the pattern writes is read first ([`a_word_written`]), since the rules ask
 /// this of every `str` a pattern narrows, and building its table is the dearest step of a
-/// small question: 400 of them over schemas translated from JSON Schema spent 39 of
-/// their 44 million instructions building tables.
+/// small question.
 #[inline]
 pub(super) fn a_word_of(base: &Schema, constraints: &[Constraint]) -> Verdict {
     if !a_pattern_narrows(base, constraints) {

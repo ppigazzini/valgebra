@@ -1041,10 +1041,9 @@ fn keyed_map_asks_for_its_keys(
                     _ => Some(read_whole(&keys, ctx)),
                 }
             }
-            // A clause that reads an undeclared key together with its value --
-            // the `str: J` every object of a JSON Schema translation carries --
-            // is asked of each undeclared key, and of nothing the fields above
-            // read: an explaining walk resumes past them.
+            // A clause that reads an undeclared key together with its value -- `str: J`, any
+            // other key at a JSON value -- is asked of each undeclared key, and of nothing the
+            // fields above read: an explaining walk resumes past them.
             Undeclared::Read => Some(undeclared_held(fields, defaults, dict, plan, &frame.ctx)),
         }
     });

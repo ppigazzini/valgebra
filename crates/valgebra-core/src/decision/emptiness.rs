@@ -1430,11 +1430,11 @@ fn the_empty_container_in_every_member(members: &[Schema]) -> Verdict {
 /// `A ∩ (B ∪ C)` is `(A ∩ B) ∪ (A ∩ C)` [FCB08, Def. 4.1], which is `A ∩ C`
 /// where `A ∩ B` is empty, so the narrowed meet is the same set and its verdict
 /// is the meet's, either way. A branch is dropped where a complement says so
-/// ([`shares_nothing_beside`]), which is what the guard a translation from
-/// JSON Schema writes needs: `~K | X` met with `K` is `X` met with `K`,
-/// with no clause distributed, where three guards distributed are eight
-/// clauses and past [`MAX_DISTRIBUTED_TERMS`]. A union is narrowed only by the
-/// members beside it, never by itself: a branch meets its own union in itself.
+/// ([`shares_nothing_beside`]), which is what a guard needs: `~K | X` met with
+/// `K` is `X` met with `K`, with no clause distributed, where three guards
+/// distributed are eight clauses and past [`MAX_DISTRIBUTED_TERMS`]. A union is
+/// narrowed only by the members beside it, never by itself: a branch meets its
+/// own union in itself.
 ///
 /// A query asks one narrowed meet many times over where the rules decline it,
 /// since every goal that reaches it reads it again, so its verdict is read
@@ -1758,25 +1758,23 @@ impl Pushed {
     }
 }
 
-/// The members with each complement pushed in where it reads as no wider a
-/// set of members, which is what the drops after it read ([`Pushed`]). The
-/// complement of a union is the meet of its branches' complements
-/// [FCB08, Lem. 6.2]. The complement of a meet all of whose conjuncts but one
-/// are members is that one conjunct's complement: within a universe `u`,
-/// `u ∧ ¬(s ∧ u)` is `u ∧ ¬s` [FCB08, Def. 4.1], which is what a translation's
-/// `not` writes, `~X & J` with `J` the JSON values, so `not not X` beside `J`
-/// reads as `X`. A complement of a meet with more conjuncts outside is left as
-/// written: pushed into the union of their complements, it widens the normal
-/// form every later reading distributes. `None` where nothing is pushed in, or
-/// where the set complemented is no set, a predicate obeying neither law.
+/// The members with each complement pushed in where it reads as no wider a set of members, which is
+/// what the drops after it read ([`Pushed`]). The complement of a union is the meet of its
+/// branches' complements [FCB08, Lem. 6.2]. The complement of a meet all of whose conjuncts but one
+/// are members is that one conjunct's complement: within a universe `u`, `u ∧ ¬(s ∧ u)` is `u ∧ ¬s`
+/// [FCB08, Def. 4.1], which is what `not` means in JSON Schema, `~X & J` with `J` the JSON values,
+/// so `not not X` beside `J` reads as `X`. A complement of a meet with more conjuncts outside is
+/// left as written: pushed into the union of their complements, it widens the normal form every
+/// later reading distributes. `None` where nothing is pushed in, or where the set complemented is
+/// no set, a predicate obeying neither law.
 ///
 /// The narrowed meet holds a member pushed in or as written, never both: a meet
 /// holding a complement beside what it reads as keeps the complement in every
 /// clause the reading's union is distributed into, the complement is read so
 /// again, and the clause is met again on its own path with no constructor
 /// crossed, which emptiness answers by hypothesis -- `¬(t ∩ i ∩ J) ∩ J`, the
-/// translation's `if i then t` complemented, would be read empty while it holds
-/// `-20`.
+/// complement of JSON Schema's `if i then t`, would be read empty while it
+/// holds `-20`.
 fn complements_pushed_in(members: &[Schema], cx: &Cx<'_>) -> Option<Pushed> {
     fn push(member: &Schema, members: &[Schema], pushed: &mut Pushed, cx: &Cx<'_>) -> bool {
         if let Schema::Complement(inner) = member
@@ -1995,7 +1993,7 @@ fn has_a_pattern_and_its_complement(members: &[Schema], cx: &mut Cx<'_>) -> bool
 /// it is read by its clauses lazily, a clause's unions distributed in its own
 /// turn [BBC+26, §6], a branch that is a meet holding a union spliced into its
 /// clause, as the relation's further asking reads a meet subject: the meet of two
-/// translations of an `anyOf` of records, each branch `(R | ~dict) & dict`, is
+/// unions of guarded records, each branch `(R | ~dict) & dict`, is
 /// read empty clause by clause.
 ///
 /// Asked only where the rules decline, so a meet they decide keeps its answer.
@@ -2519,12 +2517,11 @@ fn repeats_a_member(base: &Schema) -> bool {
     matches!(base, Schema::Seq { .. })
 }
 
-/// What a meet of refinements of one base is as one refinement of it,
-/// `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` [JV20, §3.2], whose bounds a reading of a refinement reads
-/// together: `Annotated[int, Ge(5)]` met with `Annotated[int, Le(5)]` holds 5. A member
-/// that is the base narrows the others by nothing, as the `str` a translation from JSON
-/// Schema writes beside a `pattern` and a `maxLength` does. `None` where a member refines
-/// another base or is of another shape, and of a meet with no refinement.
+/// What a meet of refinements of one base is as one refinement of it, `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧`
+/// [JV20, §3.2], whose bounds a reading of a refinement reads together: `Annotated[int, Ge(5)]`
+/// met with `Annotated[int, Le(5)]` holds 5. A member that is the base narrows the others by
+/// nothing, as `str` beside a pattern and a length does. `None` where a member refines another
+/// base or is of another shape, and of a meet with no refinement.
 ///
 /// A reading rather than a fold: a meet keeps its members, which a rule reads one
 /// at a time, as `A <= (A & ~B) | (A & B)` reads the `A` in each branch.

@@ -498,9 +498,7 @@ impl Schema {
     /// no complement of either.
     ///
     /// The unions, meets and complements a schema is built of at its top are read and not
-    /// what a container holds, which a rule asks as a question of its own. Read through
-    /// every container as well, the relations between 6,312 real JSON Schemas and edits of
-    /// them take a tenth longer and no more of them are decided.
+    /// what a container holds, which a rule asks as a question of its own.
     pub(crate) fn complements_pushed_to_atoms(&self) -> Option<Schema> {
         let outside = |member: &Schema| {
             let outside = member.clone().complement();

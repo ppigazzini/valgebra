@@ -1765,9 +1765,9 @@ fn a_product_is_charged_alike_built_or_found() {
     assert_eq!(small, Some(language("a*")));
 }
 
-/// The lengths of a pattern's words, in characters over text: a fixed count,
-/// an unbounded tail, the companion's unanchored spelling, whose anchors leave
-/// both `.*` empty, a letter past ASCII, and a pattern holding no word.
+/// The lengths of a pattern's words, in characters over text: a fixed count, an unbounded tail,
+/// a search spelled as a whole match, whose anchors leave both `.*` empty, a letter past ASCII,
+/// and a pattern holding no word.
 #[test]
 fn a_patterns_lengths_are_read_off_its_table() {
     let lengths = |pattern: &str, alphabet| {

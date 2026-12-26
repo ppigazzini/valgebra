@@ -121,7 +121,7 @@ _JSON = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
 
 
 def _one_of_two_names() -> Validator[object]:
-    """Return what a translation writes for an object of ``oneOf`` two names."""
+    """Return what JSON Schema means by an object of ``oneOf`` two names."""
     a, b = (union({name: _JSON, str: _JSON}, complement(dict)) for name in ("a", "b"))
     alternatives = union(
         intersection(a, complement(b), _JSON), intersection(b, complement(a), _JSON)
@@ -133,7 +133,7 @@ def _one_of_two_names() -> Validator[object]:
 _TAGGED = Validator({"t?": int, object: object})
 _OF_JSON = Validator({"t?": object, str: _JSON})
 
-#: An object schema with a field declared, as a translation writes it.
+#: An object schema with a field declared, as JSON Schema means it.
 _PATHS = Validator({"path": str, str: _JSON})
 
 
@@ -146,7 +146,7 @@ def _paths_and_a_guard() -> Validator[object]:
 
 
 def _properties(fields: dict[str, object]) -> Validator[object]:
-    """Return what a translation writes for ``properties`` with no ``type``."""
+    """Return what JSON Schema means by ``properties`` with no ``type``."""
     return intersection(union({**fields, str: _JSON}, complement(dict)), _JSON)
 
 
@@ -349,7 +349,7 @@ def _chain(width: int) -> object:
 def _guarded_fields(width: int, first: object) -> dict[object, object]:
     """Build a record of `width` optional guarded integer fields, the first `first`.
 
-    The guard is the one a JSON Schema translation writes for a bound on a
+    The guard is the one JSON Schema means by a bound on a
     property that may hold any kind.
     """
     rest = union(complement(int), Annotated[int, at.Ge(0)])
@@ -1840,10 +1840,10 @@ _DECIDED = [
     ),
 ]
 
-# The shapes a translation from JSON Schema writes: the JSON universe, the number
-# kinds with `bool` taken out, objects guarded by `~object | record`, records
-# nested and met, and the same question asked through a complement. Each row is
-# a relation such a translation asks, reduced until it stays a row.
+# The sets of JSON Schema's keywords: the JSON universe, the number kinds with `bool`
+# taken out, objects guarded by `~object | record`, records nested and met, and the
+# same question asked through a complement. Each row is a relation between two of them,
+# reduced until it stays a row.
 _ARRAY = Validator([_JSON])
 _OBJECT = Validator({str: _JSON})
 _NOT_BOOL = complement(bool)
@@ -2129,7 +2129,7 @@ _LEDGERED: list[object] = [
         {"a": int, str: int},
         id="refine:dict[str,int]-MinLen(2)!<={a:int,str:int}",
     ),
-    # A schema translated with no `type` is a guard at every level, and two that part
+    # An object keyword with no `type` is a guard at every level, and two that part
     # under a property, or beside a second required name, are apart as at the root.
     pytest.param(
         "refutes",
@@ -2145,8 +2145,8 @@ _LEDGERED: list[object] = [
         ),
         id="guard:{a?:{}}&{c:J}!<={a?:{b?:str}}&{c:J}",
     ),
-    # An object of one of two alternatives, as a translation writes `oneOf`, is apart
-    # from one that states another property.
+    # An object of one of two alternatives, what JSON Schema means by `oneOf`, is
+    # apart from one that states another property.
     pytest.param(
         "refutes",
         _one_of_two_names(),
@@ -2160,7 +2160,7 @@ _LEDGERED: list[object] = [
         id="oneOf:{a:J}^{b:J}!<=itself&{z?:str}",
     ),
     # A pattern beside a length past the set representation holds a word between
-    # them, written as one refinement or, as a translation writes it, as a meet of two.
+    # them, written as one refinement or, as JSON Schema means it, as a meet of two.
     pytest.param(
         "refutes",
         Annotated[str, Regex("[a-z]+"), at.MaxLen(4000)],
@@ -2282,9 +2282,9 @@ _LEDGERED: list[object] = [
 
 
 # THEORY: an-exhaustible-procedure-is-searched, structural-rather-than-reduction
-# The translation's relations: the ones decided are gates, the ones declined
+# The relations between them: the ones decided are gates, the ones declined
 # are strict, each with the limit that leaves it.
-_TRANSLATED: list[object] = [
+_JSON_SCHEMA: list[object] = [
     pytest.param("subtype", _JSON, union(_JSON, str), id="json:json<=json|str"),
     pytest.param("refutes", _JSON, nothing, id="json:json-is-inhabited"),
     pytest.param("refutes", _ARRAY, nothing, id="json:array-is-inhabited"),
@@ -2743,7 +2743,7 @@ _TRANSLATED: list[object] = [
         nothing,
         id="json:number&~array-is-inhabited",
     ),
-    # The guard a translation writes for an object keyword, as a subject: the
+    # The guard JSON Schema means by an object keyword, as a subject: the
     # meet is narrowed by the complement beside its union to the record the
     # guard holds, the same set, which a reference the set representation cuts
     # leaves to the rules.
@@ -2854,7 +2854,7 @@ _TRANSLATED: list[object] = [
 
 
 @pytest.mark.parametrize(
-    ("operation", "left", "right"), _DECIDED + _LEDGERED + _TRANSLATED
+    ("operation", "left", "right"), _DECIDED + _LEDGERED + _JSON_SCHEMA
 )
 def test_decision_decides_true_relations(
     operation: str, left: object, right: object

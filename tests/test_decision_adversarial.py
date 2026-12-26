@@ -149,7 +149,7 @@ def test_a_set_is_empty_exactly_where_it_is_below_nothing(
 def test_a_range_covered_by_two_hundred_others_is_empty() -> None:
     """A range with ranges covering it taken out is empty, however many cover it.
 
-    Each range is written as a translation from JSON Schema writes one, an `int` or a
+    Each range is written as JSON Schema means one, an `int` or a
     whole `float` and no `bool`, so the meet holds 200 complements of a meet of unions.
     Read a complement at a time they spend the decision's steps, so `is_empty` asks the
     relation below `nothing`, which reads them as one set.
@@ -698,8 +698,8 @@ def test_a_literal_met_with_a_deep_complement_is_decided_by_its_constant() -> No
     `Literal["paid"] & ~(Literal["paid"] & JSON)` nests deeper than the set
     representation reads, and the constant is in the inner meet, so out of its
     complement. A literal set minus the complements of the universe met into
-    each piece is the spelling a planner meeting every member with the universe
-    builds, and it is empty the same way. A predicate raising on the constant
+    each piece is a union distributed over the universe it is met with,
+    and it is empty the same way. A predicate raising on the constant
     is refused by itself and by its complement, and decides nothing.
     """
     paid = Literal["paid"]
@@ -814,7 +814,7 @@ def test_a_meet_of_patterns_is_empty_beside_a_predicate() -> None:
 
     As a meet of three and as one refinement holding all three constraints,
     the two spellings `Annotated` gives one set; and beside the recursive
-    universe a planner meets every member with. A pattern beside a predicate
+    universe every member is met with. A pattern beside a predicate
     is below the pattern, and is refuted by another pattern only on a text the
     walk admits to it, the predicate run on the text: one the predicate refuses
     names nothing.
@@ -846,7 +846,7 @@ def test_a_meet_of_patterns_is_empty_beside_a_predicate() -> None:
 def test_a_meet_with_a_union_of_guarded_patterns_is_empty() -> None:
     """A meet with a union of patterns guarded to their kind is empty by kind.
 
-    A translation from JSON Schema applies `pattern` to strings alone, so the
+    JSON Schema applies `pattern` to strings alone, so the
     string schema it builds is `str & (~str | Regex(p))`. An integer meets no
     such branch, so it meets no union of them, and the meet is empty whatever
     the patterns are, which a decision reading the union whole has to see too.
@@ -891,7 +891,7 @@ def test_a_meet_of_open_records_holds_the_dict_of_its_required_fields() -> None:
 def test_a_meet_of_guarded_records_is_decided_clause_by_clause() -> None:
     """A meet of keywords guarded to their kind is decided one clause at a time.
 
-    A translation from JSON Schema applies a keyword to its kind alone, so an
+    JSON Schema applies a keyword to its kind alone, so an
     object schema is `OBJ & (~OBJ | R) & (~OBJ | Q)`: a meet of two unions of
     two, four clauses. Each `~OBJ` branch meets `OBJ` in nothing, so two tags
     fixed two ways meet in nothing, and one tag beside a required one meets in
@@ -948,7 +948,7 @@ def test_two_open_records_met_are_one_record() -> None:
 def test_records_met_over_a_guarded_fixpoint_are_related_as_one_record() -> None:
     """A field one record guards to its kind over a fixpoint meets the other's.
 
-    A translation from JSON Schema reads an `allOf` member narrowing an array
+    JSON Schema reads an `allOf` member narrowing an array
     field's items as the field `([T] | ~list) & json`: the items keyword applies
     to an array alone, in the universe of JSON values. Met with a record whose
     field is `list[str]`, the field is `list[str] & ([T] | ~list) & json`, whose
@@ -976,7 +976,7 @@ def test_records_met_over_a_guarded_fixpoint_are_related_as_one_record() -> None
 def test_a_guard_beside_a_member_of_the_kind_it_complements_is_its_branch() -> None:
     """A guard's complement of a whole kind shares no value with a member of it.
 
-    A translation from JSON Schema guards a keyword to its kind, `~dict | R` and
+    JSON Schema guards a keyword to its kind, `~dict | R` and
     `[T] | ~list`, and meets it with the object or array it applies to, which it
     spells as a record or a list rather than as `dict` or `list`. The complement
     of every dict holds no record, and the complement of every list no list of
@@ -1000,7 +1000,7 @@ def test_a_guard_beside_a_member_of_the_kind_it_complements_is_its_branch() -> N
 
 
 def _guarded_records(rest: object) -> dict[str, object]:
-    """Keywords over objects as a translation from JSON Schema writes them.
+    """Keywords over objects as JSON Schema means them.
 
     Each is an open record whose other keys take `rest`, guarded to its kind with
     `| ~dict`: two pairs of constants, the condition of an `if`, the two keys it
@@ -1113,10 +1113,10 @@ def test_a_branch_that_is_a_meet_of_records_is_one_clause() -> None:
 
 
 # THEORY: a-meet-is-distributed-four-clauses-wide
-def test_a_translation_s_not_if_any_of_and_one_of_are_read_beside_the_object() -> None:
-    """The complements and branches a translation writes beside an object narrow.
+def test_not_if_any_of_and_one_of_are_read_beside_the_object() -> None:
+    """The complements and branches of keywords beside an object narrow.
 
-    A translation from JSON Schema writes `not X` as `~X & J`, `J` the JSON
+    JSON Schema reads `not X` as `~X & J`, `J` the JSON
     values, `if I then T` as `(~I & J) | (I & T & J)`, and `anyOf` and `oneOf` as
     unions of meets each holding `J`, every keyword guarded to its kind with
     `| ~dict`, beside the object it applies to. Each shape below holds only
@@ -1174,7 +1174,7 @@ def test_a_translation_s_not_if_any_of_and_one_of_are_read_beside_the_object() -
 def test_a_complement_pushed_in_leaves_the_values_it_held() -> None:
     """A complement read pushed in leaves the meet holding the values it held.
 
-    A translation writes `if I then T` as `(~I & J) | (I & T & J)`, each keyword
+    JSON Schema reads `if I then T` as `(~I & J) | (I & T & J)`, each keyword
     guarded to its kind, and `not X` as `~X & J`. Held beside the union it
     pushes into, a complement would stay in every clause that union is
     distributed into through `J`, push into it again, and meet the same clause
@@ -1202,12 +1202,12 @@ def test_a_meet_read_for_its_emptiness_is_narrowed_as_written() -> None:
 
     Its narrowed meet is asked before the distribution of the meet as written,
     which a narrowing hands the respelling's allowance alone. Read there with a
-    branch narrowed in its clause, the excluded middle over the translation of
+    branch narrowed in its clause, the excluded middle over
     an object with `dependentSchemas` and `unevaluatedProperties`, `J <= X | (~X
     & J)`, would be left undecided; read so where the meet is related to a
     supertype, after every other reading of it, it costs none. The same holds
-    over the translation of `if I else E` on numbers. `J` is the JSON values as
-    a translation writes them, its floats those at least `-inf`.
+    over `if I else E` on numbers. `J` is the JSON values, its floats those at
+    least `-inf`.
     """
     json = recursive(
         lambda j: union(
@@ -1531,7 +1531,7 @@ def test_a_narrowed_meet_left_open_is_distributed_as_written() -> None:
 def test_a_question_declined_at_an_allowance_is_asked_again_with_more() -> None:
     """A question that ends undecided at a respelling's allowance is asked again.
 
-    A record a translation from JSON Schema guards to objects, its tag a number
+    A record guarded to objects, its tag a number
     from 2**53 or any value but a number, is refuted below a tree of whole
     numbers at `{"tag": "x"}`; and a union holding the complement of a meet with
     no value holds every value. Each sat past the first asking's allowance, and

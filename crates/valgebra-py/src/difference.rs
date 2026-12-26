@@ -45,9 +45,8 @@ use crate::oracle::PoolRelations;
 /// The steps one search spends: a goal read, a way of a choice weighed, a part built.
 ///
 /// **This bound is cost.** The search runs where the deciders gave up, so it is what an
-/// undecided relation pays beside them. It is set by the schemas a translation from JSON
-/// Schema writes, where the dearest refutation found takes under half of it. A text pays one
-/// for each [`LETTERS_A_STEP`], so it bounds the characters a search writes too.
+/// undecided relation pays beside them. A text pays one for each [`LETTERS_A_STEP`], so it
+/// bounds the characters a search writes too.
 pub(crate) const DIFFERENCE_STEPS: usize = 1 << 13;
 
 /// The containers a value is built through, one inside another.

@@ -39,9 +39,8 @@ use super::{Cx, READINGS_HELD, bounds_met, spend};
 ///
 /// **This bound is cost.** A question answered within it asks next to no goal twice, and a
 /// goal's key is two schemas hashed and kept: held from the first step, the goals of a
-/// question of a few dozen steps cost three times the question. Four times or a quarter of
-/// the figure moves no answer of 16,542 relations between real JSON Schemas and edits of
-/// them, and their time by a fiftieth.
+/// question of a few dozen steps cost three times the question. The figure moves the time of
+/// an answer and not the answer.
 pub(super) const HELD_AFTER: u32 = 256;
 
 /// A schema a memo is keyed by: equal where the schemas are, and hashed by its first
@@ -56,9 +55,8 @@ pub(super) struct Keyed(pub(super) Schema);
 /// The nodes a key is hashed by, in the order they are written.
 ///
 /// **This bound is cost.** Two schemas that differ past it share a slot, and are told apart
-/// by comparing them. A query that holds its goals hashes each one it asks: over one in 33 of
-/// 16,542 relations between real JSON Schemas and edits of them, 24 nodes read 1.5% more
-/// instructions than seven, and three 5% more, for the goals they no longer tell apart.
+/// by comparing them. A query that holds its goals hashes each one it asks, so more nodes
+/// cost every goal, and fewer tell fewer apart.
 const NODES_HASHED: u32 = 7;
 
 impl Hash for Keyed {

@@ -12750,10 +12750,9 @@ fn leaves() -> Vec<Schema> {
     .collect()
 }
 
-/// The leaves [`leaves`] holds beside the ones a translation writes: a float in
-/// an interval, which order bounds alone make two comparisons, and the top and
-/// the bottom as parts of a leaf, which construction folds away and a term
-/// built by hand keeps.
+/// The leaves [`leaves`] holds beside the numbers of the JSON values: a float in an interval,
+/// which order bounds alone make two comparisons, and the top and the bottom as parts of a
+/// leaf, which construction folds away and a term built by hand keeps.
 fn built_leaves() -> [Schema; 3] {
     let not_bool = || Schema::Complement(Arc::new(Schema::Bool));
     [
@@ -12964,9 +12963,9 @@ fn a_list_of_leaves_is_read_where_its_levels_are_free() {
 }
 
 /// The leaves holding a reference to the JSON values ([`trees`]' first, at
-/// definition 0), over the operands of [`TREE_VALUES`], as a JSON Schema
-/// translation writes them: `if: integer, then: minimum 1`, `not: string`,
-/// `minimum: 1` with no `type`, and a union and a complement of the tree.
+/// definition 0), over the operands of [`TREE_VALUES`], as JSON Schema means
+/// them: `if: integer, then: minimum 1`, `not: string`, `minimum: 1` with no
+/// `type`, and a union and a complement of the tree.
 fn leaves_holding_a_tree() -> Vec<Schema> {
     let at = OperandIx::new;
     let tree = || Schema::Ref(DefIx::new(0));
@@ -13559,8 +13558,8 @@ fn a_mapping_of_str_keys_walks_each_value() {
 const TEXT_VALUES: &std::ffi::CStr = c"class S(str): pass\n\
 VALUES = ['', 'x', 'ab', 'abc', '\\ud800\\ud800', S('ab'), S(''), 1, None, b'ab', 2.5, ['ab']]\n";
 
-/// A meet of `str` and its length refinements, as a translation writes
-/// `minLength` beside `maxLength`, over a list of strings.
+/// A meet of `str` and its length refinements, what JSON Schema means by `minLength` beside
+/// `maxLength`, over a list of strings.
 fn text_meet() -> Schema {
     let lengths = |constraint: Constraint| Schema::Refine {
         base: Arc::new(Schema::Str),
@@ -13581,8 +13580,7 @@ fn text_meet() -> Schema {
 /// no reader takes: the verdict, the stop, the moves, the fatal signal and the
 /// report, for a list of each value and of all of them, from starts near the
 /// depth bound, in every mode. The list is read alone, where the index holds
-/// no reading, as a translation writes it, and beside a list of a leaf, where
-/// it holds one.
+/// no reading, and beside a list of a leaf, where it holds one.
 #[test]
 fn a_list_of_a_meet_of_lengths_is_read_as_the_walk_reads_it() {
     Python::attach(|py| {

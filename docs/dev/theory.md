@@ -1414,9 +1414,9 @@ the union of its two halves, and a union is below a set exactly where each
 member is [FCB08, Def. 4.1]. The relation makes the split on one `C` its
 supertype holds under a complement, where every decider declined, and `is_empty`
 reads a meet's complement through the same split, so a pair below an excluded
-middle `(¬C ∧ D) ∪ C` -- what a translation from JSON Schema writes for
-`anyOf [not C, C]` -- is proved by both routes alike. `C` must denote a set: a
-predicate answering two calls apart obeys no excluded middle.
+middle `(¬C ∧ D) ∪ C` -- what JSON Schema means by `anyOf [not C, C]` -- is
+proved by both routes alike. `C` must denote a set: a predicate answering two
+calls apart obeys no excluded middle.
 **[LOAD-BEARING: a-pair-is-split-on-one-set]**
 
 IMPLEMENTED-BY: decision.rs::Schema::split_on_a_set_it_negates
@@ -1764,7 +1764,7 @@ SOURCE: §13.1 "**product** of the sub-forms. That blow-up is why a DNF-based de
 
 IMPLEMENTED-BY: decision/emptiness.rs::normal_form_within, decision/emptiness.rs::one_clause, decision/emptiness.rs::narrowed_by_its_members, decision/emptiness.rs::in_its_clause, decision.rs::a_meet_distributed_below, decision/emptiness.rs::meet_through_a_reference, decision.rs::asked_distributed, decision.rs::a_meet_without_what_a_member_implies, decision/emptiness.rs::the_meet_respelled_s_verdict, decision/readings.rs::Schema::a_guard_leaves_out, decision/readings.rs::Schema::a_plain_value_of_one_kind
 
-HELD-BY: a_union_holding_a_reference_is_distributed_into_the_meet, a_union_in_a_meet_is_narrowed_by_the_members_beside_it, test_a_narrowed_meet_left_open_is_distributed_as_written, a_meet_of_atoms_is_one_clause_and_a_meet_of_unions_is_not, test_a_branch_that_is_a_meet_of_records_is_one_clause, test_a_meet_holding_a_union_is_asked_as_its_clauses, test_a_meet_holding_a_union_answers_as_its_distribution_wherever_it_decides, a_branch_of_a_union_is_read_in_its_clause, test_a_translation_s_not_if_any_of_and_one_of_are_read_beside_the_object, test_a_meet_read_for_its_emptiness_is_narrowed_as_written, a_meet_holding_a_union_is_asked_as_its_clauses, a_meet_of_unions_is_below_what_each_clause_is_below, a_meet_whose_union_s_branches_hold_a_union_is_read_empty_by_its_clauses, a_pair_that_parts_under_nested_guards_is_refuted, a_subject_of_stated_kinds_is_refuted_below_nested_guards, a_guard_leaves_out_its_own_kind, a_plain_value_costs_no_clause_of_the_distribution
+HELD-BY: a_union_holding_a_reference_is_distributed_into_the_meet, a_union_in_a_meet_is_narrowed_by_the_members_beside_it, test_a_narrowed_meet_left_open_is_distributed_as_written, a_meet_of_atoms_is_one_clause_and_a_meet_of_unions_is_not, test_a_branch_that_is_a_meet_of_records_is_one_clause, test_a_meet_holding_a_union_is_asked_as_its_clauses, test_a_meet_holding_a_union_answers_as_its_distribution_wherever_it_decides, a_branch_of_a_union_is_read_in_its_clause, test_not_if_any_of_and_one_of_are_read_beside_the_object, test_a_meet_read_for_its_emptiness_is_narrowed_as_written, a_meet_holding_a_union_is_asked_as_its_clauses, a_meet_of_unions_is_below_what_each_clause_is_below, a_meet_whose_union_s_branches_hold_a_union_is_read_empty_by_its_clauses, a_pair_that_parts_under_nested_guards_is_refuted, a_subject_of_stated_kinds_is_refuted_below_nested_guards, a_guard_leaves_out_its_own_kind, a_plain_value_costs_no_clause_of_the_distribution
 
 **The descriptor holds no cycle.** A recursive reference is cut after one
 unfolding, to the top where it is read positively and to the bottom under a

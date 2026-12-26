@@ -114,21 +114,17 @@ pub(crate) const DECISION_BUDGET: u32 = 1_000_000;
 
 /// The steps one further asking may spend ([`asked_distributed`]).
 ///
-/// **This bound is cost.** A question that spends it whole ends undecided at whatever it
-/// may spend, but for one: of the answers the askings by leaves gave 16,542 relations
-/// between real JSON Schemas and edits of them, the dearest took 178,057 steps, and that
-/// one 681,366, which this bound leaves undecided. Given [`DECISION_BUDGET`], the relations
-/// take two fifths longer for it.
+/// **This bound is cost.** A question left open may spend it whole, so it is what a decline
+/// costs beside the first asking. [`DECISION_BUDGET`] here is nearly four times as
+/// much, for the answers that take more steps than this.
 pub(crate) const FURTHER_ASKING: u32 = 1 << 18;
 
 /// The steps a pair respelled may spend, of what its query has left, in a
 /// question's first asking.
 ///
-/// **This bound is cost.** A respelled question declines as dearly as the
-/// plain one where it declines too, and drawing on the whole remainder turned a
-/// pair that declined in a millisecond into one that declined in fifty. On the
-/// shapes a translation from JSON Schema writes, a quarter of this decides all
-/// but one in sixty of what this does.
+/// **This bound is cost.** A respelled question declines as dearly as the plain one where it
+/// declines too, and drawing on the whole remainder turned a pair that declined in a
+/// millisecond into one that declined in fifty.
 pub(crate) const RESPELLING: u32 = 4096;
 
 /// The steps a pair respelled may spend in a question's second asking
@@ -197,9 +193,8 @@ thread_local! {
 /// The sets a pair is split on, at most, where every decider declined it
 /// ([`Schema::split_on_a_set_it_negates`]).
 ///
-/// **This bound is cost.** Each split asks two halves under the respelling's
-/// allowance; the supertypes a translation from JSON Schema writes negate one
-/// set, a nested `not` two.
+/// **This bound is cost.** Each split asks two halves under the respelling's allowance; a
+/// supertype holding one complement negates one set, and one a second is nested in negates two.
 const SPLITS: usize = 4;
 
 /// The steps a pair respelled may spend in the asking under way.
@@ -279,7 +274,7 @@ thread_local! {
 ///
 /// A distribution spends the steps the readings after it would decide with, so
 /// asked in the first asking it took answers away: the excluded middle over the
-/// translation of an object, `J <= X | (~X & J)`, read undecided
+/// JSON values `J` for an object `X`, `J <= X | (~X & J)`, read undecided
 /// (`test_a_meet_read_for_its_emptiness_is_narrowed_as_written`). Read as a
 /// further asking where the ones before decline, it takes none, the lesson of the
 /// nested meet distributed under a narrowed one, and the cost falls on questions
@@ -482,13 +477,12 @@ pub(super) fn descending<T>(budget: &Budget, refused: T, descent: impl FnOnce() 
 /// The member of a meet below all the others, which is the meet: `A ∩ B` is `A`
 /// where `A ⊆ B`.
 ///
-/// A table of constants is asked in every asking: a translation from JSON Schema
-/// writes an `enum` of strings as `str` met with a table of them, whose own relation
-/// is a comparison where the meet's is a product of their words' automata. Any other
-/// member is asked where a pair everything else declined reads its leaves
-/// ([`Schema::decided_by_its_leaves`]), since each is a goal per other member, and
-/// asked of every meet they starved the readings after them of steps: an enumeration
-/// met with a union holding it is the enumeration, which reads its members.
+/// A table of constants is asked in every asking: `str` met with a table of strings is that
+/// table, whose own relation is a comparison where the meet's is a product of their words'
+/// automata. Any other member is asked where a pair everything else declined reads its leaves
+/// ([`Schema::decided_by_its_leaves`]), since each is a goal per other member, and asked of every
+/// meet they starved the readings after them of steps: an enumeration met with a union holding it
+/// is the enumeration, which reads its members.
 ///
 /// A proof under a hypothesis is no fact to refute from: a goal on the trail is
 /// assumed to hold, and a reading of the meet as `A` stands on `A ⊆ B` when it names
@@ -1135,8 +1129,7 @@ fn a_meet_distributed_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) 
 /// ([`a_meet_below_what_it_leaves_out`]), and then the complement of each meet is read as
 /// the union of its members' complements [FCB08, Lem. 6.2], which is distributed in its
 /// turn: `list[int]` outside `(~list | short) & J`, `J` the JSON values, is the lists that
-/// are not short and those outside `J`, of which there are none. A translation from JSON
-/// Schema writes every keyword as such a meet.
+/// are not short and those outside `J`, of which there are none.
 ///
 /// Each reading ends: canceling takes nodes away, and a pushed meet holds no complement of
 /// a meet, so it is not pushed again.
@@ -1164,11 +1157,11 @@ fn a_meet_read_by_its_complements_below(
 /// side: `A ∩ ¬B ⊆ C` is `A ⊆ B ∪ C`, the identity of [FCB08, §4.1] with the complement
 /// moved across.
 ///
-/// A translation from JSON Schema writes `oneOf` as such meets, each alternative beside
-/// the complements of the others, and an alternative with no `type` is a guard,
-/// `record | ~dict`. The rules relate a record to a union of records by its fields, and of
-/// a meet holding a guard's complement they read neither the relation nor the emptiness,
-/// so a question is asked either way here ([`Schema::verdict_as_one_container`]).
+/// `oneOf` is a union of such meets, each alternative beside the complements of the
+/// others, and an alternative with no `type` is a guard, `record | ~dict`. The rules
+/// relate a record to a union of records by its fields, and of a meet holding a guard's
+/// complement they read neither the relation nor the emptiness, so a question is asked
+/// either way here ([`Schema::verdict_as_one_container`]).
 ///
 /// Two sets of one container cover a third between them by their parts, which the split of
 /// a product and of a record reads ([`Schema::splits_across_union`]) with both on one side,
@@ -1555,11 +1548,11 @@ impl Schema {
     /// **Asked only of a pair the widened reading held a value of.** A pair with
     /// no reference is refuted or proved before it gets here, so the relations
     /// over no fixpoint pay for one comparison. Asked of every undecided pair
-    /// holding a reference, it read 5% more instructions over drawn JSON-Schema
-    /// translations, for 13 more answers in 22,500 draws. A value at a kind no
-    /// cut reaches is in this reading too, the two sides reading alike there,
-    /// and the difference already built names it: asking this reading for those
-    /// as well read 1% to 3% more over recursive schemas, for the same answers.
+    /// holding a reference, it builds a second difference for each. A value at a
+    /// kind no cut reaches is in this reading too, the two sides reading alike
+    /// there, and the difference already built names it: asking this reading for
+    /// those as well read 1% to 3% more over recursive schemas, for the same
+    /// answers.
     ///
     /// **One unfolding, as the widened reading.** A required field cut to the
     /// bottom empties its record, so a deeper unfolding could find a value this
@@ -1852,10 +1845,9 @@ impl Schema {
     /// of a union or a meet pushed to the atoms it stands on
     /// ([`Schema::complements_pushed_to_atoms`]), where its sides hold one.
     ///
-    /// The pushed pair may hold more nodes, a complement to each member of a meet, and it
-    /// is asked every reading of a pair again: of 6,312 relations between real JSON Schemas
-    /// and edits of them 23 are open here, and decline in a fifth more time. So it is asked
-    /// last, with steps of its own, and a pair another asking decides pays nothing for it.
+    /// The pushed pair may hold more nodes, a complement to each member of a meet, and it is
+    /// asked every reading of a pair again. So it is asked last, with steps of its own, and a
+    /// pair another asking decides pays nothing for it.
     fn asked_with_its_complements_pushed(
         &self,
         other: &Schema,
@@ -1886,11 +1878,10 @@ impl Schema {
     ///
     /// **The order is cost.** Every reading is sound, so which comes first moves the time
     /// an answer takes and not the answer, and the one that answers most for its time
-    /// does. Of 1,133 relations between real JSON Schemas and edits of them that the rules
-    /// leave open, the split answers 227, the leaves 678 more and the readings after them
-    /// 22. A part of a pair is asked the set representation first
-    /// ([`decided_by_sets`](Self::decided_by_sets)): it spends its pair's steps, where the
-    /// asking by leaves has its own.
+    /// does: the split and the leaves decide from the goals' own parts, where the set
+    /// representation builds each side whole. A part of a pair is asked the set
+    /// representation first ([`decided_by_sets`](Self::decided_by_sets)): it spends its
+    /// pair's steps, where the asking by leaves has its own.
     fn read_past_the_rules_as_spelled(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
         self.split_on_a_set_it_negates(other, cx)
             .or_else(|| self.asked_by_its_leaves(other, cx.oracle, cx.defs))
@@ -1936,7 +1927,7 @@ impl Schema {
     /// distributed, and each goal the rules decline read by the sets
     /// ([`Cx::is_asked_by_leaves`]).
     ///
-    /// A schema a translation from JSON Schema writes with no `type` is a guard at every
+    /// The set of an object keyword with no `type` beside it is a guard at every
     /// level, `{"a?": X, str: J} | ~dict` met with the JSON values `J`, and two that part
     /// below the first are related by the goals under their fields and items, each a
     /// meet of its own. The leaves are read with a whole budget ([`FURTHER_ASKING`]), and
@@ -2397,8 +2388,8 @@ impl Schema {
     /// `a ∧ b = ∅` holds only where `a` is empty, so a subject the rules find a
     /// value of is refuted where the meet of the two is proved empty. No rule
     /// reads the two together -- a meet subject is placed by its members and a
-    /// meet supertype is asked a member at a time -- and two guarded records a
-    /// translation from JSON Schema writes, told apart by a tag, are that pair.
+    /// meet supertype is asked a member at a time -- and two guarded records
+    /// told apart by a tag are that pair.
     ///
     /// The rules asked again decline as dearly as they did, so they share
     /// [`RESPELLING`] steps of what the query has left rather than all of it.
@@ -2521,7 +2512,7 @@ impl Schema {
     /// decision diagram is built from, and it is made on a `C` the supertype holds
     /// under a complement, as a member or a conjunct of one, so that one half
     /// meets `C` and the other `¬C`: `J ⊆ Y ∪ (J ∧ ¬Y)` holds for every `Y`, and
-    /// a translation from JSON Schema writes `anyOf [Y, not Y]` so, `J` the JSON
+    /// is what JSON Schema means by `anyOf [Y, not Y]`, `J` the JSON
     /// values. Either half refuted refutes the pair, since each is a part of `U`.
     /// `C` must denote a set: a predicate answering two calls apart obeys no
     /// excluded middle. Both goals are meets of signed subterms, so they stay
@@ -2606,7 +2597,7 @@ impl Schema {
     /// `a ⊆ c`; this asks `a ⊆ c` as the relation does past them, the set
     /// representation and the readings after it, under the respelling's
     /// allowance: a constant record below a record of patterns over the JSON
-    /// values, which a translation from JSON Schema writes under `not`, is proved
+    /// values, the set under a `not` of JSON Schema's, is proved
     /// there and declined by the rules. The goal is a pair of subterms.
     #[inline(never)]
     fn inside_what_it_complements(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {

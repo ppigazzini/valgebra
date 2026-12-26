@@ -5,8 +5,8 @@
 //! a value outside refutes the pair, and every value inside proves it. The
 //! relation asks this where the rules decline, before the readings past them,
 //! of a subject built from constants -- a literal, `None`, `bool`, and fixed
-//! sequences, closed records and unions of them -- the shape a translation from
-//! JSON Schema writes for `const` and `enum`.
+//! sequences, closed records and unions of them -- the shape JSON Schema means
+//! by `const` and `enum`.
 //!
 //! A value stands for its literal's whole set only where the constant is that
 //! set alone (`docs/explanation/soundness.md`, "A literal is its constant's class under
@@ -39,11 +39,10 @@ use crate::oracle::{PoolRelations, is_exact_rational};
 
 /// The values a subject may hold for this reading to enumerate them.
 ///
-/// **This bound is cost.** Each value is built as a Python object and walked
-/// through the supertype, where the deciders spend no step: a `const` of a
-/// translation from JSON Schema is one value, an `enum` a handful, and a fixed
-/// sequence of choices multiplies them. A predicate is asked of as many
-/// constants to be read at its bounds ([`bounds_of_code`]).
+/// **This bound is cost.** Each value is built as a Python object and walked through the
+/// supertype, where the deciders spend no step: one constant is one value, a `Literal` a
+/// handful, and a fixed sequence of choices multiplies them. A predicate is asked of as
+/// many constants to be read at its bounds ([`bounds_of_code`]).
 pub(crate) const FINITE_VALUES: usize = 64;
 
 /// The parts -- items or fields -- one value may hold for this reading to
@@ -100,9 +99,9 @@ pub(crate) fn values_of<'py>(
             }
             sequences(py, *container, &positions)?
         }
-        // A sequence of one item schema met with a length bound fixing its
-        // length: the spelling a translation from JSON Schema writes for an
-        // array constant, `list[X] & Annotated[list[Any], Len(n, n)]`.
+        // A sequence of one item schema met with a length bound fixing its length: an
+        // array constant spelled as its items and its length,
+        // `list[X] & Annotated[list[Any], Len(n, n)]`.
         Schema::Intersection(members) => match exact_length(members) {
             Some((container, item, length)) if length <= FINITE_PARTS => {
                 match values_of(py, item, literals)? {

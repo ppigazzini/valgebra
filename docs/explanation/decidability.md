@@ -67,8 +67,8 @@ answers `"undecided"`.
   stop is no verdict ([soundness](soundness.md)). Every value inside is no proof where
   the other schema holds a predicate, an attribute or a class whose metaclass answers
   `isinstance`, since its code may answer two calls differently, nor where it holds a
-  constant whose class `==` widens past itself. It is the shape a translation from JSON
-  Schema writes for `const` and `enum`.
+  constant whose class `==` widens past itself. It is the shape JSON Schema means by
+  `const` and `enum`.
 - **A value found outside the other schema.** Where the rules do not decide a pair, the
   relation searches for a value the subject admits and the other schema refuses, before
   it reads the two as sets, reading the two spellings together: a part that stands alike
@@ -407,17 +407,16 @@ answers `"undecided"`.
     names part of a kind, an open record keyed by `1`, which the key
     partition does not hold, beside an emptiness the set representation
     reads of the rest. Records that meet in nothing are empty beside such a
-    member too. The meet holds a value where every
-    field it requires does -- the dict of those fields is in each record -- so
-    a refutation of it stands on that value. A field's meet is a question of
-    its own: a field one record guards to its kind over the JSON values,
-    `[T] | ~list` met with `json`, the form a translation from JSON Schema
-    writes for an `allOf` member narrowing an array's items, meets a field
-    `[str]` in `[str] & [T]`, since a list of strings is no value of `~list`.
-    The same holds a level up, where the translation guards the record to
-    objects with `~dict`, which holds no record. Whether the records hold a
-    value reads the same field meet, so a third record requiring at least one
-    `"c"` among the tags leaves them none.
+    member too. The meet holds a value where every field it requires does --
+    the dict of those fields is in each record -- so a refutation of it
+    stands on that value. A field's meet is a question of its own: a field
+    one record guards to its kind over the JSON values, `[T] | ~list` met
+    with `json`, the form JSON Schema means by an `allOf` member narrowing
+    an array's items, meets a field `[str]` in `[str] & [T]`, since a list
+    of strings is no value of `~list`. The same holds a level up, where a
+    guard holds the record to objects with `~dict`, which holds no record.
+    Whether the records hold a value reads the same field meet, so a third
+    record requiring at least one `"c"` among the tags leaves them none.
 
     ```python
     from typing import Annotated, Any, Literal
@@ -466,16 +465,15 @@ answers `"undecided"`.
     assert Validator(dict[str, int]).relation_to(dict[Literal["a"], int]) == "not_subset"
     ```
 
-    A clause keyed by a **language** of `str` keys -- a pattern or a length,
-    met with `str` or complemented -- reads a field by its name, under what
-    [the trust base](soundness.md#what-this-argument-assumes) assumes of a `str`
-    key: a field the mapping does not name is read against the clause whose
-    language holds its name. So
-    a record is decided against the split a translation writes for `properties`
-    beside `patternProperties` and `additionalProperties` where the values
-    recur, which the set representation alone leaves undecided, since it reads
-    a reference under a complement as nothing. A key holding a literal or a
-    class is not read that way, as above.
+    A clause keyed by a **language** of `str` keys -- a pattern or a length, met
+    with `str` or complemented -- reads a field by its name, under what [the
+    trust base](soundness.md#what-this-argument-assumes) assumes of a `str` key:
+    a field the mapping does not name is read against the clause whose language
+    holds its name. So a record is decided against the split JSON Schema means
+    by `properties` beside `patternProperties` and `additionalProperties` where
+    the values recur, which the set representation alone leaves undecided, since
+    it reads a reference under a complement as nothing. A key holding a literal
+    or a class is not read that way, as above.
 
     ```python
     from typing import Annotated
@@ -553,142 +551,126 @@ answers `"undecided"`.
 
     A split by a predicate is not merged, since a predicate may answer its two
     occurrences apart.
-- **A length bound over a base that takes any length.** A string and a bytes
-  take any, so a bound their lengths admit is met by a value: `Annotated[str,
-  MinLen(1)]` is the non-empty string and is decided to have one. A list or a
-  tuple takes any length by repeating one element, so its element answers
-  instead: a bound of zero is met by the empty container whatever the element
-  admits, and a longer one by as many copies of an element as it asks for. A
-  relation reads the same two facts: a list bounded to length zero is the empty
-  list, below every list shape with no prefix whatever its element, and a list
-  shape whose element has a value is refuted below a maximum length by one copy
-  more than the bound lets through, so `list[int]` is `not_subset` of
-  `Annotated[list[int], MaxLen(1)]`, on `[0, 0]`. A
-  set holds each member once, so a bound over one asks how many values its
-  element holds apart: `set[bool]` under `MinLen(3)` is empty, `set[int]` under
-  it has a value, and `set[Literal[1, 2]]` is `not_subset` of
-  `Annotated[set[int], MaxLen(1)]`, on `{1, 2}`, and `subset` of
-  `Annotated[set[Literal[1, 2]], MaxLen(2)]`. `None`, the two booleans and the
-  literals are counted as a set keeps them, `1` and `True` once: `set[Literal["a"] |
-  bool]` holds a set of three and none of four. An element holding one value of any
-  other kind holds a set of every length, whatever that value is: a class derives from
-  every kind but those of `None` and `bool`, and one whose `==` is identity makes values
-  that hold what the first does and equal themselves alone. So
+- **A length bound over a base that takes any length.** A string and a bytes take any,
+  so a bound their lengths admit is met by a value: `Annotated[str, MinLen(1)]` is the
+  non-empty string and is decided to have one. A list or a tuple takes any length by
+  repeating one element, so its element answers instead: a bound of zero is met by the
+  empty container whatever the element admits, and a longer one by as many copies of an
+  element as it asks for. A relation reads the same two facts: a list bounded to length
+  zero is the empty list, below every list shape with no prefix whatever its element,
+  and a list shape whose element has a value is refuted below a maximum length by one
+  copy more than the bound lets through, so `list[int]` is `not_subset` of
+  `Annotated[list[int], MaxLen(1)]`, on `[0, 0]`. A set holds each member once, so a
+  bound over one asks how many values its element holds apart: `set[bool]` under
+  `MinLen(3)` is empty, `set[int]` under it has a value, and `set[Literal[1, 2]]` is
+  `not_subset` of `Annotated[set[int], MaxLen(1)]`, on `{1, 2}`, and `subset` of
+  `Annotated[set[Literal[1, 2]], MaxLen(2)]`. `None`, the two booleans and the literals
+  are counted as a set keeps them, `1` and `True` once: `set[Literal["a"] | bool]`
+  holds a set of three and none of four. An element holding one value of any other kind
+  holds a set of every length, whatever that value is: a class derives from every kind
+  but those of `None` and `bool`, and one whose `==` is identity makes values that hold
+  what the first does and equal themselves alone. So
   `Annotated[set[tuple[int, int]], MinLen(2)]` and
   `Annotated[set[Annotated[int, Ge(1), Le(1)]], MinLen(2)]` are `not_subset` of
   `nothing`, and so is a set of a recursive schema's values. An element that turns on a
-  predicate declines, its code being free to tell the copies apart, and so does a set of
-  a class, `slice` taking no subclass and hashing on no interpreter before 3.12. A
+  predicate declines, its code being free to tell the copies apart, and so does a set
+  of a class, `slice` taking no subclass and hashing on no interpreter before 3.12. A
   dict's keys are counted the same way but for text, a name being read by its text: the
-  strings a pattern or a length leaves are counted to 64 of a finite language's. They are
-  a record's fields, so a closed record's length
-  runs from its required fields to all of them: `{"a": int}` is `subset` of
-  `Annotated[dict[str, int], Len(1, 1)]`, and `{"a": int, "b": int}`
-  `not_subset` of `Annotated[dict[str, int], MaxLen(1)]`. A mapping under bounds
-  that admit its required fields holds the value with those alone, so
-  `Annotated[{"a?": int}, MinLen(0)]` is `not_subset` of `nothing` and of
-  `{"a": int}`, on `{}`. A longer one is counted past those: each optional field
-  with a value is a key, and a clause with one holds as many as its key type holds
-  apart, less the declared names, so `Annotated[{"a": int, "b?": int, "c?": int},
-  MinLen(2)]` has a value. A record under a length bound that counts its names is
-  read as the record those leave: a least length counting every name of a
-  closed record requires each, and a greatest length counting its required
-  names admits no other key, so `Annotated[{"a?": int}, MinLen(1)]` is `subset`
-  of `{"a": int}`. A bound over every dict, met with records, reads the one
-  record they meet into the same way, which is how a translation from JSON
-  Schema writes `minProperties` and `maxProperties` beside an object:
-  `{"a": int, str: int} & Annotated[dict[str, Any], MaxLen(1)]` is `subset` of
-  the closed `{"a": int}`. A bound counting fewer names than a record has
-  proves nothing of any one of them. A relation answers through the record a
-  refinement is, its emptiness included, and takes only proofs through one read of
-  a meet or of a dict keyed by literals. A mapping holds no
-  more keys than its fields and those each clause's key type holds apart, so
-  `dict[bool, int]` and `dict[Literal["a", "b"], int]` are `subset` of
-  `Annotated[dict, MaxLen(2)]`. A set or a dict
-  outside another is outside it under its own lengths too, on the one member that
-  escapes beside as many others as they ask for: `Annotated[dict[str, int | str],
-  MinLen(2)]` is `not_subset` of `dict[str, int]`, and `Annotated[set[Literal["a",
-  "b", "c"]], MinLen(2)]` of `set[Literal["a", "b"]]`. A dict schema's required
-  keys stand beside the one that escapes, and are counted first. Past a length of
-  one the element or the key is one whose values are counted or copied, so a class
-  declines. A list of one item type needs no count, since the item
-  that escapes is repeated to any length: for `J` a recursive JSON value, a list
-  of `union([J], complement(list))` under `MinLen(3)` is `not_subset` of
-  `list[int]`. A set or a dict
-  bounded to length zero holds the empty ones alone, and is below every set or
-  dict shape of its kind holding each of them, a refinement under bounds that
-  admit zero among them; below a complement it declines. A meet whose members
-  each hold the exact empty one, read off their shapes, is not empty, and a
-  complement holds it where its inner shape refuses it, so
-  `Annotated[dict[str, int], MaxLen(0)] & ~{"a": int}` is `not_subset` of
-  `nothing`, on `{}`. A set of an element with no value is the empty set
-  alone, and a mapping holds no more keys than its fields and the keys each
-  clause with a value can take, so `set[int & str]` and `dict[str, int & str]`
-  under `MinLen(1)`, `dict[bool, int]` under `MinLen(3)` and the closed
-  `{"a?": int}` under `MinLen(2)` are empty, and so is a meet of such a shape
-  with a length bound it misses, `{"a?": int} & Annotated[dict, MinLen(2)]`.
-  A bound a mapping's clauses reach is not counted further, and declines. Bounds alone over one base are read
-  as their lengths at any length (the next entry). Met with anything else --
-  a pattern, an element shape, a second base -- a bound over a list is an
-  automaton with a state per element, and the sets compare two such bounds up
-  to 2,046 elements over a list of integers, where the automaton reaches the
-  state bound; past that they decline. A bound over a `str` or `bytes`
-  is there a pattern counting code points or bytes, a few states a code point,
-  and the sets read one up to about 250 code points or 2,000 bytes before its
-  table passes the state bound; past 4,094 the bound is refused before it is
-  built. A pattern on a `str` is read against a bound by the least and the
-  most length of its strings instead, at any bound:
-  `Annotated[str, Regex("[a-f0-9]{24}")]` is `subset` of
+  strings a pattern or a length leaves are counted to 64 of a finite language's. They
+  are a record's fields, so a closed record's length runs from its required fields to
+  all of them: `{"a": int}` is `subset` of `Annotated[dict[str, int], Len(1, 1)]`, and
+  `{"a": int, "b": int}` `not_subset` of `Annotated[dict[str, int], MaxLen(1)]`. A
+  mapping under bounds that admit its required fields holds the value with those alone,
+  so `Annotated[{"a?": int}, MinLen(0)]` is `not_subset` of `nothing` and of
+  `{"a": int}`, on `{}`. A longer one is counted past those: each optional field with a
+  value is a key, and a clause with one holds as many as its key type holds apart, less
+  the declared names, so `Annotated[{"a": int, "b?": int, "c?": int}, MinLen(2)]` has a
+  value. A record under a length bound that counts its names is read as the record
+  those leave: a least length counting every name of a closed record requires each, and
+  a greatest length counting its required names admits no other key, so
+  `Annotated[{"a?": int}, MinLen(1)]` is `subset` of `{"a": int}`. A bound over every
+  dict, met with records, reads the one record they meet into the same way, which is
+  what JSON Schema means by `minProperties` and `maxProperties` beside an object:
+  `{"a": int, str: int} & Annotated[dict[str, Any], MaxLen(1)]` is `subset` of the
+  closed `{"a": int}`. A bound counting fewer names than a record has proves nothing of
+  any one of them. A relation answers through the record a refinement is, its emptiness
+  included, and takes only proofs through one read of a meet or of a dict keyed by
+  literals. A mapping holds no more keys than its fields and those each clause's key
+  type holds apart, so `dict[bool, int]` and `dict[Literal["a", "b"], int]` are
+  `subset` of `Annotated[dict, MaxLen(2)]`. A set or a dict outside another is outside
+  it under its own lengths too, on the one member that escapes beside as many others as
+  they ask for: `Annotated[dict[str, int | str], MinLen(2)]` is `not_subset` of
+  `dict[str, int]`, and `Annotated[set[Literal["a", "b", "c"]], MinLen(2)]` of
+  `set[Literal["a", "b"]]`. A dict schema's required keys stand beside the one that
+  escapes, and are counted first. Past a length of one the element or the key is one
+  whose values are counted or copied, so a class declines. A list of one item type
+  needs no count, since the item that escapes is repeated to any length: for `J` a
+  recursive JSON value, a list of `union([J], complement(list))` under `MinLen(3)` is
+  `not_subset` of `list[int]`. A set or a dict bounded to length zero holds the empty
+  ones alone, and is below every set or dict shape of its kind holding each of them, a
+  refinement under bounds that admit zero among them; below a complement it declines. A
+  meet whose members each hold the exact empty one, read off their shapes, is not
+  empty, and a complement holds it where its inner shape refuses it, so
+  `Annotated[dict[str, int], MaxLen(0)] & ~{"a": int}` is `not_subset` of `nothing`, on
+  `{}`. A set of an element with no value is the empty set alone, and a mapping holds
+  no more keys than its fields and the keys each clause with a value can take, so
+  `set[int & str]` and `dict[str, int & str]` under `MinLen(1)`, `dict[bool, int]`
+  under `MinLen(3)` and the closed `{"a?": int}` under `MinLen(2)` are empty, and so is
+  a meet of such a shape with a length bound it misses,
+  `{"a?": int} & Annotated[dict, MinLen(2)]`. A bound a mapping's clauses reach is not
+  counted further, and declines. Bounds alone over one base are read as their lengths
+  at any length (the next entry). Met with anything else -- a pattern, an element
+  shape, a second base -- a bound over a list is an automaton with a state per element,
+  and the sets compare two such bounds up to 2,046 elements over a list of integers,
+  where the automaton reaches the state bound; past that they decline. A bound over a
+  `str` or `bytes` is there a pattern counting code points or bytes, a few states a
+  code point, and the sets read one up to about 250 code points or 2,000 bytes before
+  its table passes the state bound; past 4,094 the bound is refused before it is built.
+  A pattern on a `str` is read against a bound by the least and the most length of its
+  strings instead, at any bound: `Annotated[str, Regex("[a-f0-9]{24}")]` is `subset` of
   `Annotated[str, MaxLen(n)]` for every `n` from 24, and
-  `Annotated[str, Regex(".*-x")]` is `not_subset` of every `MaxLen`, on a
-  string past it. A pattern beside a length is read for a string between the
-  two at any length too, so
-  `Annotated[str, Regex("[a-z]+"), MaxLen(4000)]` is `not_subset` of
-  `Annotated[str, MaxLen(1500)]` and of `Annotated[str, Regex("[a-y]+")]`, and
-  a record requiring it is told from another that differs beside it. One length is
-  enough: it is `not_subset` of `Annotated[str, MaxLen(3999)]`, where the same over
+  `Annotated[str, Regex(".*-x")]` is `not_subset` of every `MaxLen`, on a string past
+  it. A pattern beside a length is read for a string between the two at any length too,
+  so `Annotated[str, Regex("[a-z]+"), MaxLen(4000)]` is `not_subset` of
+  `Annotated[str, MaxLen(1500)]` and of `Annotated[str, Regex("[a-y]+")]`, and a record
+  requiring it is told from another that differs beside it. One length is enough: it is
+  `not_subset` of `Annotated[str, MaxLen(3999)]`, where the same over
   `Regex("(?:aaa)+")` is `subset`, no string of it having 4,000 letters, as it is of
-  `Annotated[str, Regex("a+")]`. It declines
-  where the lengths of a pattern's strings repeat only after tens of thousands, as those
-  of a union of repeats of 7, 11, 13, 17 and 19 letters do. A length alone is read
-  against a pattern as well: `Annotated[str, MaxLen(4000)]` is `not_subset` of
-  `Annotated[str, Regex("[a-z]*")]`. A tuple or a record holding such a string beside a part only the sets
-  read is read a part at a time, a product holding a value where each part does
-  and none where one part holds none: `tuple[Annotated[str, MaxLen(5120)], M]`,
-  for `M` the meet of `Annotated[str, Regex("[a-z]+")]` and
-  `complement(Annotated[str, Regex("[a-m]+")])`, is `not_subset` of `nothing`, on
-  `("", "n")`. A
-  refinement whose base holds a value of every length its bounds admit -- a
-  word, a sequence with a repeated element, a mapping keyed by every name --
-  is refuted below a bound leaving one of those lengths out, at any length
-  up to `sys.maxsize // 128` (past it, below, a container is one some
-  interpreter does not build):
-  `Annotated[str, MaxLen(256)]` is `not_subset` of `Annotated[str,
-  MaxLen(64)]`, on a text of 65 code points. A base written bare is its
-  refinement under no bound, every length being at least zero, so `str` is
-  `not_subset` of `Annotated[str, MaxLen(1000)]` and `dict[str, int]` of
-  `Annotated[dict, MaxLen(2)]`; a set's lengths run to the values its element
-  holds apart, so `Annotated[set[int], MinLen(1)]` is `not_subset` of
-  `Annotated[set[int], MinLen(2)]`, on `{0}`. A subject holding the empty
-  container of its kind, a refinement under bounds that admit zero among
-  them, is refuted below a supertype refusing it: `Annotated[set[int],
-  MinLen(0)]` below `Annotated[set, MinLen(1)]`, on `set()`, and
-  `Annotated[dict, MaxLen(0)]` below `{"a": int}`, on `{}`. A mapping's own lengths
-  leave one out as a written bound does: `Annotated[dict, MaxLen(2)]` is `not_subset`
-  of `{}`, on `{"a": 1}`, and a set's are the values its element holds:
-  `set[Literal[1, 2]]` is `not_subset` of `set[Literal[1]] | set[Literal[2]]`, on
-  `{1, 2}`. A union is refused a length its
-  branches each leave out the same way, a branch of another kind leaving out
-  every length, so `Annotated[list[int], MinLen(1)]` is `not_subset` of
-  `Annotated[list[int], MaxLen(1)] | Annotated[list[int], MaxLen(3000)]`, on
-  3,001 integers. A refinement of a union holds a value where a branch under
-  its bounds does, and is refused a branch's kind the supertype holds none of
-  on that value: `Annotated[int | str, MaxLen(1)]` is `not_subset` of `int`
-  and of `nothing`, on `""`. That decides a
-  fixpoint every unfolding of which needs one more element -- each element is a
-  value of the fixpoint, and no finite value satisfies it. A bound over a
-  *fixed* position, or over a base whose values have no length at all, is not
-  this shape and stays conservative.
+  `Annotated[str, Regex("a+")]`. It declines where the lengths of a pattern's strings
+  repeat only after tens of thousands, as those of a union of repeats of 7, 11, 13, 17
+  and 19 letters do. A length alone is read against a pattern as well:
+  `Annotated[str, MaxLen(4000)]` is `not_subset` of `Annotated[str, Regex("[a-z]*")]`.
+  A tuple or a record holding such a string beside a part only the sets read is read a
+  part at a time, a product holding a value where each part does and none where one
+  part holds none: `tuple[Annotated[str, MaxLen(5120)], M]`, for `M` the meet of
+  `Annotated[str, Regex("[a-z]+")]` and `complement(Annotated[str, Regex("[a-m]+")])`,
+  is `not_subset` of `nothing`, on `("", "n")`. A refinement whose base holds a value
+  of every length its bounds admit -- a word, a sequence with a repeated element, a
+  mapping keyed by every name -- is refuted below a bound leaving one of those lengths
+  out, at any length up to `sys.maxsize // 128` (past it, below, a container is one
+  some interpreter does not build): `Annotated[str, MaxLen(256)]` is `not_subset` of
+  `Annotated[str, MaxLen(64)]`, on a text of 65 code points. A base written bare is its
+  refinement under no bound, every length being at least zero, so `str` is `not_subset`
+  of `Annotated[str, MaxLen(1000)]` and `dict[str, int]` of
+  `Annotated[dict, MaxLen(2)]`; a set's lengths run to the values its element holds
+  apart, so `Annotated[set[int], MinLen(1)]` is `not_subset` of
+  `Annotated[set[int], MinLen(2)]`, on `{0}`. A subject holding the empty container of
+  its kind, a refinement under bounds that admit zero among them, is refuted below a
+  supertype refusing it: `Annotated[set[int], MinLen(0)]` below
+  `Annotated[set, MinLen(1)]`, on `set()`, and `Annotated[dict, MaxLen(0)]` below
+  `{"a": int}`, on `{}`. A mapping's own lengths leave one out as a written bound does:
+  `Annotated[dict, MaxLen(2)]` is `not_subset` of `{}`, on `{"a": 1}`, and a set's are
+  the values its element holds: `set[Literal[1, 2]]` is `not_subset` of
+  `set[Literal[1]] | set[Literal[2]]`, on `{1, 2}`. A union is refused a length its
+  branches each leave out the same way, a branch of another kind leaving out every
+  length, so `Annotated[list[int], MinLen(1)]` is `not_subset` of `Annotated[list[int],
+  MaxLen(1)] | Annotated[list[int], MaxLen(3000)]`, on 3,001 integers. A refinement of
+  a union holds a value where a branch under its bounds does, and is refused a branch's
+  kind the supertype holds none of on that value: `Annotated[int | str, MaxLen(1)]` is
+  `not_subset` of `int` and of `nothing`, on `""`. That decides a fixpoint every
+  unfolding of which needs one more element -- each element is a value of the fixpoint,
+  and no finite value satisfies it. A bound over a *fixed* position, or over a base
+  whose values have no length at all, is not this shape and stays conservative.
 - **A meet of refinements of one base.** It is the one refinement holding all
   their constraints, read so for whether it holds a value, as a refinement of a
   union reads a branch that is a refinement with what narrows it:
@@ -721,21 +703,20 @@ answers `"undecided"`.
   builtin scalars, two distinct container kinds -- so `list[int]` is decided not
   below `tuple[int, int]`, and a mapping not below a list. Two records requiring
   one key, or carrying one attribute, share no value where the two schemas there
-  share none. A subject with no
-  value is the exception the reading catches: it is below both. A **class**
-  joins the comparison through the bindings, which read the builtin it derives
-  from: a class built on `dict` holds mappings and nothing else, since a
-  subclass inherits that layout and cannot lay down a second, so a list is
-  decided not below it. A class built on no builtin is *not* read this way, and
-  the reason is a value: a class deriving from that one and from `str` is a
-  string and an instance of it. A meet is read by a member of its own kind, or
-  by a member that is a union of such: `(int | float) & ~bool` holds numbers
-  whatever bounds its other members carry, so a list of anything meets it in
-  nothing. Two meets are read together where every decider declined the pair:
-  a meet subject with a value is refuted below a meet it shares no value with,
-  so two objects a translation from JSON Schema guards to their kind, `OBJ &
-  (~OBJ | R)`, each `R` a recursive record with a tag of its own, are each
-  `not_subset` of the other.
+  share none. A subject with no value is the exception the reading catches: it
+  is below both. A **class** joins the comparison through the bindings, which
+  read the builtin it derives from: a class built on `dict` holds mappings and
+  nothing else, since a subclass inherits that layout and cannot lay down a
+  second, so a list is decided not below it. A class built on no builtin is
+  *not* read this way, and the reason is a value: a class deriving from that one
+  and from `str` is a string and an instance of it. A meet is read by a member
+  of its own kind, or by a member that is a union of such:
+  `(int | float) & ~bool` holds numbers whatever bounds its other members carry,
+  so a list of anything meets it in nothing. Two meets are read together where
+  every decider declined the pair: a meet subject with a value is refuted below
+  a meet it shares no value with, so two objects guarded to their kind,
+  `OBJ & (~OBJ | R)`, each `R` a recursive record with a tag of its own, are
+  each `not_subset` of the other.
 - **A kind the supertype holds none of.** Every kind is inhabited, so a subject
   that holds every value of a kind the supertype holds none of is outside it at
   a value of that kind. The universe holds every value of every kind, and a
@@ -788,29 +769,26 @@ answers `"undecided"`.
   base says nothing about the constraints, which is why `list[int]` below
   `Annotated[list[int], MinLen(2)]` is left to the set representation while
   `list[str]` below it is refuted by a rule.
-- **Inclusion in a complement.** `A` is below `~B` exactly when `A` and `B` share
-  no value, so the relation is decided wherever emptiness decides disjointness:
-  `list[int]` is below `~int`, and `dict[str, int]` below `~str`. Two sequences
-  share no value where a position every value of both holds meets in nothing, so
-  `[int, None]` is below the complement of `recursive(lambda t: list[t])`, whose
-  every item is a list, and a list that may be empty shares `[]` and is refuted.
-  A length bound names positions as a prefix does:
-  `Annotated[list[int], MinLen(1)]` is below that complement too. Every sequence
-  of a meet is read at once, so the bound may sit on a member of its own:
-  `intersection(list[str], Annotated[list[Any], MinLen(1)], list[rec])`, the shape
-  a JSON Schema `minItems` beside two item types translates to, is empty for `rec`
-  a record over the JSON values, as each pair of its members is not. A meet of
-  sequences is read as the one sequence of its items' meet under all its bounds, so
-  `intersection(list[J], union([], list[str]), Annotated[list[Any], MinLen(1)])` is
-  refuted below a list of records on `["x"]`, as `Annotated[list[str], MinLen(1)]` is.
-  It is read so wherever it stands, as a record's field, a list's items or a
-  mapping's values: `intersection(dict[str, J], {"a?": intersection(list[J],
-  union([], list[str]), Annotated[list[Any], MaxLen(5)])})`, a closed object with a
-  bounded array property as a translation from JSON Schema writes it, is `subset` of
+- **Inclusion in a complement.** `A` is below `~B` exactly when `A` and `B` share no
+  value, so the relation is decided wherever emptiness decides disjointness: `list[int]`
+  is below `~int`, and `dict[str, int]` below `~str`. Two sequences share no value where a
+  position every value of both holds meets in nothing, so `[int, None]` is below the
+  complement of `recursive(lambda t: list[t])`, whose every item is a list, and a list
+  that may be empty shares `[]` and is refuted. A length bound names positions as a prefix
+  does: `Annotated[list[int], MinLen(1)]` is below that complement too. Every sequence of
+  a meet is read at once, so the bound may sit on a member of its own:
+  `intersection(list[str], Annotated[list[Any], MinLen(1)], list[rec])`, what JSON Schema
+  means by `minItems` beside two item types, is empty for `rec` a record over the JSON
+  values, as each pair of its members is not. A meet of sequences is read as the one
+  sequence of its items' meet under all its bounds, so `intersection(list[J], union([],
+  list[str]), Annotated[list[Any], MinLen(1)])` is refuted below a list of records on
+  `["x"]`, as `Annotated[list[str], MinLen(1)]` is. It is read so wherever it stands, as a
+  record's field, a list's items or a mapping's values: `intersection(dict[str, J], {"a?":
+  intersection(list[J], union([], list[str]), Annotated[list[Any], MaxLen(5)])})`, a
+  closed object with a bounded array property as JSON Schema means it, is `subset` of
   `{"a?": Annotated[list[str], MaxLen(5)]}` and `not_subset` of the same object under
-  `MaxLen(4)`, on five words. This is the
-  semantic-subtyping reduction applied where no structural rule can help — a
-  complement has no shape on the right to recurse into.
+  `MaxLen(4)`, on five words. This is the semantic-subtyping reduction applied where no
+  structural rule can help — a complement has no shape on the right to recurse into.
 - **Recursion.** Equirecursive schemas compare coinductively; the
   rule is sound and is witnessed by an independent reference denotation. The
   *sets* are inductive — a guarded fixpoint contains the values built by finitely
@@ -862,29 +840,28 @@ answers `"undecided"`.
     link = recursive(lambda t: {"next": union(t, None)})
     assert intersection(link, {"next": {"next": int}}).is_empty()
     ```
-- **A meet of a few unions.** A meet holding a union is the union of the
-  meets each branch makes with the rest, so a meet no rule reads whole is read
-  one such clause at a time where its unions span four clauses at most -- the
-  product of their widths, no branch of them a meet or a union. A translation
-  from JSON Schema applies a keyword to its kind alone, so an object schema
-  with two keywords is `OBJ & (~OBJ | R) & (~OBJ | Q)`: two unions of two, and
-  each `~OBJ` meets `OBJ` in nothing. A branch that is the complement of a
-  member beside its union is dropped before anything is distributed, so any
-  number of keywords on one kind is read as the meet of what they guard:
-  three are eight clauses distributed and one meet narrowed, as a subject as
-  well as alone: the guarded meet is below the record it guards. Two tags fixed
-  two ways meet in nothing, and a tag beside a field it requires holds the
-  dict with that field. Where such a meet is asked below a supertype, a
-  union's branch that is a meet is read in the clause it makes with the
-  members beside it: dropped where one of its conjuncts
-  shares no value with them, its own unions narrowed the same way. A member
-  that is the complement of a union is read as its branches' complements, and
-  one that is the complement of a meet all of whose conjuncts but one are
-  members as that conjunct's complement, where that narrows the meet: within
-  the JSON values `J`, `~(X & J)` is the complement of `X`. So the `not`, `if`,
-  `anyOf` and `oneOf` a translation writes beside an object -- `not X` as
-  `~X & J`, `if I then T` as `(~I & J) | (I & T & J)`, each keyword guarded to
-  its kind -- are read as the records they hold. A meet of more unions no
+- **A meet of a few unions.** A meet holding a union is the union of the meets
+  each branch makes with the rest, so a meet no rule reads whole is read one
+  such clause at a time where its unions span four clauses at most -- the
+  product of their widths, no branch of them a meet or a union. JSON Schema
+  applies a keyword to its kind alone, so an object schema with two keywords is
+  `OBJ & (~OBJ | R) & (~OBJ | Q)`: two unions of two, and each `~OBJ` meets
+  `OBJ` in nothing. A branch that is the complement of a member beside its
+  union is dropped before anything is distributed, so any number of keywords on
+  one kind is read as the meet of what they guard: three are eight clauses
+  distributed and one meet narrowed, as a subject as well as alone: the guarded
+  meet is below the record it guards. Two tags fixed two ways meet in nothing,
+  and a tag beside a field it requires holds the dict with that field. Where
+  such a meet is asked below a supertype, a union's branch that is a meet is
+  read in the clause it makes with the members beside it: dropped where one of
+  its conjuncts shares no value with them, its own unions narrowed the same
+  way. A member that is the complement of a union is read as its branches'
+  complements, and one that is the complement of a meet all of whose conjuncts
+  but one are members as that conjunct's complement, where that narrows the
+  meet: within the JSON values `J`, `~(X & J)` is the complement of `X`. So the
+  `not`, `if`, `anyOf` and `oneOf` of JSON Schema beside an object -- `not X`
+  as `~X & J`, `if I then T` as `(~I & J) | (I & T & J)`, each keyword guarded
+  to its kind -- are read as the records they hold. A meet of more unions no
   complement narrows is left to the set representation, and is decided within
   the depth it descends.
 
@@ -928,14 +905,14 @@ answers `"undecided"`.
   and `str & bytes` because it is empty, though construction leaves it a meet.
   The distribution costs the product of the unions' widths, and asked last it
   spends nothing on a question another reading decides. A meet asked for its
-  emptiness is read the same way, whether as `is_empty()`, below `nothing` or
-  as the universe below its complement, and so is a branch that is itself a
-  meet holding a union, the shape a translation from JSON Schema writes for an
-  `anyOf` of records beside `properties`: each branch a guarded record met with
-  its kind. Where the subject is a record, a list or another container, or a
-  meet or a union of them, the goals beneath its fields and items are read so
-  too, with steps of their own, so two schemas that part two levels down are
-  told apart as two that part at the root are:
+  emptiness is read the same way, whether as `is_empty()`, below `nothing` or as
+  the universe below its complement, and so is a branch that is itself a meet
+  holding a union, the shape JSON Schema means by an `anyOf` of records beside
+  `properties`: each branch a guarded record met with its kind. Where the
+  subject is a record, a list or another container, or a meet or a union of
+  them, the goals beneath its fields and items are read so too, with steps of
+  their own, so two schemas that part two levels down are told apart as two that
+  part at the root are:
 
     ```python
     from valgebra import Validator, complement, intersection, recursive, union

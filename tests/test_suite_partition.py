@@ -350,5 +350,5 @@ def test_an_import_is_read_from_the_syntax_and_not_the_text() -> None:
     assert _imports_the_library(imported)
     submodule = ast.parse("import valgebra.testing\n")
     assert _imports_the_library(submodule)
-    similar = ast.parse("import valgebra_vtjson\n")
+    similar = ast.parse("import valgebra_other\n")
     assert not _imports_the_library(similar)

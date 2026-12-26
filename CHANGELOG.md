@@ -21,27 +21,19 @@ answer of its own, or a repair to a change not yet released.
 A release that stops proving a set below its split by a function, answers more relations in less
 work, reports a failure once and at the tag that tells it, and prints a recursive schema no longer
 than the schema is, with no node and no name added or taken out. A number's bounds are read with its
-steps, whole or not and whatever their size: 20,000 drawn pairs of JSON Schema numbers leave none
+steps, whole or not and whatever their size: 20,000 drawn pairs of such sets leave none
 undecided where 0.0.43 leaves 384. A set is proved below the parts a keyword, a length or a tag cuts
 it in, a container is empty wherever a part it must hold is, and a pair that holds Python functions
-is read at the bounds the functions give it. Over 68,124 questions between JSON Schemas from real
-use, their edits and their halves, 0.0.43 leaves 2,705 undecided and this release 317, and reads
-empty 219 sets that 0.0.43 does not; every other answer is as it was.
+is read at the bounds the functions give it.
 
 A relation costs less, most of all one the rules leave open. Over 10,000 drawn relations of each,
 records and containers take 79% fewer instructions than on 0.0.43, pairs that hold functions 57% and
 classes 50%. The proofs that are gone are those a function could refute: such a pair reads
 `"undecided"` where 0.0.43 reads `"subset"`.
 
-Asked one by one of schemas from real use, 38,168 relations between published JSON Schemas take 1.7
-seconds against 2.4, and one of them more than twice what it did, 0.6 ms against 0.1. The 68,124
-questions above take 26 seconds against 56.
-
 Not every question is cheaper. A refusal that names more tags costs what the names take. Of the
 10,000 relations of classes 284 take a million instructions more than on 0.0.43 or over, for the
-readings they are asked before they are answered or left open: 3% of what the 10,000 take there. Of
-the 68,124 questions 191 take more than twice their time there and a millisecond more, and 4,164
-less than half of it and a millisecond less.
+readings they are asked before they are answered or left open: 3% of what the 10,000 take there.
 
 Read against 0.0.43 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
 40 of the fifty-three shapes of `scripts/perf_shapes.py` level within 0.1% and eleven cheaper: a
@@ -76,8 +68,7 @@ below `nothing`. Every other mode reads within 0.7%.
   records whose `note` holds 32,767 characters at most and whose `name` holds 255 and 256, where
   0.0.43 reads `"undecided"`: the search for a value outside wrote no text longer. Its steps bound
   it now, at half a million characters, and it writes a long text only where no short one is a
-  value. Of 72,880 relations between real JSON Schemas, their edits and meets of them, 215 are
-  `"undecided"` without the change and 179 with it, and every other answer is the same.
+  value.
 - **What is left of a set is proved below the rest of its cover.** For `J` the recursive JSON
   values, `{"d": int, str: J}` less the dicts whose `d` is at most 5 is `"subset"` of those whose
   `d` is over 5, alone or as a field, an item or a mapping's value, where 0.0.43 reads `"undecided"`
@@ -87,10 +78,8 @@ below `nothing`. Every other mode reads within 0.7%.
 - **An object is proved below its split by a keyword of one property.** `{"d": list[int]}` is
   `"subset"` of the union of the objects whose `d` holds one item at most and of those whose `d`
   holds more, written as `list[int]` met with a length bound and with the bound's `complement`,
-  beside the JSON values or not, where 0.0.43 reads `"undecided"` of it and `"subset"` of `list[int]`
-  alone. Over 9,558 JSON Schemas from real use, one property split in two by a keyword, 25,446
-  questions ask the schema below the two halves and the schema less one half below the other: 0.0.43
-  leaves 2,563 undecided and this leaves 179, with no other answer moved.
+  beside the JSON values or not, where 0.0.43 reads `"undecided"` of it and `"subset"` of
+  `list[int]` alone.
 - **A union whose branches differ in one part is read as one branch.** For `J` the recursive JSON
   values and `X` as `Annotated[str, Regex("x-.*")]`, `{"id": int | str, X: J}` is `"subset"` of
   `union({"id": int, X: J}, {"id": str, X: J})`, and for a predicate `f`, `Annotated[int | None, f]`
@@ -172,15 +161,13 @@ below `nothing`. Every other mode reads within 0.7%.
   `"undecided"` 49% fewer. No answer is lost.
 
 - **Two long lists of words are read once.** The words a pattern lists are kept with it, as the
-  table of a shorter list is. `relation_to` between two JSON Schemas that list 2,442 words each
+  table of a shorter list is. `relation_to` between two patterns that list 2,442 words each
   takes 25 ms, where 0.0.43 takes 43, and asked again of two equal ones 0.4 ms against 26.
 
-- **Schemas nested deep are related for less.** The set representation reads containers to a
-  fixed depth, and 0.0.43 writes out every reference of a schema before it refuses one past that
-  depth: 55,000 nodes for one published JSON Schema of 330. The schema is refused as it stands now,
-  and its relation to another takes 15 ms against 88. Of 38,168 relations between published schemas
-  832 take less than half the time they do there and one more than twice, 0.6 ms against 0.1, and
-  all together 1.7 seconds against 2.4.
+- **Schemas nested deep are related for less.** The set representation reads containers to a fixed
+  depth, and 0.0.43 writes out every reference of a schema before it refuses one past that depth:
+  55,000 nodes for one schema of 330. The schema is refused as it stands now, and its relation to
+  another takes 15 ms against 88.
 
 - **A pair that turns on a function is left `"undecided"` for less.** Where what a predicate takes
   decides the pair, the pair is declined at once, now also with the predicate on both sides of the
@@ -238,22 +225,20 @@ below `nothing`. Every other mode reads within 0.7%.
 - **A `repr` that would run long writes each recursive definition once.** An expression writes a
   definition out wherever it is named, so the text doubles with each definition that names the last
   one twice: twenty over `recursive(lambda t: {"n?": t, "v": int})` print 99 MB in 3.7 seconds with
-  0.0.43, and 807 characters in 5 milliseconds here, `X where X = {'l?': Y, 'n?': X, 'r?': Y},
-  Y = ...`. A published JSON Schema of 100 KB prints 200 KB in 6 milliseconds, where 0.0.43 prints
-  244 MB in 11 seconds. That form is written past a mebibyte of repeated text, and past 200 levels,
-  where 0.0.43 cuts the text with `<...>`. It is no Python and says all the expression would. Of
-  9,543 published JSON Schemas, 9,522 print as they did.
+  0.0.43, and 807 characters in 5 milliseconds here,
+  `X where X = {'l?': Y, 'n?': X, 'r?': Y}, Y = ...`. That form is written past a mebibyte of
+  repeated text, and past 200 levels, where 0.0.43 cuts the text with `<...>`. It is no Python and
+  says all the expression would.
 
 ### Fixed
 
 - **A meet proved empty stays proved with one more member.** For `J` the recursive JSON values and
   `on` the texts of `Regex("off|on")` met with `complement` of `Regex("off")`, the meet of
-  `{"flag": on, str: anything}`, `dict[str, J]` and the complement of `J` met with
-  `union({"flag?": Annotated[str, Regex("on")], str: J}, complement(dict[anything, anything]))` is
-  empty, and `is_empty()` is `True`. Beside `complement(int)` or `complement(list[int])` it is `True`
-  too, where 0.0.43 answers `False` and `relation_to(nothing)` is `"undecided"`: one goal spent the
-  units a question reads its goals with, and the goal that settles the meet was left unread. Of
-  72,880 relations between real JSON Schemas, their edits and meets of them, no answer moves.
+  `{"flag": on, str: anything}`, `dict[str, J]` and the complement of `J` met with `union({"flag?":
+  Annotated[str, Regex("on")], str: J}, complement(dict[anything, anything]))` is empty, and
+  `is_empty()` is `True`. Beside `complement(int)` or `complement(list[int])` it is `True` too,
+  where 0.0.43 answers `False` and `relation_to(nothing)` is `"undecided"`: one goal spent the units
+  a question reads its goals with, and the goal that settles the meet was left unread.
 
 <!-- changelog-roll
 
@@ -297,9 +282,7 @@ unions, tags and open mappings faster, with no node. `Validator.open`, `Validato
 `fail_fast` are gone: a record or a mapping open to other keys is written with the clause that opens
 it, such a mapping is checked in the time `dict[str, int]` takes, and `limit=1` is the report
 `fail_fast` gave. `is_empty` and `relation_to` answer one question one way, and a pair every rule
-leaves open is asked as the difference of its two sides. Over 6,312 relations between 1,442 JSON
-Schemas from real use and edits of them, read through `valgebra-jsonschema`, 0.0.42 leaves 6
-undecided in 0.81 seconds and this release leaves one in 0.34, every other answer as it was.
+leaves open is asked as the difference of its two sides.
 
 Not every question is cheaper. `is_empty` is asked as the relation, which reads a cover of plain
 integer ranges whole: a range less the ten that cover it is proved empty in 0.072 ms against 0.047
@@ -326,15 +309,15 @@ one instruction a field. Every other mode is within 0.9%, or cheaper.
 
 ### Added
 
-- **A pattern that lists its words is read as a `Literal` of them is.** `Annotated[str,
-  Regex("^(?:red|green|blue)$")]` is looked up in a table of its three words, where the regex engine
-  read every text, and so is a search for one, `(?s:.*)(?:^(red|green|blue)$)(?s:.*)`, as
-  `valgebra-jsonschema` spells a `pattern` keyword. A union of such patterns, beside constants or
-  not, is one table, and a union of three records or more whose tags are such patterns reads the tag
-  and then the one record that lists it, in a value, in a list and in a JSON document's array. On a
-  release build, a tag none of twenty records lists is refused in 53 ns against 909 on 0.0.42, a
-  list of sixty-four words under a union of eight is read in 0.51 µs against 6.0, and the same list
-  as JSON in 0.97 µs against 11.7.
+- **A pattern that lists its words is read as a `Literal` of them is.**
+  `Annotated[str, Regex("^(?:red|green|blue)$")]` is looked up in a table of its three words, where
+  the regex engine read every text, and so is a search for one,
+  `(?s:.*)(?:^(red|green|blue)$)(?s:.*)`. A union of such patterns, beside constants or not, is one
+  table, and a union of three records or more whose tags are such patterns reads the tag and then
+  the one record that lists it, in a value, in a list and in a JSON document's array. On a release
+  build, a tag none of twenty records lists is refused in 53 ns against 909 on 0.0.42, a list of
+  sixty-four words under a union of eight is read in 0.51 µs against 6.0, and the same list as JSON
+  in 0.97 µs against 11.7.
 - **A refused record of such a union is reported against the record its tag names**, as one whose
   tags are constants is: `{"kind": "hexagon", "v": "x"}` reports `v` alone, where 0.0.42 reported
   the tag and `v` against the first record of the union.
@@ -386,14 +369,14 @@ one instruction a field. Every other mode is within 0.9%, or cheaper.
   the dicts with a `note`, the answer takes 5.1 µs against 0.76 ms on 0.0.42.
 - **A meet of unions is asked a kind at a time.** A value has one type, so
   `intersection(union(Annotated[int, Ge(1), Le(200)], Annotated[float, Ge(1), Le(200)]), union(int,
-  Annotated[float, MultipleOf(1)]), complement(bool))`, a bounded `integer` as `valgebra-jsonschema`
-  spells one, holds the `int`s of `Annotated[int, Ge(1), Le(200)]`, which are read with no union
-  distributed. `is_empty` of a record requiring one, with JSON values at its other keys, takes
-  0.55 µs against 40 on 0.0.42, and a relation refuted at another field of that record 0.90 µs
-  against 10.
+  Annotated[float, MultipleOf(1)]), complement(bool))`, the numbers with no fractional part between
+  two bounds, holds the `int`s of `Annotated[int, Ge(1), Le(200)]`, which are read with no union
+  distributed. `is_empty` of a record requiring one, with JSON values at its other keys, takes 0.55
+  µs against 40 on 0.0.42, and a relation refuted at another field of that record 0.90 µs against
+  10.
 - **A pair against a union builds no set to learn that the union is not everything.** A union that
-  holds no value of some kind, as one of numbers holds no `None`, is read so off its kinds. That
-  bounded `integer` from 1 to 200 is `"subset"` of the one from 0 to 900 in 4.5 µs against 14.4 on
+  holds no value of some kind, as one of numbers holds no `None`, is read so off its kinds. Such a
+  set from 1 to 200 is `"subset"` of the one from 0 to 900 in 4.5 µs against 14.4 on
   0.0.42, and the wider is `"not_subset"` of the narrower in 23 µs against 41.
 - **A relation compiles no pattern its schemas hold.** A value it tries is read by the programs the
   two validators compiled, where each question compiled its patterns again. The sixteen sets `str`
@@ -517,23 +500,13 @@ A release of relations answered where 0.0.41 said `"undecided"`, of four repairs
 schema asks and the record a report names, and of patterns and unions of records checked faster,
 with no node. A pattern is read beside a length at any length, a Boolean combination against
 another spelling of it, and the two schemas of an inclusion are searched together for a value that
-refutes it. Over 6,312 relations between 1,442 JSON Schemas from real use and edits of them, read
-through `valgebra-jsonschema`, 0.0.41 leaves 26 undecided in 1.15 seconds and this release leaves 6
-in 0.72, every other answer as it was. The values drawn for the 1,931 schemas of that corpus that
-hold a pattern are checked in 15.0% less time in all, and the schemas compile in 10.9% less.
+refutes it.
 
 Not every value is checked faster. A predicate is asked after every set beside it, so a union asks a
-branch that runs one after its others: the values drawn for one schema of the corpus count 12.4%
-more instructions than on 0.0.41. A record a union chooses among reads its smaller fields first, and
-one holding no tag asks first for the keys of its required references, so a value lacking one is
-refused before any field is read. Of 178 schemas of the corpus counted one by one, those three timed
-runs read over 5% slower and those the order is decided on, fifteen count 1.0% to 12.9% fewer
-instructions, and beside the one above thirteen count 1.0% to 5.4% more. The values of seven of
-those carry every key a branch asks for, behind tags the plan does not read as tags, or take one
-record or a list of them, which no value meets both of, and the order runs on a path the profiled
-wheel's training does not take, where the walk calls pyo3 for each field's lookup; in the other six,
-the function that walks a record reads 3.5% to 8.0% more, the layout of the loops the order's
-reading shares it with.
+branch that runs one after its others. A record a union chooses among reads its smaller fields
+first, and one holding no tag asks first for the keys of its required references, so a value lacking
+one is refused before any field is read. Where a value carries every key a branch asks for, the
+order is read and refuses nothing sooner.
 
 Read against 0.0.41 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
 35 of the fifty shapes of `scripts/perf_shapes.py` level within 0.1%, the pattern 45.65% lower, the
@@ -602,11 +575,10 @@ of it those comparisons, and building an annotated schema 0.08%, a protocol 0.05
   `isinstance` alone, as nearly every class's does. No instance is built: the value leaves out an
   optional field that asks for one, and a required one leaves the pair to the deciders.
 - **A pattern of one class repeated is read by a table of its bytes, at any count.**
-  `Annotated[str, Regex("[a-z0-9-]+")]` over a list of a thousand 15-letter words takes 9.2 µs on
-  a release build, against 20.3 µs on 0.0.41, and `(?-u)\w{1,1000000}`, refused as past the 32 MiB a
+  `Annotated[str, Regex("[a-z0-9-]+")]` over a list of a thousand 15-letter words takes 9.2 µs on a
+  release build, against 20.3 µs on 0.0.41, and `(?-u)\w{1,1000000}`, refused as past the 32 MiB a
   pattern's program may keep, builds into 256 bytes. A pattern is built for whether a whole text
-  matches, so a search, which `valgebra-jsonschema` spells `(?s:.*)(?:p)(?s:.*)`, sheds the loops at
-  its ends.
+  matches, so a search, spelled `(?s:.*)(?:p)(?s:.*)`, sheds the loops at its ends.
 
 ### Fixed
 
@@ -661,17 +633,13 @@ answer of its own, or a repair to a change not yet released.
 ## [0.0.41] - 2026-12-16
 
 A release of nine kinds of relation answered where 0.0.40 said `"undecided"`, of two more repaired,
-and of relations asked in a fifth of the time, with no node. Sets and dicts are compared under a
-length bound, patterns beside a length of any size, objects of `oneOf`, and schemas that part some
-levels down. Over 16,588 relations between translated JSON Schemas, 0.0.40 leaves 148 undecided in
-6.2 seconds and this release leaves 20 in 1.3, the other answers as they were. Two records of 400
-pattern keys are related in 0.55 seconds, where 0.0.40 takes 1.32.
+and of relations asked in less time, with no node. Sets and dicts are compared under a length bound,
+patterns beside a length of any size, objects of `oneOf`, and schemas that part some levels down.
+Two records of 400 pattern keys are related in 0.55 seconds, where 0.0.40 takes 1.32.
 
-Not every relation is faster. Of the 1,036 among those that take 0.0.40 a tenth of a millisecond or
-more, 888 take at least a tenth less and 55 at least a tenth more. One that stays undecided is put
-to more readings before it is declined, 84 ms against 47 at the most. One the set representation
-answers is put to the split and to its leaves first, the order that answers the rest sooner: the
-schema `{}` against one of `prefixItems` beside `uniqueItems` takes 3.1 ms against 2.2.
+Not every relation is faster. One that stays undecided is put to more readings before it is
+declined. One the set representation answers is put to the split and to its leaves first, the order
+that answers the rest sooner.
 
 Read against 0.0.40 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
 46 of the fifty shapes of `scripts/perf_shapes.py` level, the relation 4.45% lower, the build of a
@@ -698,9 +666,9 @@ PyO3 converts no `BigInt` of num-bigint 0.5.
   `list[int]` under `MinLen(2)` and `"undecided"` under `MinLen(3)`, where the set representation
   holds no item of the length. One item that escapes, repeated, is a list of every length, and it
   answers `"not_subset"` at each but none.
-- **Two schemas with no `type` that part under a property are told apart.** A translation from JSON
-  Schema writes `properties` with no `type` as `(record | ~dict) & J`, at every level. Two that
-  part at the root were refuted, and one whose `age` two levels down goes from an integer or a
+- **Two schemas with no `type` that part under a property are told apart.** JSON Schema means
+  by `properties` with no `type` the set `(record | ~dict) & J`, at every level. Two that part
+  at the root were refuted, and one whose `age` two levels down goes from an integer or a
   string to a string alone answered `"undecided"`, as did one whose part stands beside a second
   `required` or a `minItems`. They answer `"not_subset"` now: a question of schemas made of
   others is asked with the goals beneath its fields and items read as the root is.
@@ -727,12 +695,12 @@ PyO3 converts no `BigInt` of num-bigint 0.5.
   and no more. Both answer `"not_subset"` now. So does the string against another pattern, and it is
   `"subset"` of `nothing` where no string its pattern matches has a length the bounds allow. A
   `MaxLen` lowered by less than the pattern's table has states still declines.
-- **An object of `oneOf` is told from one that states another property.** A translation from JSON
-  Schema writes `oneOf` as alternatives that each leave the others out, and
-  `{"type": "object", "oneOf": [{"required": ["a"]}, {"required": ["b"]}]}` answered `"undecided"`
-  against the same with `"properties": {"z": {"type": "string"}}`, where `anyOf` answered
-  `"not_subset"`. Both do now. Two spellings of one symmetric difference, `(a ^ b) ^ c` and
-  `a ^ (b ^ c)`, are proved equal more often too.
+- **An object of `oneOf` is told from one that states another property.** JSON Schema means by
+  `oneOf` alternatives that each leave the others out, and `{"type": "object", "oneOf":
+  [{"required": ["a"]}, {"required": ["b"]}]}` answered `"undecided"` against the same with
+  `"properties": {"z": {"type": "string"}}`, where `anyOf` answered `"not_subset"`. Both do now. Two
+  spellings of one symmetric difference, `(a ^ b) ^ c` and `a ^ (b ^ c)`, are proved equal more
+  often too.
 - **A declared key is read against a pattern key over a recursive type.** With `J` a recursive
   JSON value and `Dotted` for `Annotated[str, Regex("[.].*")]`, `{Dotted: J}` was `"undecided"`
   against `{"a?": str, str: J}`, where it was decided for an `int` in place of `J`: the relation
@@ -859,26 +827,24 @@ answer of its own, or a repair to a change not yet released.
 ## [0.0.39] - 2026-12-02
 
 A release of one feature, with no node: a record is decided against a mapping whose clauses split
-`str` by a pattern and its complement, the split a translation of JSON Schema's `properties` beside
-`patternProperties` and `additionalProperties` writes, where the values recur and 0.0.38 answered
+`str` by a pattern and its complement, the split JSON Schema means by `properties` beside
+`patternProperties` and `additionalProperties`, where the values recur and 0.0.38 answered
 `"undecided"`. The reading adds proofs only. Read against 0.0.38's recording, the metamorphic gate
-moves no membership, loses no decision, contradicts none and takes none slower;
-valgebra-jsonschema's suite, corpus and containment studies read the same on this release's wheel as
-on 0.0.38's, and valgebra-vtjson's differential suite passes on it. The reading runs in a relation
-alone, where a record's field the mapping does not name meets one of its clauses, and no shape of
-`scripts/perf_shapes.py` and no mode of `scripts/perf_gate.py` reaches it, so no shape is counted
-against 0.0.38 before the upload or read after it. Over 2,000 drawn pairs of a record and a split
-mapping, the pairs whose record names a field read 10% more instructions than on 0.0.38, where the
-sets are asked of a key the rule refused at its kind, and the rest none more; a record of 64
-optional fields below four languages met with `str` is proved in 12 ms, where 0.0.38 declined it in
-1.8 ms. ahash 0.8.15, jiter 0.19.0, PyO3 0.30.1 and num-bigint 0.5.1 are held back, for the costs
-0.0.38's section names.
+moves no membership, loses no decision, contradicts none and takes none slower. The reading runs in
+a relation alone, where a record's field the mapping does not name meets one of its clauses, and no
+shape of `scripts/perf_shapes.py` and no mode of `scripts/perf_gate.py` reaches it, so no shape is
+counted against 0.0.38 before the upload or read after it. Over 2,000 drawn pairs of a record and a
+split mapping, the pairs whose record names a field read 10% more instructions than on 0.0.38,
+where the sets are asked of a key the rule refused at its kind, and the rest none more; a record of
+64 optional fields below four languages met with `str` is proved in 12 ms, where 0.0.38 declined it
+in 1.8 ms. ahash 0.8.15, jiter 0.19.0, PyO3 0.30.1 and num-bigint 0.5.1 are held back, for the
+costs 0.0.38's section names.
 
 ### Added
 
 - **A record is decided against a mapping split by a language of its keys.** A mapping whose
-  clauses are keyed by a pattern met with `str` and by its complement, the split a translation of
-  JSON Schema's `properties` beside `patternProperties` and `additionalProperties` writes, left a
+  clauses are keyed by a pattern met with `str` and by its complement, the split JSON Schema
+  means by `properties` beside `patternProperties` and `additionalProperties`, left a
   record below it `"undecided"` where the values recur, since the set representation reads a
   reference under a complement as nothing. A field is read against the clause whose key holds its
   name now, where the key is `str`, a pattern or a length bound over it, or a union, a meet or a
@@ -996,22 +962,21 @@ reads within 5% in both of 0.0.37's environments.
   branch names itself alone, and a predicate branch read `str and a predicate` where the predicate
   alone reads `a passing is_legacy_username`. It reads `one of: str and a passing
   is_legacy_username, str and a string matching '...'` now, as pydantic tags such a branch
-  `function-after[is_legacy_username(), str]` and vtjson names it `'is_legacy'`.
+  `function-after[is_legacy_username(), str]`.
 - **A raised predicate reads as a failed one, with what it raised.** `expected a is_email that does
   not raise (raised ValueError: ...)` put an article before a name, and no rule picks one right for
-  every name: `is_email`, `user_ok`, `<lambda>`. It reads `expected a passing is_email (raised
-  ValueError: ...)` now, the failed predicate's expectation with the exception's text whole, and the
-  code, `predicate_error`, tells the two apart, as vtjson writes one phrase for both and appends
-  the text.
+  every name: `is_email`, `user_ok`, `<lambda>`. It reads
+  `expected a passing is_email (raised ValueError: ...)` now, the failed predicate's expectation
+  with the exception's text whole, and the code, `predicate_error`, tells the two apart.
 - **A predicate beside a validator is asked only of a value the validator admits.** `validate`'s
   full report read past a failure inside the value into every member of a meet, so
   `Annotated[dict, record, Predicate(rule)]`, the spelling a type checker accepts, ran `rule` on a
   record that had failed and reported what `rule` raised reading the missing key: `predicate_error`
   where the record's `missing_key` was the failure. A meet's member running a predicate is asked of
-  no value a member before it refused, in every mode, as vtjson's ordered `intersect` asked a rule
-  after the schemas written before it; `intersection(record, Annotated[object, Predicate(rule)])`
-  reads the same. Membership and every decision are as they were, and the metamorphic corpus,
-  which holds such meets now, reads them alike.
+  no value a member before it refused, in every mode;
+  `intersection(record, Annotated[object, Predicate(rule)])` reads the same. Membership and every
+  decision are as they were, and the metamorphic corpus, which holds such meets now, reads them
+  alike.
 
 <!-- changelog-roll
 
@@ -1034,15 +999,14 @@ its callable, `a passing total_games_must_match`, and one that raised keeps its 
 whole; and `is_empty` of a meet below an excluded middle is read empty, as the relation proves it. A
 meet no reading decides is declined at a cost bounded a complement, and one whose complements
 together are past the nodes a lowering reads is lowered under as many nodes a complement: a model
-checker's abstraction of thirty-two integer tools, built through `valgebra-jsonschema` 0.0.5, reads
-in 0.63 s on a wheel of this tree built as the release builds its wheels, for CPython 3.15 on Linux
-x86_64, where 0.0.35's published wheel took 29.51 s. The metamorphic gate's corpus, read against
-0.0.35's recording, moves no membership and loses no decision. Read against 0.0.35 by the
-instruction gate on CPython 3.15.2, the 20 workloads whose code moved count within 0.09% of it,
-every checksum unchanged, and eleven read less: the repeating decision workload 0.73% less, the
-matrix decision workload 0.10% and the relation between dataclasses 0.09%. The record explain with
-every field accepted reads the most, 0.09% more, a count that moves with the addresses its compared
-keys sit at and not with its code.
+checker's abstraction of thirty-two integer tools reads in 0.63 s on a wheel of this tree built as
+the release builds its wheels, for CPython 3.15 on Linux x86_64, where 0.0.35's published wheel took
+29.51 s. The metamorphic gate's corpus, read against 0.0.35's recording, moves no membership and
+loses no decision. Read against 0.0.35 by the instruction gate on CPython 3.15.2, the 20 workloads
+whose code moved count within 0.09% of it, every checksum unchanged, and eleven read less: the
+repeating decision workload 0.73% less, the matrix decision workload 0.10% and the relation between
+dataclasses 0.09%. The record explain with every field accepted reads the most, 0.09% more, a count
+that moves with the addresses its compared keys sit at and not with its code.
 
 PyPI's wheels for CPython 3.11 to 3.15 on Linux x86_64, read against 0.0.35's (release step 9, an
 AMD Ryzen 7 PRO 7840U), count the same instructions as 0.0.35's on each of the nine shapes release
@@ -1068,9 +1032,9 @@ reading.
 - **A meet below an excluded middle is read empty.** `is_empty` of `list[J] & ~whole`, `J` the
   JSON values and `whole` the union `(~C & J) | C`, was `False` where `list[J].relation_to(whole)`
   was `"subset"`: the relation proves the pair by splitting it on `C`, and the reading `is_empty`
-  takes of a meet's complements did not split. It splits now, last, so the two answer alike. A
-  translation from JSON Schema writes `anyOf: [{"not": C}, C]` so, and with `C` a constant list
-  or an enum of lists the arrays' meet with that union's complement is now read empty.
+  takes of a meet's complements did not split. It splits now, last, so the two answer alike. JSON
+  Schema means that union by `anyOf: [{"not": C}, C]`, and with `C` a constant list or an enum of
+  lists the arrays' meet with that union's complement is now read empty.
 
 ### Changed
 
@@ -1086,8 +1050,8 @@ reading.
   clauses again once every reading of its emptiness declined, and 0.0.34 read a meet's complements
   one at a time, each under every step the question had left, so an `is_empty` no reading decides
   ran each of its askings to its whole budget: a model checker's abstraction of thirty-two integer
-  tools, built through `valgebra-jsonschema` 0.0.5, read in 0.51 s on 0.0.32's wheel for CPython
-  3.15 on Linux x86_64, 4.20 s on 0.0.33's and 29.76 s on 0.0.34's. A meet the set representation finds a value in is now inhabited before any
+  tools read in 0.51 s on 0.0.32's wheel for CPython 3.15 on Linux x86_64, 4.20 s on 0.0.33's and
+  29.76 s on 0.0.34's. A meet the set representation finds a value in is now inhabited before any
   complement is read, a union holding a scalar atom is inhabited before its other members are
   read, and a meet's complements share the asking's respelling allowance a complement. The
   metamorphic gate's corpus moves no membership and loses no decision.
@@ -1173,13 +1137,12 @@ not read.
   sets, one of them a fixpoint, as `list[J] & ~list[int] & ~J`, `J` the JSON values, was
   `undecided` against `nothing` and not proven empty, while `list[J] & ~list[int]` was `subset` of
   `J`: `is_empty` read a meet as the relation it is only where it held one complement, and the
-  emptiness of the difference alone does not settle what a fixpoint equals. `valgebra-jsonschema`
-  writes such a meet for an output schema met with a record guard's complement and the complement
-  of the guard `true`. `is_empty`, the relation below `nothing` and the relation's lattice bounds
-  now ask the meet a complement at a time, its other members, the other complements among them,
-  below that complement's set, and the complements of one meet share the steps one complement had:
-  `is_empty()` is `True`, and the meet below `nothing` is `subset`. The complement of a set whose
-  membership runs a callback is still never taken, and stays beside the rest.
+  emptiness of the difference alone does not settle what a fixpoint equals. `is_empty`, the
+  relation below `nothing` and the relation's lattice bounds now ask the meet a complement at a
+  time, its other members, the other complements among them, below that complement's set, and the
+  complements of one meet share the steps one complement had: `is_empty()` is `True`, and the meet
+  below `nothing` is `subset`. The complement of a set whose membership runs a callback is still
+  never taken, and stays beside the rest.
 
 - **Windows arm64 gets a wheel for every interpreter the classifiers name.** A release shipped no
   `cp311` wheel and no free-threaded `cp314t` or `cp315t` one for Windows arm64, though the
@@ -1194,11 +1157,11 @@ not read.
 ## [0.0.33] - 2026-11-23
 
 A release of one answer, with no node. A meet holding a union whose branches are themselves
-meets holding a union, the shape a translation from JSON Schema writes for an `anyOf` of records
-beside `properties`, is proven empty by its clauses where `is_empty`, the meet below `nothing`
-and the universe below its complement each declined. The metamorphic gate's corpus answers as
-0.0.32's recording does, no membership moved and no decision of it slower, and the instruction
-gate's eight core and decision workloads count within 0.1% of 0.0.32's.
+meets holding a union, what JSON Schema means by an `anyOf` of records beside `properties`, is
+proven empty by its clauses where `is_empty`, the meet below `nothing` and the universe below
+its complement each declined. The metamorphic gate's corpus answers as 0.0.32's recording
+does, no membership moved and no decision of it slower, and the instruction gate's eight core
+and decision workloads count within 0.1% of 0.0.32's.
 
 PyPI's wheels for CPython 3.15 on Linux x86_64, read against 0.0.32's (release step 9, an AMD
 Ryzen 7 PRO 7840U, read with 0.0.34's), count within 0.6% of 0.0.32's on every shape and walk four
@@ -1209,20 +1172,19 @@ reads within 5%. CPython 3.11 to 3.14 were not read.
 ### Fixed
 
 - **An emptiness asks a meet's clauses once all else declines, as a relation does.** A meet
-  holding a union whose branches are themselves meets holding a union, the shape a translation
-  from JSON Schema writes for an `anyOf` of records beside `properties`, each branch a guarded
-  record met with its kind, was read by its clauses below a supertype and distributed only four
-  clauses wide for its emptiness. So the meet of two such translations, one admitting the records
-  whose two fields differ and one those whose fields match, was `undecided` against `nothing` and
-  not proven empty, while the first was `subset` of the second's complement. `is_empty` now asks
-  a meet holding a union once more under a budget of its own, and so does a relation whose
-  supertype is the complement of one, and in that asking the emptiness reads the meet by its
-  clauses past four, one union at a time: `is_empty()` is `True`, and the meet below `nothing`
-  and the universe below the meet's complement are both `subset`. Below `nothing` the relation
-  asks further as the emptiness does, so a meet whose clauses the emptiness reads empty, as the
-  meet of `str | bytes`, a union holding the empty bytes and the complement of a union holding
-  them, is below `nothing` wherever it is read empty. A union of such meets is read a member at a
-  time and asked no further.
+  holding a union whose branches are themselves meets holding a union, what JSON Schema means by
+  an `anyOf` of records beside `properties`, each branch a guarded record met with its kind, was
+  read by its clauses below a supertype and distributed only four clauses wide for its emptiness.
+  So the meet of two such unions, one admitting the records whose two fields differ and one those
+  whose fields match, was `undecided` against `nothing` and not proven empty, while the first was
+  `subset` of the second's complement. `is_empty` now asks a meet holding a union once more under
+  a budget of its own, and so does a relation whose supertype is the complement of one, and in
+  that asking the emptiness reads the meet by its clauses past four, one union at a time:
+  `is_empty()` is `True`, and the meet below `nothing` and the universe below the meet's
+  complement are both `subset`. Below `nothing` the relation asks further as the emptiness does,
+  so a meet whose clauses the emptiness reads empty, as the meet of `str | bytes`, a union
+  holding the empty bytes and the complement of a union holding them, is below `nothing` wherever
+  it is read empty. A union of such meets is read a member at a time and asked no further.
 
 ## [0.0.32] - 2026-11-22
 
@@ -1233,9 +1195,7 @@ declines. Over the 70,000 pairs each generation of a fuzzer draws, the relations
 more than 0.0.31 on the first generation, 62 on the second and 51 on the fourth, and lose none, and
 no call is ten times slower past 50 ms; the families of exact relations over lists, records,
 mappings, TypedDicts and recursions give 806 more and lose none. The metamorphic gate's corpus
-answers as 0.0.31's recording does, no decision of it slower. Read through `valgebra-jsonschema`,
-the JSON Schema test suite, corpus and containment studies move no count, and `valgebra-vtjson`'s
-differential suite passes.
+answers as 0.0.31's recording does, no decision of it slower.
 
 Against 0.0.31 built here from its tag, the instruction gate's ten decision workloads count within
 1.1% of its instructions.
@@ -1245,8 +1205,8 @@ PyPI's wheels for CPython 3.15 on Linux x86_64, read against 0.0.31's (release s
 Ryzen 7 PRO 7840U, read with 0.0.34's), count within 0.6% of 0.0.31's on every shape and walk five
 lists at another speed, by where each build places a kind's loop. Slower: `list[str]` by 16% and
 `list[float]` by 19%. Faster: `list[None]` by 24%, ten thousand distinct integers by 15%, where a
-thousand read the same, and a list of numbers guarded as a JSON Schema translation writes them by
-5%. Every other shape reads within 5%. CPython 3.11 to 3.14 were not read.
+thousand read the same, and a list of guarded numbers by 5%. Every other shape reads within 5%.
+CPython 3.11 to 3.14 were not read.
 
 ### Added
 
@@ -1272,8 +1232,8 @@ thousand read the same, and a list of numbers guarded as a JSON Schema translati
   asking leaves undecided whose subject is a meet holding a union is asked once more, a budget of
   its own, with each meet holding a union read as the union of its clauses, one union at a time:
   below a supertype where every clause is, and outside it where one clause is. `Z & (X | Y)` is
-  related as `(Z & X) | (Z & Y)` is, so a `oneOf` of two pairs a translation from JSON Schema
-  writes, `{"oneOf": [{a: 1, b: 1}, {a: 2, b: 2}]}` beside `required: ["a", "b"]`, is `subset` of
+  related as `(Z & X) | (Z & Y)` is, so a `oneOf` of two pairs in JSON Schema,
+  `{"oneOf": [{a: 1, b: 1}, {a: 2, b: 2}]}` beside `required: ["a", "b"]`, is `subset` of
   `if a = 1 then b = 1 else b = 2`, and a meet subject below a meet supertype where it is below
   each member, where each stayed `undecided`. The asking before it is unchanged, so no answer it
   gives moves; against 0.0.31's recording no decision is lost and none is slower.
@@ -1287,12 +1247,7 @@ records met over a guarded fixpoint are related as one record, and a length boun
 leaves the record it counts. Over the 70,000 pairs each generation of a fuzzer draws, the relations
 give 1,570 answers more than 0.0.30 on the first generation, 3,491 on the second and 2,923 on the
 fourth, and lose none, and no call is ten times slower past 50 ms; the families of exact relations
-over lists, records, mappings, TypedDicts and recursions give 19,269 more and lose none. Read
-through `valgebra-jsonschema`, the JSON Schema test suite and corpus studies move no count, and the
-containment study decides 65 questions more, 64 refutations and a proof: of the 36 refutations
-against the suite's labels, the 35 in draft 4 stand on a `const`, which draft 4 does not have, and
-the one in 2020-12 on `{"bar": {"baz": {}}}`, which `jsonschema` and `jsonschema-rs` both admit in a
-subject the suite labels unsatisfiable. `valgebra-vtjson`'s differential suite passes.
+over lists, records, mappings, TypedDicts and recursions give 19,269 more and lose none.
 
 Against 0.0.30 built here from its tag, on CPython 3.11 through 3.15, a list of floats under order
 bounds counts 42.5% to 49.4% fewer instructions on the profiled wheels, a list of strings under a
@@ -1308,22 +1263,18 @@ explanation 0.54% more; on 3.11 a union's build 0.99%, a scalar's explanation 0.
 
 ### Added
 
-- **A pair the deciders decline is refuted on a value guessed from the subject.** Where neither
-  the rules nor the set representation decides a relation and the subject denotes more values
-  than the finite reading builds, the relation guesses up to 64 small values from the subject's
-  spelling -- a value of each scalar kind it names, each of its constants, the sequences, sets and
-  dicts its items and fields guess, three containers deep, and a reference read through its
-  definition -- and walks each through both schemas. A
-  value the subject admits and the other schema refuses refutes the pair: the JSON fixpoint is
-  `not_subset` of `~list | list[~list | Annotated[list[Any], MaxLen(1)]]` on `[[None, False]]`, a
-  fixpoint over `tuple[complement(t), t]` of its swap on `(None, 1)`, and
+- **A pair the deciders decline is refuted on a value guessed from the subject.** Where neither the
+  rules nor the set representation decides a relation and the subject denotes more values than the
+  finite reading builds, the relation guesses up to 64 small values from the subject's spelling -- a
+  value of each scalar kind it names, each of its constants, the sequences, sets and dicts its items
+  and fields guess, three containers deep, and a reference read through its definition -- and walks
+  each through both schemas. A value the subject admits and the other schema refuses refutes the
+  pair: the JSON fixpoint is `not_subset` of `~list | list[~list | Annotated[list[Any], MaxLen(1)]]`
+  on `[[None, False]]`, a fixpoint over `tuple[complement(t), t]` of its swap on `(None, 1)`, and
   `dict[float, int]` of `dict[Literal[1.0], int]` on `{0.5: 0}`, where each stayed `undecided`. The
   guesses prove nothing, so an inclusion is never decided by them. Over 4,000 pairs of recursive
-  schemas drawn over eleven leaves, 36 of the 62 relations 0.0.30 left undecided are refuted, and
-  no answer it gave moves. On the containment suite of Attouche et al. read through
-  `valgebra-jsonschema`, 8 more questions are refuted, 5 against the suite's labels: four where
-  draft 4's missing `const` leaves the subject every value, and one 2020-12 pair labeled empty
-  whose refuting value `{"bar": {"baz": {}}}` `jsonschema` and `jsonschema-rs` both admit.
+  schemas drawn over eleven leaves, 36 of the 62 relations 0.0.30 left undecided are refuted, and no
+  answer it gave moves.
 
   The readings that walk a value -- this one and the finite reading's -- read a bound or a step only
   where its operand is an exact `int`, `bool` or `float`, or the standard library's `Fraction` or
@@ -1335,47 +1286,35 @@ explanation 0.54% more; on 3.11 a union's build 0.99%, a scalar's explanation 0.
   pushed one constructor in as a witness generator for JSON Schema pushes it through each operator
   (Attouche et al., *Witness Generation for JSON Schema*, PVLDB 2022, §5.2): outside a list of
   `X`, a list holding one value outside `X`; outside a sequence no item may follow, one item more;
-  outside a record, a dict lacking a required key,
-  holding a field outside its type, or holding a key the record closes out; outside a bound, a
-  number beside it; outside a constant, the integer or the string beside it; outside a complement,
-  its operand's members; and one value of each other kind. A complement in the subject is guessed
-  the same way. Each is walked through both
+  outside a record, a dict lacking a required key, holding a field outside its type, or holding a
+  key the record closes out; outside a bound, a number beside it; outside a constant, the integer
+  or the string beside it; outside a complement, its operand's members; and one value of each
+  other kind. A complement in the subject is guessed the same way. Each is walked through both
   schemas, so a value wide of the difference refutes nothing, and the relation still walks at most
-  64 values. The JSON value fixpoint is `not_subset` of JSON Schema's `dependencies` as a
-  translation spells it, on `{"bar": None}`. On the containment suite of Attouche et al. read
-  through `valgebra-jsonschema`, 41 more draft-4 questions are refuted, 23 against the suite's
-  labels; in each of those `const`, which draft 4 does not have, leaves the subject every value,
-  and `jsonschema` and `jsonschema-rs` place the refuting value inside it and outside the
-  supertype. Of the 28 undecided questions the suite labels refutations, 17 remain, each against a
-  supertype the companion spells with a predicate, whose code the reading does not run.
+  64 values. The JSON value fixpoint is `not_subset` of JSON Schema's `dependencies`, on
+  `{"bar": None}`.
 
 - **Records met over a guarded fixpoint are related as one record.** Two records met are their
   field-by-field meet, and a field's meet is now decided where a reference stands in it: a field
   one record guards to its kind over the JSON values, `([T] | ~list) & json`, met with `[str]`, is
-  below `[T]`, since a list of strings is no value of `~list`. That is the field a translation
-  from JSON Schema writes for an `allOf` member narrowing an array's items, and `{"tags": [str]}`
-  met with `{"tags?": ([Literal["a"]] | ~list) & json}` is `subset` of `{"tags": [Literal["a"]]}`,
-  where it was `undecided`. A goal the rules decline is read by the set representation where it
-  holds a reference and a meet, a union or a complement tops one side; one a constructor or a
-  reference tops on both sides is left to the rules, which take it apart. Against 0.0.30's
-  recording, two more decisions are made, none is lost and none is slower. On the containment
-  suite read through `valgebra-jsonschema`, 15 more draft-4 questions over `uniqueItems` are
-  refuted, 8 against the suite's labels: in each `const`, which draft 4 does not have, leaves the
-  subject every value, and `jsonschema` and `jsonschema-rs` admit `[1]` there and refuse it in the
-  supertype.
+  below `[T]`, since a list of strings is no value of `~list`. That is the field JSON Schema means
+  by an `allOf` member narrowing an array's items, and `{"tags": [str]}` met with
+  `{"tags?": ([Literal["a"]] | ~list) & json}` is `subset` of `{"tags": [Literal["a"]]}`, where it
+  was `undecided`. A goal the rules decline is read by the set representation where it holds a
+  reference and a meet, a union or a complement tops one side; one a constructor or a reference
+  tops on both sides is left to the rules, which take it apart. Against 0.0.30's recording, two
+  more decisions are made, none is lost and none is slower.
 
 - **A guard beside a member of its kind is dropped from a meet.** The complement of a container of
   anything -- `~list[Any]`, `~dict[Any, Any]` and the like -- holds no value of the container's
   kind, so beside a member of that kind alone it is dropped from its union, the meet being the
-  same set: `list[str] & ([T] | ~list)` is read as `list[str] & [T]`, and `{"a": int} & (R |
-  ~dict)` as the record met with `R`. That is the guard a translation from JSON Schema writes for a
-  keyword of one kind, beside the object or array it spells as a record or a list, and the form
-  `valgebra-jsonschema` compiles an `allOf` member narrowing an array field's items to,
-  `{"tags": [str], str: json} & ({"tags?": ([T] | ~list) & json, str: json} | ~dict) & json`, is
-  `subset` of `{"tags": [T]}.open()`, where it was `undecided`. A branch that is no such guard is
-  not dropped by its kinds. On the containment suite read through `valgebra-jsonschema`, one more
-  2020-12 question is proven, as the suite labels it; against 0.0.30's recording no decision is
-  lost and none is slower.
+  same set: `list[str] & ([T] | ~list)` is read as `list[str] & [T]`, and
+  `{"a": int} & (R | ~dict)` as the record met with `R`. That is the guard JSON Schema means by a
+  keyword of one kind, beside the object or array it applies to, and the set JSON Schema means by
+  an `allOf` member narrowing an array field's items, `{"tags": [str], str: json} & ({"tags?":
+  ([T] | ~list) & json, str: json} | ~dict) & json`, is `subset` of `{"tags": [T]}.open()`, where
+  it was `undecided`. A branch that is no such guard is not dropped by its kinds. Against 0.0.30's
+  recording no decision is lost and none is slower.
 
 - **A meet reads a complement among its members pushed in, and a union's branch in its clause.**
   Where a meet is related to a supertype, a member that is the complement of a union is read as its
@@ -1384,48 +1323,43 @@ explanation 0.54% more; on 3.11 a union's build 0.99%, a scalar's explanation 0.
   meet is read beside the members its clause holds: dropped where one of its conjuncts shares no
   value with them, its own unions narrowed the same way. And the complement of a reference shares no
   value with a member its definition holds as a branch. Each reading leaves the same set. They are
-  the shapes a translation from JSON Schema writes beside an object -- `not X` as `~X & J`, `J` the
+  the sets JSON Schema's keywords mean beside an object -- `not X` as `~X & J`, `J` the
   JSON values, `if I then T` as `(~I & J) | (I & T & J)`, and `anyOf` and `oneOf` as unions of meets
   each holding `J`, every keyword guarded to its kind -- so the object a `not not`, `not anyOf`,
   `if`/`then` or `anyOf` requires `k` of is `subset` of `{"k": anything, str: anything}`, where each
   was `undecided`, and so is one a `oneOf` requires it of whose one branch excludes a key the other
   requires. A meet read for its emptiness takes neither reading, since its narrowed meet is asked
-  before the distribution of the meet as written. On the containment suite and the corpus read
-  through `valgebra-jsonschema` no answer moves, and against 0.0.30's recording no decision is lost
+  before the distribution of the meet as written. Against 0.0.30's recording no decision is lost
   and none is slower.
 
-- **A length bound beside a record leaves the record it counts.**
-  A record under a length bound that counts its names is read as the record those leave: a least
-  length counting every name of a closed record requires each, and a greatest length counting its
-  required names admits no other key, so `Annotated[{"a?": int}, MinLen(1)]` is `subset` of `{"a":
-  int}`. A bound over every dict met with records reads the one record they meet into the same way,
-  and one mapping keyed by words beside it goes to the count of its words: `dict[Literal["k"], Any]
-  & Annotated[dict[str, Any], MinLen(1)]` is `subset` of `{"k": anything, str: anything}`, where it
-  was `undecided`. That is how a translation from JSON Schema writes `minProperties` and
-  `maxProperties` beside an object, and `propertyNames` spelled as the closed record of its names,
-  so presence through a `minProperties` counting an object's every possible name, and absence
-  through a `maxProperties` counting its required ones, is decided. A bound counting fewer names
-  proves nothing of any one of them; the relation takes only proofs through the record, and a
-  refined record's emptiness is read off it. On the containment suite and the corpus read through
-  `valgebra-jsonschema` no answer moves, and against 0.0.30's recording no decision is lost and none
-  is slower.
+- **A length bound beside a record leaves the record it counts.** A record under a length bound that
+  counts its names is read as the record those leave: a least length counting every name of a closed
+  record requires each, and a greatest length counting its required names admits no other key, so
+  `Annotated[{"a?": int}, MinLen(1)]` is `subset` of `{"a": int}`. A bound over every dict met with
+  records reads the one record they meet into the same way, and one mapping keyed by words beside it
+  goes to the count of its words: `dict[Literal["k"], Any] & Annotated[dict[str, Any], MinLen(1)]`
+  is `subset` of `{"k": anything, str: anything}`, where it was `undecided`. That is what JSON
+  Schema means by `minProperties` and `maxProperties` beside an object, and `propertyNames` spelled
+  as the closed record of its names, so presence through a `minProperties` counting an object's
+  every possible name, and absence through a `maxProperties` counting its required ones, is decided.
+  A bound counting fewer names proves nothing of any one of them; the relation takes only proofs
+  through the record, and a refined record's emptiness is read off it. Against 0.0.30's recording no
+  decision is lost and none is slower.
 
 - **A meet among a key's types is read beside the key's other types.** Records met hold no value
-  where a key one of them requires has types meeting in nothing, and a type that is itself a meet
-  is now spliced into that meet, so a field one record guards to its kind, `([T] | ~list) & json`,
-  is read in its clause beside the others. `{"tags":
-  [str]}` met with `{"tags?": ([Literal["a"]] | ~list) & json}` and a record requiring a list of at
-  least one `"c"` is empty, where it was `undecided`: the tags are strings, `"a"` and `"c"` at once.
-  On the containment suite and the corpus read through `valgebra-jsonschema` no answer moves, and
-  against 0.0.30's recording no decision is lost and none is slower.
+  where a key one of them requires has types meeting in nothing, and a type that is itself a meet is
+  now spliced into that meet, so a field one record guards to its kind, `([T] | ~list) & json`, is
+  read in its clause beside the others. `{"tags": [str]}` met with
+  `{"tags?": ([Literal["a"]] | ~list) & json}` and a record requiring a list of at least one `"c"`
+  is empty, where it was `undecided`: the tags are strings, `"a"` and `"c"` at once. Against
+  0.0.30's recording no decision is lost and none is slower.
 
-- **How it works.**
-  The explanation opens with a page that follows one schema from its annotation to both answers: the
-  frontend and the normal form, the walk that answers membership in one call into Rust over the
-  object held, and the deciders that answer inclusion with `subset`, `not_subset` or `undecided`;
-  where valgebra sits beside a parser, a static checker and its two companions; and what it does not
-  cover. Each step has a diagram, a `mermaid` block the site draws in its own palette, light or
-  dark, and GitHub draws from the same text, and its examples run as written.
+- **How it works.** The explanation opens with a page that follows one schema from its annotation to
+  both answers: the frontend and the normal form, the walk that answers membership in one call into
+  Rust over the object held, and the deciders that answer inclusion with `subset`, `not_subset` or
+  `undecided`; where valgebra sits beside a parser and a static checker; and what it does not cover.
+  Each step has a diagram, a `mermaid` block the site draws in its own palette, light or dark, and
+  GitHub draws from the same text, and its examples run as written.
 
 ### Changed
 
@@ -1517,14 +1451,12 @@ explanation 0.54% more; on 3.11 a union's build 0.99%, a scalar's explanation 0.
 
 A release of answers, with two additions and no node. A tuple or a record is read a component at a
 time where the set of the whole is past the build's bounds: a string of 584 code points or more
-beside a part only the set representation reads, such as the meet a translation writes for
+beside a part only the set representation reads, such as the meet JSON Schema means by
 `{"type": "integer", "minimum": 0}`, left the product `undecided`, and the product holds a value
 where each part does and none where one part holds none. Over the 70,000 pairs each generation of a
 fuzzer draws, the relations give 969 answers more than 0.0.29 on the second generation, 40 on the
 first and 868 on the fourth, and lose none; the families of exact relations over lists, records,
-mappings, TypedDicts and recursions give 5,738 more and lose none. The JSON Schema test suite,
-corpus and containment studies, read through `valgebra-jsonschema`, move no count, and
-`valgebra-vtjson`'s differential suite passes.
+mappings, TypedDicts and recursions give 5,738 more and lose none.
 
 Against 0.0.29 built here from its tag, on CPython 3.11 through 3.15, every shape of the profiled
 wheels counts within 0.5% of 0.0.29's but three on 3.15: the explaining walk of a record 4.70% more,
@@ -1535,11 +1467,11 @@ instruction gate's ten decision workloads count from 0.11% fewer instructions to
 ### Added
 
 - **A meet or a complement only the sets read holds a value a refutation stands on.**
-  `tuple[Annotated[str, MaxLen(584)], M]`, for `M` the meet a translation of `{"type": "integer",
-  "minimum": 0}` writes, is `not_subset` of `nothing` by `("", 0)`, and a record of the same two
-  required fields is `not_subset` of `{}`, where both stayed `undecided`. A string of at most 584
-  code points is a table past the set representation's state bound, so the pair's set is refused
-  whole, and the meet beside it is read alone, as a refinement is. A complement such as
+  `tuple[Annotated[str, MaxLen(584)], M]`, for `M` the meet JSON Schema means by
+  `{"type": "integer", "minimum": 0}`, is `not_subset` of `nothing` by `("", 0)`, and a record of
+  the same two required fields is `not_subset` of `{}`, where both stayed `undecided`. A string of
+  at most 584 code points is a table past the set representation's state bound, so the pair's set is
+  refused whole, and the meet beside it is read alone, as a refinement is. A complement such as
   `~Annotated[int, Ge(0)]` beside the same string is read the same way.
 
 - **A product is read empty a component at a time.** `tuple[Annotated[str, MaxLen(584)], E]`, for
@@ -1566,8 +1498,8 @@ gave.
 
 ## [0.0.28] - 2026-11-16
 
-A release of speed, with no addition, no fix and no node. The walk reads the shapes a JSON Schema
-translation writes by each value's type -- the JSON values, alone, as a list's element, as a
+A release of speed, with no addition, no fix and no node. The walk reads the sets of JSON
+Schema by each value's type -- the JSON values, alone, as a list's element, as a
 mapping's value and beside a keyword's guard; the numbers JSON Schema calls `integer` and `number`;
 a string under length bounds; and a record whose undeclared keys hold the JSON values, read by its
 keys -- where it walked each node of them, and composing two validators builds no copy of an operand
@@ -1586,11 +1518,11 @@ where the other decides.
   to it -- the values `json.loads` returns, `int | list[t]` -- asks each value's exact type once,
   where the walk spent a reference, its pair on the trail, the union's level and a branch per member
   around the same question. Outside the definition, `list[J]` and `dict[str, J]` -- `J` the
-  definition, which a JSON Schema translation meets every array and object with -- read each value
-  the same way, the bounds asked once for the container. Where a meet remembers what it walked, as
-  one of `list[J]` and a list of records reaching `J` does, the scalars are read by type and the
-  containers walked and kept. A value of no exact builtin type, one near either bound and one inside
-  itself are walked as before, and a walk that explains reads the definition the general way.
+  definition, the arrays and the objects of the JSON values -- read each value the same way, the
+  bounds asked once for the container. Where a meet remembers what it walked, as one of `list[J]`
+  and a list of records reaching `J` does, the scalars are read by type and the containers walked
+  and kept. A value of no exact builtin type, one near either bound and one inside itself are walked
+  as before, and a walk that explains reads the definition the general way.
 
 - **A leaf is decided by a value's type and its number.** A union, meet or complement of scalar
   kinds and of refinements of `int` and `float` by bounds and steps -- JSON Schema's `integer`,
@@ -1602,18 +1534,18 @@ where the other decides.
 
 - **A leaf may hold the JSON values.** A union, meet or complement of leaves beside a reference to
   a tree of scalars, such as `(~int | Annotated[int, Ge(0)]) & J` with `J` the JSON values -- the
-  guard a JSON Schema translation writes for a keyword with no `type` beside it, and for every
-  `not`, `if` and `then` -- answers a scalar by the tree's leaves, and a list or a dict is walked
-  as before.
+  guard JSON Schema means by a keyword with no `type` beside it, and for every `not`, `if` and
+  `then` -- answers a scalar by the tree's leaves, and a list or a dict is walked as before.
 
-- **A list of strings under length bounds is read against one range.** `list[Annotated[str,
-  MinLen(m), MaxLen(n)]]` folds its bounds into one range of code points, read once for the list,
-  and compares each exact `str`'s length with it. A meet of `str` and its length refinements,
-  `str & Annotated[str, MaxLen(n)] & Annotated[str, MinLen(m)]` as a JSON Schema translation
-  writes `minLength` beside `maxLength`, is the same range, whatever else the validator holds.
+- **A list of strings under length bounds is read against one range.**
+  `list[Annotated[str, MinLen(m), MaxLen(n)]]` folds its bounds into one range of code points,
+  read once for the list, and compares each exact `str`'s length with it. A meet of `str` and its
+  length refinements, `str & Annotated[str, MaxLen(n)] & Annotated[str, MinLen(m)]` what JSON
+  Schema means by `minLength` beside `maxLength`, is the same range, whatever else the validator
+  holds.
 
 - **A record whose catch-all clause reads values is read by its keys.** A record that admits an
-  undeclared key by its value, `{id: int, str: J}` -- what a translation writes where
+  undeclared key by its value, `{id: int, str: J}` -- what JSON Schema means where
   `additionalProperties` is absent -- probes its declared fields as a `TypedDict` does, and
   scans the keys it does not declare alone. When `validate` explains a refused value it resumes
   where the first pass stopped, so a predicate on a field before the refusal runs once where it
@@ -1635,8 +1567,7 @@ not at all, an undecided relation over a recursive subject builds one copy of a 
 definition, and two validators each below the other are equivalent. Over the 60,000 pairs each
 generation of a fuzzer draws, the relations give 0.0.26's answers and lose none, with one
 `is_equivalent` more on the second. Against PyPI's 0.0.26 the metamorphic gate moves no
-membership and loses or contradicts no decision, and the companions' suites and studies read no
-difference.
+membership and loses or contradicts no decision.
 
 Against 0.0.26 built here from its tag, on CPython 3.15, the instruction gate's 44 workloads
 count from 0.07% fewer instructions to 0.16% more, and the profiled wheel's seven shapes count
@@ -1687,19 +1618,19 @@ its loop, and none is charged to a change. Slower: on 3.15 `list[bool]` 31%, `li
 - **A relation the deciders leave undecided over a recursive subject keeps its memory.** The
   subject unfolded twice copied its definition's body at every reference, so a body naming its
   definition `m` times built `m` copies of `m` copies before the set representation refused it
-  unread: `prefixItems` of forty self-references against `uniqueItems`, as `valgebra-jsonschema`
-  compiles them, took 14.5 s and 1.6 GB on 0.0.26 and could abort the process under a memory
-  limit, and a fixpoint of 32,768 keys against a predicate took 23 s. One copy of a body is built
-  for each definition, unfoldings left and polarity, and every reference holds it, and two
-  handles of one node compare equal without being read: 19 ms and 40 MB, and 12 ms, where 0.0.25
-  took 86 ms and 7 ms. Every answer is the one it was.
+  unread: a tuple of forty self-references against a predicate took 14.5 s and 1.6 GB on
+  0.0.26 and could abort the process under a memory limit, and a fixpoint of 32,768 keys
+  against a predicate took 23 s. One copy of a body is built for each definition, unfoldings
+  left and polarity, and every reference holds it, and two handles of one node compare equal
+  without being read: 19 ms and 40 MB, and 12 ms, where 0.0.25 took 86 ms and 7 ms. Every
+  answer is the one it was.
 
 - **Two validators are equivalent where each is below the other.** `is_equivalent` asked both
   directions on one budget with the rules and the sets alone, so it could answer `False` where
   `relation_to` proved `"subset"` both ways: an empty tuple of nested lists against `tuple[()]`,
-  which the relation reads by its one value, and two translations from JSON Schema of the
-  non-numbers, which a reading past the rules decides. It asks the two inclusions `relation_to`
-  asks, each on a budget of its own.
+  which the relation reads by its one value, and two spellings of the non-numbers, which a
+  reading past the rules decides. It asks the two inclusions `relation_to` asks, each on a
+  budget of its own.
 
 ## [0.0.26] - 2026-11-13
 
@@ -1710,10 +1641,7 @@ negates and each half asked of its parts, a subject of finitely many constants r
 of its values, a recursive subject narrowed through two unfoldings, and an integer bound held
 past 64 bits. Three fixes bound what a report builds over a long key or long text. Over the
 60,000 pairs each generation of a fuzzer draws, the relations give 117 answers more than 0.0.25
-on the second and 22 more on the first, and lose none. The JSON Schema containment suite, read
-through `valgebra-jsonschema`, proves 200 more of its labeled inclusions and refutes 13 more,
-with no proof against a label; each of the 11 more refutations against a label is a wrong label
-the `jsonschema` package admits a witness against.
+on the second and 22 more on the first, and lose none.
 
 Against 0.0.25 built here from its tag, on CPython 3.15, the instruction gate's 44 workloads
 count from 0.07% fewer instructions to 0.35% more, each within its ceiling. On the
@@ -1749,10 +1677,9 @@ to 16%, `list[str]` 14% and `{str: int, int: bool}` 5%; on 3.13 `list[float]` 12
 - **A relation from finitely many constants reads each value.** A subject built from literals,
   `None`, `bool`, fixed sequences, sequences of one exact length, closed records and unions of
   them, holding at most sixty-four values, is related by the membership of each where both
-  deciders decline: the nested one-item list `[[[["1"]]]]` a translation from JSON Schema writes is
-  `not_subset` of `list[list[list[list[int | float]]]]`, where it stayed `undecided`. A supertype
-  holding a predicate, a class or an attribute is not read this way. 47 of `valgebra-jsonschema`'s
-  undecided containment questions are decided by it, none against a label.
+  deciders decline: the nested one-item list `[[[["1"]]]]` is `not_subset` of
+  `list[list[list[list[int | float]]]]`, where it stayed `undecided`. A supertype holding a
+  predicate, a class or an attribute is not read this way.
 
 - **An integer bound past 64 bits is held up to `2**120`.** `Annotated[int, Le(9223372036854776000)]`,
   the largest `int64` as JavaScript prints it, is `subset` of `Annotated[int,
@@ -1767,42 +1694,38 @@ to 16%, `list[str]` 14% and `{str: int, int: bool}` 5%; on 3.13 `list[float]` 12
   `[1, 1, 1]`, where it stayed `undecided`. A decided pair pays one comparison for it.
 
 - **A split's halves are asked of their parts.** Where every set the supertype negates leaves its
-  halves undecided by the rules and the set representation, each half is asked of its parts, a
-  union supertype narrowed to the branches it meets, with no split below: `J` the JSON value is `not_subset` of
-  `union(R("a"), intersection(J, complement(R("b"))))`, `R(w)` the closed record `{"ref":
-  Literal[w]}`, where it stayed `undecided`. It refutes 9 of `valgebra-jsonschema`'s undecided
-  containment questions, each a label its results page shows wrong, and loses none.
+  halves undecided by the rules and the set representation, each half is asked of its parts, a union
+  supertype narrowed to the branches it meets, with no split below: `J` the JSON value is
+  `not_subset` of `union(R("a"), intersection(J, complement(R("b"))))`, `R(w)` the closed record
+  `{"ref": Literal[w]}`, where it stayed `undecided`.
 
 - **A pair the deciders declined is split on a set its supertype negates.** `U <= T` is asked as
   `U & C <= T` and `U & ~C <= T`, for a `C` the supertype holds under a complement, so `J` the JSON
   value is `subset` of `union(Literal[2], intersection(J, complement(Literal[2])))`, where it stayed
-  `undecided`: the excluded middle `valgebra-jsonschema` writes for `anyOf [Y, not Y]`, which decides
-  182 of its containment suite's undecided questions, none against a label. A refuted half refutes
+  `undecided`: the excluded middle JSON Schema means by `anyOf [Y, not Y]`. A refuted half refutes
   the pair.
 
 - **A set inside `c` that holds a value is refuted below the complement of `c`.** For `J` the JSON
   value and `rec` a record of a named field and a pattern-keyed clause over `J`,
   `{"foo": Literal[1], "vroom": Literal[2]}` is `not_subset` of `complement(intersection(rec, J))`,
   where it stayed `undecided`: it lies inside `rec`, by a proof past the structural rules, and holds
-  a value. It is the pair `valgebra-jsonschema` asks for a constant below `not`, and 44 of its
-  containment suite's undecided questions are decided by it.
+  a value.
 
-- **A meet of sequences is read as the one sequence of its items' meet.**
-  `intersection(list[J], union([], list[str]), Annotated[list[Any], MinLen(1)])`, for `J` the JSON
-  value, is `not_subset` of `intersection(list[J], union([], list[rec]))` for a record `rec` with a
-  required key, on `["x"]`, where it stayed `undecided`. It is how `valgebra-jsonschema` writes
-  `minItems` beside the items, and the tuple form is read alike. It is read so wherever it
-  stands, as a record's field, a list's items or a mapping's values: `intersection(dict[str, J],
-  {"a?": intersection(list[J], union([], list[str]), Annotated[list[Any], MaxLen(5)])})`, a closed
-  object with a bounded array property as the companion writes it, is `subset` of `{"a?":
-  Annotated[list[str], MaxLen(5)]}`, and the same object under `MaxLen(6)` is `not_subset` of it,
-  on six words, where both stayed `undecided`.
+- **A meet of sequences is read as the one sequence of its items' meet.** `intersection(list[J],
+  union([], list[str]), Annotated[list[Any], MinLen(1)])`, for `J` the JSON value, is `not_subset`
+  of `intersection(list[J], union([], list[rec]))` for a record `rec` with a required key, on
+  `["x"]`, where it stayed `undecided`. It is what JSON Schema means by `minItems` beside the items,
+  and the tuple form is read alike. It is read so wherever it stands, as a record's field, a list's
+  items or a mapping's values: `intersection(dict[str, J], {"a?": intersection(list[J], union([],
+  list[str]), Annotated[list[Any], MaxLen(5)])})`, a closed object with a bounded array field, is
+  `subset` of `{"a?": Annotated[list[str], MaxLen(5)]}`, and the same object under `MaxLen(6)` is
+  `not_subset` of it, on six words, where both stayed `undecided`.
 
 - **Every sequence of a meet is read at once.** For `J` the JSON value and `rec` the record
   `intersection(dict[str, J], {"t": str})`, `intersection(list[str], Annotated[list[Any],
   MinLen(1)], list[rec])` is `subset` of `nothing`, where it stayed `undecided`: each pair of its
-  members holds a value, and the three hold none. It is the shape `valgebra-jsonschema` writes for
-  `minItems` beside two item types.
+  members holds a value, and the three hold none. It is what JSON Schema means by `minItems`
+  beside two item types.
 
 ### Fixed
 
@@ -1827,15 +1750,13 @@ A release of answers, with thirty-three additions and no node. Thirty-one of the
 pair 0.0.24 left `undecided`, from a meet of a kind with members of that kind and a bound
 written over every value read within the rest of its meet to a mapping's clauses beside a
 table, and two build what 0.0.24 refused: a class reached again through a `type` alias,
-and that bound met with `str` as a map key.
-Over the 60,000 pairs each generation of a fuzzer draws, the relations give 1,766 answers
-more than 0.0.24 on the second and 698 more on the first, and the JSON Schema containment
-suite, read through `valgebra-jsonschema`, proves 107 more of its labeled inclusions and
-refutes 145 more, with no proof against a label. One answer 0.0.24 gave on those pairs
-reads `undecided`: the law `A <= (A & ~B) | (A & B)` over a union of float refinements
-met with the JSON values, which 0.0.24 proved by not reading that a float refinement holds
-a value, and which the query's budget does not reach once it does. Seven entries are
-security fixes, and their advisories go out with the release.
+and that bound met with `str` as a map key. Over the 60,000 pairs each generation of a
+fuzzer draws, the relations give 1,766 answers more than 0.0.24 on the second and 698
+more on the first. One answer 0.0.24 gave on those pairs reads `undecided`: the law
+`A <= (A & ~B) | (A & B)` over a union of float refinements met with the JSON values,
+which 0.0.24 proved by not reading that a float refinement holds a value, and which the
+query's budget does not reach once it does. Seven entries are security fixes, and their
+advisories go out with the release.
 
 Against 0.0.24 built here from its tag, on CPython 3.15, the instruction gate's workloads
 count from 78.31% fewer instructions, a list of refined elements, to 1.01% more, a map
@@ -2021,11 +1942,11 @@ relation between two lists 9%; on 3.12 `list[float]` 12% and `list[int | str]` 9
   of a protocol its members do not carry, a true refutation lost in 0.0.23, and a list of an
   enumeration met with the class's complement reads as the list.
 
-- **A table of constants beside what holds them is the table.** `intersection(str,
-  Literal["a", "b"])` answers as `Literal["a", "b"]` does, the spelling a translation of an
-  `enum` of strings writes. A relation between two of 60 and 400 words read 79 ms on 0.0.24
-  and 3.5 ms on 0.0.23, for an answer it reads in 1.6 ms, and a thousand drawn pairs that
-  stayed `undecided` decide.
+- **A table of constants beside what holds them is the table.**
+  `intersection(str, Literal["a", "b"])` answers as `Literal["a", "b"]` does, what JSON Schema means
+  by an `enum` of strings. A relation between two of 60 and 400 words read 79 ms on 0.0.24 and 3.5
+  ms on 0.0.23, for an answer it reads in 1.6 ms, and a thousand drawn pairs that stayed `undecided`
+  decide.
 
 - **A supertype proved empty is the bottom.** A schema `is_empty` proves holds no value, so
   what is below it is what is below `nothing`: `str` is `not_subset` of a protocol whose `y` is
@@ -2290,8 +2211,7 @@ thousand distinct integers by 35% on 3.15, where a thousand read the same. Faste
 
 - **A relation builds less to answer, and declines a little less.** A set's complement is
   built only where it is read: what a list's element leaves, and what one set leaves of
-  another, are read a kind at a time, so a kind a set misses costs nothing. The relations
-  of the JSON Schema containment suite read 38% fewer instructions, and what a relation
+  another, are read a kind at a time, so a kind a set misses costs nothing. What a relation
   keeps of its allowance decides a few it left `undecided`. No answer it gave moves.
 
 - **PyPy wheels are for PyPy 8.0, on 3.11 and 3.12, on manylinux.** A wheel is published
@@ -2364,12 +2284,12 @@ free-threaded 3.14 and 3.15 a mapping counts 23% to 27% fewer and a list of reco
   A relation, an emptiness or an equivalence that ends `undecided` because a
   pair asked in its other spellings ran out of its 4,096 steps, while the
   question had steps of its own left, is asked once more with 65,536. A
-  record a translation from JSON Schema guards to objects, its `tag` a number
-  from `2**53` or any value but a number, is `not_subset` of a tree of whole
-  numbers, on `{"tag": "x"}`, where it was `undecided`. The first asking's
-  answer stands wherever it decides. A question that stays `undecided` is
-  asked twice: the declines of a fuzzing corpus took 8% to 38% longer in
-  total, the slowest of them about twice as long.
+  record guarded to objects, its `tag` a number from `2**53` or any value
+  but a number, is `not_subset` of a tree of whole numbers, on
+  `{"tag": "x"}`, where it was `undecided`. The first asking's answer stands
+  wherever it decides. A question that stays `undecided` is asked twice: the
+  declines of a fuzzing corpus took 8% to 38% longer in total, the slowest
+  of them about twice as long.
 
 - **An enumeration met with sets refusing every member holds no value.** A
   meet holding a class is read through the complement law: it is empty where
@@ -2598,7 +2518,7 @@ free-threaded 3.14 and 3.15 a mapping counts 23% to 27% fewer and a list of reco
 
 - **A meet subject is asked narrowed by the complements beside its unions.**
   `K & (~K | R)` is `K & R`, and a meet on the left is now asked in that form:
-  the guard a JSON Schema translation writes for an object keyword over a
+  the guard JSON Schema means by an object keyword over a
   recursive JSON value, `intersection(OBJ, union(complement(OBJ), R0))`, is
   `subset` of `R0`, and two such guards are below the record holding both
   keys, where each was `undecided`. The narrowed meet is asked with steps of
@@ -2676,13 +2596,13 @@ free-threaded 3.14 and 3.15 a mapping counts 23% to 27% fewer and a list of reco
   literals `{1, 2, 3}` or a bound, where each was `undecided` once the meets
   and complements nested the constants six deep.
 
-- **A sequence's length is read at both ends of a relation.** A list bounded
-  to length zero is the empty list, so `Annotated[list[None], Len(0, 0)]` is
+- **A sequence's length is read at both ends of a relation.** A list bounded to
+  length zero is the empty list, so `Annotated[list[None], Len(0, 0)]` is
   `subset` of a list of any element, and a list shape whose element has a value
   is refuted below a maximum length by one copy more than it admits, so a list
-  of integers is `not_subset` of the same list under `Len(0, 1)` -- what a
-  translation from JSON Schema writes for `maxItems` -- where both were
-  `undecided` whenever the element was one the set representation cannot hold.
+  of integers is `not_subset` of the same list under `Len(0, 1)` -- what JSON
+  Schema means by `maxItems` -- where both were `undecided` whenever the
+  element was one the set representation cannot hold.
 
 - **A refinement of a union is the union of its refined branches.** A
   constraint is asked of one value at a time, so `Annotated[int | float,
@@ -2704,18 +2624,18 @@ free-threaded 3.14 and 3.15 a mapping counts 23% to 27% fewer and a list of reco
 - **A meet is refuted below a meet it shares no value with.** `a <= b` with
   `a & b` empty holds only of an empty `a`, so where every decider declines a
   meet against a meet, a subject that holds a value is `not_subset` where the
-  two meet in nothing. Two objects a translation from JSON Schema guards to
-  their kind, each a recursive record with a tag of its own, are `not_subset`
-  of each other, where all 28 pairs of eight such schemas were `undecided`.
+  two meet in nothing. Two objects guarded to their kind, each a recursive
+  record with a tag of its own, are `not_subset` of each other, where all 28
+  pairs of eight such schemas were `undecided`.
 
-- **A union in a meet is narrowed by the complements beside it.** `k & (~k |
-  x)` is `k & x`, so a branch that is the complement of a member beside its
-  union is dropped before anything is distributed, and any number of keywords
-  a translation from JSON Schema guards to one kind is read as the meet of
-  what they guard: an object schema with three guarded keywords, two of them
-  tags fixed two ways, is empty, where a meet of more than two such guards was
-  `undecided`. A narrowed meet the readings leave undecided hands the meet as
-  written to the readings after it, which distribute it through a reference.
+- **A union in a meet is narrowed by the complements beside it.** `k & (~k | x)`
+  is `k & x`, so a branch that is the complement of a member beside its union is
+  dropped before anything is distributed, and any number of keywords guarded to
+  one kind is read as the meet of what they guard: an object schema with three
+  guarded keywords, two of them tags fixed two ways, is empty, where a meet of
+  more than two such guards was `undecided`. A narrowed meet the readings leave
+  undecided hands the meet as written to the readings after it, which distribute
+  it through a reference.
 
 - **Two branches splitting a set by another are read as the set they split.**
   `(r & ~b) | (r & b)` is `r` wherever `b` answers alike however often it is
@@ -2743,9 +2663,7 @@ free-threaded 3.14 and 3.15 a mapping counts 23% to 27% fewer and a list of reco
   reads it, a union a member at a time, so `anything` is below the complement
   of a union of members empty to different readings. `anything` is
   `not_subset` of the complement of a list of JSON values, where it was
-  `undecided`, and on drawn translation shapes the plain spelling of an
-  inclusion, an emptiness, a disjointness or a union subject declines where
-  another spelling decides about a tenth as often.
+  `undecided`.
 
 - **A word boundary at an end of a pattern is read as the character it asks
   about.** A pattern matches the whole text, so a `\b` or `\B` leading or
@@ -3128,11 +3046,10 @@ free-threaded 3.14 and 3.15 a mapping counts 23% to 27% fewer and a list of reco
 - **A relation the two schemas settle as written is never undecided for want
   of a step.** A schema against a union that holds it, a meet against one of
   its own members, and a schema against itself are answered before any rule
-  spends the decision budget. Records a translation from JSON Schema guards to
-  objects and nests four deep are `subset` of a union holding them, and a
-  recursive record met with a nested closed one is `subset` of that recursive
-  record, where 0.0.21 and 0.0.22 spent the budget on the meet's members and
-  answered `undecided`.
+  spends the decision budget. Records guarded to objects and nested four
+  deep are `subset` of a union holding them, and a recursive record met with
+  a nested closed one is `subset` of that recursive record, where 0.0.21 and
+  0.0.22 spent the budget on the meet's members and answered `undecided`.
 
 
 - **A `Len` whose minimum is below zero is refused.** `annotated_types` unpacks
@@ -3299,12 +3216,11 @@ free-threaded 3.14 and 3.15 a mapping counts 23% to 27% fewer and a list of reco
 Three meets decided where the relations declined, and a relation 0.0.21 made
 dearer: three additions and one fix. A meet is disjoint from what one of its
 members is, a meet of records holds the dict of the fields they require, and
-a meet of a few unions is decided clause by clause, so the meets a
-translation from JSON Schema writes when it guards each keyword to its kind
-answer where they answered `undecided`. The fix reads the depth the set
-representation refuses off a schema before anything is built, where 0.0.21
-built the reading and lowered the supertype for an answer that could only be
-`undecided`.
+a meet of a few unions is decided clause by clause, so the meets JSON Schema
+means by keywords, each guarded to its kind, answer where they answered
+`undecided`. The fix reads the depth the set representation refuses off a
+schema before anything is built, where 0.0.21 built the reading and lowered
+the supertype for an answer that could only be `undecided`.
 
 Against 0.0.21, two records spelled `OBJ & (~OBJ | R) & (~OBJ | REQ)` are
 related in 76% fewer instructions, and their recursive spelling in 52% fewer,
@@ -3325,8 +3241,8 @@ literal's check one instruction more, a recursive schema's twelve fewer.
   holds as a branch, written as a meet, is read by its kinds as the meet's own
   members are, so `int` met with a union of two string patterns each guarded to
   strings, `intersection(str, union(complement(str), Annotated[str,
-  Regex(p)]))` as a translation from JSON Schema writes a `pattern`, is empty
-  where it was `undecided`, and an integer is `not_subset` of such a union.
+  Regex(p)]))` what JSON Schema means by a `pattern`, is empty where it was
+  `undecided`, and an integer is `not_subset` of such a union.
 - **A meet of records holds the dict of the fields they require.** Records met
   in a meet, open ones among them, are one record whose fields hold what every
   record gives each name, through its field or the catch-all over its kind, so
@@ -3337,12 +3253,12 @@ literal's check one instruction more, a recursive schema's twelve fewer.
 - **A meet of a few unions is decided clause by clause.** A meet whose unions
   span four clauses at most, no branch of them a meet or a union, is read as
   their union, each clause decided on its own, where only a union beside a
-  recursive reference was. A translation from JSON Schema guards each keyword to
-  its kind, `OBJ & (~OBJ | R) & (~OBJ | Q)`, so two tags fixed two ways meet in
-  nothing and one tag beside a required one holds a value, where both were
+  recursive reference was. JSON Schema applies each keyword to its kind,
+  `OBJ & (~OBJ | R) & (~OBJ | Q)`, so two tags fixed two ways meet in nothing
+  and one tag beside a required one holds a value, where both were
   `undecided`. A relation whose subject the set representation reads without
-  such a meet, which the rules now find a value of, is not built for the reading
-  that can only find it inhabited.
+  such a meet, which the rules now find a value of, is not built for the
+  reading that can only find it inhabited.
 
 ### Fixed
 
@@ -3351,17 +3267,16 @@ literal's check one instruction more, a recursive schema's twelve fewer.
   descends without the members past it, building the members it kept, and
   lowered the supertype as well, where the answer could only be `undecided`. A
   relation between two records each spelled `OBJ & (~OBJ | R) & (~OBJ | REQ)`,
-  as a JSON Schema translation guards a keyword to its kind, counted 85% more
-  instructions than on 0.0.20. The depth is read off the schema before anything
-  is built, and a reading the rules find a value of is built only for a
-  relation whose supertype the set representation reads: the same relation
-  counts 76% fewer instructions than on 0.0.21 and 55% fewer than on 0.0.20,
-  with the same answer. Its recursive spelling, `$ref`'d as a JSON Schema
-  translation writes it, counts 52% fewer than on 0.0.21 and 32% more than on
-  0.0.20, the rules reading the meets the decision asks on the way. A meet
-  holding a member past the depth is read without it whatever else the member
-  holds, and a member whose deepest node is a mapping's key is kept, where each
-  was left unread.
+  each keyword guarded to its kind, counted 85% more instructions than on
+  0.0.20. The depth is read off the schema before anything is built, and a
+  reading the rules find a value of is built only for a relation whose
+  supertype the set representation reads: the same relation counts 76% fewer
+  instructions than on 0.0.21 and 55% fewer than on 0.0.20, with the same
+  answer. Its recursive spelling counts 52% fewer than on 0.0.21 and 32% more
+  than on 0.0.20, the rules reading the meets the decision asks on the way. A
+  meet holding a member past the depth is read without it whatever else the
+  member holds, and a member whose deepest node is a mapping's key is kept,
+  where each was left unread.
 
 ## [0.0.21] - 2026-10-26
 
@@ -3407,8 +3322,7 @@ whether the class is generic.
   `Literal["paid"] & ~(Literal["paid"] & J)`, for a recursive universe `J` the
   set representation does not read deep enough, is proved empty where it was
   undecided, and so is a literal set minus the complements of that universe
-  met into each piece, the schema a planner meeting every member with its
-  universe builds. A refusal speaks for the literal only where nothing the
+  met into each piece. A refusal speaks for the literal only where nothing the
   member asks tells equal values apart, as a literal below a schema reads it,
   and a predicate that raises on the constant decides nothing.
 - **A meet proved empty stays empty beside a member the set representation

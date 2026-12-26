@@ -1045,10 +1045,9 @@ fn read_or_leaf(
     read.or_else(|| leaf_list_read(list, prefix, element, value, frame))
 }
 
-/// A list of a meet that is no class and its attributes: of `str` and its
-/// length bounds ([`text_meet_list`]), whatever else the index holds, or a
-/// named tuple's. A translation that writes `minLength` beside `maxLength`
-/// writes the meet with no reading beside it in `list[...]` alone.
+/// A list of a meet that is no class and its attributes: of `str` and its length bounds
+/// ([`text_meet_list`]), whatever else the index holds, or a named tuple's. A `list[...]` of
+/// the meet alone holds no reading beside it.
 fn meet_list_read(
     list: &Bound<'_, PyList>,
     prefix: &[Schema],
@@ -1063,9 +1062,9 @@ fn meet_list_read(
     }
 }
 
-/// The one range of lengths a meet of `str` and refinements of `str` by length
-/// bounds alone admits -- the spelling a JSON Schema translation gives
-/// `minLength` beside `maxLength` -- or `None` where a member is any other node.
+/// The one range of lengths a meet of `str` and refinements of `str` by length bounds
+/// alone admits -- the set JSON Schema means by `minLength` beside `maxLength` -- or
+/// `None` where a member is any other node.
 fn text_lengths(members: &[Schema]) -> Option<(usize, usize)> {
     members
         .iter()

@@ -2015,11 +2015,8 @@ impl Schema {
     /// allocates neither. The walk is also iterative, so reading the depth off
     /// a deep schema descends none of the native stack the depth bound is there
     /// to protect. A level at a time, the depth is a count of levels and no
-    /// node carries its own: with a stack holding each pending node's depth
-    /// beside it, each walk reading every node's patterns inline, compiling a
-    /// real JSON Schema of the companion's corpus (`WashingtonPost/wp_4`) reads
-    /// 12.4% more instructions on the profiled `CPython` 3.15 build than with
-    /// the levels.
+    /// node carries its own, as each would on a stack holding a pending node's
+    /// depth beside it.
     ///
     /// **The level is left before it is counted, rather than counted while the
     /// list is not empty.** The tidier spelling is `while !level.is_empty()`,

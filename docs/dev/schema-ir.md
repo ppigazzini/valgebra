@@ -422,17 +422,15 @@ entry a caller writes.
 `test_no_method_opens_or_closes_the_records_of_a_schema` in
 `tests/test_public_surface.py` holds the pair the method tells apart.
 
-**A display text on `Regex`, so a failure names the pattern a caller wrote rather
-than the one valgebra was given.** Refused. A translator writes a pattern in this
-engine's dialect, and a failure names that text: valgebra-jsonschema writes
-`^[a-f]{2}$` unanchored with its classes as code points. A marker's fields are its
-identity, and a text beside the pattern fails either way it is read. In the
-identity, one pattern under two texts is two constraints of one set, which a
-refinement's deduplication keeps apart; out of it, deduplication keeps one, and
-a failure names whichever text the build met first. The wording is the
-translator's: valgebra-jsonschema's `Compiler.reworded` names a failure in the
-schema's text. `test_a_regex_marker_holds_its_pattern_alone` in
-`tests/test_pattern.py` fails on either reading.
+**A display text on `Regex`, so a failure names the pattern a caller wrote rather than the one
+valgebra was given.** Refused. A caller reading another dialect writes its pattern in this
+engine's, and a failure names that text: `^[a-f]{2}$` read as a search is written unanchored,
+with its classes as code points. A marker's fields are its identity, and a text beside the
+pattern fails either way it is read. In the identity, one pattern under two texts is two
+constraints of one set, which a refinement's deduplication keeps apart; out of it, deduplication
+keeps one, and a failure names whichever text the build met first. The wording is the caller's,
+who holds both texts. `test_a_regex_marker_holds_its_pattern_alone` in `tests/test_pattern.py`
+fails on either reading.
 
 ### Arguments for the carrier change, and why each fails
 

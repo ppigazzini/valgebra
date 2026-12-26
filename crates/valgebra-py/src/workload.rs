@@ -308,10 +308,10 @@ pub enum BindingShape {
     /// refined list a caller hands it whole is measured by nothing.
     RefinedExplain,
     /// Sixty-four words against a list of the meet of `str` and its length
-    /// refinements, the spelling a JSON Schema translation gives `minLength`
+    /// refinements, the set JSON Schema means by `minLength`
     /// beside `maxLength`, in the explaining walk `validate` takes: a list of
     /// a meet that belongs, which a reader takes in both modes. No annotation
-    /// spells the meet, so the schema is built as the translation builds it,
+    /// spells the meet, so the schema is built as the meet it is,
     /// and without this shape what `validate` spends on such a list is
     /// measured by nothing.
     TextMeetExplain,

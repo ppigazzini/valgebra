@@ -577,9 +577,9 @@ fn counted(maps: &[Schema], least: usize, most: usize, cx: &Cx<'_>) -> Option<Sc
     Some(Schema::keyed_map(kept, Vec::new()))
 }
 
-/// Whether `base` is a map holding every key of a kind, or every key, with any
-/// value: `dict[str, Any]` or `dict[Any, Any]`, which a translation's
-/// `minProperties` and `maxProperties` bound.
+/// Whether `base` is a map holding every key of a kind, or every key, with any value:
+/// `dict[str, Any]` or `dict[Any, Any]`, which JSON Schema's `minProperties` and
+/// `maxProperties` bound.
 fn every_mapping(base: &Schema) -> bool {
     matches!(base, Schema::KeyedMap { fields, defaults }
         if fields.is_empty()

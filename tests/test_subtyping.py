@@ -189,7 +189,7 @@ def test_two_schemas_each_below_the_other_are_equivalent() -> None:
     The law above draws few pairs that only a dearer reading decides, so two are
     written out. An empty tuple of nested lists is below `tuple[()]` by its
     rules, and `tuple[()]` below it by its one value, which the relation walks;
-    and two translations from JSON Schema of the non-numbers -- `{"minimum": 2,
+    and two spellings of the non-numbers in JSON Schema -- `{"minimum": 2,
     "exclusiveMaximum": 0.5}` and the same minimum under a `not` of a `oneOf` --
     are each below the other by readings past the ones the rules take.
     """

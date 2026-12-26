@@ -725,13 +725,12 @@ decided; a `False` with no witness in a universe, which the probe reports; and
 the answer the last release gave, which the metamorphic gate holds without
 knowing whether it is right. The last is the one that sees an answer lost on a
 shape nobody listed as a relation -- as far as its corpus reaches. The rules that
-read a meet are where answers move, so the corpus composes the shapes a
-translation from JSON Schema writes: guarded records nested four deep, a
-recursive record met with a closed one, a meet of two unions, a literal set met
-with a complement. Beside them it asks, as written, the pairs a change since a
-release regressed on: a tuple and a record against the corners that cover
-them, two discriminated unions, a list against a union of length bounds, a
-guarded record against the complement of a record.
+read a meet are where answers move, so the corpus composes them: guarded records
+nested four deep, a recursive record met with a closed one, a meet of two unions,
+a literal set met with a complement. Beside them it asks, as written, the pairs a
+change since a release regressed on: a tuple and a record against the corners
+that cover them, two discriminated unions, a list against a union of length
+bounds, a guarded record against the complement of a record.
 
 **Another language's type system is not a differential oracle.** Elixir's
 `Module.Types.Descr` decides the same algebra over BEAM values, where a boolean

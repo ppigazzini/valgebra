@@ -122,7 +122,7 @@ _GE1 = Annotated[int, at.Ge(1)]
 # A fixpoint and its own unfolding: two spellings of one set.
 _LINKED = recursive(lambda t: union(None, {"a": int, "next": t}))
 
-# The JSON values, the fixpoint a translation from JSON Schema meets every set with.
+# The JSON values, the fixpoint every set of JSON Schema is met with.
 _JSON = recursive(
     lambda j: union(None, bool, int, float, str, list[j], dict[str, j]),  # ty: ignore[invalid-type-form]
 )

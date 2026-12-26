@@ -285,7 +285,7 @@ above it, and each is refused where an earlier row reaches the same thing.
 | a set typing syntax spells, which the frontend refuses and the nodes reach | the **frontend** (`build/`) | a form, what it denotes, and a refusal for what it does not name | `np.ndarray[S, np.dtype[T]]` |
 | a set the forms reach, which a decider declines | a **decider** (`descr/`, `decision*`), and no node | a reading, its laws, the release differential, a gate shape | a step over floats, a key narrowed by a pattern |
 | a set no combination reaches, in the domain | a **node**, by the [admission test](schema-ir.md#whether-to-add-a-variant) | every match over the IR, and the ledgers | |
-| another language's schemas | a **companion**, a package of its own | a repository, a gate, and its studies read before a [release](releasing.md#a-companion-reads-the-release) that moves a decider | `valgebra-jsonschema`, `valgebra-vtjson` |
+| another language's schemas | **outside this package**: a frontend over the public surface | nothing here | a JSON Schema document |
 
 **A recipe is the default.** The algebra expressing a pattern is the point of it, so a wrapper
 around one line is not shipped: it would be a second spelling to document, test and keep, and
@@ -299,23 +299,19 @@ JSON is in the core. A decider change shows who asks, since every gate after it 
 A dyadic step asks for a table and 3 of the 243 `multipleOf` in JSONSchemaBench write one, so it
 [stays out](decision.md); `0.01`, which no table holds, is 147 of them.
 
-**What puts the relations to work in a domain of its own is a companion too.**
-`valgebra-planning` proves a program of tool calls over the sets `valgebra-jsonschema`
-reads: its programs, tasks and policies are no schema, so no row above holds them, and it
-reads the public surface as the other companions do.
-
 **A value universe is a recipe.** Python's objects are the universe the core reads, and what a
 format holds is a set inside it: a set to write and a meet to ask inside, with no crate, trait or
-package ([the universes page](../explanation/universes.md)). So there is no `valgebra-json`: its
-universe is a recipe and its reader is `input.rs`. There is no `valgebra-numpy` either, since numpy's generic is a typing
+package ([the universes page](../explanation/universes.md)). JSON needs none: its universe is a
+recipe and its reader is `input.rs`. An array needs none either, since numpy's generic is a typing
 form and an array's other readings are a `Protocol`.
 
-**A schema language is a companion, on three tests.** It has no annotation form for an example to
+**A schema language stays outside, on three tests.** It has no annotation form for an example to
 lead with. Its refusals are a dialect's rather than the algebra's. And its conformance suite would
-make each dialect's fix a release of this package. A companion reads the public surface alone, and
-what it finds comes back as one of the rows above: its studies are how a decider gap shows demand.
-Each costs a repository, and its studies read before every release that moves a decider, so one opens
-only with content and a consumer.
+make each dialect's fix a release of this package. A keyword denotes a set in each universe ([the
+universes page](../explanation/universes.md#another-languages-schemas)), so what a frontend needs of
+the algebra is one of the rows above, and it is argued there as any other proposal is: from the set
+and the result that settles it, never from [who
+asked](schema-ir.md#arguments-for-the-carrier-change-and-why-each-fails).
 
 ## Every bound, and what holds it
 
@@ -430,7 +426,7 @@ table's length is outside the scan: it is the table's size, in one place.
 | `crates/valgebra-core/src/decision.rs` | `DECISION_BUDGET` | `1_000_000` | cost | one query spending more work than a caller waits for: every goal is drawn from a finite closure of the query's subterms, so the decision terminates without this figure, and the figure caps the search that closure allows, which is exponential | its own tests, `crates/valgebra-core/src/decision/goal_tests.rs`, and `tests/test_decision_adversarial.py` |
 | `crates/valgebra-core/src/decision.rs` | `RESPELLING` | `4096` | cost | in a question's first asking, the steps a pair every decider declined spends again in the spellings the algebra gives it, and the steps `is_empty` spends on each complement of a meet it reads a complement at a time (`complements_allowance`): the respelled goals are drawn from the query's closure, so they end without this figure, and the figure keeps a pair that declined cheaply from declining dearly | `crates/valgebra-core/src/decision/tests.rs` |
 | `crates/valgebra-core/src/decision.rs` | `SPLITS` | `4` | cost | the sets a pair every decider declined is split on, each split asking two halves under the respelling's allowance: the halves are meets of the query's signed subterms, so they end without this figure, and the figure keeps a supertype negating many sets from asking a pair of halves for each | `a_declined_pair_is_split_on_a_set_its_supertype_negates` in `crates/valgebra-core/src/decision/tests.rs` |
-| `crates/valgebra-core/src/decision.rs` | `FURTHER_ASKING` | `1 << 18` | cost | one further asking of a question that ends undecided spending as much as all the others: of 16,542 relations between real JSON Schemas and edits of them, the dearest answer it gave took 178,057 steps but for one of 681,366, undecided at the figure, for which a million steps ask them two fifths longer | `a_further_asking_has_steps_of_its_own` in `crates/valgebra-core/src/decision/held/tests.rs` |
+| `crates/valgebra-core/src/decision.rs` | `FURTHER_ASKING` | `1 << 18` | cost | one further asking of a question that ends undecided spending as much as all the others: a question left open may spend the figure whole, so it is what a decline costs beside the first asking | `a_further_asking_has_steps_of_its_own` in `crates/valgebra-core/src/decision/held/tests.rs` |
 | `crates/valgebra-core/src/decision/held.rs` | `HELD_AFTER` | `256` | cost | a question of a few dozen steps, which asks next to no goal twice, hashing and keeping two schemas for each goal it asks, three times what it costs; past the figure a goal asked again is read back, so a nesting whose levels each reach the next twice costs a few steps a level | `a_goal_is_held_for_its_asking` in `crates/valgebra-core/src/decision/tests.rs` |
 | `crates/valgebra-core/src/decision/held.rs` | `NODES_HASHED` | `7` | cost | a memo's key hashed by every node of a schema of hundreds, for each goal a query asks; two schemas that differ past it share a slot and are told apart by comparing them | `a_key_is_hashed_by_the_head_of_its_schema` in `crates/valgebra-core/src/decision/held/tests.rs` |
 | `crates/valgebra-core/src/decision.rs` | `RESPELLING_AGAIN` | `65_536` | cost | the same allowance in a question's second asking, made only where the first ended undecided at a bound with steps of its own left: the first asking's answer stands wherever it decides, so the figure buys back answers that sat at the first allowance's edge and takes none away | `a_question_declined_at_a_bound_is_asked_again_with_more` in `crates/valgebra-core/src/decision/tests.rs` |
@@ -653,13 +649,15 @@ the record set meets the record fixing the field to that value. Both are
 relations the deciders answer, the second as an emptiness, and an array field's
 items are asked the same way, through the record requiring them. What a relation
 does not give is the set as a value to walk or to draw members from, and drawing
-members of a schema is a companion's. Exported, the operator would be a second
-spelling of those questions, and exact only where the record set splits into
-record atoms [Cas23, Thm. 4.2]. Through a predicate or a class's hook it would be
-a superset, so a value drawn from it need be no field of any member. A proposal
-starts from a question no relation answers, and the operator's law over records,
-maps, complements and fixpoints, each with its property test. Held by
-`test_a_field_s_set_is_asked_of_the_record_holding_it` in `tests/test_records.py`.
+members of a schema is [not this package's](../explanation/boundaries.md).
+Exported, the operator would be a second spelling of those questions, and exact
+only where the record set splits into record atoms [Cas23, Thm. 4.2]. Through a
+predicate or a class's hook it would be a superset, so a value drawn from it
+need be no field of any member. A proposal starts from a question no relation
+answers, and the operator's law over records, maps, complements and fixpoints,
+each with its property test. Held by
+`test_a_field_s_set_is_asked_of_the_record_holding_it` in
+`tests/test_records.py`.
 
 ## Where to look next
 

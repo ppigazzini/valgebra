@@ -1678,7 +1678,7 @@ def test_a_bound_is_read_at_the_multiple_beside_it(
 
 def test_the_integers_of_json_are_decided_against_their_complement() -> None:
     # The set a JSON `integer` is: a number with no fractional part, however it is
-    # written. Its complement is what a planner's other branch reads.
+    # written. Its complement is the set the other branch of a test on it holds.
     integer = intersection(
         union(int, Annotated[float, at.MultipleOf(1)]), complement(bool)
     )

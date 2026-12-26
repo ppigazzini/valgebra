@@ -282,8 +282,8 @@ def _shapes() -> dict[str, Callable[[], tuple[Callable[..., object], object]]]:
             v([integer]).is_valid_json,
             json.dumps(list(range(1000))),
         ),
-        # A keyword's guard met with the JSON values, as a JSON Schema
-        # translation writes `minimum: 0` with no `type`: a leaf holding a tree.
+        # A keyword's guard met with the JSON values, as JSON Schema means by
+        # `minimum: 0` with no `type`: a leaf holding a tree.
         "list_guarded": lambda: (
             v([vg.intersection(vg.complement(number) | at_least, json_value)]).is_valid,
             [*range(999), [1]],

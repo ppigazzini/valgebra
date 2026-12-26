@@ -188,9 +188,7 @@ write.
 
 ## Another language's schemas
 
-This package reads no JSON Schema document;
-[valgebra-jsonschema](https://ppigazzini.github.io/valgebra-jsonschema/) does, as a
-package of its own. A schema language is a frontend over this
+This package reads no JSON Schema document. A schema language is a frontend over this
 algebra, and a keyword in it denotes a set per universe: `{"type": "integer"}` holds
 `1.0` over JSON's values and not over TOML's, where `1.0` is a float. So what a keyword
 means is the frontend's to say, and what it asks of the algebra is the two things above:

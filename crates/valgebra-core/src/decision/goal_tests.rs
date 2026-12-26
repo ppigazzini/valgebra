@@ -1570,11 +1570,10 @@ fn a_supertype_union_is_respelled_through_its_nested_union_inside_the_closure() 
 /// and a meet of one with a member no sequence is; at the root of a query, and
 /// as a list's item below it.
 ///
-/// The subjects are the meets a translation from JSON Schema writes for
-/// `items` beside `minItems`, below a list of records with a required key: the
-/// pair the reading was written for, which the rules and the set
-/// representation decline as written. Each row is also held to have built a
-/// goal, which keeps it from passing on a pair that never reached the reading.
+/// The subjects are the meets JSON Schema means by `items` beside `minItems`, below a list of
+/// records with a required key: the pair the reading was written for, which the rules and the
+/// set representation decline as written. Each row is also held to have built a goal, which
+/// keeps it from passing on a pair that never reached the reading.
 #[test]
 fn a_meet_of_sequences_is_asked_as_one_sequence_inside_the_closure() {
     use crate::ir::{MapClause, Spelling};
@@ -1708,9 +1707,8 @@ fn a_meet_of_containers_is_asked_as_one_inside_the_closure() {
 
 // THEORY: regularity-bounds-the-goals
 /// A meet of refinements of one base is asked as the one refinement it is inside the
-/// closure: a pattern and a length beside `str` itself, as a translation from JSON
-/// Schema writes them, and one refinement whose constraints stand in an order the
-/// constructor does not give.
+/// closure: a pattern and a length beside `str` itself, as JSON Schema means them, and one
+/// refinement whose constraints stand in an order the constructor does not give.
 #[test]
 fn a_meet_of_refinements_is_asked_as_one_inside_the_closure() {
     let under = |constraint| Schema::refine(Schema::Str, vec![constraint]);
@@ -1751,9 +1749,9 @@ fn a_meet_of_refinements_is_asked_as_one_inside_the_closure() {
 }
 
 // THEORY: regularity-bounds-the-goals
-/// The complements a meet holds, moved to its supertype, ask a union of subterms: one
-/// alternative of a translation of `oneOf`, a guarded record beside the complement of
-/// another, is asked below the supertype with the guarded record the complement holds.
+/// The complements a meet holds, moved to its supertype, ask a union of subterms: one alternative
+/// of a `oneOf`, a guarded record beside the complement of another, is asked below the supertype
+/// with the guarded record the complement holds.
 #[test]
 fn a_meets_complements_are_moved_across_inside_the_closure() {
     use crate::ir::MapClause;

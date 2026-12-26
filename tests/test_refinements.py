@@ -626,8 +626,7 @@ def test_a_predicate_is_asked_only_of_a_value_its_validators_admit() -> None:
 
     The full report names the record's own failure, a missing key, and the rule
     never runs on a record that failed, so a rule may read the fields the record
-    holds it to: the guard vtjson's ordered `intersect` gives, for each spelling
-    a type checker reads.
+    holds it to, under each spelling a type checker reads.
     """
     seen: list[object] = []
 

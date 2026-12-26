@@ -365,14 +365,12 @@ outside. Keep what a traced function checks to the attributes.
 - **No serialization.** Nothing here turns a value into JSON; the JSON path parses
   a document in Rust and walks what it holds ([JSON input](../guides/json.md)), with
   the same accept/reject decision as the object path.
-- **No JSON Schema import or export.** JSON's values are
-  [a set inside the universe a schema reads](universes.md#the-json-values), so what
-  a JSON Schema accepts is a set below it, and reading the document is
-  [a frontend of its own](universes.md#another-languages-schemas):
-  [valgebra-jsonschema](https://ppigazzini.github.io/valgebra-jsonschema/) is that
-  package. Nothing writes a schema out as JSON Schema, which has no keyword for
-  `bytes`, for a `tuple` apart from a list, for a class or for a predicate, so an
-  export would drop part of what the schema says.
+- **No JSON Schema import or export.** JSON's values are [a set inside the universe a schema
+  reads](universes.md#the-json-values), so what a JSON Schema accepts is a set below it, and
+  reading the document is [a frontend of its own](universes.md#another-languages-schemas), outside
+  this package. Nothing writes a schema out as JSON Schema, which has no keyword for `bytes`, for a
+  `tuple` apart from a list, for a class or for a predicate, so an export would drop part of what
+  the schema says.
 - **No witness.** A refuted relation names no value: `relation_to` answers
   `"not_subset"`, and no call builds a member of a schema or of a difference.
   Building one is a constructor per kind -- a string from a pattern, a dict

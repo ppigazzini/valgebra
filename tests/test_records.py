@@ -569,8 +569,8 @@ def test_a_field_s_set_is_asked_of_the_record_holding_it() -> None:
     below a record requiring the field in [Cas23, §4.2]. So that set is below
     `T` exactly where the record set is below the record requiring the field in
     `T`, and a value is in it where the record set meets the record fixing the
-    field to it. Here a sibling narrows a list field's items, as a translation
-    from JSON Schema writes an `allOf` member: the items are `"a"` or `"b"`, a
+    field to it. Here a sibling narrows a list field's items, what JSON Schema means by
+    an `allOf` member: the items are `"a"` or `"b"`, a
     member carries `["b"]`, and none carries `"c"`. No projection operator is
     exported, as the architecture page's refusals say.
     """
@@ -592,7 +592,7 @@ def test_a_field_s_set_is_asked_of_the_record_holding_it() -> None:
 def test_a_length_bound_beside_a_record_leaves_the_record_it_counts() -> None:
     """A length bound over every dict, beside a record, reads the keys it counts.
 
-    A translation from JSON Schema writes `minProperties` and `maxProperties` as a
+    JSON Schema reads `minProperties` and `maxProperties` as a
     bound over every dict beside the object's record, and a `propertyNames` that
     spells its names out as the closed record of them. A least length counting
     every name of a closed record requires each, and a greatest length counting

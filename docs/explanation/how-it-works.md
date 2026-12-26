@@ -187,8 +187,6 @@ assert Validator(int).relation_to(positive) == "undecided"
 | pydantic, msgspec | a value built from untyped input, converted to the target type |
 | a static checker: ty, mypy, pyright | what code may hold, read before it runs |
 | valgebra | whether the object held is in a set, and whether one set is in another |
-| [valgebra-jsonschema](https://ppigazzini.github.io/valgebra-jsonschema/) | a JSON Schema document read into a valgebra set |
-| [valgebra-planning](https://ppigazzini.github.io/valgebra-planning/) | a program of tool calls proven well-typed over those sets |
 
 [The home page](../index.md#what-valgebra-is-for) says where a parser serves better, and
 [static checking](../guides/static-checking.md) what a checker reads from a schema.

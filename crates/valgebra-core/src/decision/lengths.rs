@@ -13,13 +13,12 @@
 //! The descriptor holds the same sets as automata with a state per element a
 //! bound counts, and refuses a bound past its state bound: `str` past 584 code
 //! points, `bytes` past 4,094 bytes, a list past 2,046 elements. Over the
-//! Boolean terms of the bounds a translation from JSON Schema writes and the
-//! fuzzing harness draws, every relation declined at depths 2 to 7 over `str`
-//! and `bytes` had met that refusal. Read here a bound is two integers whatever
-//! it counts, so a term the descriptor refuses for its size is decided, and one
-//! it builds is decided without the build. The intervals are the descriptor's
-//! own [`IntervalSet`], so the operations are the ones the integer component is
-//! held to.
+//! Boolean terms of length bounds the fuzzing harness draws, every relation
+//! declined at depths 2 to 7 over `str` and `bytes` had met that refusal. Read
+//! here a bound is two integers whatever it counts, so a term the descriptor
+//! refuses for its size is decided, and one it builds is decided without the
+//! build. The intervals are the descriptor's own [`IntervalSet`], so the
+//! operations are the ones the integer component is held to.
 
 use crate::descr::budget;
 use crate::descr::interval::IntervalSet;

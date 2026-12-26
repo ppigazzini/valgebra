@@ -295,9 +295,10 @@ That makes it different from the tools you might already use:
   there is no membership call to ask instead. Use it to decode; use valgebra
   to check what you decoded.
 - **jsonschema** validates a document against a JSON Schema. valgebra reads type
-  annotations and no JSON Schema document;
-  [valgebra-jsonschema](https://ppigazzini.github.io/valgebra-jsonschema/) reads one
-  into a valgebra set, which answers membership and inclusion as any other does.
+  annotations and no JSON Schema document. JSON's values are [a set inside the
+  universe a schema
+  reads](https://ppigazzini.github.io/valgebra/explanation/universes/#the-json-values),
+  which answers membership and inclusion as any other set does.
 
 ### The difference is not only speed
 
@@ -380,14 +381,7 @@ pip install valgebra
 uv add valgebra
 ```
 
-valgebra has no runtime dependency, so a deployment pins its version. A
-companion is a package of its own over it:
-[valgebra-jsonschema](https://github.com/ppigazzini/valgebra-jsonschema) reads a JSON
-Schema into a valgebra set, and
-[valgebra-planning](https://github.com/ppigazzini/valgebra-planning) proves a program of
-tool calls well-typed over those sets. Each companion's `constraints.txt` at a
-release's tag names the valgebra release that companion was tested with, and is the
-set to pin together.
+valgebra has no runtime dependency, so a deployment pins its version alone.
 
 To build from source instead — for development or an unsupported platform —
 requires [`uv`](https://docs.astral.sh/uv/) and stable Rust (edition 2024, MSRV

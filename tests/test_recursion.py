@@ -785,7 +785,7 @@ def test_a_record_two_unions_share_is_found_wherever_it_stands(
 def test_a_string_is_found_outside_patterns_and_two_hundred_ranges() -> None:
     """A set of numbers a string is left out of holds no string, whatever it is.
 
-    Each part is written as a translation from JSON Schema writes one, a pattern met
+    Each part is written as JSON Schema means one, a pattern met
     with `str` and a range as an `int` or a whole `float` and no `bool`, so each
     complement is a choice to a search that does not read the kinds left to it.
     """
@@ -814,7 +814,7 @@ def test_a_string_is_found_outside_patterns_and_two_hundred_ranges() -> None:
 def test_a_json_value_is_found_outside_a_dependency() -> None:
     """A value is built for what the supertype refuses, not for the subject alone.
 
-    The supertype is JSON Schema's `dependencies` as a translation spells it:
+    The supertype is JSON Schema's `dependencies`:
     a dict holding `"bar"` holds an integer under `"bar"` and `"foo"` when it
     holds them. Nearly every JSON value meets it, and neither decider refutes the
     pair. Outside the dependency is a dict holding `"bar"` under a value that is
@@ -866,8 +866,8 @@ def test_a_value_is_found_as_deep_as_the_schemas_part(links: int) -> None:
 def test_a_field_more_is_found_beside_a_complement() -> None:
     """A field the supertype closes out is found where a record may not hold two others.
 
-    The record is JSON Schema's `not` over two `required` keys as a translation
-    spells it, and the two sides carry it alike. Only `"new"` tells them apart, so
+    The record is JSON Schema's `not` over two `required` keys,
+    and the two sides carry it alike. Only `"new"` tells them apart, so
     a value holds it and at most one of the other two.
     """
 
@@ -1647,7 +1647,7 @@ def test_a_value_of_a_kind_no_cut_reaches_refutes_a_fixpoint() -> None:
 def test_a_constant_inside_a_record_of_patterns_is_outside_its_complement() -> None:
     """A set inside `c` that holds a value is outside `¬c`, however `c` is proved.
 
-    The record is the one a translation from JSON Schema writes for an object of a
+    The record is the one JSON Schema means by an object of a
     named property and a property pattern, met with the JSON values, and `not`
     over it is its complement met with them again. The constant lies inside the
     record by a proof the structural rules do not make, and the refutation below
@@ -1671,7 +1671,7 @@ def test_a_constant_inside_a_record_of_patterns_is_outside_its_complement() -> N
 def test_a_set_is_below_the_excluded_middle_of_a_set_it_meets() -> None:
     """`U <= B | (U & ~B)` holds for every `U` and every set `B`.
 
-    The supertype is the one a translation from JSON Schema writes for `anyOf
+    The supertype is the one JSON Schema means by `anyOf
     [B, not B]`, `U` the JSON values, and it is decided by splitting `U` on `B`:
     the half inside `B` is below `B`, and the half outside it is the second
     member. With no recursion the split decides it alike, `B` holding a
@@ -1693,7 +1693,7 @@ def test_a_set_is_below_the_excluded_middle_of_a_set_it_meets() -> None:
 
 
 def test_a_conditional_is_below_its_excluded_middle_split_twice_over() -> None:
-    """`U <= X | (U & ~X)` for the conditional a translation from JSON Schema writes.
+    """`U <= X | (U & ~X)` for a conditional of JSON Schema.
 
     `if: {exclusiveMaximum: 0}, else: {multipleOf: 2}` is `(N & U) | (E & ~N & U)`,
     each keyword guarded by the values that are no number. The supertype negates
@@ -1722,7 +1722,7 @@ def test_a_conditional_is_below_its_excluded_middle_split_twice_over() -> None:
 def test_a_subject_of_finitely_many_values_is_related_by_each() -> None:
     """A subject of constants is related by the membership of each of its values.
 
-    The spelling is the one a translation from JSON Schema writes for an array
+    The spelling is the one JSON Schema means by an array
     constant, a sequence of one item schema met with its length, nested: the
     tuple of a tuple of a tuple of `("1",)` holds no number, on the string at the
     bottom, which no rule reads through four exact lengths below tuples naming their
@@ -1780,7 +1780,7 @@ def test_a_finite_subject_is_not_refuted_where_the_walk_stopped() -> None:
 def test_a_recursive_set_is_refuted_on_a_value_two_unfoldings_down() -> None:
     """The JSON values are outside the values whose lists hold at most two items.
 
-    It is `{"maxItems": 2}` as a translation from JSON Schema writes it, met with
+    It is `{"maxItems": 2}` as JSON Schema means it, met with
     the JSON values. One unfolding cuts every list to the empty one, which the
     supertype holds; `[1, 1, 1]` lies two down, and the subject unfolded twice
     lies inside it, so the value refutes. The float leaf leaves out NaN.
@@ -1845,7 +1845,7 @@ def test_a_fixpoint_lies_below_fixpoints_that_cover_it_between_them(
 def test_an_object_lies_below_its_split_by_a_keyword_of_one_property() -> None:
     """A property is short or it is not, so its object is one of the two objects.
 
-    Each half is written as a translation from JSON Schema writes a keyword: the
+    Each half is what JSON Schema means by a keyword: the
     property met with a guard, `~list | short`, or the guard's complement, and with the
     JSON values, a fixpoint. No value is in both halves, and with the second half short
     of one length the object holds a value of neither.
@@ -2030,7 +2030,7 @@ def test_what_is_left_of_a_set_lies_below_the_rest_of_its_cover(
 ) -> None:
     """`s` less `a` is below `b` where `s` is below `a | b`, beside the JSON values.
 
-    An object a translation from JSON Schema writes holds any JSON value under every
+    An open object of JSON Schema holds any JSON value under every
     other key, a fixpoint the set representation cuts, so the difference is read by its
     parts.
     """

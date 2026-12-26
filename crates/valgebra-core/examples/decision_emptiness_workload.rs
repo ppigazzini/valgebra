@@ -9,8 +9,8 @@
 //! and `below` asks `Schema::subtype_relation_under` below `Schema::Nothing`,
 //! and the two counts are one corpus read by each procedure.
 //!
-//! The meets are the shapes a translation from JSON Schema writes for a cell of
-//! a model checker: an integer kind, as `int | float & MultipleOf(1)` beside the
+//! The meets are the cells of a box of integers less the cells beside
+//! it: an integer kind, as `int | float & MultipleOf(1)` beside the
 //! complement of `bool`, met with a range and the complements of `n` ranges, at
 //! 8 and 16 complements and not empty; the same at 16 with two ranges covering
 //! the range, so empty; the 32-complement cell `decision_sets_workload` asks of
@@ -62,8 +62,7 @@ fn bounds(low: usize, high: usize) -> Vec<Constraint> {
     ]
 }
 
-/// The integers as a translation from JSON Schema writes them: an `int`, or a
-/// `float` that is a whole number.
+/// The integers as JSON Schema means them: an `int`, or a `float` that is a whole number.
 fn integral() -> Schema {
     Schema::union([
         Schema::Int,
@@ -127,8 +126,8 @@ fn steps_cell() -> Schema {
     )
 }
 
-/// A bound over a number spelled per kind, as a translation from JSON Schema
-/// writes one when it reads `int` and `float` apart.
+/// A bound over a number spelled per kind, as JSON Schema means one
+/// when it reads `int` and `float` apart.
 fn per_kind(bound: Constraint) -> Schema {
     Schema::union([
         Schema::refine(Schema::Int, vec![bound.clone()]),

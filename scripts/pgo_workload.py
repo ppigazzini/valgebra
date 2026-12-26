@@ -146,8 +146,8 @@ UNTRAINED: dict[str, str] = {
         "on the comparison gate before and after rather than added here."
     ),
     "binding-text-meet-explain": (
-        "A list of the meet of `str` and its length refinements a JSON Schema "
-        "translation writes, explained as `validate` explains a list that "
+        "A list of the meet of `str` and its length refinements, "
+        "explained as `validate` explains a list that "
         "belongs: no call here validates a list of such a meet. Training a "
         "reading re-weights the profile every timed shape is laid out by, so "
         "it is read on the comparison gate before and after rather than added "

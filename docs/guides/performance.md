@@ -700,11 +700,8 @@ program that builds validators per request, and to no validation call.
   descends no native stack. The same walk hands back each pattern's text, which
   the index compiles from that list (`compile_patterns` in
   `crates/valgebra-py/src/check/index.rs`), so no walk of a tree is taken for its
-  patterns alone. On the profiled CPython 3.15 build, compiling a real JSON Schema
-  of the companion's corpus reads 9.5% to 18.5% fewer instructions than with a
-  walk of its own for the patterns (`o13029`, `accelerator`, `wp_4`). Walked as a
-  stack keeping each pending node's depth beside it, the fused walk saves 4.5% on
-  `wp_4`, since the levels count the depth and keep none for each node. A node's
+  patterns alone. The levels count the depth, so no node carries its own, as each
+  would on a stack holding a pending node's depth beside it. A node's
   texts are appended out of line, and only where it holds a pattern: appended
   inline at every node, they cost the composition of
   `scripts/perf_gate.py --binding-compose`, whose trees hold none, 2.2% more
@@ -713,10 +710,8 @@ program that builds validators per request, and to no validation call.
   `crates/valgebra-core/src/ir/transform.rs` answers `None` for a subtree holding
   no marker of the fixpoint, so `recursive` and a self-naming alias rebuild the
   paths to the places the body names it and share the rest, and `recursive` reads
-  whether the body names it at all off that answer, comparing no trees. Compiling
-  a real JSON Schema of the companion's corpus reads 23.6% fewer instructions on
-  `wp_4`, 24.1% on `accelerator` and 3.5% on `o13029` than with a rewrite of every
-  node and a comparison of each tree with its rewrite.
+  whether the body names it at all off that answer: no node outside those paths
+  is rewritten, and no tree is compared with its rewrite.
 - **What the walk needs is built once per validator.** `ValidatorIndex` in
   `crates/valgebra-py/src/check/index.rs` holds each record's name-to-position
   plan, its keys and attribute names interned, each literal union's tables and
@@ -909,17 +904,13 @@ program that builds validators per request, and to no validation call.
   `check/index.rs`), two comparisons where the bounds were each a test through the
   leaf's tree: a thousand floats against `number` count 44% fewer instructions again,
   and a list or a mapping of a tree answers an exact `float` by the interval at once. A
-  mapping of `str` keys to a leaf is read the same way (`leaf_dict_read`):
-  valgebra-jsonschema's `str -> integer` map of a thousand entries checks in 12.5 us,
-  where the scan takes 31. A leaf may hold a reference to a tree of scalars
-  (`Leaf::Tree`), the JSON values a translation meets a keyword's guard with: a scalar
-  is the tree's leaves' answer, a list or a dict the tree reads on is walked, and the
-  reader takes it where the trail is below its bound and no memo is armed
-  (`leaf_reads_here` in `check/walk/scalar.rs`). On the profiled CPython 3.15 wheel, a
-  thousand integers against `if: integer, then: minimum 0` check in 7.3 us, where the
-  walk takes 60.7 (1,410,105 to 165,119 instructions a call), against `minimum: 0` with
-  no `type` in 7.4, where the walk takes 42.8, and against `not: string` in 2.35, where
-  it takes 19.9 (`list_guarded` 89% fewer instructions).
+  mapping of `str` keys to a leaf is read the same way (`leaf_dict_read`). A leaf may
+  hold a reference to a tree of scalars (`Leaf::Tree`), as `(~NUMBER | Ge(0)) & J` does,
+  `J` the JSON values: a scalar is the tree's leaves' answer, a list or a dict the tree
+  reads on is walked, and the reader takes it where the trail is below its bound and no
+  memo is armed (`leaf_reads_here` in `check/walk/scalar.rs`). On the profiled CPython
+  3.15 wheel a thousand values against that set count 89% fewer instructions than walked
+  (`list_guarded` in `scripts/perf_shapes.py`).
 - **A tree of scalars is read by each value's type.** A definition whose union
   holds only leaves refusing every list and dict, a list of the definition and a
   mapping of `str` keys to it -- the values `json.loads` returns, `int |
@@ -939,32 +930,28 @@ program that builds validators per request, and to no validation call.
   reference's arm asks whether it holds any and whether the value is a Python
   one, so a validator holding none pays a load and a comparison a reference.
 - **A list or a mapping of a tree is read by each value's type.** `list[J]` and
-  `dict[str, J]`, which a JSON Schema translation meets every array and object with,
-  read each value as the tree's reading does at the value's reference, the bounds asked
-  once for the container (`tree_list_read` and `tree_dict_read` in
-  `check/walk/tree.rs`). On the profiled CPython 3.15 wheel `list[J]` over a thousand
-  integers takes 2.5 us, where the reference's arm takes 6.8, and `dict[str, J]` over a
-  thousand entries 6.2 us, where that arm takes 13.2: each reader keeps the type of the
-  last value its leaf admits whatever the number, so a value of that type is one
-  comparison of its type pointer. The list arm asks it behind the index's word, since a
-  list of a reference in a validator holding no reading paid the reader's call: the
-  memo's shape read 3.5% dearer without it, and reads 1.6% dearer with it on the build
-  without a profile, a list of records 0.9% and a list nested twenty-five deep 0.5%; on
-  the profiled wheel every shape counts within 0.5%.
-- **A kept walk reads a tree's scalars by type.** A JSON Schema translation meets each
-  array with `list[J]` and a list of its items, each record reaching `J` too, so the
-  meet's second member is walked with the memo armed, and there every reading of the
-  tree declined: each value cost a hash insert and the general walk. The readings read a
-  scalar there by its exact type, noting the reach its reference's walk would note, and
-  leave a container to the walk, which keeps it for the deeper meets that reach `J` at
-  it (`kept_scalar_read`, `kept_list_read` and `kept_dict_read`). On the profiled
-  CPython 3.15 wheel valgebra-jsonschema's array of two hundred records counts 25% fewer
-  instructions a call and checks in 52 us, where the general walk takes 67, its
-  `if`/`then` array 29% fewer and 64 us, where that walk takes 96, and its tagged
-  `oneOf` 21% fewer; a chain of sixty objects against a recursive `$ref` checks in 22
-  us, where it takes 25. The kept list and mapping readers take five and four arguments,
-  asked once the mode and the prefix are read: asked with the prefix where the reading
-  declines, they cost the plain `list[J]` reader an instruction an element.
+  `dict[str, J]`, the arrays and the objects of the JSON values `J`, read each value as
+  the tree's reading does at the value's reference, the bounds asked once for the
+  container (`tree_list_read` and `tree_dict_read` in `check/walk/tree.rs`). On the
+  profiled CPython 3.15 wheel `list[J]` over a thousand integers takes 2.5 us, where
+  the reference's arm takes 6.8, and `dict[str, J]` over a thousand entries 6.2 us,
+  where that arm takes 13.2: each reader keeps the type of the last value its leaf
+  admits whatever the number, so a value of that type is one comparison of its type
+  pointer. The list arm asks it behind the index's word, since a list of a reference in
+  a validator holding no reading paid the reader's call: the memo's shape read 3.5%
+  dearer without it, and reads 1.6% dearer with it on the build without a profile, a
+  list of records 0.9% and a list nested twenty-five deep 0.5%; on the profiled wheel
+  every shape counts within 0.5%.
+- **A kept walk reads a tree's scalars by type.** An array of the JSON values whose
+  items are narrowed is the meet of `list[J]` with a list of those items, each record
+  reaching `J` too, so the meet's second member is walked with the memo armed, where
+  each value read by the general walk costs a hash insert beside it. The readings read
+  a scalar there by its exact type, noting the reach its reference's walk would note,
+  and leave a container to the walk, which keeps it for the deeper meets that reach `J`
+  at it (`kept_scalar_read`, `kept_list_read` and `kept_dict_read`). The kept list and
+  mapping readers take five and four arguments, asked once the mode and the prefix are
+  read: asked with the prefix where the reading declines, they cost the plain `list[J]`
+  reader an instruction an element.
 
 - **A meet no recursion comes back to keeps nothing.** The walk keeps the answers of a
   definition for a member that meets it again. Where a meet outside every definition has
@@ -1014,79 +1001,68 @@ program that builds validators per request, and to no validation call.
   interpreter, since it counts what the value holds rather than what an
   override answers.
 - **A tuple of scalar positions is one type test a position**
-  (`scalar_positions_tuple_matches`), and a list whose element is a union of
-  literals, one class, a tuple of scalars or a named tuple of them is read
-  through that union's table, the type-pointer test, a test of each position, or
-  the class's pointer test and a test of each position, with the positions read
-  once for the list (`element_list_matches`). An element the test does not
-  settle is walked, which may run Python, so the list is read in place unless a
-  snapshot settles it entirely. A thousand `datetime.date` values cost 76% fewer
-  instructions than through the general loop, a thousand `tuple[int, str]` 61%
-  on 3.12 and 3.14, 68% in the 3.14 PGO wheel, and a thousand two-field
-  `NamedTuple`s 76% on 3.12, 3.14 and 3.15, 81% under `validate`. A pair's two
-  kinds are read once for the list, in a loop of its own (`pair_holds` in
-  `tuples_listed`), where every tuple read each position's schema again and
-  stepped two iterators a position: on the profiled CPython 3.15 wheel a
-  thousand `tuple[int, str]` read 48.0% fewer instructions again and two
-  hundred two-field `NamedTuple`s 42.3% fewer, and a triple reads as before. A list of
-  refinements calls each element's own check, with the level the walk opens for
-  an element held across the list (`refined_list_matches`): a thousand integers
-  under two bounds cost 12% fewer instructions, and a thousand strings under two
-  length bounds 19%. Deciding over a base of `int`, `float` or `str`, its kind is
-  read once and has a loop of its own (`refined_scalar_list`): strings under a
-  pattern read 7.4% fewer instructions on the profiled CPython 3.15 wheel. One
-  pattern, alone or beside length bounds, is read from the index once for the list,
-  and an exact `str` is its text matched against it (`pattern_list`): two hundred
-  strings under one pattern read 15% fewer instructions on the profiled CPython 3.12
-  wheel than with the pattern found at each element, as `scripts/perf_inspect.py
-  count` reads its `pattern` shape. A pattern of one class repeated, such as
-  `[0-9a-f]{8}` or `^[a-z0-9-]+$`, is a table of its bytes rather than an engine,
-  so that shape reads 45.65% fewer instructions again on the profiled CPython 3.15
-  wheel, and a pattern spelled as a search sheds the any-text loops around it.
-  A pattern that lists its words, such as `^(?:red|green|blue)$`, is a hash table of
-  them (`words_listed`), and so costs what the `Literal` of the same words does: a
-  union of such patterns is one table, and a union of records whose tags are such
-  patterns reads its tag once. Against the engine, a branch at a time, on the profiled
-  CPython 3.15 wheel a tag none of twenty records lists is refused in 53 ns where it
-  takes 909, and a list of sixty-four words under a union of eight is read in 0.51 us
-  where it takes 6.0. A class is asked for before the
-  list of words (`Plain::is_match` in `check/pattern.rs`), an instruction a text.
-  Order
-  bounds on an `int` whose operands a machine word holds are one range read once for
-  the list, and an exact `int` that fits a word is compared with it where it lies
-  (`machine_range_list`): a thousand integers under one bound read 74% fewer
-  instructions there, and 77% on the build without a profile (`--binding-refined`).
-  A value past the word is read by the comparisons, once its read has raised, and
-  that ends the range for the list. Order bounds on a `float` whose operands a float
-  holds are one interval read once for the list, each end open or closed, and an
-  exact `float` is compared with it where it lies (`float_range_list`): a thousand
-  floats under one bound read 43% to 49% fewer instructions on the profiled wheels
-  of CPython 3.11 to 3.15 than the 0.0.30 wheels, which read each float through the
-  constraints' loop, as `scripts/perf_inspect.py count` reads its `refined_float`
-  shape. Length bounds on a `str` are one range of code
-  points read once for the list, and an exact `str`'s length is compared with it
-  (`length_range_list`): a thousand strings under a minimum and a maximum length
-  read 77% fewer instructions on the profiled CPython 3.15 wheel. Any other element
-  is its own check. A meet of `str` and its length refinements is the same one
-  range (`text_meet_list`), whatever else the validator holds:
-  valgebra-jsonschema's array of a thousand strings under `minLength` and
-  `maxLength`, `list[str & MaxLen & MinLen]`, checks in 3.7 us where the walk
-  through the meet took 24. A list of records reads each element by its record's
-  check, inlined into the reader, with that level held the same way
-  (`record_list_matches`): two hundred three-field `TypedDict`s cost 7.5% fewer
-  instructions on 3.12 and 3.14. What its node says of every element, its plan and
-  what its clauses admit, is read once for the list (`RecordReading`), which is
-  6.6% of that shape's instructions on the build without a profile
-  (`--binding-record-list`). A list of dataclasses walks an element of
-  exactly the class as the record of its fields, without dispatching the meet,
-  the class and the record around it (`class_record_list_matches`): 12% fewer
-  instructions for a hundred five-field dataclasses, in both modes. The
-  record's interned names are found in the index once for the list, where each
-  record's walk looked them up, and are read beside the fields rather than by
-  position (`attr_record_holds`): two hundred three-field dataclasses read
-  10.8% fewer instructions on the profiled CPython 3.15 wheel, and one
-  fifty-field dataclass 1.38% fewer on the build without a profile
-  (`--binding-object-walk`).
+  (`scalar_positions_tuple_matches`), and a list whose element is a union of literals, one
+  class, a tuple of scalars or a named tuple of them is read through that union's table,
+  the type-pointer test, a test of each position, or the class's pointer test and a test
+  of each position, with the positions read once for the list (`element_list_matches`). An
+  element the test does not settle is walked, which may run Python, so the list is read in
+  place unless a snapshot settles it entirely. A thousand `datetime.date` values cost 76%
+  fewer instructions than through the general loop, a thousand `tuple[int, str]` 61% on
+  3.12 and 3.14, 68% in the 3.14 PGO wheel, and a thousand two-field `NamedTuple`s 76% on
+  3.12, 3.14 and 3.15, 81% under `validate`. A pair's two kinds are read once for the
+  list, in a loop of its own (`pair_holds` in `tuples_listed`), where every tuple read
+  each position's schema again and stepped two iterators a position: on the profiled
+  CPython 3.15 wheel a thousand `tuple[int, str]` read 48.0% fewer instructions again and
+  two hundred two-field `NamedTuple`s 42.3% fewer, and a triple reads as before. A list of
+  refinements calls each element's own check, with the level the walk opens for an element
+  held across the list (`refined_list_matches`): a thousand integers under two bounds cost
+  12% fewer instructions, and a thousand strings under two length bounds 19%. Deciding
+  over a base of `int`, `float` or `str`, its kind is read once and has a loop of its own
+  (`refined_scalar_list`): strings under a pattern read 7.4% fewer instructions on the
+  profiled CPython 3.15 wheel. One pattern, alone or beside length bounds, is read from
+  the index once for the list, and an exact `str` is its text matched against it
+  (`pattern_list`): two hundred strings under one pattern read 15% fewer instructions on
+  the profiled CPython 3.12 wheel than with the pattern found at each element, as
+  `scripts/perf_inspect.py count` reads its `pattern` shape. A pattern of one class
+  repeated, such as `[0-9a-f]{8}` or `^[a-z0-9-]+$`, is a table of its bytes rather than
+  an engine, so that shape reads 45.65% fewer instructions again on the profiled CPython
+  3.15 wheel, and a pattern spelled as a search sheds the any-text loops around it. A
+  pattern that lists its words, such as `^(?:red|green|blue)$`, is a hash table of them
+  (`words_listed`), and so costs what the `Literal` of the same words does: a union of
+  such patterns is one table, and a union of records whose tags are such patterns reads
+  its tag once. Against the engine, a branch at a time, on the profiled CPython 3.15 wheel
+  a tag none of twenty records lists is refused in 53 ns where it takes 909, and a list of
+  sixty-four words under a union of eight is read in 0.51 us where it takes 6.0. A class
+  is asked for before the list of words (`Plain::is_match` in `check/pattern.rs`), an
+  instruction a text. Order bounds on an `int` whose operands a machine word holds are one
+  range read once for the list, and an exact `int` that fits a word is compared with it
+  where it lies (`machine_range_list`): a thousand integers under one bound read 74% fewer
+  instructions there, and 77% on the build without a profile (`--binding-refined`). A
+  value past the word is read by the comparisons, once its read has raised, and that ends
+  the range for the list. Order bounds on a `float` whose operands a float holds are one
+  interval read once for the list, each end open or closed, and an exact `float` is
+  compared with it where it lies (`float_range_list`): a thousand floats under one bound
+  read 43% to 49% fewer instructions on the profiled wheels of CPython 3.11 to 3.15 than
+  the 0.0.30 wheels, which read each float through the constraints' loop, as
+  `scripts/perf_inspect.py count` reads its `refined_float` shape. Length bounds on a
+  `str` are one range of code points read once for the list, and an exact `str`'s length
+  is compared with it (`length_range_list`): a thousand strings under a minimum and a
+  maximum length read 77% fewer instructions on the profiled CPython 3.15 wheel. Any other
+  element is its own check. A meet of `str` and its length refinements is the same one
+  range (`text_meet_list`), whatever else the validator holds. A list of records reads
+  each element by its record's check, inlined into the reader, with that level held the
+  same way (`record_list_matches`): two hundred three-field `TypedDict`s cost 7.5% fewer
+  instructions on 3.12 and 3.14. What its node says of every element, its plan and what
+  its clauses admit, is read once for the list (`RecordReading`), which is 6.6% of that
+  shape's instructions on the build without a profile (`--binding-record-list`). A list of
+  dataclasses walks an element of exactly the class as the record of its fields, without
+  dispatching the meet, the class and the record around it (`class_record_list_matches`):
+  12% fewer instructions for a hundred five-field dataclasses, in both modes. The record's
+  interned names are found in the index once for the list, where each record's walk looked
+  them up, and are read beside the fields rather than by position (`attr_record_holds`):
+  two hundred three-field dataclasses read 10.8% fewer instructions on the profiled
+  CPython 3.15 wheel, and one fifty-field dataclass 1.38% fewer on the build without a
+  profile (`--binding-object-walk`).
 - **A loop asks the walk's mode once.** A fast walk answers a sequence's element as
   the element's walk returns it, so the mode is tested before the loop and held across
   no call: a list nested twenty-five deep reads 0.6% fewer instructions on the profiled
@@ -1133,18 +1109,12 @@ program that builds validators per request, and to no validation call.
   references (`RecordPlan::asked_first`), so a value without one is refused
   before any field is read. Every other record reads its declared loop after its
   late tags, since in the order each field of a value it admits is looked up by
-  position. Over the 95 schemas of valgebra-jsonschema's corpus that hold a
-  union of object branches, its 5,457 drawn and generic values read 12.2% fewer
-  instructions than without the order: 497.5 million against 566.4, ten rounds
-  under cachegrind with address randomization off, where six runs of one build
-  part by 0.4%. A record with no order of its own tests one length for it, and
+  position. A record with no order of its own tests one length for it, and
   with the deciding pass in its caller's frame and a field's value built only
   where the field is walked, the record walks of the instruction gate read 0.15%
   to 2.26% fewer instructions than on 0.0.41. The order's reader is inlined
   always (`fields_hold_in_order`): the profile-guided build trains no union of
-  records, and left to the profile the call is out of line, where the values
-  drawn for six corpus schemas whose records are read among alternatives read
-  1.6% to 5.0% more instructions.
+  records, so left to the profile the call is out of line.
 - **The probe is the floor for this shape.** Profiled under callgrind on CPython
   3.12, fifty probes of a fifty-field record are about 143 instructions each and
   64% of the accepting call. Iterating the dict once and resolving each key by
@@ -1166,14 +1136,10 @@ program that builds validators per request, and to no validation call.
   about an undeclared key -- it is admitted exactly when it is a `str` -- can be
   said without reading its value (`Undeclared::of` in
   `crates/valgebra-py/src/check/walk/record.rs`; `--binding-open`). A record
-  whose clause reads a key together with its value -- the `str: J` a JSON Schema
-  translation writes for `additionalProperties` absent -- is read by its keys as
-  well, and where the value holds a key it does not declare, those keys alone are
-  scanned against the clause (`undeclared_held`): a list of two hundred records
-  `{id: integer, name: str, tags: list[str], str: J}`, as valgebra-jsonschema
-  writes an array of objects, reads 21.5% fewer instructions on the profiled
-  CPython 3.15 wheel (16.97 to 10.68 us), a list of two such records' tagged
-  `oneOf` 26.9%, and a `$ref` tree of 511 such nodes 17.1%.
+  whose clause reads a key together with its value -- `str: J`, any other key at
+  a JSON value -- is read by its keys as well, and where the value holds a key
+  it does not declare, those keys alone are scanned against the clause
+  (`undeclared_held`).
 - **A mapping's patterned keys are matched by a program found once.** Where the one
   clause's key is a `str` under one pattern, beside any length bounds, and its value is
   a scalar, the compiled program and the range of lengths are read once for the dict
@@ -1452,9 +1418,8 @@ program that builds validators per request, and to no validation call.
   definition, not once per reference. Four definitions that each name the last twice, a
   dataclass in each, print in 53% fewer instructions than printed at every reference; a
   record that names itself three times takes 19% more, the marks being read back. Text copied
-  past a mebibyte is not: each definition is written once under a name, which takes 6
-  milliseconds for a published schema of 100 KB whose expression is 244 MB and takes 11
-  seconds.
+  past a mebibyte is not: each definition is written once under a name, so the text
+  grows with the schema and not with the expression it spells.
 
 ### What a relation between two validators costs
 
@@ -1522,13 +1487,13 @@ as a list against a length-bounded list of the same element.
   reads 97.4% fewer instructions and `--decision-below` 98.1%. A meet that nothing decides
   then spends a respelled pair's steps a complement, not all the question has left
   (`complements_allowance`).
-- **A meet of unions is asked one scalar kind at a time.** A value has one type, so each
-  member gives what it keeps of a kind's plain values, every one, none or those under its
-  constraints, and one refinement of the kind says whether the meet holds one of them
-  (`a_plain_value_of_one_kind` in `decision/readings.rs`). A JSON Schema `integer` under
-  bounds is a meet of two unions and the complement of `bool`, and `is_empty` of a record
-  requiring one takes 0.55 us, where its four clauses take 7.9. A kind the meet is known to hold
-  no value of is not asked, and a meet it declines pays one pass over the members:
+- **A meet of unions is asked one scalar kind at a time.** A value has one type, so each member
+  gives what it keeps of a kind's plain values, every one, none or those under its constraints,
+  and one refinement of the kind says whether the meet holds one of them
+  (`a_plain_value_of_one_kind` in `decision/readings.rs`). The numbers with no fractional part
+  between two bounds are a meet of two unions and the complement of `bool`, and `is_empty` of a
+  record requiring one takes 0.55 us, where its four clauses take 7.9. A kind the meet is known
+  to hold no value of is not asked, and a meet it declines pays one pass over the members:
   `--decision-emptiness` reads 1.45% more instructions.
 - **The set representation is asked only where the rules are silent.** Both
   deciders answer in three values, so the descriptor is asked where the rules
@@ -1599,11 +1564,11 @@ as a list against a length-bounded list of the same element.
   question they decide pays nothing. 10,000 drawn relations of classes read 37% fewer
   instructions than with each asking reading for itself, and none is answered otherwise.
 - **A schema is refused for its depth before a reference is opened.** The sets read
-  containers to a fixed depth, and a published schema nests deeper. A walk follows each
+  containers to a fixed depth, and a schema may nest deeper. A walk follows each
   reference into its definition and writes nothing (`Folded` in `descr/lower.rs`), so a
-  schema of 330 nodes that opens to 55,000 is refused as it stands, and of a meet the
-  members that can be read are opened alone. A relation between two such schemas takes 234
-  million instructions, against 1,012 with each opened first.
+  chain of definitions that each name the next twice, which doubles its nodes at every
+  level it opens, is refused as it stands, and of a meet the members that can be read
+  are opened alone.
 - **What a question reads again it reads once.** A definition is read where the table holds
   it, for whether it holds a function, where a walk through the references of each reads
   the ones below it again (`every_definition_denotes_a_set` in `oracle.rs`). The words a
@@ -1612,7 +1577,7 @@ as a list against a length-bounded list of the same element.
   two schemas that list 2,442 words, asked again, 3.2 against 841. A meet asked inside a
   question reads its own unions, meets and complements against each other, and not what a
   container holds, which is asked for itself (`complements_canceled_at_the_top`): read whole
-  at each goal, a relation between two halves of a published schema takes 44% longer.
+  at each goal, it is read again at every level above it.
 - **A query carries its state behind one pointer.** The oracle, the
   definitions, the budget, the trail and the `visiting` list are one context
   per query (`Cx` in `decision.rs`), handed down by reference: a rule's call
@@ -1657,13 +1622,9 @@ as a list against a length-bounded list of the same element.
   and length bounds again for every difference a relation asks, so a thread
   keeps each word automaton it built under the text it was built from, a
   refusal among them, up to sixteen mebibytes (`RegularSet::compile` in
-  `descr/regular.rs`). Two JSON Schema documents translated into validators,
-  holding three patterns and three length bounds between them, ask for their
-  automata 322 times and build six, which hold 85,678 bytes: the relation
-  declines in 0.17 s on a release build, against 4.2 s when every request
-  builds. A pair whose one pattern the build refuses decides in 0.46 s against
-  2.14 s, since a refusal spends the most of any build. The instruction gate's
-  decision workloads read no more than before.
+  `descr/regular.rs`). A refusal is kept because it spends the most of any
+  build. The instruction gate's decision workloads read no more with the
+  table than without it.
 - **A product of two languages is built once a thread.** A minimal table, numbered one
   way, is its language, so a meet or a join is a function of two tables, kept under
   their addresses with both tables held (`PRODUCTS` in `descr/regular.rs`). A table
@@ -1736,14 +1697,13 @@ as a list against a length-bounded list of the same element.
   they hold no list, since a list of descriptors is a request past the allocator's
   bins whose consolidating costs more than the union it would hold.
 - **A complement is built only where it is read.** Most sets hold a kind or two, and
-  a complement builds a top for every kind a set misses. Whether a letter takes
-  every value, and whether an else edge is dead, ask only whether a complement holds
-  a value, and a kind holding no line answers that with nothing built (`leaves` in
+  a complement builds a top for every kind a set misses. Whether a letter takes every
+  value, and whether an else edge is dead, ask only whether a complement holds a
+  value, and a kind holding no line answers that with nothing built (`leaves` in
   `descr/mod.rs`). A difference reads only the kinds its subject holds (`minus`), and
   a product holds what an edge's neighbors take in place of their complement. A meet
-  starts from its first member rather than from every value. The relations of the
-  JSON Schema containment suite read 37% fewer instructions on a release build,
-  `--decision-sets` 29.82% fewer and `--decision-lengths` 66.37%, and what a
+  starts from its first member rather than from every value: `--decision-sets` reads
+  29.82% fewer instructions and `--decision-lengths` 66.37% fewer, and what a
   relation keeps of its allowance decides a few a dearer reading declines.
 - **A pair the sets read whole is not read again.** Their reading of a pair spends no
   step, so it reads alike however often it is read. Neither the root of a part's leaves
@@ -1763,9 +1723,8 @@ as a list against a length-bounded list of the same element.
   and the pair answers in 0.5 s, with no answer lost over the word families.
 - **An enumeration of words is one table, built once.** Read in order, the words of a
   union of string literals name each state of the one table as it is built
-  (`Dfa::of_words` in `descr/regular.rs`), and two published schemas of five
-  enumerations, the widest 811 names, relate in 39 ms, where a table a word, joined two
-  at a time, takes 977.
+  (`Dfa::of_words` in `descr/regular.rs`), where a table a word, joined two at a
+  time, is minimized once a join.
 - **Two patterns are told apart by a word one writes.** Whether a string under one
   pattern is outside another is asked of every two pattern keys of two records. The word
   the first pattern's syntax writes is tried against the second's table, and the
@@ -1778,8 +1737,7 @@ as a list against a length-bounded list of the same element.
   next to none, and a goal of atoms costs less than its key, so neither holds one. The
   key is one hash of the goal's first seven nodes a side, taken once, and the goal
   beside the answer is compared whole. An answer is held where it rests on no hypothesis
-  open around it. 16,542 relations between real JSON Schemas and edits of them take 3.6
-  seconds, where asking every goal again takes 4.6.
+  open around it.
 - **Branches apart at one part are asked as one.** A record below its split at one field is
   the field below its split, once the two halves are joined there, where the split rule reads
   each other field against each branch and the sets build the whole pair. So the halves are
@@ -1791,32 +1749,32 @@ as a list against a length-bounded list of the same element.
   keep a union that joins nowhere cheap: the kinds of its branches are read before any two
   are compared, and two are found before a branch is copied, without which the relation
   matrix reads 3% more instructions (`joined_at_a_part` in `decision.rs`).
-- **A table of constants beside its kind is the table.** A translation from JSON Schema
-  writes an `enum` of strings as `str` met with the literals, and as a product of the
-  automata of their words, 60 words against 400 take 79 ms, where the two tables' own
-  relation takes 0.2. A meet whose other members hold each constant is read as the
-  table, in 1.6 ms, and a meet holding none pays a test a member.
+- **A table of constants beside its kind is the table.** `str` met with literals of strings
+  is those literals, and as a product of the automata of their words, 60 words against 400
+  take 79 ms, where the two tables' own relation takes 0.2. A meet whose other members hold
+  each constant is read as the table, in 1.6 ms, and a meet holding none pays a test a
+  member.
 - **A union short of a kind is short of everything.** A pair the rules decline is asked
   last whether its supertype is everything, which lowers the meet of a union's members
   each complemented. A union that holds no value of some kind is not everything, and the
   walk that reads its kinds is bounded and spends no step, so it is asked first
-  (`misses_a_kind` in `decision/readings.rs`). A JSON Schema `integer` from 1 to 200 is
-  proved below the one from 0 to 900 in 4.5 us, where the set built takes 14.7.
+  (`misses_a_kind` in `decision/readings.rs`). The numbers with no fractional part from
+  1 to 200 are proved below those from 0 to 900 in 4.5 us, where the set built takes
+  14.7.
 - **A supertype proved empty needs no difference.** `int` below a recursive attribute
   record with no value is a question `is_empty` answers at once, and the second
   reading's unfoldings read for up to a second. The relation reads the supertype's
   emptiness first, where its shape can hold none and it holds a reference.
 - **The reading that answers most is asked first.** Past the rules a question is split
   on what its supertype negates, read by its leaves, then put to the sets whole. Every
-  reading is sound, so the order moves no answer, and 16,542 relations between real JSON
-  Schemas and edits of them take 2.0 seconds, where the sets asked first take 3.5.
+  reading is sound, so the order moves no answer: a split and the leaves decide from the
+  goals' own parts, where the sets build each side whole.
 - **A pair is read by values before the readings past the rules.** Where the rules
   decline, a subject of finitely many constants is walked value by value and a value
   outside is searched for before the leaves, the sets and the further askings, which
   decline every pair a value refutes. Every reading is sound, so the order moves no
-  answer, and 6,312 relations between real JSON Schemas and edits of them take 0.34
-  seconds, where the values asked after every other reading take 1.8. A pair proved
-  past the rules pays a search that finds nothing first, up to 3 ms.
+  answer. A pair proved past the rules pays a search that finds nothing first, up to
+  3 ms.
 - **A choice is narrowed by what is known before a way of it is tried.** The search
   for a value outside drops what every value of the kinds left meets, and holds a
   record's tag to the constants every record leaves it. Two unions of 1,500 tagged
@@ -1850,13 +1808,12 @@ as a list against a length-bounded list of the same element.
   asking none takes 3% more and leaves 19 more open. A pair left open there costs what
   it does with no predicate: one of 16,800 takes 483 million instructions, where its own
   readings decline it in half a million. Where the least is left open the most is not
-  asked, since it holds the least: asked all the same, a relation between two published
-  schemas takes 35% longer, and no answer moves over 40,000 drawn pairs.
+  asked, since it holds the least: asked all the same, no answer moves over 40,000 drawn
+  pairs.
 - **A reading is not asked of what it cannot move.** The asking of a meet by its leaves
   proves it by moving two complements of one container across, and the complement of a set
   that runs a callback moves nowhere. Counted before the asking, such a meet asks it
-  nothing: 298 of those askings over the meets of real JSON Schemas and their edits take
-  9.2 seconds and answer none.
+  nothing.
 - **A number's bounds and steps are read as three numbers.** The least and the greatest
   number a refinement admits and the one step they are multiples of answer every bound and
   every step asked of it, and its emptiness, with no set built (`Multiples` in
@@ -1998,8 +1955,7 @@ nothing behind them; `--binding-relation` relates two dataclasses through
   unfolding is built once per definition, unfoldings left and polarity, and every
   reference holds that handle, so a body naming its definition `m` times unfolds twice
   into two copies rather than `m` of `m`. The bodies stand while a thread asks under one
-  table of definitions, since a relation unfolds schema after schema over it, and 45 of
-  the dearest relations between real JSON Schemas read 9% fewer instructions.
+  table of definitions, since a relation unfolds schema after schema over it.
 - **Lists are assembled in per-thread buffers**, sized from the list they rebuild, and
   moved into the node. An empty list borrows none, a complement hands its members on
   without a list between, and a node is looked for and stored under one borrow of the
@@ -2036,22 +1992,14 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
 
 - **Resolving a record's keys by iterating the dict**, rather than probing each
   declared key: 47.9% dearer, as above.
-- **Every record read in its own order**, not only one read among alternatives:
-  counted under cachegrind, the drawn values of seven of valgebra-jsonschema's
-  corpus schemas read 4.0% to 10.6% more instructions, since each field of a
-  value a record admits is then looked up by position, though the 95 schemas
-  that hold a union of object branches read 5.4% fewer, 475.5 million against
-  502.9.
-- **A record read in its own order only beside a member that may hold a value
-  of its kind**, so that one a schema takes alone or in a list,
-  `union(list[R], R)`, keeps its declared order. Counted under cachegrind, the
-  95 schemas that hold a union of object branches read 1.3% fewer instructions,
-  494.2 million against 500.9, and the drawn values of two corpus schemas of
-  that form 4.1% and 2.4% fewer, but those of a third 1.9% more, whose records
-  read their late tags once in their order and twice in the declared loop. Over
-  127 corpus schemas counted one by one, the values read as many instructions
-  in all. Under both rules the walk of a list of these records calls pyo3's
-  `get_item::inner` for a lookup 0.0.41 inlines.
+- **Every record read in its own order**, not only one read among alternatives: each
+  field of a value the record admits is then looked up by position, where the
+  declared loop reads them in turn.
+- **A record read in its own order only beside a member that may hold a value of its kind**,
+  so that one a schema takes alone or in a list, `union(list[R], R)`, keeps its declared
+  order: the declared loop reads a late tag twice, where the order reads it once, so which is
+  dearer turns on the record. Under both rules the walk of a list of these records calls
+  pyo3's `get_item::inner` out of line for each lookup.
 - **Reserving a record's field vector from the dict's length** while building
   it: the build shape reads 9% dearer, because one large request leaves glibc's
   fastbins, where growing from empty is served from bins already warm.
@@ -2061,9 +2009,9 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
 - **A memo over every goal of a query, from its first step**: up to 18% dearer on the
   queries whose goals do not repeat, which is most of them. A question holds its goals
   once it is past 256 steps ([above](#what-a-relation-between-two-validators-costs)).
-- **A goal keyed by more of its schema, or less**: a hash of its first twenty-four nodes
-  reads 1.5% more instructions than one of seven, over one in 33 of 16,542 relations
-  between real JSON Schemas and edits of them, and one of three nodes 5% more.
+- **A goal keyed by more of its schema, or less**: a query that holds its goals hashes
+  each one it asks, so a longer head costs every goal, and a shorter one tells fewer
+  apart and compares more of them whole.
 - **The sets asked first of every meet below nothing**: below three complements the
   relations are the cheaper, and asked first of `int & ~bool & ~[3, 3]` the lowering read
   75 thousand instructions more and refuted nothing.
@@ -2118,8 +2066,7 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
   Read with `perf_inspect.py cycles`, thirty rounds.
 
 - **Reading a meet's complemented member as a difference while lowering**: the
-  relations of the JSON Schema containment suite read 0.6% fewer instructions, since
-  the complement a meet stops building is mostly built again by the record that holds
+  complement a meet stops building is mostly built again by the record that holds
   it, for five more lines at the build's busiest match.
 - **Forcing the emptiness entry into its callers**: `#[inline]` on `verdict_rec`
   or `empty_and_region` changes no count, and `#[inline(always)]` moves the call
@@ -2179,36 +2126,27 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
   meet of two members is where a recursion comes back to a value, and its second member is
   the only one that keeps. `int | list[T]` met with `int | list[T | str]` doubles with each
   level, 1.77 s over a list nested twenty-four deep, where the armed member takes 12 us.
-- **Leaving a tree of scalars out of the memo**: a value meets at most one of a tree's
-  members, so a walk of it reads each value below once, and a JSON Schema translation's
-  meets of `list[J]` and `dict[str, J]` arm the memo for the tree alone. Not remembered,
-  the tree is read whole again at every level of such meets, where kept, each container
-  is read once: on the profiled CPython 3.15 wheel valgebra-jsonschema's record array
-  checks in 43.6 us, where the kept walk takes 79, but a chain of sixty objects against
-  a recursive `$ref` takes 56.7 us, where the kept walk takes 26, a chain of forty
-  arrays of objects 124, where it takes 38.5, and its `$ref` tree eight deep 220, where
-  it takes 196. A kept walk reads the tree's scalars by type instead ([a kept
+- **Leaving a tree of scalars out of the memo**: a value meets at most one of a tree's members,
+  so a walk of it reads each value below once, and meets with `list[J]` and `dict[str, J]`, `J`
+  the JSON values, arm the memo for the tree alone. Not remembered, the tree is read whole again
+  at every level of such meets, a cost that grows with the square of the nesting, where kept,
+  each container is read once. A kept walk reads the tree's scalars by type instead ([a kept
   walk](#walking-a-python-value)).
-- **Reading a record's leaf field by its type in the record's field test**: a
-  field JSON Schema's `integer` translates to, a meet, is walked where
-  `scalar_member` answers a bare kind. Read there by its leaf, valgebra-jsonschema's
-  record array counts 4% fewer instructions on the profiled CPython 3.15 wheel,
-  but the field test is inlined into every record's field loop and every
-  default clause's, and the arm moved them all though no gate shape reaches
-  it: a record walked by interned keys read 2.8% dearer, a mapping of lists
-  11.5%, and the other record shapes 1.2% to 1.9%.
-- **Reading a record's leaf field at the meet's arm of the walk**: the same field
-  read by its plan where `member` dispatches a meet, behind the index's one word,
-  as the reference's arm asks it. valgebra-jsonschema's `$ref` tree of 511 nodes
-  counts 18% fewer instructions and its record array 18%, but the arm lays out
-  `member`, which every shape crosses: on the profiled CPython 3.15 wheel the list
-  nested twenty-five deep read 6.73% more instructions, a record 1.53%, a
+- **Reading a record's leaf field by its type in the record's field test**: a field holding the
+  numbers with no fractional part, a meet, is walked where `scalar_member` answers a bare kind.
+  The field test is inlined into every record's field loop and every default clause's, so an arm
+  reading it there by its leaf moves them all though no gate shape reaches it: a record walked
+  by interned keys read 2.8% dearer, a mapping of lists 11.5%, and the other record shapes 1.2%
+  to 1.9%.
+- **Reading a record's leaf field at the meet's arm of the walk**: the same field read by its
+  plan where `member` dispatches a meet, behind the index's one word, as the reference's arm
+  asks it. The arm lays out `member`, which every shape crosses: on the profiled CPython 3.15
+  wheel the list nested twenty-five deep read 6.73% more instructions, a record 1.53%, a
   dataclass 1.67%, a literal 1.62%.
-- **Training the loop over a leaf holding a tree**: a line in
-  `scripts/pgo_workload.py` reading a list of `(~NUMBER | Ge(0)) & J` takes the
-  `if/then` array from 165,119 instructions a call to 110,191, but the list nested
-  twenty-five deep reads 2.36% more, at a hundred rounds as at five hundred:
-  past the profiled gate's ceiling. The loop runs untrained.
+- **Training the loop over a leaf holding a tree**: a line in `scripts/pgo_workload.py` reading
+  a list of `(~NUMBER | Ge(0)) & J` speeds that list alone, and the list nested twenty-five deep
+  reads 2.36% more, at a hundred rounds as at five hundred: past the profiled gate's ceiling.
+  The loop runs untrained.
 
 ## Regression gate
 

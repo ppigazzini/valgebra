@@ -514,29 +514,6 @@ to the classifiers the calendar moves, with the gaps the platforms set named
 and a row that leaves its interpreters to the build image named too, and each
 free-threaded build and each PyPy series a wheel is built for to a leg.
 
-## A companion reads the release
-
-`valgebra-vtjson` and `valgebra-jsonschema` are packages of their own over this one's public
-surface, and each holds answers this tree's gates do not. What that asks of a release:
-
-- **A `feat` to the deciders reads the companions' studies first**, against a wheel of the tree,
-  before step 2. `valgebra-vtjson`'s differential suite runs; `valgebra-jsonschema`'s suite, corpus
-  and containment studies run with `--check`, on a checkout whose `valgebra` is that wheel. A count
-  may move: more proven, fewer undecided. A proof against a containment label, or a new
-  disagreement with the `jsonschema` package, is a defect here, and it stops the bump.
-- **A companion names a floor and no ceiling**, `valgebra>=X.Y.Z`: the release its studies were
-  read on, and every release after it. A ceiling cannot be lifted from a published version, so a
-  capped companion would owe a release of its own to every release of this package, and until it
-  shipped no resolver would install the two together. A release that moves a companion's answers
-  is read against it first, as above. `valgebra-jsonschema`'s `Upstream` workflow runs those same
-  studies on this package's `main` every Monday, so a change that breaks it shows before the cut
-  ships it. `valgebra-vtjson` has no such workflow: a change that breaks it shows in the run above
-  alone, so a release with no `feat` to the deciders can ship one unread.
-  A companion moves its floor in a release of its own when it needs what a release here adds.
-- **The floor and the matrix are theirs too.** A companion's `requires-python` follows
-  [Which interpreters a release supports](#which-interpreters-a-release-supports), and it builds no
-  wheel, so it reads this package's on each.
-
 ## What this does not cover
 
 - **The wheels PyPI serves.** Step 1 reads one CPython release's Linux x86_64 build,

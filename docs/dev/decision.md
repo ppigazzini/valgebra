@@ -173,41 +173,38 @@ of a literal reading 512 lowerings of 513 nodes for no answer.
 `a_branch_the_rules_refute_is_not_lowered` the union supertype's record, and
 `a_spent_query_asks_no_part` the step the parts need.
 
-**A pair the rules decline is asked with its complements read against each
-other**, where any can be (`complements_canceled`): `¬(¬a ∧ ¬b)` as `a ∨ b`, and a
-member of a meet or a union where the others hold or fail, as `a ∧ ¬(a ∧ b)` is
-`a ∧ ¬b`. It is the same pair in fewer nodes, so the rules and every reading after
-them are asked it in place of the one written, and `is_empty` reads a set it leaves
-open so too. A member a caller's code answers is read beside no other, and a schema
-past `BESIDE_STEPS` comparisons is left as it was read by then. The question reads what
-every container holds. A goal inside it reads its own unions, meets and complements
+**A pair the rules decline is asked with its complements read against each other**,
+where any can be (`complements_canceled`): `¬(¬a ∧ ¬b)` as `a ∨ b`, and a member of a
+meet or a union where the others hold or fail, as `a ∧ ¬(a ∧ b)` is `a ∧ ¬b`. It is the
+same pair in fewer nodes, so the rules and every reading after them are asked it in
+place of the one written, and `is_empty` reads a set it leaves open so too. A member a
+caller's code answers is read beside no other, and a schema past `BESIDE_STEPS`
+comparisons is left as it was read by then. The question reads what every container
+holds. A goal inside it reads its own unions, meets and complements
 (`complements_canceled_at_the_top`), since what a container holds is a goal of its own:
-read whole at each goal, a relation between two halves of a published schema takes 44%
-longer, and no answer moves. The constructors apply none of it: `¬(¬a ∧ ¬b)` folded
-there is no longer the complement of what it was built from, and `¬¬x` is `x` to `==`.
-The 1,008 relations between `x ∧ ¬(¬y ∧ ¬z)` and
-`(x ∧ y) ∨ (x ∧ z)` over three of nine schemas, a class and a fixpoint among them, are
-proved with it, and without it 36 are open and they take sixteen times as long.
-It is asked before the readings of the pair as written, and a pair it reads in no
-fewer nodes pays for it: asked after them, the meets of `--decision-below` read
-22.6% fewer instructions, 38.9 million against 50.2, and those 1,008 relations take
-fourteen times as long, 0.71 seconds against 0.05.
+read whole at each goal, it is read again at every level above it, and no answer moves.
+The constructors apply none of it: `¬(¬a ∧ ¬b)` folded there is no longer the
+complement of what it was built from, and `¬¬x` is `x` to `==`. The 1,008 relations
+between `x ∧ ¬(¬y ∧ ¬z)` and `(x ∧ y) ∨ (x ∧ z)` over three of nine schemas, a class
+and a fixpoint among them, are proved with it, and without it 36 are open and they take
+sixteen times as long. It is asked before the readings of the pair as written, and a
+pair it reads in no fewer nodes pays for it: asked after them, the meets of
+`--decision-below` read 22.6% fewer instructions, 38.9 million against 50.2, and those
+1,008 relations take fourteen times as long, 0.71 seconds against 0.05.
 
-**A pair every asking leaves undecided is asked once more with its complements
-pushed to their atoms** (`asked_with_its_complements_pushed`,
-`complements_pushed_to_atoms`): a complement of a union as the meet of the
-complements and one of a meet as their union, at every level of the unions, meets and
-complements the two sides are built of, and not inside a container, whose parts a rule
-asks as questions of their own. The pushed pair may hold more nodes and is asked every
-reading of a pair again, so it is asked last, with steps of its own: of 6,312 relations
-between real JSON Schemas and edits of them 23 are open there, which decline in a fifth
-more time, and the others pay nothing. A root meet keeps each complement of a meet it
-holds (`complements_pushed_to_ask`), which is asked as the relation it is and not as a
-union to distribute. The rest of a meet beside one of its complements is pushed so too
-before it is asked below what that one complements (`below_one_complement`), and a set
-`is_empty` leaves open. Over the same nine schemas 50 of the 504 relations
-`¬((x ∧ y) ∨ (¬x ∧ z)) ⊆ (x ∧ ¬y) ∨ (¬x ∧ ¬z)` are open without the first of these and
-the emptiness of 51 of the 504 differences without the second, and none with them.
+**A pair every asking leaves undecided is asked once more with its complements pushed to
+their atoms** (`asked_with_its_complements_pushed`, `complements_pushed_to_atoms`): a
+complement of a union as the meet of the complements and one of a meet as their union, at
+every level of the unions, meets and complements the two sides are built of, and not inside
+a container, whose parts a rule asks as questions of their own. The pushed pair may hold
+more nodes and is asked every reading of a pair again, so it is asked last, with steps of
+its own, and a pair another asking decides pays nothing for it. A root meet keeps each
+complement of a meet it holds (`complements_pushed_to_ask`), which is asked as the relation
+it is and not as a union to distribute. The rest of a meet beside one of its complements is
+pushed so too before it is asked below what that one complements (`below_one_complement`),
+and a set `is_empty` leaves open. Over the same nine schemas 50 of the 504 relations
+`¬((x ∧ y) ∨ (¬x ∧ z)) ⊆ (x ∧ ¬y) ∨ (¬x ∧ ¬z)` are open without the first of these and the
+emptiness of 51 of the 504 differences without the second, and none with them.
 `complements_pushed_to_atoms_keep_the_set` in `laws.rs` holds the pushed schema to the
 values of the one written.
 
@@ -253,65 +250,57 @@ meet or a refinement made of them
 (`only_a_set_reaching_past_the_kinds_may_be_the_universe`). A pair of refinements left
 open asks no emptiness query of its own, which would ask its members again.
 
-**The respellings** are reached last, for the query's own pair, where every
-decider declined it (`decided_as_respelled`). `a ⊆ b` is `a ∧ ¬b = ∅`, and the
-rules are written for the shape a pair arrives in, so the same question spelled
-another way reaches arms the first did not. A difference that holds every value
-of some kind refutes the pair, read off the two terms with no meet built: the
-kind refutation `spills_a_kind` asks of the universe and a complement alone,
-asked here of any subject. Against a complement `¬c` the meet `a ∧ c` is asked
-below the empty set and the pair as `c ⊆ ¬a`, both goals over the query's signed
-subterms, and where both decline, the meet is read empty as `is_empty` reads a
-set (`empty_under`): a union a member at a time, each by the rules and by the
-set representation. So `anything ⊆ ¬s` is proved where `s` is read empty within
-the respelling's steps, which `below_nothing_exactly_where_read_empty` in
-`laws.rs` holds over drawn schemas, and
-`the_universe_is_below_the_complement_of_a_set_read_empty` on a union neither
-reading empties whole. And `a ⊆ ¬c` is refuted where `a ⊆ c` is proved past the
-rules, by the set representation and the readings after it under the
-respelling's allowance, and `a` holds a value: the rules' complement arm reads
-the same from its own proof, which a constant record below a record of patterns
-over the JSON values never reaches (`inside_what_it_complements`, read after the
-parts of the pair and for each conjunct of a meet supertype). Last, the pair is
-split on a set `C` its supertype holds under a complement, a member or a
-conjunct of one: `U ⊆ T` is `U ∧ C ⊆ T` and `U ∧ ¬C ⊆ T`, so `J ⊆ Y ∪ (J ∧ ¬Y)`,
-the excluded middle a translation from JSON Schema writes for `anyOf [Y, not Y]`,
-is proved, and a half refuted refutes the pair (`split_on_a_set_it_negates`).
-`C` denotes a set, a half already holding `C` is not split on it, and a query
-splits once, on at most four sets. Each set's halves are asked of the rules and
-the set representation first, and where no set's halves decide there, of their
-parts (`decided_by_parts`: a union supertype narrowed to the branches a half
-meets, a meet one conjunct at a time), with no split below: `J ⊆ {ref: a} ∪
-(J ∧ ¬{ref: b})` is refuted only there, on `{ref: b}`. The order keeps the cheap
-answers: a half asked of its parts spends the allowance the next set's halves
-prove with, and the conditional's excluded middle a translation writes for `if`
-and `else` is proved on the second set it negates. Asked of every reading past
-the pair, a declined split spent its whole allowance on each such pair, 2006 of
-60,000 drawn pairs read slower; asked of the parts alone, none is slower than
-before. A half is a meet of signed subterms, so what its parts ask is drawn from
-the closure as any pair's is (`a_split_asks_its_halves_past_the_rules_inside_the_closure`).
-Against a union
-holding a complement, `b ∪ ¬c`, the meet
-`a ∧ c` is asked below `b`, and where that declines, `a ∧ ¬(b ∪ ¬c)` is read
-empty the same way, which folds no predicate's complement:
-`what_is_read_empty_bounds_the_relation` holds the relation to what that reading
-says. The difference against any other supertype is not asked: a meet built on
-every declined pair costs the relation matrix more than it decides. A meet
-subject against a meet supertype is the one pair asked as the
-two together: their meet proved empty and the subject proved to hold a value
-refute it, since `a ⊆ b` with `a ∧ b = ∅` holds only of an empty `a`, and
-neither the member rule on the left nor the member-at-a-time rule on the right
-reads the two meets at once. The rules asked again share `RESPELLING` steps of
-what the query has left, so a pair that declined cheaply does not decline
-dearly; `a_pair_declined_as_written_is_asked_in_its_other_spellings` and
-`a_respelled_pair_stops_at_its_allowance` hold the readings and the allowance. A
-root question that ends undecided at a bound, with steps of its own left, is
-asked once more under `RESPELLING_AGAIN` and a `DECISION_BUDGET` of its own
-(`asked_again`), so a query spends at most two budgets: answers sat a few steps
-under the first allowance, so a sound reading added beside the others lost them,
-and a larger first allowance loses answers of its own, a respelling charged to
-the query spending steps the readings after it decided with. The first asking's
-answer stands wherever it decides, so the second takes none away
+**The respellings** are reached last, for the query's own pair, where every decider
+declined it (`decided_as_respelled`). `a ⊆ b` is `a ∧ ¬b = ∅`, and the rules are written
+for the shape a pair arrives in, so the same question spelled another way reaches arms the
+first did not. A difference that holds every value of some kind refutes the pair, read off
+the two terms with no meet built: the kind refutation `spills_a_kind` asks of the universe
+and a complement alone, asked here of any subject. Against a complement `¬c` the meet
+`a ∧ c` is asked below the empty set and the pair as `c ⊆ ¬a`, both goals over the query's
+signed subterms, and where both decline, the meet is read empty as `is_empty` reads a set
+(`empty_under`): a union a member at a time, each by the rules and by the set
+representation. So `anything ⊆ ¬s` is proved where `s` is read empty within the
+respelling's steps, which `below_nothing_exactly_where_read_empty` in `laws.rs` holds over
+drawn schemas, and `the_universe_is_below_the_complement_of_a_set_read_empty` on a union
+neither reading empties whole. And `a ⊆ ¬c` is refuted where `a ⊆ c` is proved past the
+rules, by the set representation and the readings after it under the respelling's
+allowance, and `a` holds a value: the rules' complement arm reads the same from its own
+proof, which a constant record below a record of patterns over the JSON values never
+reaches (`inside_what_it_complements`, read after the parts of the pair and for each
+conjunct of a meet supertype). Last, the pair is split on a set `C` its supertype holds
+under a complement, a member or a conjunct of one: `U ⊆ T` is `U ∧ C ⊆ T` and `U ∧ ¬C ⊆ T`,
+so `J ⊆ Y ∪ (J ∧ ¬Y)`, the excluded middle JSON Schema means by `anyOf [Y, not Y]`, is
+proved, and a half refuted refutes the pair (`split_on_a_set_it_negates`). `C` denotes a
+set, a half already holding `C` is not split on it, and a query splits once, on at most
+four sets. Each set's halves are asked of the rules and the set representation first, and
+where no set's halves decide there, of their parts (`decided_by_parts`: a union supertype
+narrowed to the branches a half meets, a meet one conjunct at a time), with no split below:
+`J ⊆ {ref: a} ∪ (J ∧ ¬{ref: b})` is refuted only there, on `{ref: b}`. The order keeps the
+cheap answers: a half asked of its parts spends the allowance the next set's halves prove
+with, and the conditional's excluded middle JSON Schema means by `if` and `else` is proved
+on the second set it negates. Asked of every reading past the pair, a declined split spent
+its whole allowance on each such pair, 2006 of 60,000 drawn pairs read slower; asked of the
+parts alone, none is slower than before. A half is a meet of signed subterms, so what its
+parts ask is drawn from the closure as any pair's is
+(`a_split_asks_its_halves_past_the_rules_inside_the_closure`). Against a union holding a
+complement, `b ∪ ¬c`, the meet `a ∧ c` is asked below `b`, and where that declines,
+`a ∧ ¬(b ∪ ¬c)` is read empty the same way, which folds no predicate's complement:
+`what_is_read_empty_bounds_the_relation` holds the relation to what that reading says. The
+difference against any other supertype is not asked: a meet built on every declined pair
+costs the relation matrix more than it decides. A meet subject against a meet supertype is
+the one pair asked as the two together: their meet proved empty and the subject proved to
+hold a value refute it, since `a ⊆ b` with `a ∧ b = ∅` holds only of an empty `a`, and
+neither the member rule on the left nor the member-at-a-time rule on the right reads the
+two meets at once. The rules asked again share `RESPELLING` steps of what the query has
+left, so a pair that declined cheaply does not decline dearly;
+`a_pair_declined_as_written_is_asked_in_its_other_spellings` and
+`a_respelled_pair_stops_at_its_allowance` hold the readings and the allowance. A root
+question that ends undecided at a bound, with steps of its own left, is asked once more
+under `RESPELLING_AGAIN` and a `DECISION_BUDGET` of its own (`asked_again`), so a query
+spends at most two budgets: answers sat a few steps under the first allowance, so a sound
+reading added beside the others lost them, and a larger first allowance loses answers of
+its own, a respelling charged to the query spending steps the readings after it decided
+with. The first asking's answer stands wherever it decides, so the second takes none away
 (`a_question_declined_at_a_bound_is_asked_again_with_more`).
 
 **A refutation stands on a value.** The descriptor's is direct: it proves the
@@ -507,42 +496,44 @@ thousand words are related to as many and one more in 52 ms.
 
 **A meet holding a union is asked as its clauses, in a further asking**
 (`a_meet_distributed_below`, `asked_distributed`). Where a root question every asking
-leaves undecided has a meet holding a union for its subject, it is asked once more, with
-a budget of its own (`FURTHER_ASKING`), and in that asking a meet subject the other
-readings decline is brought to almost-DNF a union at a time [BBC+26, §5.2], so the
-widest union among its members is distributed, each branch met with the members beside
-it and that union's copies dropped, and the meet is below the supertype where every
-clause is [BBC+26, (anyOf-l)] and outside it where one is. A clause holding a union
-distributes it in its own turn [BBC+26, §6], and a respelled question inside it spends
-the asking's steps (`NARROWING`), so the asking's budget bounds the whole product of the
-unions' widths. Asked in the first asking, it would spend the steps the readings after
-it decide with -- the excluded middle over the translation of an object, `J <= X | (~X &
-J)`, which `test_a_meet_read_for_its_emptiness_is_narrowed_as_written` holds decided --
-so it is a further asking only, which takes no answer away. A meet supertype needs no
-reading of its own: its member questions reach the subject's distribution through the
-rules. The emptiness chain reads a meet in that asking by its clauses too, past the four
-its first askings distribute (`meet_through_a_reference`), a union's branch that is a
+leaves undecided has a meet holding a union for its subject, it is asked once more,
+with a budget of its own (`FURTHER_ASKING`), and in that asking a meet subject the
+other readings decline is brought to almost-DNF a union at a time [BBC+26, §5.2], so
+the widest union among its members is distributed, each branch met with the members
+beside it and that union's copies dropped, and the meet is below the supertype where
+every clause is [BBC+26, (anyOf-l)] and outside it where one is. A clause holding a
+union distributes it in its own turn [BBC+26, §6], and a respelled question inside it
+spends the asking's steps (`NARROWING`), so the asking's budget bounds the whole
+product of the unions' widths. Asked in the first asking, it would spend the steps
+the readings after it decide with -- the excluded middle of an object `X` over the
+JSON values, `J <= X | (~X & J)`, which
+`test_a_meet_read_for_its_emptiness_is_narrowed_as_written` holds decided -- so it is
+a further asking only, which takes no answer away. A meet supertype needs no reading
+of its own: its member questions reach the subject's distribution through the rules.
+The emptiness chain reads a meet in that asking by its clauses too, past the four its
+first askings distribute (`meet_through_a_reference`), a union's branch that is a
 meet holding a union spliced into its clause and its own unions distributed in turn;
 `is_empty` asks a further asking of a meet holding a union, and the relation of a
-supertype that is the complement of one, so the three spellings of one emptiness -- the
-set itself, the set below `nothing`, and the universe below its complement -- answer
-alike, as `below_nothing_exactly_where_read_empty` holds them. Below `nothing` the
-relation's further asking is the emptiness's own, so where the two first askings decline
-a meet the emptiness's clauses prove empty is below `nothing` too, as
+supertype that is the complement of one, so the three spellings of one emptiness --
+the set itself, the set below `nothing`, and the universe below its complement --
+answer alike, as `below_nothing_exactly_where_read_empty` holds them. Below `nothing`
+the relation's further asking is the emptiness's own, so where the two first askings
+decline a meet the emptiness's clauses prove empty is below `nothing` too, as
 `a_meet_is_read_empty_exactly_where_it_is_below_nothing` and
-`a_meet_read_empty_by_its_clauses_is_below_nothing` hold. Last, the meet is asked with
-each branch of its narrowest union in turn (`empty_a_branch_at_a_time`), a clause a set
-of its own under every reading `is_empty` asks, where the distribution asks it the rules
-alone: `((x ∧ ¬y) ∨ (¬x ∧ ¬z)) ∧ ((x ∧ y) ∨ (¬x ∧ z))` is empty for any three sets, and
-is left open for 55 of the 504 ways to choose them from nine schemas without it. The
-normal form is distributed over every union the meet holds [FCB08, Lem. 6.2], so a clause
-left open is read by the branches of a union of its own (`UNIONS_BRANCHED`), and a union a
-complement hides is one of them: `a ∧ ¬(¬(b ∪ c) ∪ d)` is asked as `a ∧ (b ∪ c) ∧ ¬d`. So
-the spelling does not decide: that set, its pushed form and `¬(¬a ∪ ¬(b ∪ c) ∪ d)` are read
-empty for the same number of 7,500 draws, where without the two 6, 6 and 72 of them are
-left open. The first clause not read empty ends the reading, so a set with a value costs
-one clause a union, as a lazy normalization does [BBC+26, §6.2, p. 9]. The asking's flag is
-restored, not cleared, when one opened inside another closes.
+`a_meet_read_empty_by_its_clauses_is_below_nothing` hold. Last, the meet is asked
+with each branch of its narrowest union in turn (`empty_a_branch_at_a_time`), a
+clause a set of its own under every reading `is_empty` asks, where the distribution
+asks it the rules alone: `((x ∧ ¬y) ∨ (¬x ∧ ¬z)) ∧ ((x ∧ y) ∨ (¬x ∧ z))` is empty for
+any three sets, and is left open for 55 of the 504 ways to choose them from nine
+schemas without it. The normal form is distributed over every union the meet holds
+[FCB08, Lem. 6.2], so a clause left open is read by the branches of a union of its
+own (`UNIONS_BRANCHED`), and a union a complement hides is one of them:
+`a ∧ ¬(¬(b ∪ c) ∪ d)` is asked as `a ∧ (b ∪ c) ∧ ¬d`. So the spelling does not
+decide: that set, its pushed form and `¬(¬a ∪ ¬(b ∪ c) ∪ d)` are read empty for the
+same number of 7,500 draws, where without the two 6, 6 and 72 of them are left open.
+The first clause not read empty ends the reading, so a set with a value costs one
+clause a union, as a lazy normalization does [BBC+26, §6.2, p. 9]. The asking's flag
+is restored, not cleared, when one opened inside another closes.
 
 **A container is asked by its parts, last** (`a_part_is_empty_alone`). A product is empty
 exactly where a component is [FCB08, Lem. 6.5] and a record where a field it requires is
@@ -567,23 +558,22 @@ asked of leaves out the subject's branches empty by a part and asks the rest
 part's own answer over drawn sets, both ways, and
 `a_container_that_may_leave_out_a_part_is_not_empty_by_it` the forms that keep a value.
 
-**A subject made of parts is asked with its goals read by their leaves**
-(`asked_by_its_leaves`, `is_asked_by_leaves`). A schema a translation from JSON Schema writes with
-no `type` is a guard at every level, `({"a?": X, str: J} | ~dict) & J`, so two that part below the
-first are related by goals that are themselves such meets, and the readings that refute one at
-the root are asked of a root alone, or under an allowance. The asking by leaves has a budget of its
-own (`FURTHER_ASKING`), so it starves no other reading: it distributes a meet as above, reads each
-goal's leaves by the sets, and adds four readings no other asking spends steps on. A meet whose
-emptiness is asked drops each member another is below (`a_meet_without_what_a_member_implies`), records meet
-in one record (`one_record`), and a branch that guards another kind is dropped whatever the
-subject's parts are (`a_guard_leaves_out`). Asked earlier, they take answers away: 22 of 60,000
-drawn associativity questions are declined with them in every asking. The first is asked of no
-subject's own question, where its goals a pair of members spent the steps five answers of 158
-translated schemas are given with. `a_nested_goal_is_asked_once_a_query` holds the steps to a
-factor under three a level, and
+**A subject made of parts is asked with its goals read by their leaves** (`asked_by_its_leaves`,
+`is_asked_by_leaves`). The set of object keywords with no `type` beside them is a guard at every
+level, `({"a?": X, str: J} | ~dict) & J`, so two that part below the first are related by goals that
+are themselves such meets, and the readings that refute one at the root are asked of a root alone,
+or under an allowance. The asking by leaves has a budget of its own (`FURTHER_ASKING`), so it
+starves no other reading: it distributes a meet as above, reads each goal's leaves by the sets, and
+adds four readings no other asking spends steps on. A meet whose emptiness is asked drops each
+member another is below (`a_meet_without_what_a_member_implies`), records meet in one record
+(`one_record`), and a branch that guards another kind is dropped whatever the subject's parts are
+(`a_guard_leaves_out`). Asked earlier, they take answers away: 22 of 60,000 drawn associativity
+questions are declined with them in every asking. The first is asked of no subject's own question,
+where its goals a pair of members spend the steps an answer is given with.
+`a_nested_goal_is_asked_once_a_query` holds the steps to a factor under three a level, and
 `a_pair_that_parts_under_nested_guards_is_refuted` the answers at up to three levels of five shapes.
-A universe is asked none, as a scalar is, so `anything` below the complement of a set answers as
-the set's emptiness does.
+A universe is asked none, as a scalar is, so `anything` below the complement of a set answers as the
+set's emptiness does.
 
 The fourth moves a complement across (`a_meet_below_what_it_leaves_out`). `oneOf` is written as
 a union of meets, each alternative beside the complements of the others, and an alternative with
@@ -598,25 +588,24 @@ triples the associativity of the symmetric difference, whose terms are such meet
 1,283 more. `an_object_of_one_alternative_is_told_from_one_of_another_property` holds
 two alternatives and three, and `a_meet_is_asked_below_what_it_leaves_out` the reading alone.
 
-A complement of the supertype's own container moves across with it (`two_of_one_container`), since two
-sets of one container cover a third between them by their parts: the split of a product
+A complement of the supertype's own container moves across with it (`two_of_one_container`), since
+two sets of one container cover a third between them by their parts: the split of a product
 [FCB08, Lem. 6.5] and of a record [Cas23, §4.3] reads `A ⊆ B ∪ C`, where `A ∩ ¬B ⊆ C` leaves `B`
-alone on the subject's side. The sets read the difference whole, and decline it where a part beside the ones that
-tell `B` from `C` is a fixpoint, which they cut. So `{"d": int, str: J}` less the dicts whose `d` is
-at most 5 lies below those whose `d` is over 5, for `J` the JSON values, as every object a
-translation from JSON Schema writes has a `J` beside its fields. A complement of another container
-stays, sharing no value with the supertype, and so does a scalar's, which the sets read. The split
-reads a member of the union that names a union as its branches (`with_the_branches_named`): `{"t?":
-anything, str: J}` splits across the record requiring `t` and `J`, whose dicts stand in its
-definition. Through the split a goal comes back to its own union under a constructor, so the trail
-proves a fixpoint below fixpoints that cover it between them: a chain is of an even length or an odd
-one. The links those fixpoints write differ in what follows them, so they are joined there
-(`below_its_split_joined`), and a link is one goal however many fixpoints cover the chain, where a
-split of each multiplies the goals at every link.
-A complement of a definition naming a union moves across as that union's does (`branches`): the
-lists of integers outside `J` are asked below `J` and the supertype, and there are none.
-`what_lies_below_two_sets_lies_less_one_below_the_other` holds the three spellings of one question
-to one proof, `a_record_splits_across_a_union_a_definition_names` the split, and
+alone on the subject's side. The sets read the difference whole, and decline it where a part beside
+the ones that tell `B` from `C` is a fixpoint, which they cut. So `{"d": int, str: J}` less the
+dicts whose `d` is at most 5 lies below those whose `d` is over 5, for `J` the JSON values: an open
+object has a `J` beside its fields. A complement of another container stays, sharing no value with
+the supertype, and so does a scalar's, which the sets read. The split reads a member of the union
+that names a union as its branches (`with_the_branches_named`): `{"t?": anything, str: J}` splits
+across the record requiring `t` and `J`, whose dicts stand in its definition. Through the split a
+goal comes back to its own union under a constructor, so the trail proves a fixpoint below fixpoints
+that cover it between them: a chain is of an even length or an odd one. The links those fixpoints
+write differ in what follows them, so they are joined there (`below_its_split_joined`), and a link
+is one goal however many fixpoints cover the chain, where a split of each multiplies the goals at
+every link. A complement of a definition naming a union moves across as that union's does
+(`branches`): the lists of integers outside `J` are asked below `J` and the supertype, and there are
+none. `what_lies_below_two_sets_lies_less_one_below_the_other` holds the three spellings of one
+question to one proof, `a_record_splits_across_a_union_a_definition_names` the split, and
 `test_a_fixpoint_lies_below_fixpoints_that_cover_it_between_them` the chains, each answer against
 the chains' own values, and `a_chain_lies_below_the_chains_by_their_length` the widest union of them
 read.
@@ -624,27 +613,22 @@ read.
 A meet with no union left to distribute, still open, is read by the sets it complements
 (`a_meet_read_by_its_complements_below`), and so is one a refutation would stand on. The split of a
 record leaves such a meet for each branch it sets aside: `R & ~(R & B)`, asked below `R & ~B`. Read
-with its complements against its other members it is `R & ~B`, whatever `R` and `B` hold. A
-translation from JSON Schema meets each half with the JSON values too, and `{"d": list[int]}` below
-its split by `maxItems` asks what `list[int]` holds outside `(~list | short) & J`. No member cancels
-there, so the complement of that meet is read as the union of its members' complements
-[FCB08, Lem. 6.2]. What is left is the lists that are not short and those outside `J`, and of the
-second there are none. A
-root question is asked in both spellings by readings of its own, which no part of it reaches. Of the
-25,446 questions the splits of a property in 9,558 JSON Schemas ask, 837 are open without this
-reading and 197 with it, and its three uses stand apart: over 4,000 drawn splits of a field, 6 are
-open, and 11, 15 and 22 without the meet's own reading, the canceling and the refutation's.
-`a_part_is_below_its_own_split` holds a field, an optional one and a position to the law over drawn
-sets, and `a_field_lies_below_its_split_by_atoms_nothing_relates` over atoms the rules relate to
-nothing.
+with its complements against its other members it is `R & ~B`, whatever `R` and `B` hold. Each half
+may be met with the JSON values too, and `{"d": list[int]}` below its split by `maxItems` asks what
+`list[int]` holds outside `(~list | short) & J`. No member cancels there, so the complement of that
+meet is read as the union of its members' complements [FCB08, Lem. 6.2]. What is left is the lists
+that are not short and those outside `J`, and of the second there are none. A root question is
+asked in both spellings by readings of its own, which no part of it reaches. Its three uses stand
+apart: over 4,000 drawn splits of a field, 6 are open, and 11, 15 and 22 without the meet's own
+reading, the canceling and the refutation's. `a_part_is_below_its_own_split` holds a field, an
+optional one and a position to the law over drawn sets, and
+`a_field_lies_below_its_split_by_atoms_nothing_relates` over atoms the rules relate to nothing.
 
 **A root question the rules decline is asked what answers most for its time first**
 (`read_past_the_rules`): the split on a set its supertype negates, its goals by their leaves, then
 the set representation of the pair and what follows that. Every reading is sound, so the order
-moves the time of an answer and not the answer. Of 1,133 relations between real JSON Schemas and
-edits of them that the rules leave open, the split answers 227, the leaves 678 more and everything
-after them 22, so the 16,542 the corpus holds are related in 2.0 seconds where the set
-representation asked first took 3.5, with no answer moved. A part of a pair is asked the set
+moves the time of an answer and not the answer: the split and the leaves decide from the goals'
+own parts, where the set representation builds each side whole. A part of a pair is asked the set
 representation first (`decided_by_sets`), since it spends its pair's steps and no asking of its
 own. `the_readings_past_the_rules_are_asked_in_order` holds the order.
 
@@ -665,29 +649,27 @@ pattern's table holding a word (`a_pattern_holds_a_word`), where the subject's
 emptiness, asked under a budget the lowering before it spent, reads nothing.
 
 **A pattern beside lengths is read for a word between them** (`Words` in
-`decision/constraints.rs`, `a_word_of_length` in `descr/regular.rs`). The meet of a
-pattern and a `MaxLen` of some thousands has no table either, so a record requiring such
-a field declined whatever else changed in it, its emptiness being open. A word between
-the two lengths is the pattern's shortest, its longest, or, where its words grow without
-end, one of any stretch of as many lengths as its table has states; and a shorter stretch
-is read by the states the words of each length lead to, which repeat (`Dfa::a_word_in`,
-[the theory page](theory.md#automata-over-an-algebra-of-letters)). The reading gives the
-refinement its value or its emptiness (`a_word_of`), and reads each constraint of the
-supertype (`words_keep_to`): a word past a `MaxLen`, one short of a `MinLen` or one of the
-difference of the two languages refutes the pair, and no such word for any constraint
-proves it where the base lies within the supertype's. The rules ask it of every string a pattern
-narrows, so the word the pattern's own syntax writes is read first, with no table built
-(`word_written`), for the refinement's value and against the supertype's pattern: two
-patterns that share no word are told apart by it, where the difference is a table built
-and minimized for every two of them. A translation from JSON Schema writes the
-two as a meet of refinements of `str`, which is asked as the one refinement it is
-(`one_refinement_of`), in a relation as in an emptiness. So `MaxLen(4000)` beside
-`[a-z]+` is `not_subset` of `MaxLen(3999)`, and beside `(?:aaa)+` it is `subset`, since no
-such word has 4,000 letters. The reading declines past `LENGTH_STEPS`, which lengths of
-cycles with no common factor pass: five of them, of 7 to 19 letters, repeat after 323,323.
-A `str` under lengths alone holds every string of those lengths, a lone surrogate among
-them, and a pattern of the supertype refuses one by the same reading
-(`Words::of_lengths_alone`): `MaxLen(4000)` is `not_subset` of `[a-z]*`.
+`decision/constraints.rs`, `a_word_of_length` in `descr/regular.rs`). The meet of a pattern and
+a `MaxLen` of some thousands has no table either, so a record requiring such a field declined
+whatever else changed in it, its emptiness being open. A word between the two lengths is the
+pattern's shortest, its longest, or, where its words grow without end, one of any stretch of as
+many lengths as its table has states; and a shorter stretch is read by the states the words of
+each length lead to, which repeat (`Dfa::a_word_in`, [the theory
+page](theory.md#automata-over-an-algebra-of-letters)). The reading gives the refinement its
+value or its emptiness (`a_word_of`), and reads each constraint of the supertype
+(`words_keep_to`): a word past a `MaxLen`, one short of a `MinLen` or one of the difference of
+the two languages refutes the pair, and no such word for any constraint proves it where the base
+lies within the supertype's. The rules ask it of every string a pattern narrows, so the word the
+pattern's own syntax writes is read first, with no table built (`word_written`), for the
+refinement's value and against the supertype's pattern: two patterns that share no word are told
+apart by it, where the difference is a table built and minimized for every two of them. A meet
+of refinements of `str` is asked as the one refinement it is (`one_refinement_of`), in a
+relation as in an emptiness. So `MaxLen(4000)` beside `[a-z]+` is `not_subset` of
+`MaxLen(3999)`, and beside `(?:aaa)+` it is `subset`, since no such word has 4,000 letters. The
+reading declines past `LENGTH_STEPS`, which lengths of cycles with no common factor pass: five
+of them, of 7 to 19 letters, repeat after 323,323. A `str` under lengths alone holds every
+string of those lengths, a lone surrogate among them, and a pattern of the supertype refuses one
+by the same reading (`Words::of_lengths_alone`): `MaxLen(4000)` is `not_subset` of `[a-z]*`.
 
 A bound a
 refinement's patterns keep to changes no word of it, and its lowering leaves it out, in
@@ -731,15 +713,14 @@ the memo is bounded by `COMPILED_BYTES` too.
 `descr/regular.rs`, asked by `a_union_of_constants` in `descr/lower.rs`). The
 words of a kind in a union are met with one class, the builtin itself, so they
 are one line, where a table a word joined two at a time minimizes about four for
-each. A table of finitely many words
-has no cycle but its sink, and one with none is minimized in linear time
-[DV14, §8]. Read in order, the words name each state by whether a word ends at
-it and where its bytes lead, so a state is built once and no two are alike. A relation
-between two published schemas of five enumerations, the widest 811 names,
-minimizes 80 tables where it minimized 39,468, and reads in 39 ms where it read
-in 977. Past `MAX_STATES` the words are read in halves, whose lines stay apart.
-`a_table_of_words_is_the_join_of_each` holds the table to the joins, state for
-state, and `a_union_of_constants_is_the_join_of_each` the set.
+each. A table of finitely many words has no cycle but its sink, and one with
+none is minimized in linear time [DV14, §8]. Read in order, the words name each
+state by whether a word ends at it and where its bytes lead, so a state is built
+once and no two are alike. A union of `n` words minimizes one table, where
+joined two at a time it minimizes one a join. Past `MAX_STATES` the words are
+read in halves, whose lines stay apart. `a_table_of_words_is_the_join_of_each`
+holds the table to the joins, state for state, and
+`a_union_of_constants_is_the_join_of_each` the set.
 
 **A map's key lands in the parts of the key partition it holds whole**
 (`key_cover` in `descr/lower.rs`): a kind, a `tuple` or `frozenset` of
@@ -849,8 +830,8 @@ since a relation unfolds schema after schema over its own.
 into the body it names, and reads a cut one as a leaf, reads the nodes the
 unfolding would write and writes none (`Folded` in `descr/lower.rs`). So a schema
 with a container past the depth is refused as it stands, and a thinned reading of
-a meet unfolds the members it keeps and no other. Published schemas are of that
-kind: one of 330 nodes unfolds to 55,000.
+a meet unfolds the members it keeps and no other. A chain of definitions that each
+name the next twice doubles its nodes at every level it unfolds.
 `a_folded_schema_is_read_as_its_unfolding` draws the two readings against each
 other, and `a_schema_past_the_depth_is_refused_where_it_stands_folded` counts the
 bodies unfolded, none.
@@ -1020,14 +1001,11 @@ reading is sound, so two that decide a pair agree and the order moves the time a
 answer takes, never the answer, as [BBC+26, §6]'s fast-fail strategy orders a check
 that may not suffice before the dearer one. The readings past the rules are the
 dearest a pair is asked, the leaves, the clauses and the complements pushed to their
-atoms each with steps of their own, and on a pair a value refutes they decline. Of
-6,312 relations between real JSON Schemas and edits of them, the 3,137 refuted are
-answered in 0.19 s on the profiled CPython 3.15 build, where the values read after
-every asking take 0.75 s, and the 3,169 proved in 0.106 s against 0.104 s, the 11 the
-rules decline paying a search that finds nothing. The values spend no step of the
-decision and meet none of its bounds, so the askings after them read the budget as the
-rules left it, and a pair the values leave open is asked as it would be with no values
-at all.
+atoms each with steps of their own, and on a pair a value refutes they decline, so a
+refuted pair pays none of them, and one proved past the rules pays a search that
+finds nothing. The values spend no step of the decision and meet none of its bounds,
+so the askings after them read the budget as the rules left it, and a pair the
+values leave open is asked as it would be with no values at all.
 
 **A pair holding predicates is read at the two bounds they give its difference.** A
 decider knows which predicate it reads and nothing of what it takes past the constants it
@@ -1081,8 +1059,7 @@ it open at the most, the readings past the rules that may refute it are asked th
 too takes 45% more instructions over the 9,600 pairs and moves no answer, and asking
 none takes 3% more and leaves 19 more open. Where the pair is open at the least, nothing
 is asked at the most, since the most holds the least and a proof there is one the least
-was owed: asked all the same, a relation between two published schemas takes 35% longer,
-and no answer moves over 40,000 drawn pairs.
+was owed: asked all the same, no answer moves over 40,000 drawn pairs.
 
 A record of a start and an end met with a rule on a third key, under a predicate comparing
 the two, fails to be an `int` where the predicate takes every record and is one where it
@@ -1545,68 +1522,63 @@ other, and it is why a bound the *rules* can reach must be reached there rather
 than left to this route: the route is not available on the pairs that need it
 most.
 
-Where they differ, the difference is *incompleteness* rather than a wrong
-answer: `a.is_subtype_of(b)` can be `True` while
-`intersection(a, complement(b)).is_empty()` is `False`. The rules carry a
-coinductive hypothesis -- a goal already being proven on the path is assumed --
-which decides a recursive schema against itself and against its own body; the
-emptiness route alone unfolds a reference once and asks the descriptor, which
-settles what kinds a body admits and not what a **fixpoint** equals. `is_empty`
-reads a meet holding complements as the relations it is, where its own
-readings decline, so `a & ~b` is asked as `a <= b` and the fixpoints are
-answered alike. A meet holding several is asked a complement at a time, the
-others kept beside the rest: `a & ~b & ~c` is `a & ~b <= c` and `a & ~c <= b`
-[FCB08, §4.1], so `list[J] & ~list[int] & ~J`, `J` the JSON values, is empty
-because the rules prove `list[J] & ~list[int]` below `J`, a fixpoint's relation
-its emptiness alone does not settle. The union `b | c` the same meet is below
-is a term no member wrote, so it is asked last, once a question and under steps of its
-own, where `b` and `c` are of one container (`emptiness_asked_further`): `a & ~b & ~c` is empty
-where `a <= b | c`, which a product or a record proves by its parts and neither reading of
-one complement does. `a_meet_less_two_lists_is_read_by_its_leaves` holds it. Only a `b` and a
-`c` that run no callback are counted (`leaves_out_two_of_one_container`): the complement of
-one that does is no set's and never moves across, so asked for it that reading repeats the
-ones before it, 298 times for no answer over 16,920 questions about real JSON Schemas and
-their edits, each in six spellings. A value the further asking finds refutes the pair below
-`nothing` as it leaves `is_empty` `False`
-(`a_value_a_further_asking_finds_refutes_its_set_below_nothing`). That
-reading of a complement at a time asks the
-relation's rules under an allowance of its own, the asking's respelling
-allowance a complement it takes (`complements_allowance`), never more than the
-question has left: each complement asks a relation of a rest holding the
-others, as a respelled pair is asked, so a meet nothing decides spends what as
-many respellings would, and a reading stopped at the allowance is asked again
-with sixteen times the steps a complement. An undecided meet holding a union is
-read again by the further asking too. No count bounds the complements read,
-the allowance bounding their cost instead: a meet of sixty complements of
-integer cells, each bound spelled per kind as a translation from JSON Schema
-writes it, is past the nodes one lowering reads, and is read empty by the one
-complement whose cell holds its bounds
+Where they differ, the difference is *incompleteness* rather than a wrong answer:
+`a.is_subtype_of(b)` can be `True` while `intersection(a, complement(b)).is_empty()`
+is `False`. The rules carry a coinductive hypothesis -- a goal already being proven
+on the path is assumed -- which decides a recursive schema against itself and against
+its own body; the emptiness route alone unfolds a reference once and asks the
+descriptor, which settles what kinds a body admits and not what a **fixpoint**
+equals. `is_empty` reads a meet holding complements as the relations it is, where its
+own readings decline, so `a & ~b` is asked as `a <= b` and the fixpoints are answered
+alike. A meet holding several is asked a complement at a time, the others kept beside
+the rest: `a & ~b & ~c` is `a & ~b <= c` and `a & ~c <= b` [FCB08, §4.1], so
+`list[J] & ~list[int] & ~J`, `J` the JSON values, is empty because the rules prove
+`list[J] & ~list[int]` below `J`, a fixpoint's relation its emptiness alone does not
+settle. The union `b | c` the same meet is below is a term no member wrote, so it is
+asked last, once a question and under steps of its own, where `b` and `c` are of one
+container (`emptiness_asked_further`): `a & ~b & ~c` is empty where `a <= b | c`,
+which a product or a record proves by its parts and neither reading of one complement
+does. `a_meet_less_two_lists_is_read_by_its_leaves` holds it. Only a `b` and a `c`
+that run no callback are counted (`leaves_out_two_of_one_container`): the complement
+of one that does is no set's and never moves across, so asked for it that reading
+repeats the ones before it and answers nothing they do not. A value the further
+asking finds refutes the pair below `nothing` as it leaves `is_empty` `False`
+(`a_value_a_further_asking_finds_refutes_its_set_below_nothing`). That reading of a
+complement at a time asks the relation's rules under an allowance of its own, the
+asking's respelling allowance a complement it takes (`complements_allowance`), never
+more than the question has left: each complement asks a relation of a rest holding
+the others, as a respelled pair is asked, so a meet nothing decides spends what as
+many respellings would, and a reading stopped at the allowance is asked again with
+sixteen times the steps a complement. An undecided meet holding a union is read again
+by the further asking too. No count bounds the complements read, the allowance
+bounding their cost instead: a meet of sixty complements of integer cells, each bound
+spelled per kind as JSON Schema means it, is past the nodes one lowering reads, and
+is read empty by the one complement whose cell holds its bounds
 (`a_meet_past_the_node_budget_is_read_empty_by_one_complement`), which a reading
-passing over a meet of more complements than a count, or reading only its first
-few, leaves undecided. So a meet that reading would read dearly -- one holding
+passing over a meet of more complements than a count, or reading only its first few,
+leaves undecided. So a meet that reading would read dearly -- one holding
 `COMPLEMENTS_READ_DEARLY` complements or more, or a complement beside a union
-(`decision/emptiness.rs`) -- is first asked of the set representation as the
-relation below `nothing` asks its subject (`Schema::the_sets_find_a_value`),
-and a value found there ends the question inhabited, by the reading the
-relation refutes it with. That reading lowers a meet holding complements under
-`BUDGET` nodes a complement (`nodes_for_complements`), for both procedures:
-read a complement at a time, the meet's every rest is asked of the sets under
-`BUDGET`, so one lowering of the whole meet under that many reads no more of
-the schema, and a cell of a hundred and fifty complements whose bounds are
-spelled per kind, past `BUDGET` whole, is refuted there
-(`a_meet_past_the_node_budget_is_lowered_under_it_a_complement`). `scripts/perf_gate.py --decision-emptiness` and
-`--decision-below` read one corpus of such meets by the two procedures. A
-complement of a set running a callback is taken last, at the least the set holds
-whatever the callback answers, each callback in it taking nothing
-(`Cx::at_the_least`, [CD24, §2.2]): `[]` is a `list[C]` for any class `C`, so
-`list[nothing] & ~list[C]` is empty. What
-it leaves apart is a set only a callback answering its two occurrences alike would
-empty, so `P <= P` holds while `P & ~P` is not proved empty, and a pair only the relation's readings past
-the rules prove that this one does not ask: it asks the rules, the leaves, the
-branches of the inner set the rest meets, and last the split on a set the inner
-one negates (`split_on_a_set_it_negates`), so `list[J]` below the excluded
-middle `(~list[int] & J) | list[int]` is read empty as the relation proves it,
-and a pair only the respellings or the parts prove stays apart.
+(`decision/emptiness.rs`) -- is first asked of the set representation as the relation
+below `nothing` asks its subject (`Schema::the_sets_find_a_value`), and a value found
+there ends the question inhabited, by the reading the relation refutes it with. That
+reading lowers a meet holding complements under `BUDGET` nodes a complement
+(`nodes_for_complements`), for both procedures: read a complement at a time, the
+meet's every rest is asked of the sets under `BUDGET`, so one lowering of the whole
+meet under that many reads no more of the schema, and a cell of a hundred and fifty
+complements whose bounds are spelled per kind, past `BUDGET` whole, is refuted there
+(`a_meet_past_the_node_budget_is_lowered_under_it_a_complement`).
+`scripts/perf_gate.py --decision-emptiness` and `--decision-below` read one corpus of
+such meets by the two procedures. A complement of a set running a callback is taken
+last, at the least the set holds whatever the callback answers, each callback in it
+taking nothing (`Cx::at_the_least`, [CD24, §2.2]): `[]` is a `list[C]` for any class
+`C`, so `list[nothing] & ~list[C]` is empty. What it leaves apart is a set only a
+callback answering its two occurrences alike would empty, so `P <= P` holds while
+`P & ~P` is not proved empty, and a pair only the relation's readings past the rules
+prove that this one does not ask: it asks the rules, the leaves, the branches of the
+inner set the rest meets, and last the split on a set the inner one negates
+(`split_on_a_set_it_negates`), so `list[J]` below the excluded middle
+`(~list[int] & J) | list[int]` is read empty as the relation proves it, and a pair
+only the respellings or the parts prove stays apart.
 
 `tests/test_completeness_probe.py` measures the gap over the survey corpus and
 holds it to the count recorded there, which is none. That is a ratchet rather
@@ -1946,10 +1918,10 @@ outruns a finite table, for a literal only a hunt writes beside one.
 
 **A step in a `Fraction` or a `Decimal` over the integers, refused.**
 `Annotated[int, MultipleOf(Decimal(2))]` holds `0` and declines on every question, where a float
-step is `not_subset` of `nothing` on it. Such a step's kind is one `operand_kind` declines, and
-`%` in a `Decimal` reads its context: `Decimal(10**30) % Decimal(2)` raises at the default
-precision, so its multiples turn on a state the schema does not name. Zero alone is a new question
-on `LeafRelations`, for a step no translation writes, and it would prove nothing but that one value.
+step is `not_subset` of `nothing` on it. Such a step's kind is one `operand_kind` declines, and `%`
+in a `Decimal` reads its context: `Decimal(10**30) % Decimal(2)` raises at the default precision, so
+its multiples turn on a state the schema does not name. Zero alone is a new question on
+`LeafRelations`, for a step of a `Decimal` alone, and it would prove nothing but that one value.
 
 **A builtin kind beside an attribute record, refused.** `tuple[()]` is not below the complement of
 a protocol with `y: int`: `class T(tuple): y = 1` makes a value of both. It declines, as `list[int]`
@@ -1980,53 +1952,49 @@ it would refute `None` below a table whose constant is `None`, a world the
 `decision_oracle` fuzz target draws against the blind oracle.
 
 **A position or a clause holding no value is read in the asking by leaves.** `list[t]` for a `t`
-with no finite value holds `[]` alone (`holds_its_prefix_alone_within`), and a clause with
-no value carries no entry [Cas23, fn. 11], where a set reading cuts `t` to a top and finds a
-value. Nor does a clause whose key holds no value, which names no key, and an optional field
-holding no value is never present, so no clause of the supertype has its entry to read.
-A clause whose key no one clause of the supertype holds is covered by several, where the
-keys of the clauses reading its value hold its key between them (`covered_between_them`,
-[Cas23, Lem. 4.7]): `dict[Literal["a"] | P, V]` below `{Literal["a"]: V, P: V}` for a
-pattern `P`, which the set representation leaves to the rules beside a literal.
-A mapping keyed by words under a length that counts every word is the record of those
-names (`the_record_a_count_requires`): each value holds each name, so a proof through the
-record stands, and the record's plain values, whose keys are exact, are the mapping's, so
-it holds a value and is refuted against the empty set or another kind on one. A refutation
-through the record otherwise may stand on a `str` subclass's key, which a field reads and a
-`Literal` does not, and is not taken. A record under length bounds that count its names is
-the record they leave (`the_record_a_refinement_leaves`), read through the count above, its
-emptiness included, the record being the refinement's own set; and a bound over every mapping met
-with keyed maps narrows the one record R◦ they meet into [Cas23, (12)] the same way
-(`the_record_a_length_leaves`): a least length counting every name of a closed record
-requires each, and a greatest length counting its required names closes it to them
-[JV20, §3.2]. That is a translation's `minProperties` and `maxProperties` beside an object,
-and its `propertyNames` spelled as the closed record of its names. The meet is below the
-record, a member of another shape left out, so the relation takes a proof through it and
-nothing else; one word-keyed mapping beside the bound goes to the count above
-(`a_length_bound_beside_a_record_leaves_the_record_it_counts`). A record below a map is asked of the sets once more
-without the map's clauses of constants the record never spells
-(`a_map_below_its_clauses_the_subject_spells`): a map without a clause is narrower, so the
-proof stands, and the sets read a `Literal` key as every key equal to it, which on the
+with no finite value holds `[]` alone (`holds_its_prefix_alone_within`), and a clause with no value
+carries no entry [Cas23, fn. 11], where a set reading cuts `t` to a top and finds a value. Nor does
+a clause whose key holds no value, which names no key, and an optional field holding no value is
+never present, so no clause of the supertype has its entry to read. A clause whose key no one
+clause of the supertype holds is covered by several, where the keys of the clauses reading its
+value hold its key between them (`covered_between_them`, [Cas23, Lem. 4.7]):
+`dict[Literal["a"] | P, V]` below `{Literal["a"]: V, P: V}` for a pattern `P`, which the set
+representation leaves to the rules beside a literal. A mapping keyed by words under a length that
+counts every word is the record of those names (`the_record_a_count_requires`): each value holds
+each name, so a proof through the record stands, and the record's plain values, whose keys are
+exact, are the mapping's, so it holds a value and is refuted against the empty set or another kind
+on one. A refutation through the record otherwise may stand on a `str` subclass's key, which a
+field reads and a `Literal` does not, and is not taken. A record under length bounds that count its
+names is the record they leave (`the_record_a_refinement_leaves`), read through the count above,
+its emptiness included, the record being the refinement's own set; and a bound over every mapping
+met with keyed maps narrows the one record R◦ they meet into [Cas23, (12)] the same way
+(`the_record_a_length_leaves`): a least length counting every name of a closed record requires
+each, and a greatest length counting its required names closes it to them [JV20, §3.2]. That is
+JSON Schema's `minProperties` and `maxProperties` beside an object, and its `propertyNames` spelled
+as the closed record of its names. The meet is below the record, a member of another shape left
+out, so the relation takes a proof through it and nothing else; one word-keyed mapping beside the
+bound goes to the count above (`a_length_bound_beside_a_record_leaves_the_record_it_counts`). A
+record below a map is asked of the sets once more without the map's clauses of constants the record
+never spells (`a_map_below_its_clauses_the_subject_spells`): a map without a clause is narrower, so
+the proof stands, and the sets read a `Literal` key as every key equal to it, which on the
 supertype's side costs them the proof the clause does not bear on. A pair asked through a
-complement is read by the parts of the pair it turns to: `¬a ⊆ ¬b` by the parts of
-`b ⊆ a` [FCB08, §4.1], and a meet `a ∧ ¬b` as empty where the sets place `a` below the
-branches of `b` it meets (`below_the_branches_it_meets`), a branch sharing no value with
-`a` deciding nothing and perhaps refusing the sets a lowering. A word's length range
-holds more words than a table of constants where one of its lengths does
-(`holds_more_words_than`): a code point is 1,114,112 words and a byte 256, so
-`Annotated[str, MinLen(1), MaxLen(1000)]` is outside `Literal["a"]` where the automaton
-counting to the state bound stops between 512 and 600.
-Read in the asking by leaves alone, since a position rarely holds none and the verdict
-costs a goal's steps. `sequences_meeting_in_nothing` reads the other half in an emptiness
-question of any asking: the sequences of a meet meet in nothing where a position each of their
-values has does, 1,568 answers over the drawn families, for a meet the widened reading stops
-one unfolding short of. A refinement's `MinLen` names those positions as a prefix does, and the
-loop stops at one past the longest prefix, since the tails read the rest and a bound may ask
-for `2**60` of them. Every sequence of the meet is read at once, the item-wise meet of
-[HSHP20, §4.2], since the bound naming a position may sit on a member whose items meet the others',
-`Annotated[list[Any], MinLen(1)]` beside `list[str]` and a list of records, which a pair of
-them never empties. A member of fixed shape that ends before a held position holds no value of
-that length.
+complement is read by the parts of the pair it turns to: `¬a ⊆ ¬b` by the parts of `b ⊆ a`
+[FCB08, §4.1], and a meet `a ∧ ¬b` as empty where the sets place `a` below the branches of `b` it
+meets (`below_the_branches_it_meets`), a branch sharing no value with `a` deciding nothing and
+perhaps refusing the sets a lowering. A word's length range holds more words than a table of
+constants where one of its lengths does (`holds_more_words_than`): a code point is 1,114,112 words
+and a byte 256, so `Annotated[str, MinLen(1), MaxLen(1000)]` is outside `Literal["a"]` where the
+automaton counting to the state bound stops between 512 and 600. Read in the asking by leaves
+alone, since a position rarely holds none and the verdict costs a goal's steps.
+`sequences_meeting_in_nothing` reads the other half in an emptiness question of any asking: the
+sequences of a meet meet in nothing where a position each of their values has does, 1,568 answers
+over the drawn families, for a meet the widened reading stops one unfolding short of. A
+refinement's `MinLen` names those positions as a prefix does, and the loop stops at one past the
+longest prefix, since the tails read the rest and a bound may ask for `2**60` of them. Every
+sequence of the meet is read at once, the item-wise meet of [HSHP20, §4.2], since the bound naming
+a position may sit on a member whose items meet the others', `Annotated[list[Any], MinLen(1)]`
+beside `list[str]` and a list of records, which a pair of them never empties. A member of fixed
+shape that ends before a held position holds no value of that length.
 
 **A length on the map atom, not built.** Of 5,000 drawn pairs of Boolean terms, two levels
 of unions, meets and complements over `dict` under a `MinLen` or a `MaxLen` of at most five,
@@ -2101,7 +2069,7 @@ which keeps `is_empty` and the relation answering alike.
 **A meet among a key's types is spliced into the key's meet.** Keyed maps met hold no
 value where a key one of them requires has types meeting in nothing, and
 `keyed_map_meet_verdict` splices the conjuncts of a type that is itself a meet into
-that meet: the guard a translation writes for an `allOf` member, `([T] | ~list) & J`,
+that meet: the guard JSON Schema means by an `allOf` member, `([T] | ~list) & J`,
 puts its union among the members, which the narrowed meet reads in its clause. Held as
 one member, the guard is one no reading takes apart, and `{tags: [str]}`,
 `{tags?: ([Literal["a"]] | ~list) & J}` and a record requiring at least one `"c"`
@@ -2223,30 +2191,33 @@ Of 10,000 drawn relations of classes no answer moves, and they take 182 billion 
 against 291 with each asking reading for itself. `the_askings_of_a_question_share_their_readings` and
 `a_question_left_open_reads_a_pair_once_over_its_askings` hold it.
 
-**A question answers a goal once** (`decision/held.rs`). A union distributed asks the goals
-beneath it again at every branch and every level, so the answers of the goals are held beside
-the query (`GOALS`), the emptiness and the regions of the schemas beside them (`EMPTINESS`), each
-read back for the one step of asking. A small question repeats next to no goal and pays a key for
-each it holds, so a first asking holds them past its first `HELD_AFTER` steps, and a second or
-further one from its first step. A goal of atoms is asked again rather than looked up
-(`is_looked_up`): a connective of them is answered in a step or two and a container of such parts
-beside another in a few, less than a hash, and two unions of 512 tagged records ask 262,144 such
-goals (`a_goal_of_atoms_is_not_looked_up`). What is held is a
-goal's definitive state [LN26, §5.1]. Each place that answers by a hypothesis -- a goal on the
-trail, a definition being resolved, a meet being unfolded -- says which one, and an answer is held
-where its reading read none that was open before it began. An answer that decided nothing is held
-too, where no bound stopped it: it claims nothing, so it makes no answer false, and asked under
-other hypotheses the goal might decide, which the question forgoes. A goal whose leaves the sets
-are asked of decides where the same goal without them declines, and a query asks it both ways, so a
-decline is held with which way it was asked, and one made without the leaves is asked again with
-them: read back there, it took four of the answers below. Over 16,542 relations between real JSON
-Schemas and edits of them the memo takes none of the answers given where the further askings alone
-held their goals and gives 26 more, in 3.6 seconds where they took 4.6.
+**A question answers a goal once** (`decision/held.rs`). A union distributed
+asks the goals beneath it again at every branch and every level, so the
+answers of the goals are held beside the query (`GOALS`), the emptiness and
+the regions of the schemas beside them (`EMPTINESS`), each read back for the
+one step of asking. A small question repeats next to no goal and pays a key
+for each it holds, so a first asking holds them past its first `HELD_AFTER`
+steps, and a second or further one from its first step. A goal of atoms is
+asked again rather than looked up (`is_looked_up`): a connective of them is
+answered in a step or two and a container of such parts beside another in a
+few, less than a hash, and two unions of 512 tagged records ask 262,144 such
+goals (`a_goal_of_atoms_is_not_looked_up`). What is held is a goal's
+definitive state [LN26, §5.1]. Each place that answers by a hypothesis -- a
+goal on the trail, a definition being resolved, a meet being unfolded -- says
+which one, and an answer is held where its reading read none that was open
+before it began. An answer that decided nothing is held too, where no bound
+stopped it: it claims nothing, so it makes no answer false, and asked under
+other hypotheses the goal might decide, which the question forgoes. A goal
+whose leaves the sets are asked of decides where the same goal without them
+declines, and a query asks it both ways, so a decline is held with which way
+it was asked, and one made without the leaves is asked again with them: read
+back there, it would stand for an answer the leaves give.
 `a_goal_is_held_for_its_asking`,
 `a_decline_is_read_back_by_an_asking_that_reads_no_more`,
 `a_goal_answered_by_hypothesis_is_held_for_the_goal_that_opened_it`,
 `an_emptiness_read_under_its_own_definition_is_held_for_the_definition_alone`,
-`a_goal_a_bound_stopped_is_held_nowhere` and `a_goal_read_back_is_a_goal_asked` hold the claims.
+`a_goal_a_bound_stopped_is_held_nowhere` and
+`a_goal_read_back_is_a_goal_asked` hold the claims.
 
 A goal's schemas are hundreds of nodes, so a goal is hashed by the first `NODES_HASHED` nodes of
 each and told apart from another by comparing them, which ends at the first node two schemas
@@ -2418,16 +2389,16 @@ read for what it keeps of the kind's plain values -- every one, none, or those
 under its constraints (`kept_of`) -- and the constraints the members keep make
 one refinement of the kind [JV20, §3.2], [HSHP20, §4.2], which holds a value
 where the group does. No plain `int` is a `bool`, so `~bool` keeps every one of
-them, where `int` and `bool` share values as sets. `valgebra-jsonschema` spells
-`{"type": "integer", "minimum": 1, "maximum": 200}` as the meet of
-`Annotated[float, Ge(1), Le(200)] | Annotated[int, Ge(1), Le(200)]`, `int |
-Annotated[float, MultipleOf(1)]` and `~bool`: four clauses once distributed, and
-past `MAX_DISTRIBUTED_TERMS` with one union more. Its group of `int` is
-`Annotated[int, Ge(1), Le(200)]` at any number of unions, and `is_empty` of a
-record requiring it takes 0.55 µs, against 7.9 µs through the four clauses. The
-reading names a value and proves nothing empty. A predicate, a class, an
-attribute, a literal of the kind, two refinements of the kind in one union and
-the complement of one are left to the readings after it.
+them, where `int` and `bool` share values as sets. The numbers from 1 to 200
+with no fractional part, however they are written, are the meet of
+`Annotated[float, Ge(1), Le(200)] | Annotated[int, Ge(1), Le(200)]`,
+`int | Annotated[float, MultipleOf(1)]` and `~bool`: four clauses once
+distributed, and past `MAX_DISTRIBUTED_TERMS` with one union more. Its group of
+`int` is `Annotated[int, Ge(1), Le(200)]` at any number of unions, and
+`is_empty` of a record requiring it takes 0.55 µs, against 7.9 µs through the
+four clauses. The reading names a value and proves nothing empty. A predicate,
+a class, an attribute, a literal of the kind, two refinements of the kind in
+one union and the complement of one are left to the readings after it.
 
 And one repetition is removed rather than bounded. A record whose fields carry
 one schema, or a tuple whose positions do, asks the *same goal* once per field
@@ -2512,133 +2483,108 @@ the closure laws read every goal against, and with a fixed pair that reaches
 it. Without them the drawn law finds the place on a shape nobody chose, at a
 depth the nightly draws and a push may not.
 
-That bounds the goals and not yet a path, and the trail is what ends one. Every
-step but an unfolding asks a smaller pair: children are smaller than their
-parent, a narrowed union has fewer members, and a narrowing's conjuncts come out
-of the product and the branches it was asked about. An unfolding pushes its
-pair onto the trail, which holds each `(subject, supertype)` pair being decided,
-and a pair that comes back is answered by hypothesis. Along one path the trail
-only grows and holds distinct pairs of `C`, so `(|C|² − trail length, size of
-the goal)` falls at every step in the lexicographic order, a reference counting
-as one node of its side: the induction [HVP05, Thm. 4] makes over its
-automaton's states, with the trail as its `Γ`.
-Emptiness is the same argument over one side. A verdict recurses into children
-or unfolds a reference its `visiting` list does not hold, and the meet of a
-key's types the record-meet rule asks is smaller than the meet it came from and
-is read under the same list. A meet the rules decline with a reference among
-its members unfolds the reference into itself (`meet_through_a_reference` in
-`decision/emptiness.rs`): each branch of the definition met with the other
-members, and a union among a meet's members distributed the same way where it
-holds a reference, a meet is already being unfolded, a further asking is under
-way, or the meet's normal form
-spans four clauses at most -- the product of its unions' widths, the bound ty's
-intersection builder caps its normal form at, where no branch is a union or a
-meet holding a union or a meet, whose own unions a width does not count, and a
-branch that is a meet of atoms is the one clause its members join (`one_clause`)
--- so a meet of two keywords guarded to their kind,
-`OBJ & (~OBJ | R) & (~OBJ | Q)`, is read clause by clause, and so is a record
-met with `(has(w) & has(w, t)) | ~has(w)`, which a field holding a predicate
-keeps from the sets. The meet is a goal of
-its own, its members sorted and without repeats, held open beside the query's
-budget while the path below decides it -- except a meet distributed for its
-normal form alone, which no reference reaches and which, held open, would have
-every meet below it distributed past the bound -- and it answers only for
-itself: under `t = None | {"a": t}`, the key of `t ∧ {"a": None | {"a": None}}`
-asks `t ∧ (None | {"a": None})`, which holds `{"a": None}` and which the
-reference's goal on `visiting` would read empty. A meet's members are subterms
-of the schema and the definitions, so a query has finitely many meet goals, and
-a goal met again on its path is answered by hypothesis as a reference is. That
-reading is the least fixpoint only where the path crossed a constructor since
-the goal opened, so the value the second meeting needs is a smaller one. A
-branch therefore drops every copy of the member it distributes -- a branch is
-inside that member -- since a copy left in makes the branch's meet the open one
-wherever the branch is a member beside it, and the cycle then needs the same
-value. Without the copies, a distribution leaves strictly smaller members and an
-unfolding is guarded by contractivity, so an open goal is met again only under a
-constructor. `a_meet_holding_a_union_twice_is_proved_empty_only_where_it_is`
-draws the shape and `a_union_met_twice_is_distributed_once` is the meet a
-downstream planner found proved empty while it held `0.5`. A meet the rules leave
-open is read in turn by its constants, by its unions narrowed by the
-complements beside them or else by this distribution, and by the difference of
-its records, and each is sound alone: one that ends undecided hands the meet on
-rather than answering for it
-(`a_reading_that_cannot_decide_a_meet_hands_it_to_the_next`). A narrowed meet's
-members are read beside each other once more, by the complements that narrow
-it, and the meet is empty where one shares no value with the rest: a union
-narrowed to one branch is that branch, and a guard narrowed to a meet sets its
-conjuncts beside the rest, so a member can meet the complement of a union
-holding it with no union left to narrow
-(`a_narrowed_meet_is_read_beside_itself_once_more`). A guard is dropped too, the
-complement of a container of anything, where a member beside it is of the
-container's kind alone, since the guard holds no value of that kind: that is
-what a translation from JSON Schema's guard needs beside a member it does not
-spell, `~dict | R` met with a record, and `[T] | ~list` met with `list[str]`
-(`a_branch_of_a_kind_no_member_holds_is_dropped_from_the_meet`). The guard's
-kinds are read apart from the kind walk, which a map's key readings share and
-which holds no list, set or dict whole, since none is a key. A branch of another
-shape is not dropped by its kinds: dropped so, the JSON values' `None` beside a
-string, a narrowed meet is found wherever the JSON values meet a constant, each
-read under an allowance a declining reading spends, and a record guarded three
-deep in `scripts/metamorphic_gate.py`'s corpus loses its proof and takes five
-times as long, as that script's `--against` reading of a recording shows. Where the narrowed meet is related to a supertype, after every other
-reading of the meet, it reads two things more. A member that is the complement
-of a union is read as its branches' complements [FCB08, Lem. 6.2], and one that
-is the complement of a meet all of whose conjuncts but one are members as that
-conjunct's complement: within a universe `u`, `u & ~(s & u)` is `u & ~s`. That
-is where a translation's `not` lands, `~X & J` with `J` the JSON values, so
-`not not X` beside `J` is `X` (`a_complement_among_a_meet_s_members_is_pushed_in`).
-A complement of a meet with more conjuncts outside stays as written, as does a
-member whose reading narrows nothing or holds a union: the translation's `not`
-needs no more, and the union of a meet's conjuncts' complements, which ty's
-intersection builder pushes a negated meet into, widens the normal form the
-narrowed meet is read in. The member as written is read beside what it reads as
-by the drops alone, so a branch it complements is dropped still, and the
-narrowed meet holds one of the two, never both. A meet holding both keeps the
-complement in every clause the reading's union is distributed into, the
-complement is read so again, and the clause is met on its own path with no
-constructor crossed, which emptiness answers by hypothesis: `~(T & I & J) & J`,
-the complement of a translation's `if I then T`, would be read empty while it
-holds `-20`, and `anyOf [X, not X]` refuted above the JSON values it equals
-(`test_a_complement_pushed_in_leaves_the_values_it_held`). And a union's branch
-that is a meet is read in the clause it makes with the members beside it,
-dropped where one of its conjuncts shares no value with them and its own unions
-narrowed the same way, which is what a translation's `if`, `anyOf` and `oneOf`
-are, unions of meets each guarded to its kind
-(`a_branch_of_a_union_is_read_in_its_clause`). A meet read for its emptiness
-takes neither (`ReadFor`): its narrowed meet is asked before the distribution of
-the meet as written, which a narrowing hands the respelling's allowance alone,
-and read there with a branch narrowed in its clause, the excluded middle over
-the translation of an object with `dependentSchemas` and
-`unevaluatedProperties` is left undecided
-(`test_a_meet_read_for_its_emptiness_is_narrowed_as_written`). The complement of
-a reference shares no value with a member its definition holds as a branch,
-read either way: the complement of the JSON values with `dict[str, J]`. Each
-reading leaves the same set, which
-`a_narrowed_meet_holds_the_values_its_meet_holds` holds to membership over drawn
-members. A narrowed meet is
-the same set, read with its own unions distributed; where that ends undecided,
-the meet as written is distributed through its reference once more, whose guard
-union distributes into a shape a reading decides (a fixpoint of words met with
-the integers from 2). That reads the branches the narrowing dropped, which meet
-nothing, so it runs on at most `RESPELLING` of the steps the query has left and
-is charged what it spends (`Budget::within`): on all of them, a distribution
-that declined left the readings after it none. A meet *subject* the member rule does not
-place is narrowed the same way and asked in its own place
-(`a_meet_respelled_below`), after the readings of the meet as written: the same set, so its relation to the supertype is the
-meet's, and the guard a translation writes, `K ∩ (¬K ∪ R)`, is the record `R`
-met with `K`. It is asked under steps apart from the query's, and a narrowed
-meet asked inside another's question with that question's steps and trail,
-which `NARROWING` marks. Given an allowance and a trail of its own, one asked
-inside another re-asked a fixpoint met with the complement of its own lists
-without end; on the question's trail the goal met again is an assumption, and
-the pair is proved (`a_narrowed_meet_inside_a_fixpoint_answers`). One asked
-outside another's question is asked once a query for a supertype and an
-allowance, and read back after (`ASKED_NARROWED`): it runs on a trail and steps
-of its own, charged to nothing, so its answer rests on no hypothesis of the
-query's and a read-back leaves the query's steps where asking again would. A
-pair of recursive lists, tuples and records asked 6,009 narrowed questions over
-seven distinct ones, 11.6 million steps no query counted, and declined in
-527 ms; read back, it declines in 49
+That bounds the goals and not yet a path, and the trail is what ends one. Every step but an
+unfolding asks a smaller pair: children are smaller than their parent, a narrowed union has fewer
+members, and a narrowing's conjuncts come out of the product and the branches it was asked about.
+An unfolding pushes its pair onto the trail, which holds each `(subject, supertype)` pair being
+decided, and a pair that comes back is answered by hypothesis. Along one path the trail only grows
+and holds distinct pairs of `C`, so `(|C|² − trail length, size of the goal)` falls at every step
+in the lexicographic order, a reference counting as one node of its side: the induction
+[HVP05, Thm. 4] makes over its automaton's states, with the trail as its `Γ`. Emptiness is the
+same argument over one side. A verdict recurses into children or unfolds a reference its
+`visiting` list does not hold, and the meet of a key's types the record-meet rule asks is smaller
+than the meet it came from and is read under the same list. A meet the rules decline with a
+reference among its members unfolds the reference into itself (`meet_through_a_reference` in
+`decision/emptiness.rs`): each branch of the definition met with the other members, and a union
+among a meet's members distributed the same way where it holds a reference, a meet is already
+being unfolded, a further asking is under way, or the meet's normal form spans four clauses at
+most -- the product of its unions' widths, the bound ty's intersection builder caps its normal
+form at, where no branch is a union or a meet holding a union or a meet, whose own unions a width
+does not count, and a branch that is a meet of atoms is the one clause its members join
+(`one_clause`) -- so a meet of two keywords guarded to their kind,
+`OBJ & (~OBJ | R) & (~OBJ | Q)`, is read clause by clause, and so is a record met with
+`(has(w) & has(w, t)) | ~has(w)`, which a field holding a predicate keeps from the sets. The meet
+is a goal of its own, its members sorted and without repeats, held open beside the query's budget
+while the path below decides it -- except a meet distributed for its normal form alone, which no
+reference reaches and which, held open, would have every meet below it distributed past the bound
+-- and it answers only for itself: under `t = None | {"a": t}`, the key of
+`t ∧ {"a": None | {"a": None}}` asks `t ∧ (None | {"a": None})`, which holds `{"a": None}` and
+which the reference's goal on `visiting` would read empty. A meet's members are subterms of the
+schema and the definitions, so a query has finitely many meet goals, and a goal met again on its
+path is answered by hypothesis as a reference is. That reading is the least fixpoint only where
+the path crossed a constructor since the goal opened, so the value the second meeting needs is a
+smaller one. A branch therefore drops every copy of the member it distributes -- a branch is
+inside that member -- since a copy left in makes the branch's meet the open one wherever the
+branch is a member beside it, and the cycle then needs the same value. Without the copies, a
+distribution leaves strictly smaller members and an unfolding is guarded by contractivity, so an
+open goal is met again only under a constructor.
+`a_meet_holding_a_union_twice_is_proved_empty_only_where_it_is` draws the shape and
+`a_union_met_twice_is_distributed_once` is such a meet, which holds `0.5` and reads empty with the
+copies left in. A meet the rules leave open is read in turn by its constants, by its unions
+narrowed by the complements beside them or else by this distribution, and by the difference of its
+records, and each is sound alone: one that ends undecided hands the meet on rather than answering
+for it (`a_reading_that_cannot_decide_a_meet_hands_it_to_the_next`). A narrowed meet's members are
+read beside each other once more, by the complements that narrow it, and the meet is empty where
+one shares no value with the rest: a union narrowed to one branch is that branch, and a guard
+narrowed to a meet sets its conjuncts beside the rest, so a member can meet the complement of a
+union holding it with no union left to narrow (`a_narrowed_meet_is_read_beside_itself_once_more`).
+A guard is dropped too, the complement of a container of anything, where a member beside it is of
+the container's kind alone, since the guard holds no value of that kind: that is what a guard
+needs beside a member of its kind spelled another way, `~dict | R` met with a record, and
+`[T] | ~list` met with `list[str]`
+(`a_branch_of_a_kind_no_member_holds_is_dropped_from_the_meet`). The guard's kinds are read apart
+from the kind walk, which a map's key readings share and which holds no list, set or dict whole,
+since none is a key. A branch of another shape is not dropped by its kinds: dropped so, the JSON
+values' `None` beside a string, a narrowed meet is found wherever the JSON values meet a constant,
+each read under an allowance a declining reading spends, and a record guarded three deep in
+`scripts/metamorphic_gate.py`'s corpus loses its proof and takes five times as long, as that
+script's `--against` reading of a recording shows. Where the narrowed meet is related to a
+supertype, after every other reading of the meet, it reads two things more. A member that is the
+complement of a union is read as its branches' complements [FCB08, Lem. 6.2], and one that is the
+complement of a meet all of whose conjuncts but one are members as that conjunct's complement:
+within a universe `u`, `u & ~(s & u)` is `u & ~s`. That is what JSON Schema means by `not`,
+`~X & J` with `J` the JSON values, so `not not X` beside `J` is `X`
+(`a_complement_among_a_meet_s_members_is_pushed_in`). A complement of a meet with more conjuncts
+outside stays as written, as does a member whose reading narrows nothing or holds a union: that
+`not` needs no more, and the union of a meet's conjuncts' complements, which ty's intersection
+builder pushes a negated meet into, widens the normal form the narrowed meet is read in. The
+member as written is read beside what it reads as by the drops alone, so a branch it complements
+is dropped still, and the narrowed meet holds one of the two, never both. A meet holding both
+keeps the complement in every clause the reading's union is distributed into, the complement is
+read so again, and the clause is met on its own path with no constructor crossed, which emptiness
+answers by hypothesis: `~(T & I & J) & J`, the complement of JSON Schema's `if I then T`, would be
+read empty while it holds `-20`, and `anyOf [X, not X]` refuted above the JSON values it equals
+(`test_a_complement_pushed_in_leaves_the_values_it_held`). And a union's branch that is a meet is
+read in the clause it makes with the members beside it, dropped where one of its conjuncts shares
+no value with them and its own unions narrowed the same way, which is what JSON Schema's `if`,
+`anyOf` and `oneOf` are, unions of meets each guarded to its kind
+(`a_branch_of_a_union_is_read_in_its_clause`). A meet read for its emptiness takes neither
+(`ReadFor`): its narrowed meet is asked before the distribution of the meet as written, which a
+narrowing hands the respelling's allowance alone, and read there with a branch narrowed in its
+clause, the excluded middle over an object with `dependentSchemas` and `unevaluatedProperties` is
+left undecided (`test_a_meet_read_for_its_emptiness_is_narrowed_as_written`). The complement of a
+reference shares no value with a member its definition holds as a branch, read either way: the
+complement of the JSON values with `dict[str, J]`. Each reading leaves the same set, which
+`a_narrowed_meet_holds_the_values_its_meet_holds` holds to membership over drawn members. A
+narrowed meet is the same set, read with its own unions distributed; where that ends undecided,
+the meet as written is distributed through its reference once more, whose guard union distributes
+into a shape a reading decides (a fixpoint of words met with the integers from 2). That reads the
+branches the narrowing dropped, which meet nothing, so it runs on at most `RESPELLING` of the
+steps the query has left and is charged what it spends (`Budget::within`): on all of them, a
+distribution that declined left the readings after it none. A meet *subject* the member rule does
+not place is narrowed the same way and asked in its own place (`a_meet_respelled_below`), after
+the readings of the meet as written: the same set, so its relation to the supertype is the meet's,
+and a guard met with its kind, `K ∩ (¬K ∪ R)`, is the record `R` met with `K`. It is asked under
+steps apart from the query's, and a narrowed meet asked inside another's question with that
+question's steps and trail, which `NARROWING` marks. Given an allowance and a trail of its own,
+one asked inside another re-asked a fixpoint met with the complement of its own lists without end;
+on the question's trail the goal met again is an assumption, and the pair is proved
+(`a_narrowed_meet_inside_a_fixpoint_answers`). One asked outside another's question is asked once
+a query for a supertype and an allowance, and read back after (`ASKED_NARROWED`): it runs on a
+trail and steps of its own, charged to nothing, so its answer rests on no hypothesis of the
+query's and a read-back leaves the query's steps where asking again would. A pair of recursive
+lists, tuples and records asked 6,009 narrowed questions over seven distinct ones, 11.6 million
+steps no query counted, and declined in 527 ms; read back, it declines in 49
 (`a_narrowed_meet_read_back_is_a_reading_of_it`).
 
 `decision/goal_tests.rs` holds the premise: every goal the recorder sees is in
@@ -2968,14 +2914,14 @@ respelling decides both ways, and `a_meet_of_sequences_is_the_one_sequence_it_is
 holds the two to it over drawn meets, at the root and as a list's item. A meet with
 fewer than two sequences is counted and left before anything is built.
 
-**A meet of sets, or of mappings, is asked as the one of its parts'
-meets**, at the same place and under the same allowance (`a_meet_of_containers_as_one`,
+**A meet of sets, or of mappings, is asked as the one of its parts' meets**, at the same
+place and under the same allowance (`a_meet_of_containers_as_one`,
 `a_meet_as_one_container`). It is the powerset of the elements' meet [FCB08, Lem. 6.30]
 or the mapping of the keys' and the values' meets [Cas23, (12)], under every bound of the
 meet, a length written over every value among them. The set representation decides such a
 meet with no bound and counts no length of either, so a bound beside one left the pair to
-the rules, which read a refinement in one spelling alone. `dict[str, int] &
-Annotated[dict[str, Any], MinLen(1)]`, what a translation from JSON Schema writes for
+the rules, which read a refinement in one spelling alone.
+`dict[str, int] & Annotated[dict[str, Any], MinLen(1)]`, what JSON Schema means by
 `minProperties`, is `Annotated[dict[str, int], MinLen(1)]`. One of the mappings may be a
 record or have several clauses, where each other reads its names alike, under a key of
 `str` or of every value: a field's type is met with each value, and a clause with each
@@ -2985,9 +2931,10 @@ the rules read their meet by R◦ in every asking, and asked of the one record t
 the first askings spend steps other answers are given with. A union of sets or of
 mappings beside the others is not distributed, as one of sequences is.
 `a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as` proves both inclusions over
-drawn meets, `two_records_are_the_record_of_their_meet` reads the one record against every
-dict of two records' names, and `a_meet_of_containers_under_lengths_answers_as_its_values_do`
-and `a_mapping_under_lengths_answers_as_its_dicts_do` hold every answer to the values of
+drawn meets, `two_records_are_the_record_of_their_meet` reads the one record against
+every dict of two records' names, and
+`a_meet_of_containers_under_lengths_answers_as_its_values_do` and
+`a_mapping_under_lengths_answers_as_its_dicts_do` hold every answer to the values of
 small ones.
 
 **The universe bound reads a union one De Morgan step in, where the region
@@ -3116,14 +3063,14 @@ fuzzer's spelling, a refinement carrying no constraint, and
 `laws.rs` draws the family.
 
 **A field's name is read as a word of a clause narrowed by a language**
-(`holds_the_name_as_a_word`), in the asking by leaves, under the assumption
-[the soundness page](../explanation/soundness.md) states of a `str` key. The sets answer this of one
-mapping whole, and a reference in the way stopped them, so the rule asks them of the one
-name and the one key. It moved 0 answers over the drawn families, since none draws a record
-below a recursion over narrowed keys, which is what `properties` beside `patternProperties`
-translates to. A key no set reads makes a witness impossible, so the first unproved field ends
-the reading: asked of them all, a record of 1,024 optional fields below a recursion over 16
-languages declined in 95 ms against 3.9 ms, and stopped there it takes 7.6 ms.
+(`holds_the_name_as_a_word`), in the asking by leaves, under the assumption [the soundness
+page](../explanation/soundness.md) states of a `str` key. The sets answer this of one mapping
+whole, and a reference in the way stopped them, so the rule asks them of the one name and the one
+key. It moved 0 answers over the drawn families, since none draws a record below a recursion over
+narrowed keys, which is what JSON Schema means by `properties` beside `patternProperties`. A key
+no set reads makes a witness impossible, so the first unproved field ends the reading: asked of
+them all, a record of 1,024 optional fields below a recursion over 16 languages declined in 95 ms
+against 3.9 ms, and stopped there it takes 7.6 ms.
 
 **The same reading says a clause leaves a name out, and both refute.** A clause whose words
 the name is not among reads no entry under it, so a field of the subject is refuted where one
@@ -3138,8 +3085,8 @@ of `properties` beside `patternProperties` is told from its edit by it.
 
 **A key is read by its text where each of its atoms is** (`reads_a_word_by_its_text`), so
 the name's reading takes a meet and a complement of languages as it takes a pattern:
-`{"b": t}` is below `{str & P: t, str & ~P: t}` for a recursion `t`, which is the split a
-translation writes for `properties` beside `patternProperties` and `additionalProperties`.
+`{"b": t}` is below `{str & P: t, str & ~P: t}` for a recursion `t`, which is the split
+JSON Schema means by `properties` beside `patternProperties` and `additionalProperties`.
 An atom is read by its text where it is `str`, a pattern or a length over it, or a node of
 another kind, which holds no `str`, and a union, a meet and a complement keep the reading.
 A `Literal` pins its constant's type, a class may hold a subclass's instance and not the

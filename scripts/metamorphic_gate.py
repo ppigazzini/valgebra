@@ -57,8 +57,8 @@ corners that cover them, two discriminated unions, a list against a union of
 length bounds, a guarded record against the complement of a record, a word table
 beneath lists, sets of one literal, a dict of literal keys, a step table beneath
 a bound, a recursion holding no value. Two schemas are meets of integer
-ranges with many taken out, as a translation from JSON Schema writes a cell of
-a model checker, whose emptiness the two procedures read at the widest apart
+ranges with many taken out, a cell of a box less the cells beside
+it, whose emptiness the two procedures read at the widest apart
 cost. Eight hold a predicate refining a validator -- a record, a list of
 integers, a pattern -- spelled every way the frontend reads one: the validator
 as the base, in the metadata beside a type, and met with the predicate over
@@ -206,7 +206,7 @@ def _schemas() -> tuple[dict[str, object], dict[str, tuple[object, object]]]:
     )
 
     def number(low: int, high: int) -> object:
-        """`{"type": "integer", "minimum": low, "maximum": high}`, translated."""
+        """`{"type": "integer", "minimum": low, "maximum": high}`, as a set."""
         return intersection(
             union(
                 Annotated[float, Ge(low), Le(high)], Annotated[int, Ge(low), Le(high)]
@@ -339,7 +339,7 @@ def _schemas() -> tuple[dict[str, object], dict[str, tuple[object, object]]]:
         "json": json_value,
         "tree": recursive(lambda ref: union(int, listed(ref))),
     }
-    # The shapes a translation from JSON Schema writes, which the small schemas
+    # The sets of JSON Schema's keywords, which the small schemas
     # above never compose: records guarded to objects and nested four deep, a
     # recursive record met with a nested closed one, a meet of two unions, a
     # literal set met with a complement, two open records met. A relation

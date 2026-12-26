@@ -643,58 +643,53 @@ of the pool for as long as the walk runs, so a check that passes takes no
 reference to it: on a free-threaded interpreter a reference is an atomic write
 to a counter every thread sharing the validator touches.
 
-`walk/record.rs` reads a value as a **keyed map or an attribute record**: the
-shape whose membership is a question per key rather than per position -- which
-keys the value carries, which of them the schema declares, and what a key the
-schema does not declare is covered by. A keyed map is read one of three ways.
-**By its keys** (`keyed_map_asks_for_its_keys`): one probe per declared field,
-through the record's `RecordPlan` in the index, and a count of the entries
-found against the entries the value holds -- a value holding exactly its
-declared keys has no undeclared key for any clause to govern. The count is
-kept as the optional fields the value lacks, which only a missing key moves,
-so the loop over the fields carries no count across the lookup of each: one
-it carried read a record of fifty fields 0.49% more instructions on the build
-without a profile, and a list of records 0.28% more (`--binding-record`,
-`--binding-record-list`). The explaining pass resumes from that count, and an
-undeclared key after a missing optional field is reported from it
-(`test_an_extra_key_is_reported_after_an_optional_field_is_missing`). A record
-read in its plan's order keeps the same count in that reading
-(`fields_hold_in_order`), so a value lacking an optional field holds and one
-carrying an undeclared key in its place is refused
+`walk/record.rs` reads a value as a **keyed map or an attribute record**: the shape
+whose membership is a question per key rather than per position -- which keys the
+value carries, which of them the schema declares, and what a key the schema does not
+declare is covered by. A keyed map is read one of three ways. **By its keys**
+(`keyed_map_asks_for_its_keys`): one probe per declared field, through the record's
+`RecordPlan` in the index, and a count of the entries found against the entries the
+value holds -- a value holding exactly its declared keys has no undeclared key for
+any clause to govern. The count is kept as the optional fields the value lacks,
+which only a missing key moves, so the loop over the fields carries no count across
+the lookup of each: one it carried read a record of fifty fields 0.49% more
+instructions on the build without a profile, and a list of records 0.28% more
+(`--binding-record`, `--binding-record-list`). The explaining pass resumes from that
+count, and an undeclared key after a missing optional field is reported from it
+(`test_an_extra_key_is_reported_after_an_optional_field_is_missing`). A record read
+in its plan's order keeps the same count in that reading (`fields_hold_in_order`),
+so a value lacking an optional field holds and one carrying an undeclared key in its
+place is refused
 (`a_record_read_in_its_order_counts_the_optional_keys_a_value_lacks`). **By a scan**
-(`keyed_map_scan`): every entry of the value, each key resolved as the dict
-resolves it -- an exact `str` by its text, any other key as the declared name
-its hash and `==` reach (`declared_position`), where the dict answers that name
-with this entry (`the_entry_a_name_finds`) -- and each undeclared key read
-against the clause that covers it: a mapping, a record its plan holds no
-interned key of every field for, and a record whose probe raised an error that
-is not a fatal signal. **Explaining**
-(`keyed_map_explain`): the scan that reports every violation rather than the
-first. A list of records reads its node's plan and clauses once
-(`RecordReading` in `walk/record.rs`). What a record read by its keys asks of
-the keys it does not declare is `Undeclared::of` reading its clauses: an
-undeclared key is *refused* (no clause), *admitted* (the top clause),
-*admitted when it is a string* (`str: anything`, which is what a `TypedDict`
-builds), or *read* (any other clause). The by-keys path never probes an
-undeclared key. The first three readings state the clause's verdict on one
-without its value -- refused is `False`, admitted is `True`, a string clause is
-`isinstance(key, str)` over every key, with a key of another type asked whether
-it reaches a declared name -- and a clause that reads a key together with its
-value, the `str: J` a JSON Schema translation writes, is asked of each key a
-scan resolves to no declared name, after the probes (`undeclared_held`): a
-declared key is skipped, since the probes read its field, and a field read
-twice runs a predicate on it twice. All the readings, and the explaining one,
-resolve a key alike, or the explaining walk,
-which asks the dict, finds nothing to report against a value a scan refused
-and names a mutation of a value nothing moved.
-The JSON reading takes the plan for an open record too, since a document's
-keys are strings by the grammar. `walk/sequence.rs` reads one as a run of
-**elements** -- a list, a tuple, a parsed array, a set, a frozenset -- which
-differ in how an element is reached and agree on what each must be, and which
-share an arity, a count taken once and compared again, and the snapshot a list
-is read through where a test settles every element -- one scalar kind, a union
-of them, one class, a union of literals, a tuple of scalars, a named tuple of
-them.
+(`keyed_map_scan`): every entry of the value, each key resolved as the dict resolves
+it -- an exact `str` by its text, any other key as the declared name its hash and
+`==` reach (`declared_position`), where the dict answers that name with this entry
+(`the_entry_a_name_finds`) -- and each undeclared key read against the clause that
+covers it: a mapping, a record its plan holds no interned key of every field for,
+and a record whose probe raised an error that is not a fatal signal. **Explaining**
+(`keyed_map_explain`): the scan that reports every violation rather than the first.
+A list of records reads its node's plan and clauses once (`RecordReading` in
+`walk/record.rs`). What a record read by its keys asks of the keys it does not
+declare is `Undeclared::of` reading its clauses: an undeclared key is *refused* (no
+clause), *admitted* (the top clause), *admitted when it is a string*
+(`str: anything`, which is what a `TypedDict` builds), or *read* (any other clause).
+The by-keys path never probes an undeclared key. The first three readings state the
+clause's verdict on one without its value -- refused is `False`, admitted is `True`,
+a string clause is `isinstance(key, str)` over every key, with a key of another type
+asked whether it reaches a declared name -- and a clause that reads a key together
+with its value, as `str: J` does, is asked of each key a scan resolves to no
+declared name, after the probes (`undeclared_held`): a declared key is skipped,
+since the probes read its field, and a field read twice runs a predicate on it
+twice. All the readings, and the explaining one, resolve a key alike, or the
+explaining walk, which asks the dict, finds nothing to report against a value a scan
+refused and names a mutation of a value nothing moved. The JSON reading takes the
+plan for an open record too, since a document's keys are strings by the grammar.
+`walk/sequence.rs` reads one as a run of **elements** -- a list, a tuple, a parsed
+array, a set, a frozenset -- which differ in how an element is reached and agree on
+what each must be, and which share an arity, a count taken once and compared again,
+and the snapshot a list is read through where a test settles every element -- one
+scalar kind, a union of them, one class, a union of literals, a tuple of scalars, a
+named tuple of them.
 
 All three read the same `Frame`: where the walk is in the value, what it has
 found there, and the context it may look things up in. The context is seven
@@ -1208,114 +1203,114 @@ of the instruction gate builds such a list, so a reader that stopped firing
 would move no gated count: these figures, and the dataclass reader's below, are
 readings taken against the general loop, the profile-guided wheel's training
 (`scripts/pgo_workload.py`) is what reads the readers, and their corpus cases
-hold each to its answers. A list
-of dataclasses, each element the meet of its class and the record of its fields,
-has a reader too (`class_record_list_matches`): an element of exactly the class
-is walked as its record, with the meet's level and the record's held around it
-as the walk holds them and the record's interned names found once for the
-list (`attr_record_holds`), and any other element is walked whole, as is every
+hold each to its answers. A list of dataclasses, each element the meet of its
+class and the record of its fields, has a reader too
+(`class_record_list_matches`): an element of exactly the class is walked as its
+record, with the meet's level and the record's held around it as the walk holds
+them and the record's interned names found once for the list
+(`attr_record_holds`), and any other element is walked whole, as is every
 element once a fatal signal is recorded, so that no class's code runs after it.
 A record is read by `getattr`, which may run Python, so that list is always read
 in place, and a hundred five-field dataclasses cost 12% fewer instructions than
 with the meet, the class and the record each dispatched. The tuple reader needs
 the two levels below the list free, the tuple's and its positions', as the union
 of scalars needs the union's and its branch's; the named-tuple reader needs the
-meet's as well. A list of refinements has a reader too
-(`refined_list_matches`), which calls each element's own check directly and
-holds the level the walk opens for an element across the whole list. Each
-element is checked once, in the walk's own mode, and named at its index as the
-walk names it. Without a call into `member`, its depth guard and its dispatch at
-every element, a thousand integers under two bounds cost 12% fewer instructions
-on 3.12 and 3.15, and a thousand strings under two length bounds 19%. `validate`,
-which explains as it decides, reads such a list by each element's reading first
+meet's as well. A list of refinements has a reader too (`refined_list_matches`),
+which calls each element's own check directly and holds the level the walk opens
+for an element across the whole list. Each element is checked once, in the
+walk's own mode, and named at its index as the walk names it. Without a call
+into `member`, its depth guard and its dispatch at every element, a thousand
+integers under two bounds cost 12% fewer instructions on 3.12 and 3.15, and a
+thousand strings under two length bounds 19%. `validate`, which explains as it
+decides, reads such a list by each element's reading first
 (`refined_list_explained`, below): sixty-four bounded integers that belong cost
 83% fewer instructions than through each element's check
-(`--binding-refined-explain`). A deciding walk over a base of `int`, `float` or `str` reads
-the base's kind once for the list (`refined_scalar_list`), and each kind has a
-loop of its own, whose element is its type test and then its constraints
-(`constraints_hold`). Where every constraint of an `int` is an order bound whose
-operand is an exact `int` a machine word holds, the bounds are one inclusive range
-read once for the list (`machine_range`), and an exact `int` that fits a word
-needs no comparison (`machine_range_list`): the two numbers are what the
-comparison reads, and it runs no Python on them. Any other element -- a `bool`, a
-subclass, a value of another type, one past the word -- is the element's own check,
-which asks the comparisons, and the first value past the word, whose read raises,
-ends the range for that list, so a list of them pays one raise. Read for one value,
-with no list to hold the operands across, the range would be a read per operand
-and a raise per value past the word, which `Comparing an order bound` under
-[Measured and not taken](../guides/performance.md#measured-and-not-taken) counts.
+(`--binding-refined-explain`). A deciding walk over a base of `int`, `float` or
+`str` reads the base's kind once for the list (`refined_scalar_list`), and each
+kind has a loop of its own, whose element is its type test and then its
+constraints (`constraints_hold`). Where every constraint of an `int` is an order
+bound whose operand is an exact `int` a machine word holds, the bounds are one
+inclusive range read once for the list (`machine_range`), and an exact `int`
+that fits a word needs no comparison (`machine_range_list`): the two numbers are
+what the comparison reads, and it runs no Python on them. Any other element -- a
+`bool`, a subclass, a value of another type, one past the word -- is the
+element's own check, which asks the comparisons, and the first value past the
+word, whose read raises, ends the range for that list, so a list of them pays
+one raise. Read for one value, with no list to hold the operands across, the
+range would be a read per operand and a raise per value past the word, which
+`Comparing an order bound` under [Measured and not
+taken](../guides/performance.md#measured-and-not-taken) counts.
 `a_list_of_bounded_integers_reads_as_the_comparisons_read_it` holds the range to
-the comparisons at every edge of the word. Where every constraint of a `float` is
-an order bound whose operand the index holds as a float, the bounds are one
+the comparisons at every edge of the word. Where every constraint of a `float`
+is an order bound whose operand the index holds as a float, the bounds are one
 interval read once for the list, each end open or closed (`float_range`), and an
-exact `float` is its two comparisons (`float_range_list`), where an element's own
-check goes through the constraints' loop and reads its operand from the index each
-time: a thousand floats under one bound read 43% to 49% fewer instructions on the
-profiled wheels than the 0.0.30 wheels, which read every element so, as
-`scripts/perf_inspect.py count` reads its `refined_float` shape. A float is a field read off the object, so the
-read cannot raise, as an integer past the word's does.
+exact `float` is its two comparisons (`float_range_list`), where an element's
+own check goes through the constraints' loop and reads its operand from the
+index each time: a thousand floats under one bound read 43% to 49% fewer
+instructions on the profiled wheels than the 0.0.30 wheels, which read every
+element so, as `scripts/perf_inspect.py count` reads its `refined_float` shape.
+A float is a field read off the object, so the read cannot raise, as an integer
+past the word's does.
 `a_list_of_floats_under_bounds_reads_as_each_element_reads` holds the interval
 to each element's own reading over every pair of bounds, two at one operand
-among them. Where every constraint of a `str` is a
-length bound, the bounds are one inclusive range of lengths read once for the
-list (`length_range`), and an exact `str`'s length, its count of code points,
-is compared with it (`length_range_list`): a lone surrogate and a character
-past the basic plane count one each, as `len` counts them, and a subclass, whose
-length the walk reads by its storage, is the element's own check.
+among them. Where every constraint of a `str` is a length bound, the bounds are
+one inclusive range of lengths read once for the list (`length_range`), and an
+exact `str`'s length, its count of code points, is compared with it
+(`length_range_list`): a lone surrogate and a character past the basic plane
+count one each, as `len` counts them, and a subclass, whose length the walk
+reads by its storage, is the element's own check.
 `a_list_of_bounded_strings_reads_as_the_bounds_read_it` holds the range to the
-bounds. Where one constraint of a `str` is a pattern the index compiled and every
-other is a length bound, the compiled pattern is read from the index once for the
-list (`pattern_range`), where an element's own check finds it there by the
-pattern's address each time, and an exact `str` holding no lone surrogate is its text
-matched against it, with its length against the range where a bound stands
-(`pattern_list`): two hundred strings under one pattern read 15% fewer
+bounds. Where one constraint of a `str` is a pattern the index compiled and
+every other is a length bound, the compiled pattern is read from the index once
+for the list (`pattern_range`), where an element's own check finds it there by
+the pattern's address each time, and an exact `str` holding no lone surrogate is
+its text matched against it, with its length against the range where a bound
+stands (`pattern_list`): two hundred strings under one pattern read 15% fewer
 instructions on the profiled CPython 3.12 wheel than with the pattern found at
-each element, as `scripts/perf_inspect.py count` reads its `pattern` shape. A string holding a lone
-surrogate, which has no text to match, a subclass and a value of another type
-are the element's own check, and so are two patterns, or a pattern beside a
-bound of another kind.
-`a_list_of_patterned_strings_reads_as_its_constraints_read_it` holds the list
-to the walk of a tuple of the same elements. A walk that explains asks the same
+each element, as `scripts/perf_inspect.py count` reads its `pattern` shape. A
+string holding a lone surrogate, which has no text to match, a subclass and a
+value of another type are the element's own check, and so are two patterns, or a
+pattern beside a bound of another kind.
+`a_list_of_patterned_strings_reads_as_its_constraints_read_it` holds the list to
+the walk of a tuple of the same elements. A walk that explains asks the same
 four readings first (`refined_list_explained`), since `validate` reads a list
 that belongs in that mode: an element a reading admits is one its own check
-admits, which runs no Python and records nothing, so it is read no further, as
-a scalar list's explaining reader reads an element its test admits
+admits, which runs no Python and records nothing, so it is read no further, as a
+scalar list's explaining reader reads an element its test admits
 (`list_explained`), and any other element is its own check at its index, which
 records why it is refused. Sixty-four integers under one bound cost `validate`
 83% fewer instructions (`--binding-refined-explain`).
 `an_explained_list_of_refinements_reports_as_the_walk_does` holds each report to
 the walk of a tuple of the same elements in the full report, the first failure
-and a count of two, and each reading's own answer to its bounds. A meet of `str` and its length refinements, the spelling a JSON Schema
-translation gives `minLength` beside `maxLength`, is that one range too
-(`text_lengths`, read by `text_meet_list` where the three levels below the list's
-to the base's type test are free, whatever other reading the index holds: the
-translation writes `list[...]` of the meet alone): an exact
-`str` is its length against the range, and any other element is walked whole
-from the list's level. A walk that explains reads the list through
-`list_explained` with the same test, so `validate` reads such a list that
-belongs by its range, where it walked every element through the meet: sixty-four
-words cost it 92% fewer instructions (`--binding-text-meet-explain`).
-`a_list_of_a_meet_of_lengths_is_read_as_the_walk_reads_it`
-holds it to the walk of a tuple of the same elements, in every mode from starts
-near the depth bound, alone and beside a reading;
+and a count of two, and each reading's own answer to its bounds. A meet of `str`
+and its length refinements, the set JSON Schema means by `minLength` beside
+`maxLength`, is that one range too (`text_lengths`, read by `text_meet_list`
+where the three levels below the list's to the base's type test are free,
+whatever other reading the index holds): an exact `str` is its length against
+the range, and any other element is walked whole from the list's level. A walk
+that explains reads the list through `list_explained` with the same test, so
+`validate` reads such a list that belongs by its range, where it walked every
+element through the meet: sixty-four words cost it 92% fewer instructions
+(`--binding-text-meet-explain`).
+`a_list_of_a_meet_of_lengths_is_read_as_the_walk_reads_it` holds it to the walk
+of a tuple of the same elements, in every mode from starts near the depth bound,
+alone and beside a reading;
 `an_explained_list_of_a_meet_of_lengths_reports_as_the_walk_does` holds the
 report in the full report, the first failure and a count of two, and
 `an_explained_list_of_a_meet_of_lengths_is_read_by_its_range` the range's own
-answer. A list of records is read so too
-(`record_list_matches`):
-each element is its record's check, inlined into the reader, with the level
-held across the list, and the fatal-signal flag read at every element, as
-`member` reads it, since a record that declares no field reads nothing that
-would refuse on it. Two hundred records of three fields cost 7.5% fewer
-instructions on 3.12 and 3.14, and 5.7% on 3.14t. The list arm hands every
-kind of tail to one reader (`element_list_matches`) behind its one tag test,
-which asks the whole run of tags from a keyed map to a refinement, a
-complement and an attribute record among
-them though the reader declines both: asked as only the tags the reader takes,
-the test costs a list nested twenty-five deep 1.25% more instructions, and
-asked as the run, 0.03%. The readers cost the PGO wheel's walk of a nested
-list 3% more instructions with the training workload reading lists of each
-kind, 6% without it.
+answer. A list of records is read so too (`record_list_matches`): each element
+is its record's check, inlined into the reader, with the level held across the
+list, and the fatal-signal flag read at every element, as `member` reads it,
+since a record that declares no field reads nothing that would refuse on it. Two
+hundred records of three fields cost 7.5% fewer instructions on 3.12 and 3.14,
+and 5.7% on 3.14t. The list arm hands every kind of tail to one reader
+(`element_list_matches`) behind its one tag test, which asks the whole run of
+tags from a keyed map to a refinement, a complement and an attribute record
+among them though the reader declines both: asked as only the tags the reader
+takes, the test costs a list nested twenty-five deep 1.25% more instructions,
+and asked as the run, 0.03%. The readers cost the PGO wheel's walk of a nested
+list 3% more instructions with the training workload reading lists of each kind,
+6% without it.
 
 **Where a question is asked is part of what it costs.** The walk is one
 recursive function under fat LTO, with the arms of `member` inlined into it, so
@@ -1731,31 +1726,30 @@ key and keeps what a union's deciding pass asks.
 `a_mapping_of_leaves_is_read_as_the_walk_reads_it` holds it to the scan in every
 mode, and `a_mapping_of_leaves_is_read_where_its_levels_are_free` where it reads.
 
-A leaf may hold a reference to a tree of scalars (`Leaf::Tree`): a JSON Schema
-translation meets a keyword's guard with the JSON values, `(~NUMBER |
-Annotated[int, Ge(0)] | Annotated[float, Ge(0)]) & J`, and so every `not`, `if`
-and `then` it writes. Over a scalar the reference is the tree's leaves' answer,
-specialized with the rest of the leaf, and over a list or a dict the tree reads
-on it is the walk's (`Leaf::Walk`): an element the rest of the leaf does not
-settle without it is walked at its position, and no number is read for it. The
-reference's own level counts in the plan's levels. A reader takes such a plan
-only where the trail is below its bound and no memo is armed
-(`leaf_reads_here` in `walk/scalar.rs`): the tree's walk pushes a pair on the
-trail, which stops it at the bound, and an armed walk keeps the tree's answer
-and the reach it notes. The list's and the parsed array's readers hand such a
-plan to a loop of their own (`tree_leaf_list_read`, `tree_leaf_array_read`,
-asking `tree_leaf_admits` and `tree_json_leaf_admits`): the test of a container
-the tree reads on, inlined into the loop over a plan of scalars alone, laid that
-loop out 4% dearer in cycles at the same instructions, a list of a thousand
-integers against `integer` and of a thousand floats against `number` alike, in
-two builds of one tree; the mapping's reader asks `tree_leaf_admits` of every
-plan, and reads level. The reading enters no definition, where the walk
-enters the tree at each element whose walk reaches the reference; that count
-decides only which later member a walk keeps, which answers alike either way.
-`a_list_of_leaves_holding_a_tree_is_read_as_the_walk_reads_it` holds five such
-leaves to the general loop over the tree corpus -- every exact type, subclasses,
-containers, cycles, chains to 128 deep, values that move, and parsed arrays --
-from starts at both bounds in every mode, and
+A leaf may hold a reference to a tree of scalars (`Leaf::Tree`): a keyword's guard
+met with the JSON values is one, `(~NUMBER | Annotated[int, Ge(0)] |
+Annotated[float, Ge(0)]) & J`, and so every `not`, `if` and `then` it writes. Over
+a scalar the reference is the tree's leaves' answer, specialized with the rest of
+the leaf, and over a list or a dict the tree reads on it is the walk's
+(`Leaf::Walk`): an element the rest of the leaf does not settle without it is
+walked at its position, and no number is read for it. The reference's own level
+counts in the plan's levels. A reader takes such a plan only where the trail is
+below its bound and no memo is armed (`leaf_reads_here` in `walk/scalar.rs`): the
+tree's walk pushes a pair on the trail, which stops it at the bound, and an armed
+walk keeps the tree's answer and the reach it notes. The list's and the parsed
+array's readers hand such a plan to a loop of their own (`tree_leaf_list_read`,
+`tree_leaf_array_read`, asking `tree_leaf_admits` and `tree_json_leaf_admits`):
+the test of a container the tree reads on, inlined into the loop over a plan of
+scalars alone, laid that loop out 4% dearer in cycles at the same instructions, a
+list of a thousand integers against `integer` and of a thousand floats against
+`number` alike, in two builds of one tree; the mapping's reader asks
+`tree_leaf_admits` of every plan, and reads level. The reading enters no
+definition, where the walk enters the tree at each element whose walk reaches the
+reference; that count decides only which later member a walk keeps, which answers
+alike either way. `a_list_of_leaves_holding_a_tree_is_read_as_the_walk_reads_it`
+holds five such leaves to the general loop over the tree corpus -- every exact
+type, subclasses, containers, cycles, chains to 128 deep, values that move, and
+parsed arrays -- from starts at both bounds in every mode, and
 `a_leaf_holding_a_tree_is_read_where_its_walk_could_not_stop` holds where each of
 the three readers declines. In `tests/test_universe.py`,
 `test_a_list_of_numbers_met_with_the_universe_answers_as_the_walk` holds a list of
@@ -1809,22 +1803,22 @@ every answer a kept walk over the readings leaves, its deepest room included,
 to the general walk's, and `a_tree_of_scalars_is_read_as_far_as_the_bounds_let_it`
 how far down a chain the reading reads, which no verdict shows.
 
-**A list or a mapping of the definition is read the same way.** A JSON Schema
-translation meets every array with `list[J]` and every object with `dict[str,
-J]`, `J` the tree, and there each value reached the reading through its own
-reference's arm and the reading's entry. `tree_list_read` and `tree_dict_read`
-ask the bounds once, as each value's reference would ask them -- its level one
-below the container's and its pair below the trail's bound -- and read each
-value as `tree_member` does at that level, a mapping's key an instance of `str`
-as the scan asks it; a value the reading declines is walked whole from the
-container's level, where the loop and the scan walk it. They read the fast walk,
-as `tree_member` does, and a memo armed for one value's walk is put back when it
-returns, so a list's reading holds for every value. In a walk with a memo armed
-they read the scalars alone (`kept_list_read`, `kept_dict_read`), noting the
-reach of the values' references once for the container, and walk every other
-value. A
-union's deciding pass keeps what a mapping's scan admitted, and it runs in a
-walk that explains, which the mapping's reader declines.
+**A list or a mapping of the definition is read the same way.** `list[J]`
+and `dict[str, J]`, `J` the tree, are the arrays and the objects of the
+JSON values, and there each value reached the reading through its own
+reference's arm and the reading's entry. `tree_list_read` and
+`tree_dict_read` ask the bounds once, as each value's reference would ask
+them -- its level one below the container's and its pair below the trail's
+bound -- and read each value as `tree_member` does at that level, a
+mapping's key an instance of `str` as the scan asks it; a value the reading
+declines is walked whole from the container's level, where the loop and the
+scan walk it. They read the fast walk, as `tree_member` does, and a memo
+armed for one value's walk is put back when it returns, so a list's reading
+holds for every value. In a walk with a memo armed they read the scalars
+alone (`kept_list_read`, `kept_dict_read`), noting the reach of the values'
+references once for the container, and walk every other value. A union's
+deciding pass keeps what a mapping's scan admitted, and it runs in a walk
+that explains, which the mapping's reader declines.
 `a_list_of_a_tree_is_read_as_the_walk_reads_it` and
 `a_mapping_of_a_tree_is_read_as_the_walk_reads_it` hold both to the general
 loop's and scan's answers in every mode from starts at both bounds, and
@@ -1833,10 +1827,10 @@ loop's and scan's answers in every mode from starts at both bounds, and
 Each keeps the exact type of the last value its tree's leaf admits whatever
 the number (`Seen`), so a list or a mapping of one such type pays one
 comparison of a type pointer a value. A type whose number the leaf reads is
-read every time, and the tree's own containers keep none: a value of a tree is
-as often a container as a scalar, and the type missed at every other value.
-`a_scan_admits_a_value_by_its_type_where_the_leaf_decides_it` holds what it
-keeps.
+read every time, and the tree's own containers keep none: a value of a tree
+is as often a container as a scalar, and the type missed at every other
+value. `a_scan_admits_a_value_by_its_type_where_the_leaf_decides_it` holds
+what it keeps.
 
 ## The limit
 
