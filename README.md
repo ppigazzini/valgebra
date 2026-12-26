@@ -2,13 +2,19 @@
 
 MIT or Apache-2.0, at your option.
 
-**A closed, minimal Boolean algebra of schemas for Python.** A schema denotes
-a *set of values*, and validating asks whether a value you already hold is a
-member — no copy, no coercion. `union`, `intersection`, `complement`,
-refinement, and fixpoints are the combinators; they **close** into a lattice
-whose laws are property-tested, and every other pattern is **derived** from them
-by composition rather than bundled as a special combinator. The schema compiles
-to a Rust validator, so a check is cheap enough to run on every request.
+**A closed, minimal Boolean algebra of sets of values.** A schema denotes a *set of
+values*, written as a Python type annotation, or with a combinator where an
+annotation cannot spell the set. Validating asks whether a value you already hold is
+a member — no copy, no coercion — and comparing two schemas asks whether one set lies
+inside the other. Python's objects are the universe the sets are read in, and the
+values of JSON, of TOML and of an array are
+[sets inside it](https://ppigazzini.github.io/valgebra/explanation/universes/).
+
+`union`, `intersection`, `complement`, refinement, and fixpoints are the
+combinators; they **close** into a lattice whose laws are property-tested, and
+every other pattern is **derived** from them by composition rather than bundled as
+a special combinator. The schema compiles to a Rust validator, so a check is cheap
+enough to run on every request.
 
 📖 **Documentation: <https://ppigazzini.github.io/valgebra/>**
 [How it works](https://ppigazzini.github.io/valgebra/explanation/how-it-works/) follows a schema
@@ -288,8 +294,10 @@ That makes it different from the tools you might already use:
   `convert` hands back a `Struct` you already hold without re-examining it —
   there is no membership call to ask instead. Use it to decode; use valgebra
   to check what you decoded.
-- **jsonschema** validates against the JSON Schema standard; valgebra validates
-  against Python types and a set-theoretic algebra instead.
+- **jsonschema** validates a document against a JSON Schema. valgebra reads type
+  annotations and no JSON Schema document;
+  [valgebra-jsonschema](https://ppigazzini.github.io/valgebra-jsonschema/) reads one
+  into a valgebra set, which answers membership and inclusion as any other does.
 
 ### The difference is not only speed
 
@@ -372,11 +380,14 @@ pip install valgebra
 uv add valgebra
 ```
 
-valgebra has no runtime dependency, so a deployment pins its version. Beside
-[valgebra-jsonschema](https://github.com/ppigazzini/valgebra-jsonschema) or
-[valgebra-planning](https://github.com/ppigazzini/valgebra-planning), each
-companion's `constraints.txt` at a release's tag names the valgebra release that
-companion was tested with, and is the set to pin together.
+valgebra has no runtime dependency, so a deployment pins its version. A
+companion is a package of its own over it:
+[valgebra-jsonschema](https://github.com/ppigazzini/valgebra-jsonschema) reads a JSON
+Schema into a valgebra set, and
+[valgebra-planning](https://github.com/ppigazzini/valgebra-planning) proves a program of
+tool calls well-typed over those sets. Each companion's `constraints.txt` at a
+release's tag names the valgebra release that companion was tested with, and is the
+set to pin together.
 
 To build from source instead — for development or an unsupported platform —
 requires [`uv`](https://docs.astral.sh/uv/) and stable Rust (edition 2024, MSRV

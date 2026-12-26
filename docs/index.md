@@ -4,7 +4,7 @@ description: What valgebra is, how it is positioned, and where to start.
 
 # valgebra
 
-**Fast runtime validation through a closed Boolean algebra of schemas.**
+**Fast runtime validation through a closed Boolean algebra of sets of values.**
 
 A schema denotes a *set of values*: Python's objects are the universe it reads, and
 JSON's, TOML's and an array's are [sets inside it](explanation/universes.md).

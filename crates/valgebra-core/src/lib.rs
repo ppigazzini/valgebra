@@ -19,9 +19,12 @@
 //!
 //! Inspecting a Python object requires `PyO3`, so the membership walk lives in
 //! the bindings crate and reaches back through [`LeafRelations`] for the
-//! questions only an interpreter answers. This crate is the stable,
-//! language-agnostic core, and the [`Violation`] it produces is the structured
-//! report a failure carries.
+//! questions only an interpreter answers. The crate holds no Python object,
+//! and the values its nodes denote are Python's: the kinds are Python's builtin
+//! types, and a node's set is stated over them. The kernels under `descr` -- the
+//! intervals, the automata, the unions of summands -- read nothing of what their
+//! letters are. The [`Violation`] the crate produces is the structured report a
+//! failure carries.
 //!
 //! The crate forbids `unsafe`: the security policy's no-unsafe guarantee is
 //! compiler-enforced here, not merely asserted, so a future `unsafe` block fails
