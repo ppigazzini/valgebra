@@ -263,6 +263,39 @@ def test_naming_an_internal_note_or_a_milestone_code_fails() -> None:
         assert not lint.check_internal_reference(stands_alone), stands_alone
 
 
+def test_a_row_of_another_table_fails() -> None:
+    zones = "| Path | Holds |\n|---|---|\n| `ir.rs` | the node set |\n"
+    assert lint.check_table_widths(zones) == []
+    bound = "| `lower.rs` | `DEPTH` | `5` |\n"
+    assert lint.check_table_widths(zones + bound) == [
+        "line 4: a row of 3 cells in a table of 2"
+    ]
+    # GitHub splits a cell at a bar in a code span too, so only an escaped bar is
+    # text; an empty last cell is a cell.
+    assert lint.check_table_widths(zones + "| `a|b` | one set |\n") == [
+        "line 4: a row of 3 cells in a table of 2"
+    ]
+    assert lint.check_table_widths(zones + "| `a \\| b` | one set |\n") == []
+    assert lint.check_table_widths(zones + "| `a` ||\n") == []
+    # The rule under a header is a row of the table as well.
+    assert lint.check_table_widths("| Path | Holds |\n|---|\n") == [
+        "line 2: a row of 1 cells in a table of 2"
+    ]
+    # A blank line ends the table, and a fence, one holding another too, holds none.
+    assert lint.check_table_widths(zones + "\n" + bound) == []
+    nested = f"````text\n```\n{zones}{bound}```\n````\n"
+    assert lint.check_table_widths(nested) == []
+
+
+def test_every_check_is_asked() -> None:
+    # A check nothing calls passes every page, and its own test still holds.
+    source = LINT.read_text(encoding="utf-8")
+    checks = re.findall(r"^def (check_\w+)\(", source, re.MULTILINE)
+    assert "check_table_widths" in checks
+    idle = [name for name in checks if source.count(f"{name}(") == 1]
+    assert idle == []
+
+
 def test_a_budget_number_in_prose_fails() -> None:
     budget = json.loads(
         (ROOT / "scripts" / "perf_budget.json").read_text(encoding="utf-8")
