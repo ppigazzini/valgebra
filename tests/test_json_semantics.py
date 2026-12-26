@@ -1,10 +1,11 @@
 """The in-place JSON walk against every node kind, versus the object path.
 
 The JSON fast path validates a parsed JSON value without materializing Python
-objects for the structure it walks, but nodes that compare against a Python
-object (literals, refinements, instance and object checks) materialize the value
-at that node. Both must reach the same decision as validating ``json.loads`` of
-the same document; every case asserts that equivalence and the expected verdict.
+objects for the structure it walks, but a node that reads a Python object (a
+refinement's constraint, an instance or attribute check, a literal beside a float
+or a large integer) materializes the value there. Both must reach the same decision
+as validating ``json.loads`` of the same document; every case asserts that
+equivalence and the expected verdict.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ class _Point:
 
 # (label, schema spec, JSON document, expected membership).
 CASES: list[tuple[str, object, str, bool]] = [
-    # literals materialize the scalar at the node
+    # a literal reads a scalar in place, and materializes a float or a bignum
     ("lit-str", Literal["a"], '"a"', True),
     ("lit-str-no", Literal["a"], '"b"', False),
     ("lit-int", Literal[1], "1", True),

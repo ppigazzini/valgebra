@@ -737,9 +737,10 @@ const fn the_interpreter_has_room(_state: &WalkState) -> bool {
 
 /// What a membership walk is being run for.
 ///
-/// Four modes, and the type says four: the pair of independent booleans the
-/// first three replace admitted a combination — fail-fast without explaining —
-/// that no caller produced and the walk read as plain [`Fast`](WalkMode::Fast).
+/// The four a caller asks for, and [`Settle`](WalkMode::Settle), which only a
+/// complement's inner walk runs in. The pair of independent booleans the
+/// explaining modes and [`Fast`](WalkMode::Fast) replace would admit a
+/// combination — fail-fast without explaining — that means nothing.
 /// A state with no meaning is better unnameable than merely unused.
 /// The discriminants are ordered so the predicates below are one comparison
 /// rather than a two-way test: explaining is "at most `ExplainFailFast`",

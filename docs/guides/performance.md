@@ -1304,8 +1304,8 @@ program that builds validators per request, and to no validation call.
 - **`is_valid_json` walks the parsed document in place.** The walk reads a
   value that is either a Python object or a parsed JSON value, so a document is
   checked without building Python objects for it, except the value at a node
-  that compares it with one: a literal, an instance or object check, a
-  refinement's comparison or predicate. The two sources run one walk and stay
+  that reads one, such as an instance or attribute check or a refinement's
+  predicate. The two sources run one walk and stay
   equivalent by construction, which a property test holds over random schemas
   and documents ([the JSON page](json.md) has the figures).
 - **A closed record reads a document's keys once, each found among its
