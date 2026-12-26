@@ -24,6 +24,10 @@ claims:
   the project's own URL, where ``docs/guides/json.md`` resolves to nothing, so that
   page names a page of the site or a file of the tree by its URL. Each such URL
   is resolved here as a relative link is, to its page, heading or file.
+* **A table row of another width.** A row whose cells are not as many as its
+  header's stands in the wrong table, or carries a ``|`` no backslash escapes: the page
+  builds, the extra cells are dropped, and a check that finds its rows by their
+  shape reads the row wherever it stands.
 * **A named path that does not exist.** A ``crates/...``, ``scripts/...``,
   ``tests/...`` or ``.github/...`` path written in prose is a claim about this
   tree. A path holding a placeholder (``*``, ``<``, ``>``, ``...``) is skipped,
@@ -685,6 +689,48 @@ def check_fences(text: str) -> list[str]:
             f"line {number}: a fence whose language is a sentence "
             f'("{info[:40]}...") opens a code block rather than closing one'
         )
+    return problems
+
+
+#: The line under a table's header, which is what makes the lines around it one.
+TABLE_RULE = re.compile(r"\|[\s:|-]+\|")
+
+
+def _cells(row: str) -> int:
+    """Count a table row's cells as GitHub does: a bar splits one unless escaped.
+
+    A code span is no shelter there, so a bar in code is escaped as any other.
+    """
+    read = row.replace(r"\|", "").removeprefix("|").removesuffix("|")
+    return read.count("|") + 1
+
+
+def check_table_widths(text: str) -> list[str]:
+    """Refuse a table row that holds more or fewer cells than its header.
+
+    A row of the bounds table filed in the zone table renders with its last
+    three cells dropped, and the bounds check still finds it, since it reads
+    rows by their shape and not by the table they stand in. The width is what
+    tells the two tables apart.
+    """
+    problems = []
+    fence, width, above = "", 0, ""
+    for number, line in enumerate(text.splitlines(), start=1):
+        row, mark = line.strip(), FENCE.match(line)
+        if fence:
+            if mark and mark[1].startswith(fence):
+                fence = ""
+            continue
+        if mark or not row.startswith("|"):
+            fence, width, above = mark[1] if mark else "", 0, ""
+            continue
+        if not width and above and TABLE_RULE.fullmatch(row):
+            width = _cells(above)
+        if width and _cells(row) != width:
+            problems.append(
+                f"line {number}: a row of {_cells(row)} cells in a table of {width}"
+            )
+        above = row
     return problems
 
 
@@ -1399,6 +1445,7 @@ def main(argv: list[str]) -> int:
             + check_named_paths(text, ignored)
             + check_internal_reference(text)
             + check_fences(text)
+            + check_table_widths(text)
             + (
                 []
                 if path.name == "CHANGELOG.md"
