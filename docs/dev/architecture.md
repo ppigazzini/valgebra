@@ -298,6 +298,11 @@ JSON is in the core. A decider change shows who asks, since every gate after it 
 A dyadic step asks for a table and 3 of the 243 `multipleOf` in JSONSchemaBench write one, so it
 [stays out](decision.md); `0.01`, which no table holds, is 147 of them.
 
+**What puts the relations to work in a domain of its own is a companion too.**
+`valgebra-planning` proves a program of tool calls over the sets `valgebra-jsonschema`
+reads: its programs, tasks and policies are no schema, so no row above holds them, and it
+reads the public surface as the other companions do.
+
 **A value universe is a recipe.** Python's objects are the universe the core reads, and what a
 format holds is a set inside it: a set to write and a meet to ask inside, with no crate, trait or
 package ([the universes page](../explanation/universes.md)). So there is no `valgebra-json`: its

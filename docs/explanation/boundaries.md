@@ -365,9 +365,14 @@ outside. Keep what a traced function checks to the attributes.
 - **No serialization.** Nothing here turns a value into JSON or back; the JSON
   path *validates during parsing* ([JSON input](../guides/json.md)) and produces the
   same accept/reject decision as the object path, not a serializer.
-- **No JSON Schema import or export.** The two describe different value
-  universes — JSON has no `bytes`, no `tuple`, and no class identity — so a
-  translation would be lossy in both directions rather than merely absent.
+- **No JSON Schema import or export.** JSON's values are
+  [a set inside the universe a schema reads](universes.md#the-json-values), so what
+  a JSON Schema accepts is a set below it, and reading the document is
+  [a frontend of its own](universes.md#another-languages-schemas):
+  [valgebra-jsonschema](https://ppigazzini.github.io/valgebra-jsonschema/) is that
+  package. Nothing writes a schema out as JSON Schema, which has no keyword for
+  `bytes`, for a `tuple` apart from a list, for a class or for a predicate, so an
+  export would drop part of what the schema says.
 - **No witness.** A refuted relation names no value: `relation_to` answers
   `"not_subset"`, and no call builds a member of a schema or of a difference.
   Building one is a constructor per kind -- a string from a pattern, a dict

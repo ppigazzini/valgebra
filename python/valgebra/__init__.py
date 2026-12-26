@@ -1,9 +1,10 @@
-"""Check that a Python object belongs to the set of values a schema denotes.
+"""Check a value against the set a schema denotes, and compare two such sets.
 
 A schema is a typing annotation, or a combinator from this package where an
 annotation cannot spell the set. `Validator` compiles one once into a Rust
-validator tree, and every check is a membership test on the object the caller
-holds: nothing is copied or coerced.
+validator tree. A check is a membership test on the object the caller holds,
+nothing copied or coerced, or on the values a JSON document parses to; a
+relation asks whether one schema's set lies inside another's.
 """
 
 from ._markers import Regex

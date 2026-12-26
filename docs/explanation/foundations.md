@@ -29,12 +29,12 @@ value-set `[[s]]`, and every other relationship is defined from it.
 Because meaning is a set, the connectives are the set operations, and they obey
 the set-algebra laws by construction rather than by convention.
 
-## A Boolean algebra of schemas
+## A Boolean algebra of sets
 
 `union`, `intersection`, and `complement` are set union, intersection, and
 complement; `anything` is the top (every value) and `nothing` is the bottom (no
-value). Schemas under these operations form a **Boolean lattice**: a bounded,
-distributive, complemented lattice. Every Boolean-algebra law therefore holds —
+value). The sets schemas denote form a **Boolean lattice** under these operations: a
+bounded, distributive, complemented lattice. Every Boolean-algebra law therefore holds —
 commutativity, associativity, idempotence, absorption, identities,
 distributivity, De Morgan, and double negation — and valgebra property-tests each
 against the membership relation rather than asserting it (see the

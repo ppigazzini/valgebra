@@ -12,7 +12,7 @@ that defines it -- so a rename dates the entry.
 | **membership** | the question the walk answers: is this value in that set. Never a conversion — the value is not copied or coerced. `member` in `crates/valgebra-py/src/check/walk.rs` answers it |
 | **check-only** | valgebra's semantics: it decides membership on the object the caller already holds. A validator that returns a *new* value is doing something else ([the walk page](walk.md)) |
 | **recipe** | a pattern written from the forms that exist: a section of a page, with no code of its own. What new work is by default ([where new work goes](architecture.md#where-new-work-goes)) |
-| **companion** | a package of its own over the public surface, for what reads another language's schemas: `valgebra-jsonschema`, `valgebra-vtjson` ([where new work goes](architecture.md#where-new-work-goes)) |
+| **companion** | a package of its own over the public surface: one that reads another language's schemas, `valgebra-jsonschema` and `valgebra-vtjson`, or one that puts the relations to work in a domain of its own, `valgebra-planning` ([where new work goes](architecture.md#where-new-work-goes)) |
 | **the algebra** | union, intersection, complement, refinement and fixpoints over value sets, closed under all of them ([the schema IR page](schema-ir.md)) |
 | **atom** | a `Schema` variant in `crates/valgebra-core/src/ir.rs` with no schema inside it: the scalars, `Literal`, `Instance`, the lattice bounds |
 | **the closure** | the sets reachable by combining the atoms with union, intersection and complement. A proposed node either denotes a set already in it — and is redundant — or extends the algebra; [the schema IR page](schema-ir.md) owns the test |

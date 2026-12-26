@@ -1,5 +1,5 @@
 site_name: valgebra
-site_description: Fast runtime validation through a closed Boolean algebra of schemas.
+site_description: Fast runtime validation through a closed Boolean algebra of sets of values.
 site_url: https://ppigazzini.github.io/valgebra/
 repo_url: https://github.com/ppigazzini/valgebra
 repo_name: ppigazzini/valgebra
@@ -164,10 +164,12 @@ plugins:
   # mkdocstrings-generated API reference from the rendered HTML.
   - llmstxt:
       markdown_description: >-
-        Fast runtime validation through a closed Boolean algebra of schemas.
-        A schema denotes a set of values; validation is membership,
-        with no copy and no coercion. Schemas compile once into a Rust
-        validator tree. Standard typing annotations are the primary notation;
+        Fast runtime validation through a closed Boolean algebra of sets of
+        values. A schema denotes a set of values; validation is membership,
+        with no copy and no coercion, and comparing two schemas is inclusion.
+        Python's objects are the universe the sets are read in, and the values
+        of JSON, of TOML and of an array are sets inside it. Schemas compile
+        once into a Rust validator tree. Standard typing annotations are the primary notation;
         union, intersection, complement, refinement, and fixpoints compose
         them into a law-tested lattice.
       full_output: llms-full.txt
