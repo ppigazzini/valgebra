@@ -198,7 +198,20 @@ def _copy(value: object) -> object:
         (recursive(lambda t: union(None, tuple[t])), (None,)),  # ty: ignore[invalid-type-form]
         (intersection(recursive(lambda t: union(str, [t])), complement(str)), ["a"]),
     ],
-    ids=str,
+    # Named, not printed: an id is read while the tests are collected, where a
+    # `repr` that never returns hangs the suite before its first test.
+    ids=[
+        "tuple",
+        "list",
+        "frozenset",
+        "mapping",
+        "record",
+        "one number",
+        "one text",
+        "a meet",
+        "a recursive tuple",
+        "a recursive meet",
+    ],
 )
 def test_a_set_of_any_length_is_found_on_one_value(
     element: object, value: object
