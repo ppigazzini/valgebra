@@ -649,12 +649,13 @@ validator once computed.
 disagree with each other. Stating a law once, in the place a schema is built, is what lets a rule downstream assume
 no such shape reaches it.
 
-That assumption is why a transform that *descends* must refold. Opening the
-records in `{a: int} | ~{a: int}` maps both sides to one schema beside its own
-complement: a shape construction promises never survives it, so
-`records_opened` refolds what it rebuilt. The other rewrites neither flatten
-nor fold. Reindexing, resolving a self-reference and renumbering definitions
-relabel a pool slot or a reference, and what a relabeling can move is order:
+That assumption is why a transform that changes what a member *is* must refold.
+Reading a class nothing is known of as the top turns `C | int` into
+`anything | int`, a union construction never leaves standing, so
+`Schema::materialized` rebuilds each union, meet and complement through its
+constructor. Reindexing, resolving a self-reference and renumbering definitions
+neither flatten nor fold: they relabel a pool slot or a reference, and what a
+relabeling can move is order:
 a member list, a refinement's constraints and a map's clauses are sets sorted
 by a key that reads the slot, so each is sorted and deduplicated again where it
 is rebuilt. Sorting is all a relabeling needs, because interning is one-to-one

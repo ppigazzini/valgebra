@@ -25,7 +25,6 @@ the ones beside it, and carries no claim of its own.
 | `crates/valgebra-py/src/oracle.rs` | the binding's half of `LeafRelations`: the questions the core cannot decide alone — whether a literal belongs to a set, whether two sets of constants share a value, how two bounds order, what an enumeration lists | [The decision page](decision.md) |
 | `crates/valgebra-py/src/finite.rs` | a relation from finitely many constants, read where the rules decline, before the readings past them: the subject's values built as Python objects, at most `FINITE_VALUES` of at most `FINITE_PARTS` parts each, and the supertype walked on each, a proof where no atom of it runs code a second call may answer differently; and the bounds a pair holding such code is read between | [The decision page](decision.md) |
 | `crates/valgebra-py/src/difference.rs` | a refutation from a value of the subject outside the supertype, searched for in both spellings at once where the rules and the finite reading decline, before the readings past the rules: within `DIFFERENCE_STEPS` steps and `DIFFERENCE_DEPTH` containers, the one value found walked through both sides, and refuting where the subject admits it and the supertype refuses it, where every atom of both walks alike | [The decision page](decision.md) |
-| `crates/valgebra-py/src/difference.rs` | `LETTERS_A_STEP` | `64` | cost | the letters of a text that search writes for one step, to reach a length the caller chooses: half a million at most in one search | `a_text_is_as_long_as_the_steps_pay_for` in `crates/valgebra-py/src/difference/tests.rs` |
 | `python/valgebra/` | the Python half of the package: `__init__.py` re-exports the extension's names and is what `import valgebra` costs, `_markers.py` defines `Regex`, the one refinement marker neither typing nor `annotated_types` provides, and `_valgebra.pyi` is the stub `stubtest` holds against the built extension | [The frontend page](frontend.md) |
 | `crates/valgebra-py/src/validator.rs` | the compiled `Validator`: the object a caller holds and every method on it, the three construction limits, and `checked`, which refuses a schema past them and prunes the definitions nothing reaches | [The frontend page](frontend.md) |
 | `crates/valgebra-py/src/lib.rs` | the module: what the extension exports, the three set combinators (`union`, `intersection`, `complement`), the `recursive` fixpoint, `instance_of` for a class alone, and the two lattice bounds `anything` and `nothing` | [The frontend page](frontend.md) |
@@ -103,7 +102,7 @@ either. The reverse edge is allowed and used: `decision.rs` asks
 holds both halves, and [the decision page](decision.md) says what each decider
 reaches.
 
-Modules import each other in five places, each named with what crosses it in
+Where modules import each other, the cycle is named with what crosses it in
 `ADMITTED_CYCLES` of `tests/test_refusals_ledger.py`, which fails on a cycle it
 does not name and on a named one the tree does not hold. Within the binding,
 `crates/valgebra-py/src/validator.rs` and `crates/valgebra-py/src/build.rs`
@@ -200,13 +199,15 @@ result is wrapped in a `Validator`, which never changes after it is built.
 **Validate fast.** Each call crosses into Rust once. The value -- a Python object
 or a JSON document -- is presented through one `Value`
 (`crates/valgebra-py/src/input.rs`), and one membership walk
-(`crates/valgebra-py/src/check/walk.rs`) decides it, in one of four modes: a
+(`crates/valgebra-py/src/check/walk.rs`) decides it, in one of the modes `WalkMode`
+names: a
 *fast* mode that returns a bool and allocates only the storage a reading or the
 walk's memo says it needs, each at its site ([the walk page](walk.md)); a
 *settle* mode, the fast mode a complement's inner walk runs in, where a stop is
 a third value read in Kleene's strong logic; an *explain* mode that builds a
 `Violation` with the path, the expected label and a value summary for each
-independent failure, and a *fail-fast* explain mode that builds the first. A
+independent failure; the same mode *limited*, which stops once its report holds as many as
+the caller asked for; and a *fail-fast* explain mode that builds the first. A
 `Violation` becomes the `ValidationError` (`crates/valgebra-py/src/errors.rs`)
 that `validate` raises.
 
@@ -458,6 +459,7 @@ table's length is outside the scan: it is the table's size, in one place.
 | `crates/valgebra-py/src/finite.rs` | `FINITE_VALUES` | `64` | cost | the values a subject of constants is enumerated into and walked through the supertype where the rules declined, each built as a Python object and walked with no step counted; and the constants each predicate of an open pair is asked of | `a_subject_past_the_bound_is_not_enumerated` and `a_predicate_is_asked_of_so_many_constants` in `crates/valgebra-py/src/finite/tests.rs` |
 | `crates/valgebra-py/src/finite.rs` | `FINITE_PARTS` | `FINITE_VALUES * FINITE_VALUES` | cost | the items or fields one value of such a subject holds, read before it is built, so a length the caller writes allocates nothing past it | `a_value_past_the_bound_on_its_parts_is_not_built` in `crates/valgebra-py/src/finite/tests.rs` |
 | `crates/valgebra-py/src/difference.rs` | `DIFFERENCE_STEPS` | `1 << 13` | cost | the goals read, the ways of a choice weighed, the parts built and the letters written, sixty-four a step, in the search for a value outside the supertype, which a relation the rules decline pays before the readings past them | `a_search_ends_when_its_steps_are_spent` in `crates/valgebra-py/src/difference/tests.rs` |
+| `crates/valgebra-py/src/difference.rs` | `LETTERS_A_STEP` | `64` | cost | the letters of a text that search writes for one step, to reach a length the caller chooses: half a million at most in one search | `a_text_is_as_long_as_the_steps_pay_for` in `crates/valgebra-py/src/difference/tests.rs` |
 | `crates/valgebra-py/src/difference.rs` | `DIFFERENCE_DEPTH` | `24` | shape | the containers that search builds a value through, one inside another, each a few native frames; a reference read through its definition spends none | `a_value_nests_no_deeper_than_the_bound` in `crates/valgebra-py/src/difference/tests.rs`, and `tests/test_adversarial_bounds.py` |
 | `crates/valgebra-core/src/descr/symbolic.rs` | `MAX_EDGES` | `1 << 16` | limit | a table inside both dimensions and still too large: 4,096 states each with a 4,096-wide row is sixteen million edges | its own tests |
 | `crates/valgebra-core/src/descr/regular.rs` | `BUILD_SIZE_LIMIT` | `MAX_STATES * 514 * 4` | limit | a pattern whose determinization is exponential, which reaches `MAX_STATES` only after the table it refuses has been built | its own tests, which build the widest table the state bound admits |

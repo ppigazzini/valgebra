@@ -4,7 +4,7 @@
 schema's set. It is where soundness is decided, and it is the file to read first
 when an accept looks wrong.
 
-## One walk, two input paths, four modes
+## One walk, two input paths, and its modes
 
 There is **one** `member` function, parameterized by mode rather than a fast one
 and an explaining one side by side. Two walks drift, and the defect that follows
@@ -31,12 +31,16 @@ unreachable by construction, and a document reaches the same codes with the same
 `loc` a Python value reaches, which is what
 [the error model page](../guides/error-model.md) promises. The in-place path exists for
 the question whose answer is no object, the one that answers a `bool`. It builds
-the object `json.loads` would give only for a node that compares the value with
-a Python object -- a literal, an instance or object check, a refinement's
-comparison or predicate -- and a length bound on an array or an object compares
-nothing: an array's items and an object's distinct keys are counted where they
-lie ([below](#a-narrow-object-is-covered-where-it-lies)). A length bound on a
-string counts the `str` it builds.
+the object `json.loads` would give only for a node that reads one -- an instance
+or attribute check, a refinement's constraint, a literal beside a float, an array,
+an object or an integer past a machine word -- and only where no reading of the
+parsed value settles it first. A literal beside any other scalar is compared where
+the value lies (`parsed_literal_matches`), number bounds on an array's items are read
+off each parsed number that fits a machine word or a double (`leaf_array_read`), and
+a length bound on an array or an object compares nothing: an array's items and an
+object's distinct keys are counted where they lie
+([below](#a-narrow-object-is-covered-where-it-lies)). A length bound on a string
+counts the `str` it builds.
 
 **A streaming check is refused.** Reading the document with jiter's pull
 parser instead of its tree saves at most the tree's construction and drop, and

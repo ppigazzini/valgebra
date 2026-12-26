@@ -14,7 +14,7 @@ disk. None is vendored into this tree. jiter is a dependency of the binding
 the `bench` group's differential oracle, and ruff and ty are `dev` tools
 (`pyproject.toml`); none of the three is linked as design.
 
-- **pydantic-core** — <https://github.com/pydantic/pydantic-core>. The
+- **pydantic-core** — <https://github.com/pydantic/pydantic/tree/main/pydantic-core>. The
   compile-once, validate-fast architecture valgebra's shape follows: a validator
   built once from a schema description and reused, with the walk in Rust and the
   boundary crossings named. It is also a differential oracle: the same schemas
@@ -80,7 +80,7 @@ is where they are applied.
   `DefIx` by hand.
 - **Wlaschin, "Designing with types: making illegal states unrepresentable"** —
   <https://fsharpforfunandprofit.com/posts/designing-with-types-making-illegal-states-unrepresentable/>.
-  The sealed walk mode: four states in one ordered enum, where a pair of
+  The sealed walk mode: its states in one ordered enum, where a pair of
   booleans would admit a combination that means nothing.
 - **King, "Parse, Don't Validate"** —
   <https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/>. The
