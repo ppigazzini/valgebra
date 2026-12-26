@@ -447,6 +447,37 @@ def test_a_comment_is_read_whole_past_an_apostrophe() -> None:
     assert not lint.comments('let s = "it\'s // not a comment";\n').strip()
 
 
+def test_a_package_built_on_valgebra_is_refused_and_an_oracle_is_not() -> None:
+    """A claim names the sets it is about, not the package that asked.
+
+    A library valgebra is compared with and a test oracle judge nothing built
+    here, so each passes, and so does the plain word for an item's counterpart.
+    """
+    for named in (
+        "read through valgebra-jsonschema, no answer moves",
+        "as `valgebra_vtjson` compiles it",
+        "valgebra-planning proves a program of calls",
+        "the reading vtjson gives metadata",
+        "a schema of the companion's corpus",
+        "the companions' suites pass",
+        "a schema language is a companion",
+    ):
+        assert lint.check_built_on(named), named
+    problems = lint.check_built_on("fine\nas valgebra-jsonschema writes it")
+    assert len(problems) == 1
+    assert problems[0].startswith("line 2:")
+    for free in (
+        "pydantic-core and jsonschema judge the same values",
+        "msgspec decodes, and valgebra checks what it decoded",
+        "`crates/valgebra-core/src/ir.rs` and `valgebra-py`",
+        "`valgebra-0.0.44-cp315-cp315-linux_x86_64.whl`",
+        "`VALGEBRA_SWEEP_VENV` names the environment",
+        "The companion of `within`, read the other way",
+        "the set JSON Schema means by `minItems`",
+    ):
+        assert not lint.check_built_on(free), free
+
+
 def test_a_british_spelling_is_refused_in_prose_and_in_a_name() -> None:
     """The rule over every family, in a sentence and in a name.
 

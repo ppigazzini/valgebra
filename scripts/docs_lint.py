@@ -60,6 +60,11 @@ claims:
   a comment or a Python docstring of the sources ``COMMENTED_SOURCES`` names,
   or in a baseline's comment field fails. The list is narrow and the rule is
   not: a reader applies the rest of it.
+* **A package built on valgebra.** A name ``BUILT_ON`` matches on a page, in a
+  comment or in a Python docstring fails, the changelog included: a claim rests
+  on the sets it is about and the result that settles it, which a reader can
+  check, and not on what such a package asked. A test oracle and a library
+  valgebra is compared with are neither.
 * **A British spelling.** A word of ``BRITISH`` anywhere in a tracked text
   file, or in its path, fails: prose, code, a string, a name. A name is read a
   word at a time, so ``build_unrecognised`` and ``NonNegativeMetres`` each
@@ -581,6 +586,34 @@ def check_history(text: str) -> list[str]:
             for found in HISTORY.finditer(line)
         ]
     return problems
+
+
+#: A package built over this one's public surface, in the forms prose names one: its own
+#: name, the library one of them carries over, and the noun for them all. `the companion
+#: of` an item is the plain word, so the noun is read where it stands for a package:
+#: possessed, counted, or introduced.
+BUILT_ON = re.compile(
+    r"\bvalgebra[-_](?:jsonschema|planning|vtjson)\b|\bvtjson\b"
+    r"|\bcompanions?'|\bcompanions\b|\ba companion\b",
+    re.IGNORECASE,
+)
+#: The files that spell the names to forbid them: this script and its test.
+BUILT_ON_EXEMPT = frozenset({"scripts/docs_lint.py", "tests/test_docs_lint.py"})
+
+
+def check_built_on(text: str) -> list[str]:
+    """Refuse the name of a package built on valgebra.
+
+    Such a package is one caller of the public surface. A claim that names it
+    asks a reader to check another tree, where the sets a claim is about and the
+    theorem that settles it are checked in this one.
+    """
+    return [
+        f"line {number}: names {found.group(0)!r}, a package built on valgebra; "
+        "state the sets and the result that settles them instead"
+        for number, line in enumerate(text.splitlines(), start=1)
+        for found in BUILT_ON.finditer(line)
+    ]
 
 
 #: A British word, by family: `-our`, `-ise` with its inflections and nouns,
@@ -1452,6 +1485,7 @@ def main(argv: list[str]) -> int:
                 else check_pinned_numbers(text, numbers) + check_comparison_claims(text)
             )
             + ([] if rel.as_posix() in HISTORY_EXEMPT else check_history(text))
+            + check_built_on(text)
         ]
     for path in referencing:
         if path.suffix == ".md":
@@ -1467,13 +1501,17 @@ def main(argv: list[str]) -> int:
         # A comment is prose about this tree, kept beside the code it describes
         # and read by nobody who is checking pages. It states the rule a reader
         # applies, on the same terms a page does.
-        if path.suffix in COMMENTED_SOURCES and relative not in HISTORY_EXEMPT:
+        if path.suffix in COMMENTED_SOURCES:
             documented = (
                 docstring_lines(text) if path.suffix in PYTHON_SOURCES else set()
             )
+            prose = comments(text, documented)
             failures += [
                 f"{relative}: {problem}"
-                for problem in check_history(comments(text, documented))
+                for problem in (
+                    [] if relative in HISTORY_EXEMPT else check_history(prose)
+                )
+                + ([] if relative in BUILT_ON_EXEMPT else check_built_on(prose))
             ]
     failures += check_tree_spelling()
     # A baseline's own comment fields are prose about this tree, held to the
@@ -1485,6 +1523,7 @@ def main(argv: list[str]) -> int:
         for problem in check_pinned_numbers(prose, numbers)
         + check_internal_reference(prose)
         + check_history(prose)
+        + check_built_on(prose)
     ]
     failures += check_index("docs/dev")
     failures += check_example_installs()

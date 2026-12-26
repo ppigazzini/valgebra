@@ -22,6 +22,25 @@ page covers. A reader who is on the wrong page should learn it in one line.
 annotation form may not appear without its denotation. "Works like some other
 library" is not a denotation, and neither is a list of examples.
 
+**Rest a claim on the theory, never on a package built on valgebra.** No page,
+comment, docstring, test, changelog entry or commit message names such a package,
+or takes its schemas, its studies or its figures as evidence. A gap or a defect
+found while working on one is written as what it is here: the two sets, the
+relation that stays `undecided` or the value admitted wrongly, and the result
+that settles it, cited from [the theory page](theory.md). Its figure is measured
+on a shape this tree holds. A reader can check a set and a theorem, and cannot
+check what another package asked; and what that package needs is [no argument for
+the algebra](schema-ir.md#arguments-for-the-carrier-change-and-why-each-fails).
+
+Two kinds of library are named. One is compared with valgebra to say what
+valgebra is, as pydantic is. The other is a test oracle, pydantic-core or
+jsonschema, which judges an answer without going through the code under test.
+
+`scripts/docs_lint.py` refuses the names, `BUILT_ON` there, over every page,
+comment and docstring, and `tests/test_commit_messages.py` over every unreleased
+message. Neither sees a claim that rests on such a package and leaves the name
+out: that one is a reviewer's to refuse.
+
 **Separate a verified fact from a valgebra decision.** "pydantic-core builds a
 validator once and reuses it" is checkable against a checkout. "valgebra exposes
 typing annotations as the primary notation" is a policy choice. Blur them and
@@ -264,8 +283,9 @@ python scripts/docs_lint.py
 ```
 
 It reads every tracked Markdown file with every rule, and every tracked file for
-a reference into the untracked surface, a history word in a comment and a British
-spelling, and fails on the mechanical half of documentation rot: a dead internal link, a named path that does not exist, a
+a reference into the untracked surface, a history word or a package built on
+valgebra in a comment, and a British spelling, and fails on the mechanical half
+of documentation rot: a dead internal link, a named path that does not exist, a
 reference into the untracked surface, a gate's number quoted in prose, and a
 hand-written index that disagrees with the tree in either direction, among
 others. The script's own docstring holds every rule — a second copy here would

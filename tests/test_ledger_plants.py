@@ -70,29 +70,21 @@ def _name_the_working_area(tree: Path) -> None:
     # Written as a join on purpose: spelled out, this file would carry the very
     # reference the docs lint refuses, and fail it.
     note = "-".join(("REPORT", "99"))  # noqa: FLY002
-    # An identity of its own: a clone inherits no committer, and this must not
-    # depend on whether the machine running it has one configured.
-    subprocess.run(  # noqa: S603 - fixed argv, no shell, test-only
-        [  # noqa: S607 - git is on the path of every machine that clones this
-            "git",
-            "-C",
-            str(tree),
-            "commit",
-            "--amend",
-            "--no-verify",
-            "-m",
-            f"test: a planted message\n\n{note} asked for this.",
-        ],
-        check=True,
-        capture_output=True,
-        env={
-            **os.environ,
-            "GIT_AUTHOR_NAME": "plant",
-            "GIT_AUTHOR_EMAIL": "plant@example.invalid",
-            "GIT_COMMITTER_NAME": "plant",
-            "GIT_COMMITTER_EMAIL": "plant@example.invalid",
-        },
-    )
+    _reword_the_tip(tree, f"test: a planted message\n\n{note} asked for this.")
+
+
+def _name_a_package_built_on_this_one(tree: Path) -> None:
+    """Rewrite the tip's message so it argues from the package that asked.
+
+    Joined for the reason above: the docs lint refuses the name in this file too.
+    """
+    name = "-".join(("valgebra", "planning"))  # noqa: FLY002
+    _reword_the_tip(tree, f"fix: a planted message\n\n{name} reads the pair open.")
+
+
+def _reword_the_tip(tree: Path, message: str) -> None:
+    """Give the copy's newest commit `message`, its tree as it was."""
+    _plant_git(tree, "commit", "--amend", "--no-verify", "-m", message)
 
 
 def _cite_an_orphan(tree: Path) -> None:
@@ -1249,6 +1241,14 @@ PLANTS = (
         # touches no path; the repair puts the tip back, as it does for every row.
         _name_the_working_area,
         trips=("test_no_commit_message_names_the_working_area",),
+    ),
+    Plant(
+        "tests/test_commit_messages.py",
+        (),
+        # A message again, and the other half of what one may not rest on: the
+        # name of a package built on valgebra, where the sets should stand.
+        _name_a_package_built_on_this_one,
+        trips=("test_no_commit_message_names_a_package_built_on_valgebra",),
     ),
     Plant(
         "tests/test_fuzz_lane.py",

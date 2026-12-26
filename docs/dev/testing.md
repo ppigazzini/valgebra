@@ -157,7 +157,7 @@ for and misses the other. The ledgers:
 | `tests/test_changelog_ledger.py` | every `feat`/`fix` commit since the last release is on the changelog roll |
 | `tests/test_closure_ledger.py` | every schema variant is a generator, a representative, or a marker |
 | `tests/test_local_gate.py` | every merge-gate step is planned by the local gate or excused by name |
-| `tests/test_commit_messages.py` | no commit message names the internal working area |
+| `tests/test_commit_messages.py` | no commit message names the internal working area or a package built on valgebra |
 | `tests/test_clock_ledger.py` | no test measures time except the three that argue for it |
 | `tests/test_lane_interpreters.py` | no lane installs an interpreter without naming it |
 | `tests/test_feature_lanes.py` | every crate feature runs in a test lane or is excused by name |

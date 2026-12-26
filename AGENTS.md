@@ -39,7 +39,7 @@ zone you are changing before changing it, and fix that page in the same commit.
 | what a value matches | [The walk page](docs/dev/walk.md) |
 | an error or a code | [The errors page](docs/dev/errors.md) |
 | a gate or a lane | [The tooling and CI page](docs/dev/tooling-ci.md), [the testing page](docs/dev/testing.md) |
-| whether new work is a recipe, a frontend form, a decider, a node or a companion | [Where new work goes](docs/dev/architecture.md#where-new-work-goes) |
+| whether new work is a recipe, a frontend form, a decider or a node | [Where new work goes](docs/dev/architecture.md#where-new-work-goes) |
 | whether the algebra may gain a node | [The schema IR page](docs/dev/schema-ir.md) |
 | code that implements a paper's result | [Citing a paper](docs/dev/writing.md#citing-a-paper), [the theory page](docs/dev/theory.md) |
 | a release, from its first commit to its advisory | [The releasing page](docs/dev/releasing.md) |
@@ -196,6 +196,15 @@ what to do instead.
   state, in the same change, which set of values it accepts. Do not land
   a combinator described only as "works like some other tool".
 
+- **Argue from the theory, never from a package built on valgebra.** Docs,
+  comments, tests, the changelog and commit messages name no such package and take
+  nothing of one as evidence: not its schemas, its studies or its figures. A gap
+  or a defect found through one is written as the sets it is about and the result
+  that settles it, cited from [the theory page](docs/dev/theory.md), and measured
+  on a shape this tree holds. A library compared with valgebra to explain it and a
+  test oracle are named freely. [The writing rules](docs/dev/writing.md#the-rules)
+  state it whole.
+
 - **Check a claim about meaning where meaning is written.** What a node denotes
   is its doc comment in `crates/valgebra-core/src/ir.rs`. A `Validator` probe
   shows what the walk does, and the two can agree by accident — a node that
@@ -262,7 +271,8 @@ what to do instead.
 
 Conventional commits, body wrapped at 80 columns. Describe the system as it
 stands after the change in authoritative mood — not "added X" or "this commit".
-No meta commentary. No references to gitignored files.
+No meta commentary. No references to gitignored files, and none to a package
+built on valgebra: the message argues from the theory.
 
 ```
 feat: short imperative summary
