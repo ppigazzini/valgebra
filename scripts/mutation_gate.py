@@ -169,20 +169,32 @@ def _unjudged(out: Path) -> list[str]:
     return _read(out, "timeout.txt")
 
 
+def _accepted(baseline_file: Path) -> set[str]:
+    """Give the survivors a baseline accepts, none where there is no baseline."""
+    if not baseline_file.exists():
+        return set()
+    return set(json.loads(baseline_file.read_text(encoding="utf-8"))["survivors"])
+
+
 def _cannot_run(message: str) -> None:
     print(f"mutation_gate: {message}", file=sys.stderr)
     raise SystemExit(EXIT_CANNOT_RUN)
 
 
-def _refuse_a_rig_fault(out: Path) -> None:
+def _refuse_a_rig_fault(out: Path, new: list[str]) -> None:
     """Stop where a mutant returned no verdict, before any ratchet is read.
 
     Before, because every direction below is a comparison against the measured
     set, and a set missing the mutants nobody judged is not the sweep's answer.
+    The survivors it does hold are survivors whatever the others answer, so the
+    `new` ones are named beside the fault: a night that named the fault alone
+    would leave them to the night after its repair.
     """
     unjudged = _unjudged(out)
     if not unjudged:
         return
+    for survivor in new:
+        print(f"NEW SURVIVOR: {survivor}")
     for mutant in unjudged:
         print(f"RIG FAULT: {mutant}", file=sys.stderr)
     _cannot_run(
@@ -330,8 +342,8 @@ def main(argv: Sequence[str] = ()) -> int:
     new_only = args.new_only
     out = ROOT / args.out
     _require_run(out)
-    _refuse_a_rig_fault(out)
     measured = _measured(out, identities(_listed(out, args.all)))
+    _refuse_a_rig_fault(out, sorted(measured - _accepted(baseline_file)))
 
     if update:
         # Carry forward every hand-written note beside the set. The argument for

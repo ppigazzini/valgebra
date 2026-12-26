@@ -366,6 +366,25 @@ def test_a_timeout_is_a_rig_fault_rather_than_a_survivor(tmp_path: Path) -> None
     assert "1 mutant" in said or "1 mutation" in said, said
 
 
+def test_a_rig_fault_names_the_new_survivors_beside_it(tmp_path: Path) -> None:
+    """A survivor is one whatever an unjudged mutant would answer.
+
+    Named with the fault, both are repaired at once; left unnamed, the survivor
+    waits for the sweep that runs after the fault is repaired. One the baseline
+    accepts is not new, and the run still could not measure.
+    """
+    result = _run(
+        tmp_path,
+        ["some/file.rs:1:1: a new survivor", "some/file.rs:3:3: an accepted one"],
+        ["some/file.rs: an accepted one"],
+        timed_out=["some/file.rs:2:2: a slow mutant"],
+    )
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "NEW SURVIVOR: some/file.rs: a new survivor" in result.stdout, result.stdout
+    assert "an accepted one" not in result.stdout, result.stdout
+    assert "RIG FAULT: some/file.rs:2:2: a slow mutant" in result.stderr, result.stderr
+
+
 def test_a_timeout_is_not_recorded_as_an_accepted_survivor(tmp_path: Path) -> None:
     """And `--update` must not bake one into the baseline.
 
