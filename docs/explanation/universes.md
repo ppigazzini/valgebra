@@ -159,6 +159,33 @@ dtype. [What a validator cannot do](boundaries.md#it-reads-an-array-through-what
 says what that reads, and how the same spelling reads JAX's and PyTorch's. No element
 is read, and a set over the elements is a predicate.
 
+## What a Rust type reads
+
+An annotation can also write the values a Rust service reads from JSON as one of its
+types. `serde_json` reads a `u8` from a whole number from 0 to 255 with no fraction and
+no exponent, so it takes `1` and refuses `1.0`. JSON holds those as one number and
+Python as two values, so this is a set of Python's values, as `Literal[1]` is, and no
+set of JSON's numbers:
+
+```python
+from typing import Annotated
+
+import annotated_types as at
+
+from valgebra import complement, intersection
+
+u8 = intersection(Annotated[int, at.Ge(0), at.Le(255)], complement(bool))
+assert u8.is_valid_json("255")
+assert not u8.is_valid_json("256")
+assert not u8.is_valid_json("1.0")  # one number to JSON, a float to Python
+assert not u8.is_valid_json("true")
+```
+
+A set holds values and not the text they were written as: `serde_json` refuses `-0` for
+a `u8`, and Python reads `-0` as `0`, which the set holds. Nothing here reads a Rust
+type or a Rust value. Rust is what the validator is written in, and the set is one you
+write.
+
 ## Another language's schemas
 
 This package reads no JSON Schema document;
