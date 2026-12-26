@@ -699,27 +699,28 @@ pub(crate) fn joined_at_a_part(members: &[Schema], defs: &[Schema]) -> Option<Ve
     }
     // No branch is copied before two join: most unions hold none that do.
     let mut joined: Option<Vec<Schema>> = None;
-    let mut at = 0;
-    loop {
-        let branches = joined.as_deref().unwrap_or(members);
-        let Some(one) = branches.get(at) else {
-            return joined;
-        };
-        let mut beside = branches.iter().enumerate().skip(at + 1);
-        let both = beside.find_map(|(place, other)| {
-            let part = the_part_apart(one, other)?;
-            Some((place, joined_there(one, other, part, defs)?))
-        });
-        let Some((place, both)) = both else {
-            at += 1;
-            continue;
-        };
-        let branches = joined.get_or_insert_with(|| members.to_vec());
-        branches.remove(place);
-        if let Some(held) = branches.get_mut(at) {
-            *held = both;
+    for at in 0..members.len() {
+        // Each join leaves a branch fewer, so a branch joins finitely many.
+        while let Some((place, both)) = joined_past(joined.as_deref().unwrap_or(members), at, defs)
+        {
+            let branches = joined.get_or_insert_with(|| members.to_vec());
+            branches.remove(place);
+            if let Some(held) = branches.get_mut(at) {
+                *held = both;
+            }
         }
     }
+    joined
+}
+
+/// The first branch past the one at `at` that joins it, by its place, and the branch the
+/// two are. `None` where none does.
+fn joined_past(branches: &[Schema], at: usize, defs: &[Schema]) -> Option<(usize, Schema)> {
+    let (one, rest) = branches.get(at..)?.split_first()?;
+    rest.iter().zip(at + 1..).find_map(|(other, place)| {
+        let part = the_part_apart(one, other)?;
+        Some((place, joined_there(one, other, part, defs)?))
+    })
 }
 
 /// The part two branches of a union differ at, where they agree in every other: a record's

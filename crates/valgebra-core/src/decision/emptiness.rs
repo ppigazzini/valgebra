@@ -666,8 +666,10 @@ impl Schema {
     /// of the whole is refused where one component is past the build's bounds: a
     /// string of at most 584 code points is a table past the state bound, so
     /// `tuple[Annotated[str, MaxLen(584)], E]` for a meet `E` only the sets empty
-    /// is read empty here and nowhere else. A component the rules place is not
-    /// lowered, and a product with no component the rules leave open is not read.
+    /// is read empty here, and past here by a further asking alone
+    /// ([`a_part_is_empty_alone`](Self::a_part_is_empty_alone)). A component the
+    /// rules place is not lowered, and a product with no component the rules leave
+    /// open is not read.
     /// `is_empty` asks it, and so does the relation of a product subject, last of
     /// what follows the reading of the whole pair
     /// ([`decided_past_the_whole_pair`](Self::decided_past_the_whole_pair)), so the

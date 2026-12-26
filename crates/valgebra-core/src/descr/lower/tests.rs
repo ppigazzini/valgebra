@@ -4184,7 +4184,7 @@ fn a_meet_a_definition_names_is_thinned_by_its_members() {
 
 /// The operands [`float_multiples`]'s rows read, by slot: `0.5` and the float above it,
 /// both infinities, `nan`, an integer no float equals, the integer `2`, `-1.0`,
-/// `1.5`, a step past the sets' tables, a word, and `2.0`.
+/// `1.5`, a step past the sets' tables, a word, `2.0`, `True`, and three zeros.
 fn edges_pool() -> Pool {
     Pool(vec![
         Operand::Float(0.5),
@@ -4199,6 +4199,10 @@ fn edges_pool() -> Pool {
         Operand::Integer(crate::descr::integers::MAX_PERIOD + 1),
         Operand::Word(b"a".to_vec(), Kind::Str),
         Operand::Float(2.0),
+        Operand::Boolean(true),
+        Operand::Boolean(false),
+        Operand::Integer(0),
+        Operand::Float(-0.0),
     ])
 }
 
@@ -4388,6 +4392,33 @@ fn the_floats_a_list_with_a_step_meets_are_read_past_zero() {
             "a length beside a step",
         ),
     ]);
+}
+
+/// `True` is the step 1, as `%` reads it, and a zero of any type is no step: `%` raises on
+/// it, which the walk reads as no member, and nothing is read of a list that holds one.
+#[test]
+fn a_bool_is_the_step_it_equals_and_zero_is_none() {
+    let o = OperandIx::new;
+    let (half, one_half, yes) = (o(0), o(8), o(12));
+    let between = |low, high| vec![Constraint::Gt(low), Constraint::Lt(high)];
+    let beside = |step, bounds: Vec<_>| [vec![Constraint::MultipleOf(step)], bounds].concat();
+    let mut rows = vec![
+        (
+            beside(yes, between(half, one_half)),
+            Some(true),
+            "one is a multiple of `True`",
+        ),
+        (
+            beside(yes, vec![Constraint::Ge(half), Constraint::Le(half)]),
+            Some(false),
+            "a half is not",
+        ),
+    ];
+    for zero in [o(13), o(14), o(15)] {
+        rows.push((beside(zero, vec![]), None, "zero divides nothing"));
+        rows.push((beside(zero, between(half, one_half)), None, "nor in bounds"));
+    }
+    the_rows_meet_as_written(rows);
 }
 
 proptest! {

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::constraints::Multiples;
 use super::copies::{Of, holds_copies, reads_storage};
 use super::emptiness::UNIONS_BRANCHED;
 use super::held::{HELD_AFTER, goal_held_by};
@@ -9591,6 +9592,42 @@ fn a_clause_the_partition_does_not_hold_declines_the_split() {
 }
 
 // THEORY: a-record-splits-across-a-union
+/// A default outside every branch's refutes through a part with no end of keys, since one of
+/// them is a key no label names, and through `None`'s one key or `bool`'s two proves
+/// nothing: `{"k": 0}` is in neither `dict[str, str]` nor `dict[str, bytes]`. A part of
+/// each kind beside the other refutes for the one that can.
+#[test]
+fn a_default_no_branch_holds_refutes_through_an_infinite_part() {
+    let maps = |keys: &[Schema], value: &Schema| {
+        let clause = |key: &Schema| MapClause {
+            key: key.clone(),
+            value: value.clone(),
+        };
+        Schema::keyed_map(Vec::new(), keys.iter().map(clause).collect())
+    };
+    let split = |keys: &[Schema]| {
+        let members = [Schema::Str, Schema::Bytes].map(|value| maps(keys, &value));
+        let budget = Budget::new(DECISION_BUDGET);
+        super::records::keyed_map_splits_across_union(
+            &maps(keys, &Schema::Int),
+            &members,
+            &mut Cx::new(&NoLeafRelations, &[], &budget),
+        )
+    };
+    for (keys, answer) in [
+        (vec![Schema::Str], Relation::Fails),
+        (vec![Schema::Int], Relation::Fails),
+        (vec![Schema::NoneType], Relation::Unknown),
+        (vec![Schema::Bool], Relation::Unknown),
+        (vec![Schema::Bool, Schema::NoneType], Relation::Unknown),
+        (vec![Schema::Bool, Schema::Str], Relation::Fails),
+        (vec![Schema::Str, Schema::NoneType], Relation::Fails),
+    ] {
+        assert_eq!(split(&keys), answer, "{keys:?}");
+    }
+}
+
+// THEORY: a-record-splits-across-a-union
 /// The split read as emptiness: a record minus the records that cover it is
 /// empty, and one a member is missing from holds the value it leaves out.
 ///
@@ -10884,8 +10921,11 @@ fn maps_that_meet_in_nothing_are_empty_beside_a_member() {
         ),
         Relation::Holds
     );
-    // Left to the end of a question: the meet's own reading spends no step on it.
+    // Left to the end of an asking: the meet's own reading spends no step on it.
     assert_eq!(verdict(&beside), (Verdict::Unknown, 0));
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
+    assert!(Schema::meet(beside.clone()).empty_under(&mut cx));
 
     // An optional label empties nothing, so its maps are not read, and one beside a
     // label required leaves them to be.
@@ -12252,6 +12292,21 @@ fn the_refinements_of_one_base_are_read_together_beside_other_members() {
     assert_ne!(below(4), Relation::Holds);
 }
 
+/// Two steps of the integers are their least common multiple, whichever is written first, and
+/// a step of zero is none: `%` raises on it, so nothing is read of a list that holds one.
+#[test]
+fn two_steps_are_their_common_one_and_zero_is_no_step() {
+    let step = |whole: i64| Constraint::MultipleOf(Halves::index(whole * 2, false));
+    let read = |constraints: &[Constraint]| Multiples::of(constraints, &Halves);
+    let twelve = read(&[step(12)]);
+    assert!(twelve.is_some());
+    assert_eq!(read(&[step(4), step(6)]), twelve);
+    assert_eq!(read(&[step(6), step(4)]), twelve);
+    assert_ne!(read(&[step(24)]), twelve);
+    assert_eq!(read(&[step(0)]), None);
+    assert_eq!(read(&[step(4), step(0)]), None);
+}
+
 /// Bounds alone are left to the sets, which hold a bound whole, and the numbers are read
 /// where a step stands on either side: refuted by the rules, a range is asked beside every
 /// branch of a union it meets. The question answers both either way.
@@ -13083,6 +13138,10 @@ fn a_length_every_branch_leaves_out_refutes_a_union_at_any_size() {
         sub.read_by_length(sup, &mut Cx::new(&NoLeafRelations, &[], &budget))
     };
     assert_eq!(by_length(&nonempty, &gap), Relation::Fails);
+    // A subject of one length, in the gap and out of it.
+    let exactly = |length| bounded(vec![Constraint::MinLen(length), Constraint::MaxLen(length)]);
+    assert_eq!(by_length(&exactly(3), &gap), Relation::Fails);
+    assert_eq!(by_length(&exactly(2), &gap), Relation::Unknown);
     assert_eq!(by_length(&nonempty, &other_kind), Relation::Fails);
     let words = |constraints: Vec<Constraint>| Schema::Refine {
         base: Arc::new(Schema::Str),
@@ -16807,6 +16866,11 @@ fn a_base_asking_a_callback_is_read_as_lengths_beside_no_complement() {
     assert_eq!(base.related_by_lengths(&outside, is_a_set), None);
     assert_eq!(outside.related_by_lengths(&base, is_a_set), None);
     assert!(!both.is_empty());
+    // One branch holding a complement is a term holding one, whichever is written first.
+    for branches in [[long.clone(), outside.clone()], [outside, long]] {
+        let either = Schema::Union(branches.to_vec().into());
+        assert!(either.read_as_lengths(is_a_set).is_none(), "{either:?}");
+    }
     let of_a_set = Schema::list(SeqShape::homogeneous(Schema::Int));
     let outside = of_a_set.clone().complement();
     assert!(
@@ -17446,6 +17510,22 @@ mod one_item {
         assert!(!refutes(&none, &[list_of(Schema::Str)], &[]));
     }
 
+    /// A subject of at least one item holds a list of one, which no branch asking for two
+    /// positions does. A value is found at every least length up to the longest container
+    /// every interpreter builds, and past it none is claimed.
+    #[test]
+    fn a_subject_is_read_from_one_item_to_the_reached_length() {
+        let from = |least| Schema::refine(list_of(Schema::Int), vec![Constraint::MinLen(least)]);
+        let two = Schema::list(SeqShape::fixed([Schema::Int, Schema::Int]));
+        let words = list_of(Schema::Str);
+        assert!(refutes(&from(1), &[two, words.clone()], &[]));
+        for (least, refuted) in [(REACHED - 1, true), (REACHED, true), (REACHED + 1, false)] {
+            let subject = from(least);
+            let answer = refutes(&subject, core::slice::from_ref(&words), &[]);
+            assert_eq!(answer, refuted, "{subject:?}");
+        }
+    }
+
     #[test]
     fn a_position_past_the_first_holds_no_item_of_one() {
         let two = Schema::list(SeqShape::fixed([Schema::Int, Schema::Int]));
@@ -17604,6 +17684,12 @@ mod leaves {
 
     fn beside(leaf: Schema, reference: &Schema) -> Schema {
         Schema::tuple(SeqShape::fixed([leaf, reference.clone()]))
+    }
+
+    /// Whether one asking reads a schema empty, with no further one after it.
+    fn empty_in_one_asking(schema: &Schema) -> bool {
+        let budget = Budget::new(DECISION_BUDGET);
+        schema.empty_under(&mut Cx::new(&Pure, &[], &budget))
     }
 
     #[test]
@@ -17830,7 +17916,8 @@ mod leaves {
     /// the whole is refused: two patterns over every value sharing no word meet in a set only
     /// the sets empty, and beside a string of at most 584 code points, a table past the state
     /// bound, the product is read empty by its components, by `is_empty` and by the
-    /// relation alike, below `nothing` and below every other set.
+    /// relation alike, below `nothing` and below every other set, and by the first asking
+    /// of either.
     #[test]
     fn a_product_beside_a_component_past_the_bounds_is_empty_by_its_components() {
         let none = Schema::meet([over_any("a+"), over_any("b+")]);
@@ -17863,6 +17950,7 @@ mod leaves {
             let attributes =
                 Schema::attr_record(vec![attribute("a", &words), attribute("b", &none)]);
             for subject in [&pair, &record, &attributes] {
+                assert!(empty_in_one_asking(subject), "{subject:?}");
                 assert!(subject.is_empty_with(&Pure, &[]), "{subject:?}");
                 for other in [&Schema::Nothing, &empty, &pairs] {
                     assert_eq!(
@@ -17909,7 +17997,9 @@ mod leaves {
             !either.denotes_no_value(&Pure, &[]),
             "and the sets refuse it whole"
         );
+        assert!(empty_in_one_asking(&either));
         let holding = Schema::tuple(SeqShape::fixed([either]));
+        assert!(empty_in_one_asking(&holding));
         assert!(holding.is_empty_with(&Pure, &[]));
         assert_eq!(
             holding.subtype_relation_under(&Schema::Nothing, &Pure, &[]),
@@ -22837,6 +22927,32 @@ fn a_pair_the_rules_leave_open_is_refuted_past_them_by_a_value() {
     assert_eq!(by_the_rules, Relation::Unknown);
     let past_them = mixed.relation_past_the_rules(&apart, &NoLeafRelations, &[]);
     assert_eq!(past_them, Relation::Fails);
+}
+
+/// Past the rules a pair is asked with its complements canceled where one side alone holds
+/// some: `int | str`, spelled as what is neither outside `int` nor outside `str`, holds a
+/// word past the 600 code points `int | Annotated[str, MaxLen(600)]` stops at, and no
+/// reading of the pair as spelled finds it. Nor does one find the word of no `a` that
+/// `int | a+`, spelled so, leaves out of the words of at most 600.
+#[test]
+fn a_pair_is_asked_canceled_where_one_side_holds_complements() {
+    let neither_outside = |one: &Schema, other: &Schema| {
+        Schema::meet([one.clone().complement(), other.clone().complement()]).complement()
+    };
+    let short = Schema::refine(Schema::Str, vec![Constraint::MaxLen(600)]);
+    let pattern = Schema::refine(Schema::Str, vec![Constraint::Regex("a+".into())]);
+    for (sub, sup) in [
+        (
+            neither_outside(&Schema::Int, &Schema::Str),
+            Schema::union([Schema::Int, short.clone()]),
+        ),
+        (short, neither_outside(&Schema::Int, &pattern)),
+    ] {
+        let past_the_rules = sub.relation_past_the_rules(&sup, &Pure, &[]);
+        assert_eq!(past_the_rules, Relation::Fails, "{sub:?} below {sup:?}");
+        let answer = sub.subtype_relation_under(&sup, &Pure, &[]);
+        assert_eq!(answer, Relation::Fails, "{sub:?} below {sup:?}");
+    }
 }
 
 /// The asking by leaves is given a meet for two sets of one container it leaves out where

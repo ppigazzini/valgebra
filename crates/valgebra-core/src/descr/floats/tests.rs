@@ -1034,3 +1034,41 @@ proptest! {
         prop_assert_eq!(kept, held.iter().all(|&value| holds(wide, value)));
     }
 }
+
+// THEORY: the-multiples-two-float-steps-share-are-one-steps
+/// The greatest multiple of 9 at `2^53` is 5 below it. The floats from there up are two
+/// apart, and the greatest of the even multiples is 14 below, so the ones under the power,
+/// one apart, are asked as well.
+#[test]
+fn the_greatest_multiple_is_sought_past_a_power_of_two() {
+    let power = 2.0_f64.powi(53);
+    assert!(divides(9.0, power - 5.0));
+    assert_eq!(
+        greatest_multiple_to(9.0, power).to_bits(),
+        (power - 5.0).to_bits()
+    );
+}
+
+/// The multiples of a step between two ends are asked from the one nearest zero out, on the
+/// side they lie on: 6 is even and 9 is not, as -6 and -9 are. Between ends on both sides
+/// the step itself lies, whichever end is the farther.
+#[test]
+fn the_multiples_on_either_side_of_zero_keep_to_a_step() {
+    let of = |least, most, step| FloatMultiples::between(least, most, Some(step));
+    let even = of(f64::NEG_INFINITY, f64::INFINITY, 2.0);
+    for (least, most, step, kept) in [
+        (6.0, 6.0, 3.0, true),
+        (6.0, 9.0, 3.0, false),
+        (-6.0, -6.0, 3.0, true),
+        (-9.0, -6.0, 3.0, false),
+        (-9.0, 3.0, 3.0, false),
+        (-3.0, 9.0, 3.0, false),
+        (-12.0, 6.0, 6.0, true),
+        (-1.0, 1.0, 3.0, true),
+        (0.0, 3.0, 3.0, false),
+        (-3.0, 0.0, 3.0, false),
+    ] {
+        let read = of(least, most, step).keep_to(even);
+        assert_eq!(read, kept, "{step} from {least} to {most}");
+    }
+}

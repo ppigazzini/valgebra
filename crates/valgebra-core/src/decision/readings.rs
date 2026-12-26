@@ -1736,7 +1736,7 @@ pub(super) fn an_item_outside(subject: &Schema, members: &[Schema], cx: &mut Cx<
     #[cfg(test)]
     let _crossing = super::goal_tests::goals::crossing();
     if of_one_set
-        && held.len() > 1
+        && held.len() >= 2
         && most.is_none_or(|most| most >= held.len())
         && held
             .iter()

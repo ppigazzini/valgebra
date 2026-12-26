@@ -344,18 +344,18 @@ const LEAST_FLOAT: f64 = f64::from_bits(1);
 ///
 /// Two floats are integers times one power of two, so their common multiples are the
 /// multiples of the least one [Alu21, §5.6, p. 95]. `%` is exact on floats, so Euclid names
-/// the divisor and the product alone is rounded. A product both steps divide is the least
-/// common multiple, a rounding being shorter than a step from one multiple to the next. One
-/// they do not divide is no float, its odd part past `2^53` or itself past the largest, and
-/// neither is any multiple of it but zero. `inf % x` is `nan`, so a step that is infinite
-/// answers so too.
+/// the divisor and the product alone is rounded. A product one step divides is the least
+/// common multiple: the other step's odd part is under `2^53`, so a rounding is shorter than
+/// a step from one multiple to the next. One it does not divide is no float, its odd part
+/// past `2^53` or itself past the largest, and neither is any multiple of it but zero.
+/// `inf % x` is `nan`, so a step that is infinite answers so too.
 fn common_step(a: f64, b: f64) -> f64 {
     let (mut divisor, mut rest) = (a, b);
     while rest > 0.0 {
         (divisor, rest) = (rest, divisor % rest);
     }
     let common = a.max(b) * (a.min(b) / divisor);
-    if common % a == 0.0 && common % b == 0.0 {
+    if common % a == 0.0 {
         common
     } else {
         f64::INFINITY
@@ -369,8 +369,8 @@ fn spacing(at: f64) -> f64 {
     (power * f64::EPSILON).max(LEAST_FLOAT)
 }
 
-/// The least float at or above a positive `from` that `step` divides, and infinity where
-/// there is none.
+/// The least float at or above `from`, which is not negative, that `step` divides, and
+/// infinity where there is none.
 ///
 /// From one power of two to the next the floats are the multiples of their spacing, so the
 /// ones the step divides are the multiples of the common step of the two [Alu21, §5.6, p. 95].
@@ -441,12 +441,12 @@ impl FloatMultiples {
             };
         };
         FloatMultiples {
-            least: if least > 0.0 {
+            least: if least >= 0.0 {
                 least_multiple_from(step, least)
             } else {
                 -greatest_multiple_to(step, -least)
             },
-            most: if most < 0.0 {
+            most: if most <= 0.0 {
                 -least_multiple_from(step, -most)
             } else {
                 greatest_multiple_to(step, most)
@@ -471,7 +471,8 @@ impl FloatMultiples {
     /// from the nearest zero out, until it divides the common step of theirs and of the
     /// spacing there: the ones farther out are multiples of that, the floats being no closer.
     /// Two in a row between two powers of two are that step apart, so where it does not divide
-    /// it, it misses one of the two, and few are asked.
+    /// it, it misses one of the two, and few are asked. Where zero lies between the ends the
+    /// step of these is one of them, and it answers for its multiples on either side.
     pub(crate) fn keep_to(self, wide: FloatMultiples) -> bool {
         if self.is_empty() {
             return true;
@@ -482,12 +483,10 @@ impl FloatMultiples {
         let Some(by) = wide.step else {
             return true;
         };
-        let (mut at, last) = if self.least > 0.0 {
-            (self.least, self.most)
-        } else if self.most < 0.0 {
+        let (mut at, last) = if self.most <= 0.0 {
             (-self.most, -self.least)
         } else {
-            (0.0, self.most.max(-self.least))
+            (self.least.max(0.0), self.most)
         };
         let step = self.step.unwrap_or(LEAST_FLOAT);
         while at % by == 0.0 {
