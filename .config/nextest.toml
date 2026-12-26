@@ -1,0 +1,10 @@
+# The two core mutation sweeps run the core's tests under this profile, and
+# `tests/test_mutation_scope.py` holds each to it. Every other nextest run takes
+# the default one.
+[profile.sweep]
+# A mutant can leave a loop that never ends. The test it hangs is killed here
+# and fails, so the mutant is caught, where the sweep's own timeout, a multiple
+# of the whole suite's time, would hold the shard for most of an hour and return
+# no verdict. The bound is ten minutes, twice the slowest a test has taken under
+# a mutant it does not catch, beside three others on a runner.
+slow-timeout = { period = "60s", terminate-after = 10 }

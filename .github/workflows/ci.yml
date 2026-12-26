@@ -1502,7 +1502,8 @@ jobs:
             --timeout-multiplier 20 --shard "${{ matrix.shard }}/24" \
             --sharding round-robin \
             --output core-diff-mutants --test-tool nextest \
-            -- --max-fail 1:immediate -- --skip deep_subtype_into_bottom_terminates \
+            -- --profile sweep --max-fail 1:immediate \
+            -- --skip deep_subtype_into_bottom_terminates \
             --skip subtyping_terminates_on_a_distributed_tower \
             --skip a_chain_of_a_hundred_thousand_states_minimizes
           status=$?
@@ -2187,10 +2188,13 @@ jobs:
           # A verdict is whether a test fails, so stopping moves none, and
           # `tests/test_mutation_scope.py` holds the one thing nextest does not
           # run: a doctest, of which the core has none.
+          # And a test a mutant hangs is killed at the bound of the `sweep`
+          # profile in `.config/nextest.toml`, which fails it.
           cargo mutants --package valgebra-core -j 4 --timeout-multiplier 20 \
             --shard "${{ matrix.shard }}/48" --sharding round-robin \
             --test-tool nextest \
-            -- --max-fail 1:immediate -- --skip deep_subtype_into_bottom_terminates \
+            -- --profile sweep --max-fail 1:immediate \
+            -- --skip deep_subtype_into_bottom_terminates \
             --skip subtyping_terminates_on_a_distributed_tower \
             --skip a_chain_of_a_hundred_thousand_states_minimizes
           status=$?

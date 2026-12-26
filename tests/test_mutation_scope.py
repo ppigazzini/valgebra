@@ -457,6 +457,13 @@ def test_a_core_sweep_stops_a_mutant_at_the_first_test_that_catches_it(
     job: str,
 ) -> None:
     """A caught mutant under `cargo test` pays the whole suite, whatever failed."""
+    for run in _core_sweeps(job):
+        assert "--test-tool nextest" in run, f"{job} sweeps under `cargo test`"
+        assert "--max-fail 1:immediate" in run, f"{job} lets the other tests finish"
+
+
+def _core_sweeps(job: str) -> list[str]:
+    """Give the steps of a lane that sweep the core."""
     sweeps = [
         str(step["run"])
         for step in read_workflow()["jobs"][job]["steps"]
@@ -464,9 +471,25 @@ def test_a_core_sweep_stops_a_mutant_at_the_first_test_that_catches_it(
         and "--shard" in str(step["run"])
     ]
     assert sweeps, f"{job} runs no sweep of the core"
-    for run in sweeps:
-        assert "--test-tool nextest" in run, f"{job} sweeps under `cargo test`"
-        assert "--max-fail 1:immediate" in run, f"{job} lets the other tests finish"
+    return sweeps
+
+
+@pytest.mark.parametrize("job", CORE_SWEEPS)
+def test_a_core_sweep_kills_a_test_a_mutant_hangs(job: str) -> None:
+    """A hang fails its test, long before the sweep's timeout or the job's.
+
+    The sweep's timeout is a multiple of the whole suite's time and returns no
+    verdict, so a mutant that never ends reads as a rig fault under it.
+    """
+    config = load(ROOT / ".config" / "nextest.toml")
+    bound = config["profile"]["sweep"]["slow-timeout"]
+    seconds = int(bound["period"].removesuffix("s")) * bound["terminate-after"]
+    for run in _core_sweeps(job):
+        assert "-- --profile sweep " in run, f"{job} runs under no bound a test"
+    minutes = read_workflow()["jobs"][job]["timeout-minutes"]
+    assert 0 < seconds * 4 <= minutes * 60, (
+        f"a hanging test holds {job} for {seconds} s of its {minutes} minutes"
+    )
 
 
 def test_the_core_holds_no_doctest_a_nextest_sweep_cannot_run() -> None:

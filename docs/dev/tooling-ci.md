@@ -1003,7 +1003,8 @@ python scripts/code_changes.py origin/github_ci \
 cargo mutants --package valgebra-core --file <each core file it names> \
   --re <each pattern of examined.txt> \
   -j 4 --timeout-multiplier 20 --output sweep --test-tool nextest \
-  -- --max-fail 1:immediate -- --skip deep_subtype_into_bottom_terminates \
+  -- --profile sweep --max-fail 1:immediate \
+  -- --skip deep_subtype_into_bottom_terminates \
   --skip subtyping_terminates_on_a_distributed_tower \
   --skip a_chain_of_a_hundred_thousand_states_minimizes
 python scripts/mutation_gate.py --baseline core --new-only --out sweep/mutants.out
@@ -1019,6 +1020,13 @@ not cover: nextest runs no doctest, so a behavior only a doctest catches would r
 as missed, and `tests/test_mutation_scope.py` holds that the core has none and that
 both core sweeps carry the two flags. The walk and suite sweeps stay on `cargo
 test`: they embed an interpreter and hold a small part of the night.
+
+**A core mutant that never returns fails the test it hangs.** Euclid's loop with
+its `%` made a `+` does not end, and the sweep's timeout, a multiple of the whole
+suite's time, holds the shard for most of an hour and then returns no verdict. The
+`sweep` profile of `.config/nextest.toml` kills a test at a bound of its own, twice
+the slowest a passing one takes in a sweep, and a killed test has failed, so the
+mutant is caught. A mutant the sweep's timeout does stop is a rig fault still.
 
 The target is never zero. Equivalent mutants exist and are undecidable in
 general, so an accepted survivor carries the argument for why no test can kill

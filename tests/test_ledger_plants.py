@@ -5094,10 +5094,24 @@ PLANTS = (
             tree,
             ".github/workflows/ci.yml",
             "            --test-tool nextest \\\n"
-            "            -- --max-fail 1:immediate -- --skip",
-            "            -- -- --skip",
+            "            -- --profile sweep --max-fail 1:immediate \\\n",
+            "            -- --profile sweep \\\n",
         ),
         trips=("test_a_core_sweep_stops_a_mutant_at_the_first_test_that_catches_it",),
+    ),
+    Plant(
+        # The nightly's core sweep holding a shard at a test that never returns.
+        "tests/test_mutation_scope.py",
+        (".github/workflows/ci.yml",),
+        lambda tree: _edit(
+            tree,
+            ".github/workflows/ci.yml",
+            "            --test-tool nextest \\\n"
+            "            -- --profile sweep --max-fail 1:immediate \\\n",
+            "            --test-tool nextest \\\n"
+            "            -- --max-fail 1:immediate \\\n",
+        ),
+        trips=("test_a_core_sweep_kills_a_test_a_mutant_hangs",),
     ),
     Plant(
         # A doctest a nextest sweep would not run.
