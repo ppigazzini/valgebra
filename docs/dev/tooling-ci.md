@@ -1085,6 +1085,19 @@ directory name, which a sweep makes unique per worker, and builds it from the
 lock file the first time that worker asks. Resolving the lock once up front is
 what makes each of those cheap.
 
+**A mutant that never returns fails the test it hangs.** A mutant can leave a
+loop that never ends, and one that writes as it turns takes the runner's memory
+with it. The sweep's own timeout is a multiple of the whole suite's time, longer
+than the lane's job, so either loop would end the shard with none of its mutants
+judged, and the merge refuses a sweep with a shard missing. The wrapper runs the
+suite under limits of its own: pytest ends the run at a test that passes a bound
+many times the slowest test's time (`faulthandler_exit_on_timeout`), by a
+watchdog that waits for no lock of the interpreter's, and Linux's `prlimit`
+bounds the memory and the processor time of each process, a test's children
+among them. A mutant stopped there is caught, and one the sweep's timeout stops
+is still a rig fault: a slow runner stretches a suite of thousands of tests by
+minutes, and no one test by the margin its bound has.
+
 ```bash
 export VALGEBRA_SWEEP_VENV="$PWD/../sweep-venv"
 UV_PROJECT_ENVIRONMENT="$VALGEBRA_SWEEP_VENV" uv sync --locked --no-install-project
@@ -1097,8 +1110,8 @@ cargo mutants --config .cargo/mutants-pytest.toml --package valgebra-py \
 python scripts/mutation_gate.py --baseline pytest --out pytest-sweep/mutants.out
 ```
 
-Budget an hour a shard: a mutant costs a rebuild and a suite run, about a
-minute each, against the seconds an ordinary mutant takes. The lane shards it
+Budget an hour a shard: a mutant costs a rebuild and a suite run, a minute or
+two each, against the seconds an ordinary mutant takes. The lane shards it
 (`nightly-mutants-pytest` in `ci.yml`) and is scheduled only.
 
 **The walk sweep links one interpreter.** `cargo test` for the binding embeds

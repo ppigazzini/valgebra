@@ -3342,6 +3342,19 @@ PLANTS = (
         trips=("test_the_wrapper_refuses_rather_than_measuring_nothing",),
     ),
     Plant(
+        # The suite run as the build is, under no limit: a mutant whose loop
+        # writes as it turns takes the runner's memory and the shard's verdicts.
+        "tests/test_pytest_sweep_scope.py",
+        ("crates/valgebra-py/tests/pytest_sweep.rs",),
+        lambda tree: _edit(
+            tree,
+            "crates/valgebra-py/tests/pytest_sweep.rs",
+            "    limited(\n        &python,\n",
+            "    run(\n        &python,\n",
+        ),
+        trips=("test_a_test_that_never_returns_fails_the_suite",),
+    ),
+    Plant(
         # A build row renamed, and the smoke row still downloading the old
         # artifact.
         "tests/test_release_smoke.py",

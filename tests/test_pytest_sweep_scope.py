@@ -23,6 +23,8 @@ LEDGER: every file the sweep excuses to pytest is examined under pytest
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -186,6 +188,44 @@ def test_the_workers_of_a_sweep_do_not_share_one_environment() -> None:
     assert build.group(1) == "worker_venv", (
         f"the build uses {build.group(1)}, not the derived environment"
     )
+
+
+def test_a_test_that_never_returns_fails_the_suite(tmp_path: Path) -> None:
+    """The wrapper's own options end a suite one of its tests hangs, and end it red.
+
+    A mutant can leave a loop that never returns. The sweep's timeout is a
+    multiple of the whole suite's time, longer than its lane's job, so the lane
+    would cancel the shard with no mutant of it judged. The options are read off
+    the wrapper and run with the bound cut to a second, on a match that
+    backtracks without end and holds the interpreter's lock as a loop of the
+    extension's does.
+    """
+    source = WRAPPER.read_text(encoding="utf-8")
+    assert re.search(r"limited\(\s*&python,", source), (
+        "the wrapper runs the suite under no limit on its memory"
+    )
+    options = re.findall(r'"(faulthandler_\w+=[^"]+)"', source)
+    assert options, "the wrapper bounds no test of the suite"
+    given = [
+        word
+        for option in options
+        for word in ("-o", option.replace("{TEST_SECONDS}", "1"))
+    ]
+    (tmp_path / "test_hangs.py").write_text(
+        "import re\n\n\ndef test_hangs():\n    re.match('(a+)+b', 'a' * 64)\n",
+        encoding="utf-8",
+    )
+    command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *given]
+    run = subprocess.run(  # noqa: S603 - fixed argv, no shell, test-only
+        [*command, "test_hangs.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        encoding="locale",
+        timeout=60,
+        check=False,
+    )
+    assert run.returncode == 1, run.stdout + run.stderr
+    assert "Timeout (" in run.stderr, run.stderr
 
 
 def test_the_feature_is_declared_and_off_by_default() -> None:

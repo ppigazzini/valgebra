@@ -2506,16 +2506,15 @@ jobs:
     # -- which is a price a merge must never pay.
     if: inputs.nightly || github.event_name == 'schedule'
     runs-on: ubuntu-26.04
-    # Sixteen shards of a sweep of 704 mutants. The 145 that build cost a
-    # rebuild and a suite run, 82 to 104 seconds on average a night on two
-    # cores, and the rest fail to build in three. Each mutant's slowest time
-    # over five nights' sweeps, replayed through sixteen round-robin shards,
-    # puts the slowest shard at 17 minutes with its baseline, so the ceiling is
-    # 40, more than twice that, as the core sweep's ceiling is twice its
-    # slowest shard. Six shards read up to 40 minutes, and twelve replay at
-    # 27: a multiple of six cuts each of the six shards in place rather than
-    # mixing them.
-    timeout-minutes: 40
+    # Sixteen shards of a sweep of 767 mutants. One in four builds, and costs a
+    # rebuild and a suite run, a minute and a half on average on two workers;
+    # the rest fail to build in four seconds. Each mutant at its slowest over
+    # six nights' sweeps, and at 250 seconds where no night has judged it, which
+    # is above what one that hangs costs, replayed through sixteen round-robin
+    # shards, puts the slowest shard at 28 minutes with its baseline. So the
+    # ceiling is 60, more than twice that, as the core sweep's ceiling is twice
+    # its slowest shard.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

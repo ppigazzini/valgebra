@@ -29,11 +29,42 @@
 //! the variable would otherwise report every mutant caught, which is the
 //! failure mode this whole file exists to end: a green number about a suite
 //! that never ran.
+//!
+//! ## What bounds it
+//!
+//! A mutant can leave a loop that never ends, and one that writes as it turns
+//! takes the machine's memory with it. The sweep's own timeout is a multiple of
+//! the whole suite's time, longer than the job around it, so either one ends
+//! the shard with no verdict on any mutant. The suite runs under limits of its
+//! own instead ([`limited`], [`TEST_SECONDS`]), and a mutant that passes one
+//! fails the suite, which is a verdict on that mutant alone.
 
 #![cfg(feature = "pytest-sweep")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// The longest one test of the suite may run, in seconds.
+///
+/// Per test, since what tells a loop that never ends from a slow machine is the
+/// margin over one test's time: the slowest takes 8 seconds of a suite of 100.
+/// The watchdog is a thread that takes no lock of the interpreter's, so it ends
+/// a loop that never returns from the extension.
+const TEST_SECONDS: u32 = 120;
+
+/// The processor time one process of the suite may take, in seconds.
+///
+/// It ends what [`TEST_SECONDS`] does not reach: a loop entered while the tests
+/// are collected, and a child that a stopped test leaves running. The suite's
+/// own process takes two to four minutes on the runner.
+const SUITE_SECONDS: u32 = 600;
+
+/// The address space one process of the suite may take, in bytes.
+///
+/// Above the 3 GiB a test sets as a child's own limit, which a process under a
+/// lower one may not set. Two workers at the whole of it leave a runner of
+/// 16 GiB half its memory.
+const SUITE_MEMORY: u64 = 4 << 30;
 
 /// The checkout this test is running from: the mutated copy, under a sweep.
 fn tree() -> PathBuf {
@@ -102,44 +133,77 @@ fn run(program: &Path, args: &[&str], venv: &Path, at: &Path) -> Result<(), Stri
         return Ok(());
     }
     Err(format!(
-        "{} failed ({}):\nstdout tail: {}\nstderr tail: {}",
+        "{} failed ({}):\nstdout: {}\nstderr: {}",
         program.display(),
         output.status,
-        tail(&output.stdout),
-        tail(&output.stderr),
+        ends(&output.stdout),
+        ends(&output.stderr),
     ))
 }
 
-/// The end of a stream, in the order it was written.
+/// Run `program` as [`run`] does, under the suite's limits on memory and time.
 ///
-/// A tool that fails says why last, so the end is the part worth keeping, and a
-/// build's output runs to megabytes. Counted in characters, since a byte cut
-/// can land inside one.
-fn tail(bytes: &[u8]) -> String {
-    const KEPT: usize = 4000;
-    let text = String::from_utf8_lossy(bytes);
-    let start = text
-        .char_indices()
-        .rev()
-        .nth(KEPT - 1)
-        .map_or(0, |(at, _)| at);
-    text[start..].to_owned()
+/// Linux's `prlimit` sets them, and a child process inherits both.
+fn limited(program: &Path, args: &[&str], venv: &Path, at: &Path) -> Result<(), String> {
+    let memory = format!("--as={SUITE_MEMORY}");
+    let seconds = format!("--cpu={SUITE_SECONDS}");
+    let program = program.to_str().ok_or("the program's path is no text")?;
+    let limits = [memory.as_str(), seconds.as_str(), program];
+    run(Path::new("prlimit"), &[&limits, args].concat(), venv, at)
 }
 
-/// A failure's tail reads forwards, and keeps its end.
+/// The two ends of a stream, each in the order it was written.
+///
+/// A tool that fails says why last. The watchdog says it first: the test it
+/// stopped, then the frames of pytest's that lead to it. Between the two ends a
+/// build's output runs to megabytes. Counted in characters, since a byte cut
+/// can land inside one.
+fn ends(bytes: &[u8]) -> String {
+    const FIRST: usize = 1000;
+    const LAST: usize = 4000;
+    let text = String::from_utf8_lossy(bytes);
+    let length = text.chars().count();
+    if length <= FIRST + LAST {
+        return text.into_owned();
+    }
+    let first: String = text.chars().take(FIRST).collect();
+    let last: String = text.chars().skip(length - LAST).collect();
+    format!("{first}\n[...]\n{last}")
+}
+
+/// A failure's text reads forwards, and keeps both its ends.
 ///
 /// Taking the last characters by walking the text backwards and collecting
 /// the walk kept the right ones in the reverse order: the sweep's baseline
 /// failed on a registry outage, and the reason printed as
 /// `"2 :sutats tixe" htiw dehsinif`.
 #[test]
-fn a_failure_tail_reads_in_the_order_it_was_written() {
-    assert_eq!(tail(b"exit status: 2"), "exit status: 2");
-    let long = format!("{}é the reason", "x".repeat(5000));
-    let kept = tail(long.as_bytes());
-    assert_eq!(kept.chars().count(), 4000);
+fn a_failure_reads_in_the_order_it_was_written() {
+    assert_eq!(ends(b"exit status: 2"), "exit status: 2");
+    let long = format!("the test é{}é the reason", "x".repeat(6000));
+    let kept = ends(long.as_bytes());
+    assert_eq!(kept.chars().count(), 1000 + "\n[...]\n".len() + 4000);
+    assert!(
+        kept.starts_with("the test é"),
+        "the start is kept: {kept:?}"
+    );
     assert!(kept.ends_with("é the reason"), "the end is kept: {kept:?}");
-    assert!(kept.starts_with('x'));
+}
+
+/// A process of the suite is refused memory past its limit, and given less.
+///
+/// What is asked for is a mapping nothing writes to, so it takes address space
+/// and none of the machine's memory, refused or given.
+#[test]
+fn a_process_of_the_suite_is_refused_memory_past_its_limit() {
+    let at = tree();
+    let map = |bytes: u64| {
+        let program = format!("import mmap; mmap.mmap(-1, {bytes})");
+        limited(Path::new("python3"), &["-c", &program], &at, &at)
+    };
+    map(SUITE_MEMORY / 2).expect("half the limit is given");
+    let refused = map(SUITE_MEMORY).expect_err("the whole of it is refused");
+    assert!(refused.contains("Cannot allocate memory"), "{refused}");
 }
 
 /// The Python suite, against the extension built from this checkout.
@@ -170,13 +234,18 @@ fn the_python_suite_answers_for_the_extension_this_checkout_builds() {
     assert!(python.is_file(), "{} holds no python", venv.display());
     assert!(maturin.is_file(), "{} holds no maturin", venv.display());
     run(&maturin, &["develop", "--uv"], &venv, &at).expect("the extension builds");
-    run(
+    let longest = format!("faulthandler_timeout={TEST_SECONDS}");
+    limited(
         &python,
         &[
             "-m",
             "pytest",
             "-x",
             "-q",
+            "-o",
+            &longest,
+            "-o",
+            "faulthandler_exit_on_timeout=true",
             "-m",
             "not repository",
             "-p",
