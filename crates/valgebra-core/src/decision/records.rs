@@ -19,12 +19,13 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::descr::lower::key_cover;
 use crate::descr::maps::{KEY_KINDS, Label, PARTS, key_slot};
-use crate::ir::{Attribute, Constraint, Field, MapClause, Schema};
+use crate::ir::{Attribute, Constraint, Field, MapClause, Schema, name_order};
 use crate::kind::Kind;
 use crate::verdict::{Relation, Verdict};
 
+use super::constraints::holds_a_word;
 use super::literals::finite_set;
-use super::{Cx, LEAF_READING, a_bound_is_met, descending, spend, spend_at_once};
+use super::{Cx, NODES_A_STEP, a_bound_is_met, descending, spend, spend_at_once};
 
 /// What the keyed maps meeting in an intersection admit between them: `Empty`
 /// where no dict is in every map, `Inhabited` where every member is a map and
@@ -253,6 +254,101 @@ fn record_of_maps_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
             .filter(|(_, slot)| !slot.absent)
             .map(|(_, slot)| slot.ty.verdict_rec(cx)),
     )
+}
+
+/// A meet of keyed maps read at the names it requires and at no other key, in the asking by
+/// leaves; `Unknown` in every other, and where a member is no map.
+///
+/// The maps meet pointwise [Cas23, (12)], and an atom built from schemas wants no value, so
+/// their meet is empty exactly where a label's type is [Cas23, (11)]. An optional label holds
+/// `⊥` and a key no map names may be absent, so only a required name can empty the meet, and
+/// the clauses are read for those names alone. Each takes the meet of what the maps give it,
+/// a field's type or the clauses' value ([`what_the_clauses_give`]), and a map that gives it
+/// none empties the meet.
+///
+/// Asked after [`record_of_maps_verdict`], which reads no clause holding part of a kind, and
+/// after the set representation, which reads no recursion here: `{"r": J, str: J}` met with
+/// `{P: int, ~P: J}`, for a pattern `P` that does not match "r" and the JSON values `J`,
+/// holds a dict where `J` holds a value. A refutation beneath a field stands
+/// on that value.
+#[inline(never)]
+pub(super) fn the_required_names_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
+    if !cx.reads_leaves {
+        return Verdict::Unknown;
+    }
+    #[cfg(test)]
+    let _crossing = super::goal_tests::goals::crossing();
+    let maps: Option<Vec<Entries<'_>>> = members
+        .iter()
+        .map(|member| match member {
+            Schema::KeyedMap { fields, defaults } => Some((&fields[..], &defaults[..])),
+            _ => None,
+        })
+        .collect();
+    let Some(maps) = maps else {
+        return Verdict::Unknown;
+    };
+    let mut declared: Vec<(&Field, usize)> = maps
+        .iter()
+        .enumerate()
+        .flat_map(|(at, (fields, _))| fields.iter().map(move |field| (field, at)))
+        .collect();
+    declared.sort_by(|(a, _), (b, _)| name_order(&a.name, &b.name));
+    Verdict::every(
+        declared
+            .chunk_by(|(a, _), (b, _)| a.name == b.name)
+            .filter(|of_a_name| of_a_name.iter().any(|(field, _)| field.required))
+            .map(|of_a_name| {
+                // The maps declaring the name, in the order the maps come.
+                let mut declaring = of_a_name.iter().peekable();
+                let types: Option<Vec<Schema>> = maps
+                    .iter()
+                    .enumerate()
+                    .map(
+                        |(at, (_, clauses))| match declaring.next_if(|(_, of)| *of == at) {
+                            Some((field, _)) => Some(field.schema.clone()),
+                            None => what_the_clauses_give(clauses, &of_a_name.first()?.0.name, cx),
+                        },
+                    )
+                    .collect();
+                types.map_or(Verdict::Unknown, |types| {
+                    Schema::meet_within(types, cx.defs).verdict_rec(cx)
+                })
+            }),
+    )
+}
+
+/// The type a map's clauses give a name it declares no field of: the value of the one clause
+/// whose key holds the name, and `nothing` where none does. `None` where two hold it, or
+/// where a key is one no name is read through ([`reads_a_word_by_its_text`]). A step the map
+/// and one a clause, beside what a pattern costs to read ([`holds_the_name_as_a_word`]).
+fn what_the_clauses_give(clauses: &[MapClause], name: &str, cx: &Cx<'_>) -> Option<Schema> {
+    if !spend(cx.budget) {
+        return None;
+    }
+    let mut given = None;
+    for clause in clauses {
+        if !spend(cx.budget) {
+            return None;
+        }
+        let holds = if clause.key.holds_every_value_of(Kind::Str, cx.oracle)
+            || leaves_the_name_out_of_a_table(&clause.key, name, cx.oracle)
+        {
+            Relation::Holds
+        } else if reads_a_word_by_its_text(&clause.key)
+            && clause.key.holds_no_value_of(Kind::Str, cx.oracle)
+        {
+            Relation::Fails
+        } else {
+            holds_the_name_as_a_word(&clause.key, name, cx)
+        };
+        match holds {
+            Relation::Fails => {}
+            Relation::Holds if given.is_none() => given = Some(clause.value.clone()),
+            Relation::Holds | Relation::Unknown => return None,
+        }
+    }
+    Some(given.unwrap_or(Schema::Nothing))
 }
 
 /// Each field of `fa` that `fb` does not name, read through `db`'s clauses. A part of
@@ -917,8 +1013,8 @@ pub(super) fn leaves_the_name_out_of_a_table(
         .is_some_and(|(labels, parts)| parts.is_empty() && !labels.contains(&Label::str(name)))
 }
 
-/// Whether the sets read `name` as a word of this key, in the asking by leaves: `Fails`
-/// where the key holds no such word, and `Unknown` where the sets do not read it. A field reads
+/// Whether `name` is a word of this key ([`holds_a_word`]), in the asking by leaves: `Fails`
+/// where the key holds no such word, and `Unknown` where that is left open. A field reads
 /// a key by its hash and `==`, a language by its text, and a `str` key's are one
 /// (`docs/explanation/soundness.md`), so the field is read against the clause's value, as
 /// a label the other map does not name is read against the default of the part holding
@@ -926,10 +1022,9 @@ pub(super) fn leaves_the_name_out_of_a_table(
 /// `Annotated[str, MaxLen(1)]` keys, as it is below one such mapping, which the sets
 /// read whole where no reference stands in the way, and `{"b": t}` below `{P: t, ~P:
 /// t}` for a pattern `P` and a recursion `t`, a clause keyed by the complement holding
-/// the name as one keyed by `P` holds a word of it. Charged a goal's reading
-/// ([`LEAF_READING`]), asked of each field under each clause whose key holds a word: a
-/// record of 4,096 fields below a recursion over 64 languages stops at the query's
-/// steps.
+/// the name as one keyed by `P` holds a word of it. Charged a step for [`NODES_A_STEP`]
+/// nodes of the key, each of which reads the word once, since it is asked of each field
+/// under each clause whose key holds a word.
 pub(super) fn holds_the_name_as_a_word(key: &Schema, name: &str, cx: &Cx<'_>) -> Relation {
     if !cx.reads_leaves
         || key.holds_no_value_of(Kind::Str, cx.oracle)
@@ -937,26 +1032,16 @@ pub(super) fn holds_the_name_as_a_word(key: &Schema, name: &str, cx: &Cx<'_>) ->
     {
         return Relation::Unknown;
     }
-    if !spend_at_once(cx.budget, LEAF_READING) {
+    let steps = u32::try_from(key.node_count() / NODES_A_STEP + 1).unwrap_or(u32::MAX);
+    if !spend_at_once(cx.budget, steps) {
         a_bound_is_met();
         return Relation::Unknown;
     }
-    let named = Schema::keyed_map(
-        vec![Field {
-            name: name.into(),
-            schema: Schema::ANYTHING,
-            required: true,
-        }],
-        Vec::new(),
-    );
-    let keyed = Schema::keyed_map(
-        Vec::new(),
-        vec![MapClause {
-            key: key.clone(),
-            value: Schema::ANYTHING,
-        }],
-    );
-    named.descriptor_contained_in(&keyed, cx.oracle, cx.defs)
+    match holds_a_word(key, name) {
+        Some(true) => Relation::Holds,
+        Some(false) => Relation::Fails,
+        None => Relation::Unknown,
+    }
 }
 
 /// Whether this key holds a `str` exactly where it holds the plain `str` of its text,

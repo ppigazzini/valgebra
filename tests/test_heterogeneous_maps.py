@@ -553,3 +553,43 @@ def test_the_objects_less_two_keywords_over_the_json_values_are_related() -> Non
         assert (left.relation_to(nothing) == "subset") is covered
         assert (objects.relation_to(union(needs_a, counts)) == "subset") is covered
         assert left.is_valid({name: "x"}) is not covered
+
+
+# THEORY: records-maps-and-structs
+@pytest.mark.parametrize("patterns", [1, 9, 12])
+def test_a_field_is_refuted_beside_a_meet_of_mappings_split_by_patterns(
+    patterns: int,
+) -> None:
+    """A record holds `{"m": M, "t": 1}` where the meet `M` holds a dict.
+
+    Each mapping of the meet splits its keys by a pattern of its own, and `r` is
+    the one key a member requires, so `M` holds `{"r": None}` whatever the
+    patterns are, and the record is not below one whose `t` is a string.
+    """
+    json = recursive(
+        lambda value: union(
+            None, bool, int, float, str, [value], Validator({str: value})
+        )
+    )
+    words = [Annotated[str, Regex(f"{name}[12]")] for name in "abcdefghijkl"[:patterns]]
+    named = [Annotated[str, Regex("[rq]")], *words]
+    unmatched = intersection(*(complement(word) for word in named))
+    kinds = [int, str, bool, [int]]
+
+    def record(starting: str, tag: type) -> Validator:
+        begins = union(complement(str), Annotated[str, Regex(f"{starting}.*")])
+        base = {
+            "d?": intersection(begins, json),
+            "r": json,
+            complement(unmatched): json,
+        }
+        split = [
+            Validator({word: kinds[at % 4], complement(word): json})
+            for at, word in enumerate(words)
+        ]
+        return Validator({"m": intersection(base, *split), "t": tag})
+
+    assert record("xy", int).relation_to(record("x", str)) == "not_subset"
+    assert record("xy", int).is_valid({"m": {"r": None}, "t": 1})
+    assert not record("x", str).is_valid({"m": {"r": None}, "t": 1})
+    assert record("xy", int).relation_to(record("x", int)) == "subset"

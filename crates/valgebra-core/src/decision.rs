@@ -148,6 +148,14 @@ pub(crate) const RESPELLING_AGAIN: u32 = 65_536;
 /// many of them one asking reads: sixty-four under [`RESPELLING`].
 const LEAF_READING: u32 = 64;
 
+/// The nodes of a refinement the sets read for a value that one step of the query
+/// pays for. A two-node refinement, a bound over a kind, is one step; a wide one is
+/// read for what it holds. At [`LEAF_READING`] apiece the asking lost 44 answers in
+/// 1,119 gained to its own small refinements, and at this figure 3 in 1,127. A name read
+/// through a mapping's key ([`holds_the_name_as_a_word`](records::holds_the_name_as_a_word))
+/// is charged by the key's nodes alike.
+const NODES_A_STEP: usize = 8;
+
 /// The units the goals holding a reference that one query declines are lowered
 /// with between them ([`Schema::a_goal_declined`]): one build's allowance,
 /// [`WORK`], for every such goal of the query rather than for each.

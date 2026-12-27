@@ -730,6 +730,40 @@ impl Reader {
     }
 }
 
+/// Whether `key` holds the `str` `word`, for a key that reads a `str` by its text
+/// ([`reads_a_word_by_its_text`](super::records::reads_a_word_by_its_text)): a union, a meet
+/// and a complement as the sets they are [FCB08, Def. 4.1], and a refinement by the tables of
+/// its patterns and by its lengths ([`Reader`]). `None` where a pattern no table holds and
+/// that lists no words leaves it open, as does a node of no one kind.
+///
+/// One word is run through each table, so no language is met with another and no set is built
+/// of the key.
+pub(super) fn holds_a_word(key: &Schema, word: &str) -> Option<bool> {
+    let settled = |members: &[Schema], by: bool| {
+        let mut open = false;
+        for member in members {
+            match holds_a_word(member, word) {
+                Some(held) if held == by => return Some(by),
+                Some(_) => {}
+                None => open = true,
+            }
+        }
+        (!open).then_some(!by)
+    };
+    match key {
+        Schema::Anything(_) => Some(true),
+        Schema::Nothing => Some(false),
+        Schema::Union(members) => settled(members, true),
+        Schema::Intersection(members) => settled(members, false),
+        Schema::Complement(inner) => holds_a_word(inner, word).map(|held| !held),
+        Schema::Refine { base, constraints } => match holds_a_word(base, word) {
+            Some(true) => Reader::admits(&Reader::of_each(constraints), word.as_bytes()),
+            refused_or_open => refused_or_open,
+        },
+        node => node.type_tag().map(|kind| kind == Kind::Str),
+    }
+}
+
 /// [`words_keep_to`] by the tables of the patterns.
 fn tables_keep_to(narrow_base: &Schema, narrow: &[Constraint], wide: &[Constraint]) -> Relation {
     let Some(words) = Words::of(narrow_base, narrow)

@@ -15,6 +15,7 @@ answer of its own, or a repair to a change not yet released.
 
 - fix: read a map apart at a name and an object less two keywords
 - fix: join the products of a wide union before it is split
+- fix: read a meet of maps at the names it requires
 
 -->
 
@@ -64,6 +65,16 @@ answer of its own, or a repair to a change not yet released.
   is read empty in 35 ms, where 0.0.44 takes seconds from 120 of them, and is `"subset"` of the
   union of the 400 in 40 ms, where 0.0.44 answers `"undecided"` after 0.9 s. Less a thousand such
   records it stays `"undecided"`.
+- **A field is refuted beside a meet of mappings split by patterns.** Let `J` be the recursive JSON
+  values and `M` the meet of `{"r": J, W: J}`, for `W` the texts one of nine patterns matches, with a
+  `{P: X, ~P: J}` for each pattern `P`. A record holding `M` in one field is `"not_subset"` of
+  another that differs from it in a second field, on a value whose `M` is `{"r": None}`, where
+  0.0.44 answers `"undecided"` for some such `M`. The meet is read at the names it requires and at no
+  other key.
+- **A record is related to a recursion over many patterned keys.** A name is run through each pattern
+  of a key and no set is built of the key. For `R` the integers and the mappings of `R` keyed by 16
+  patterns, a record of 1,024 optional `int` fields, each named by one of the patterns, is
+  `"subset"` of `R`, where 0.0.44 answers `"undecided"`.
 
 ## [0.0.44] - 2026-12-25
 

@@ -42,20 +42,14 @@ use super::held::{Hypotheses, Keyed};
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
 use super::records::{
     empty_without_the_maps_unread, keyed_map_meet_verdict, keyed_map_minus_keyed_maps,
-    maps_apart_at_a_name, maps_meeting_in_nothing_beside_a_member,
+    maps_apart_at_a_name, maps_meeting_in_nothing_beside_a_member, the_required_names_verdict,
 };
 use super::{
     Budget, Cx, DECISION_BUDGET, DISTRIBUTING, LEAF_READING, LeafRelations, NARROWING,
-    NoLeafRelations, Question, READINGS_HELD, a_bound_is_met, a_meet_holding_a_union, asked_again,
-    asked_distributed, asks_again, bounds_met, descending, has_complementary_pair,
+    NODES_A_STEP, NoLeafRelations, Question, READINGS_HELD, a_bound_is_met, a_meet_holding_a_union,
+    asked_again, asked_distributed, asks_again, bounds_met, descending, has_complementary_pair,
     has_disjoint_pair, pushed_complement_is_placed, respelling, spend, spend_at_once,
 };
-
-/// The nodes of a refinement the sets read for a value that one step of the query
-/// pays for. A two-node refinement, a bound over a kind, is one step; a wide one is
-/// read for what it holds. At [`LEAF_READING`] apiece the asking lost 44 answers in
-/// 1,119 gained to its own small refinements, and at this figure 3 in 1,127.
-pub(super) const NODES_A_STEP: usize = 8;
 
 impl Schema {
     /// Whether this schema is provably empty — denotes no value. Complete on the
@@ -1336,6 +1330,7 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
                 }
             })
             .or_else(|| meet.a_value_the_leaves_read(cx))
+            .or_else(|| the_required_names_verdict(members, cx))
             .or_else(|| the_meet_respelled_s_verdict(meet, cx)),
         settled => settled,
     };

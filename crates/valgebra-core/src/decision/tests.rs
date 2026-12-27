@@ -18466,7 +18466,7 @@ mod leaves {
     /// A step for eight nodes, and none to spend is a stop the second asking reads.
     #[test]
     fn a_refinement_read_for_a_value_is_charged_by_its_nodes() {
-        use super::emptiness::NODES_A_STEP;
+        use super::NODES_A_STEP;
         let charged = |schema: &Schema| {
             let budget = Budget::new(DECISION_BUDGET);
             let cx = Cx::new(&Pure, &[], &budget);
@@ -20035,14 +20035,24 @@ mod a_name_as_a_word {
         assert_eq!(read(&meet(vec![Schema::Str, short()])), Relation::Holds);
     }
 
+    /// A key of enough nodes that reading one name in it shows in the steps spent, and
+    /// what it is charged: the words of one character, spelled beside many patterns.
+    fn wide() -> (Schema, u32) {
+        let patterns = (0..512).map(|at| pattern(&format!("w{at}")));
+        let key = Schema::Union(core::iter::once(short()).chain(patterns).collect());
+        let charged = key.node_count() / super::NODES_A_STEP + 1;
+        (key, u32::try_from(charged).expect("a few steps"))
+    }
+
     /// A narrowed clause leaves the fields only proofs, so the first unproved settles
     /// them: the fields after it read nothing, whatever their number.
     #[test]
     fn a_field_unproved_under_a_narrowed_clause_ends_the_reading() {
+        let (key, reading) = wide();
         let keyed = Schema::keyed_map(
             Vec::new(),
             vec![MapClause {
-                key: short(),
+                key,
                 value: Schema::Int,
             }],
         );
@@ -20055,7 +20065,7 @@ mod a_name_as_a_word {
         };
         let (one, more) = (spent(&["bb"]), spent(&["bb", "cc", "dd", "ee"]));
         assert!(
-            more - one < crate::decision::LEAF_READING,
+            one >= reading && more - one < reading,
             "{one} steps for one field, {more} for four"
         );
     }
@@ -20186,17 +20196,18 @@ mod a_name_as_a_word {
     /// reading of the sets on it.
     #[test]
     fn a_name_is_read_where_the_values_do_not_settle_the_field() {
+        let (key, reading) = wide();
         let spent = |value: Schema| {
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&Pure, &[], &budget);
             cx.reads_leaves = true;
-            let clauses = || vec![(short(), Schema::Int)];
+            let clauses = || vec![(key.clone(), Schema::Int)];
             let subject = map(Vec::new(), clauses());
             subject.is_subtype_rec(&map(vec![field("a", value, false)], clauses()), &mut cx);
             DECISION_BUDGET - budget.left()
         };
-        assert!(spent(Schema::Int) < crate::decision::LEAF_READING);
-        assert!(spent(Schema::Str) >= crate::decision::LEAF_READING);
+        assert!(spent(Schema::Int) < reading);
+        assert!(spent(Schema::Str) >= reading);
     }
 
     /// Where a witness stands, one field's decline leaves the next to refute.
@@ -20253,6 +20264,11 @@ mod a_name_as_a_word {
             Relation::Unknown
         );
         assert_eq!(budget.left(), left, "a key of no words pays for nothing");
+        for (key, charged) in [(short(), 1), wide()] {
+            let left = budget.left();
+            assert_eq!(holds_the_name_as_a_word(&key, "a", &cx), Relation::Holds);
+            assert_eq!(left - budget.left(), charged, "by the nodes of the key");
+        }
         let spent = Budget::new(0);
         let mut poor = Cx::new(&Pure, &[], &spent);
         poor.reads_leaves = true;
@@ -20262,6 +20278,338 @@ mod a_name_as_a_word {
             Relation::Unknown
         );
         assert_ne!(bounds_met(), met, "a reading refused meets a bound");
+    }
+
+    // THEORY: the-str-keys-split-by-languages
+    /// A key holds a word exactly where the pattern matching that word alone is below it, which
+    /// the sets are asked over every key of one connective and its complement: a union, a meet
+    /// and a complement are the sets they are [FCB08, Def. 4.1], so one word is read through
+    /// each of a key's atoms.
+    #[test]
+    fn a_word_is_held_by_the_atoms_of_its_key_as_by_its_set() {
+        use super::constraints::holds_a_word;
+        let atoms = [
+            Schema::Str,
+            Schema::Int,
+            Schema::ANYTHING,
+            Schema::Nothing,
+            short(),
+            pattern("a"),
+            pattern("a|bb"),
+            Schema::refine(Schema::Bytes, vec![Constraint::MinLen(1)]),
+        ];
+        let signed: Vec<Schema> = atoms
+            .iter()
+            .flat_map(|atom| [atom.clone(), Schema::Complement(Arc::new(atom.clone()))])
+            .collect();
+        let mut keys = signed.clone();
+        for (at, one) in signed.iter().enumerate() {
+            for two in signed.iter().skip(at + 1) {
+                let both: Arc<[Schema]> = vec![one.clone(), two.clone()].into();
+                let one = Schema::Union(both.clone());
+                keys.extend([Schema::Complement(Arc::new(one.clone())), one]);
+                keys.push(Schema::Intersection(both));
+            }
+        }
+        for key in &keys {
+            for word in ["", "a", "bb", "\u{e9}"] {
+                let by_its_set = match pattern(word).descriptor_contained_in(key, &Pure, &[]) {
+                    Relation::Holds => Some(true),
+                    Relation::Fails => Some(false),
+                    Relation::Unknown => None,
+                };
+                assert!(by_its_set.is_some(), "{key:?}");
+                assert_eq!(holds_a_word(key, word), by_its_set, "{word:?} of {key:?}");
+            }
+        }
+        // A length over every value, which the sets lower beside no kind.
+        let two = Schema::refine(Schema::ANYTHING, vec![Constraint::MinLen(2)]);
+        assert_eq!(holds_a_word(&two, "a"), Some(false));
+        assert_eq!(holds_a_word(&two, "bb"), Some(true));
+        // An atom no text shows leaves the key open where the others do not settle it.
+        let predicate = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+        let class = Schema::Instance(ClassIx::new(0));
+        assert_eq!(holds_a_word(&predicate, "a"), None);
+        assert_eq!(holds_a_word(&class, "a"), None);
+        assert_eq!(
+            holds_a_word(&meet(vec![Schema::Str, predicate.clone()]), "a"),
+            None
+        );
+        assert_eq!(
+            holds_a_word(&meet(vec![predicate.clone(), pattern("b")]), "a"),
+            Some(false)
+        );
+        let either = Schema::Union(vec![predicate, pattern("a")].into());
+        assert_eq!(holds_a_word(&either, "a"), Some(true));
+        assert_eq!(holds_a_word(&either, "b"), None);
+    }
+
+    /// The verdict of a meet of maps at the names it requires, `J` the recursion of `defs`.
+    fn at_the_required_names(members: &[Schema], defs: &[Schema]) -> Verdict {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&super::a_plain_value::Table, defs, &budget);
+        cx.reads_leaves = true;
+        super::records::the_required_names_verdict(members, &mut cx)
+    }
+
+    // THEORY: records-maps-and-structs
+    /// Two map atoms meet pointwise [Cas23, (12)] and are empty where a label is
+    /// [Cas23, (11)], which only a required one can be: the meet holds a dict where each
+    /// name it requires has a value in what every map gives it, its field's type or the
+    /// value of the one clause whose key holds it, and none where a map gives it none.
+    #[test]
+    fn a_meet_of_patterned_maps_is_read_at_the_names_it_requires() {
+        use super::a_plain_value::WORD;
+        let (defs, at) = recursion_over(vec![Schema::Str]);
+        let requires =
+            |ty: Schema| map(vec![field("a", ty, true)], vec![(pattern("a"), at.clone())]);
+        let beside = |clauses| {
+            at_the_required_names(&[requires(at.clone()), map(Vec::new(), clauses)], &defs)
+        };
+        let past = |key: Schema| (key.complement(), at.clone());
+        // One clause holds the name, a pattern's or a complement's.
+        assert_eq!(
+            beside(vec![(pattern("a"), Schema::Int), past(pattern("a"))]),
+            Verdict::Inhabited
+        );
+        assert_eq!(
+            beside(vec![(pattern("b"), Schema::Str), past(pattern("b"))]),
+            Verdict::Inhabited
+        );
+        assert_eq!(
+            beside(vec![(pattern("a"), Schema::Str), past(pattern("a"))]),
+            Verdict::Empty
+        );
+        assert_eq!(beside(vec![(Schema::Str, Schema::Int)]), Verdict::Inhabited);
+        assert_eq!(beside(vec![(Schema::Str, Schema::Str)]), Verdict::Empty);
+        // None does, and the map gives the name no value.
+        assert_eq!(beside(vec![(pattern("b"), at.clone())]), Verdict::Empty);
+        assert_eq!(beside(vec![(Schema::Int, at.clone())]), Verdict::Empty);
+        assert_eq!(beside(Vec::new()), Verdict::Empty);
+        // Two do, or a key no name is read through, and the name is left open.
+        let two = vec![(short(), Schema::Int), (pattern("a"), at.clone())];
+        assert_eq!(beside(two), Verdict::Unknown);
+        let predicate = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+        for key in [
+            Schema::Literal(WORD),
+            Schema::Literal(ConstIx::new(3)),
+            Schema::Instance(ClassIx::new(0)),
+            predicate,
+        ] {
+            assert_eq!(
+                beside(vec![(key.clone(), at.clone())]),
+                Verdict::Unknown,
+                "{key:?}"
+            );
+        }
+        // The complement of a table holds every name the table leaves out.
+        let named = map(vec![field("zz", Schema::Int, true)], Vec::new());
+        let past_a_table = map(Vec::new(), vec![past(Schema::Literal(WORD))]);
+        assert_eq!(
+            at_the_required_names(&[named, past_a_table], &defs),
+            Verdict::Inhabited
+        );
+    }
+
+    /// A map's own field of the name is read before its clauses, an optional name empties
+    /// nothing, and a member that is no map leaves the meet open.
+    #[test]
+    fn a_required_name_is_read_by_the_field_of_a_map_that_declares_it() {
+        let (defs, at) = recursion_over(vec![Schema::Str]);
+        let of = |ty, required| {
+            map(
+                vec![field("a", ty, required)],
+                vec![(pattern("a"), Schema::Str)],
+            )
+        };
+        let read = |members: &[Schema]| at_the_required_names(members, &defs);
+        assert_eq!(
+            read(&[of(at.clone(), true), of(Schema::Int, false)]),
+            Verdict::Inhabited
+        );
+        assert_eq!(
+            read(&[of(Schema::Str, true), of(Schema::Int, false)]),
+            Verdict::Empty
+        );
+        assert_eq!(
+            read(&[of(Schema::Str, false), of(Schema::Int, false)]),
+            Verdict::Inhabited
+        );
+        let one = of(at.clone(), true);
+        assert_eq!(read(&[one.clone(), at.clone()]), Verdict::Unknown);
+        let asked = |budget: u32, leaves: bool| {
+            let budget = Budget::new(budget);
+            let mut cx = Cx::new(&Pure, &defs, &budget);
+            cx.reads_leaves = leaves;
+            let closed = Schema::keyed_map(Vec::new(), Vec::new());
+            super::records::the_required_names_verdict(&[one.clone(), closed], &mut cx)
+        };
+        assert_eq!(asked(DECISION_BUDGET, true), Verdict::Empty);
+        assert_eq!(asked(DECISION_BUDGET, false), Verdict::Unknown);
+        assert_eq!(asked(0, true), Verdict::Unknown);
+    }
+
+    /// The three names the small maps of [`small_maps`] read.
+    const NAMES: [&str; 3] = ["a", "b", "c"];
+
+    /// A map's fields, and its clauses as key and value.
+    type Small = (Vec<Field>, Vec<(Schema, Schema)>);
+
+    /// Each key a small map is split by, with the names it holds.
+    fn small_keys() -> [(Schema, &'static [&'static str]); 5] {
+        [
+            (pattern("a"), &["a"]),
+            (pattern("a").complement(), &["b", "c"]),
+            (pattern("a|b"), &["a", "b"]),
+            (Schema::Str, &NAMES),
+            (Schema::Int, &[]),
+        ]
+    }
+
+    /// Every pairing of a few fields with a few clauses, one of them holding a name twice.
+    fn small_maps() -> Vec<Small> {
+        let either = || Schema::union([Schema::Int, Schema::Str]);
+        let [a, not_a, a_or_b, every, no_word] = small_keys().map(|(key, _)| key);
+        let clauses = [
+            vec![],
+            vec![(a.clone(), Schema::Int)],
+            vec![(a.clone(), Schema::Int), (not_a, Schema::Str)],
+            vec![(a_or_b.clone(), Schema::Str)],
+            vec![(every, either()), (no_word, Schema::Str)],
+            vec![(a, Schema::Str), (a_or_b, Schema::Int)],
+        ];
+        let fields = [
+            vec![],
+            vec![field("a", Schema::Int, true)],
+            vec![field("a", Schema::Str, false), field("b", either(), true)],
+            vec![field("b", Schema::Int, true), field("c", Schema::Str, true)],
+        ];
+        let paired = |fields: &Vec<Field>| {
+            let fields = fields.clone();
+            clauses.clone().map(|clauses| (fields.clone(), clauses))
+        };
+        fields.iter().flat_map(paired).collect()
+    }
+
+    /// The values the clauses of `map` give a name none of its fields declares.
+    fn given(map: &Small, name: &str) -> Vec<Schema> {
+        let keys = small_keys();
+        let holds = |key: &Schema| {
+            keys.iter()
+                .any(|(of, names)| of == key && names.contains(&name))
+        };
+        let clauses = map.1.iter().filter(|(key, _)| holds(key));
+        clauses.map(|(_, value)| value.clone()).collect()
+    }
+
+    /// Whether `map` holds the dict of `entries`, one a name of [`NAMES`]: no entry, an `int`
+    /// where `Some(false)` and a `str` where `Some(true)`.
+    fn holds_the_dict(map: &Small, entries: [Option<bool>; 3]) -> bool {
+        let in_type = |ty: &Schema, text: bool| match ty {
+            Schema::Int => !text,
+            Schema::Str => text,
+            _ => true,
+        };
+        NAMES.iter().zip(entries).all(|(name, entry)| {
+            let declared = map.0.iter().find(|field| &*field.name == *name);
+            match (declared, entry) {
+                (Some(field), None) => !field.required,
+                (None, None) => true,
+                (Some(field), Some(text)) => in_type(&field.schema, text),
+                (None, Some(text)) => given(map, name).iter().any(|ty| in_type(ty, text)),
+            }
+        })
+    }
+
+    // THEORY: records-maps-and-structs
+    /// Every pair and some triples of small maps over three names, the verdict beside the dicts
+    /// the maps share, enumerated: what is answered is what they share, and only a required
+    /// name two clauses of one map hold is left open.
+    #[test]
+    fn the_required_names_decide_a_meet_as_its_dicts_do() {
+        let maps = small_maps();
+        let entries = [None, Some(false), Some(true)];
+        let dicts: Vec<[Option<bool>; 3]> = (0..27)
+            .map(|at| [at / 9, at / 3 % 3, at % 3].map(|digit| entries[digit]))
+            .collect();
+        let pairs = maps
+            .iter()
+            .flat_map(|one| maps.iter().map(move |two| vec![one, two]));
+        let triples = maps.iter().step_by(5).flat_map(|one| {
+            let rest = maps.iter().step_by(3);
+            rest.flat_map(|two| maps.iter().step_by(7).map(move |three| (two, three)))
+                .map(move |(two, three)| vec![one, two, three])
+        });
+        let (mut empty, mut inhabited, mut open) = (0, 0, 0);
+        for met in pairs.chain(triples) {
+            let build = |(fields, clauses): &&Small| map(fields.clone(), clauses.clone());
+            let members: Vec<Schema> = met.iter().map(build).collect();
+            let shared =
+                |dict: &[Option<bool>; 3]| met.iter().all(|map| holds_the_dict(map, *dict));
+            let shared = dicts.iter().any(shared);
+            let left_open = NAMES.iter().any(|name| {
+                let fields = || met.iter().flat_map(|(fields, _)| fields);
+                let twice = |map: &&Small| {
+                    map.0.iter().all(|field| &*field.name != *name) && given(map, name).len() > 1
+                };
+                fields().any(|field| field.required && &*field.name == *name)
+                    && met.iter().any(twice)
+            });
+            match at_the_required_names(&members, &[]) {
+                Verdict::Empty => {
+                    assert!(!shared, "{members:?}");
+                    empty += 1;
+                }
+                Verdict::Inhabited => {
+                    assert!(shared, "{members:?}");
+                    inhabited += 1;
+                }
+                Verdict::Unknown => {
+                    assert!(left_open, "{members:?}");
+                    open += 1;
+                }
+            }
+        }
+        assert!(
+            empty > 100 && inhabited > 100 && open > 10,
+            "{empty} {inhabited} {open}"
+        );
+    }
+
+    /// A refutation beneath a field stands on a value of the record around it, which holds
+    /// one where a meet of patterned maps under another field does, in either order of the
+    /// two fields and however many maps meet.
+    #[test]
+    fn a_field_is_refuted_beside_a_meet_of_patterned_maps() {
+        let (at, defs) = super::a_part_at_a_time::json();
+        let met = |count: u8| {
+            let requires = map(
+                vec![field("r", at.clone(), true)],
+                vec![(Schema::Str, at.clone())],
+            );
+            meet(
+                core::iter::once(requires)
+                    .chain((0..count).map(|i| {
+                        let words = pattern(&format!("{}(1|2)", char::from(b'a' + i)));
+                        let past = (words.clone().complement(), at.clone());
+                        map(Vec::new(), vec![(words, Schema::Int), past])
+                    }))
+                    .collect(),
+            )
+        };
+        for (count, name) in [(1, "a"), (1, "t"), (12, "a"), (12, "t")] {
+            let of = |ty| {
+                map(
+                    vec![field("m", met(count), true), field(name, ty, true)],
+                    Vec::new(),
+                )
+            };
+            assert_eq!(
+                of(Schema::Int).asked_by_its_leaves(&of(Schema::Str), &Pure, &defs),
+                Relation::Fails,
+                "{count} maps beside {name}"
+            );
+        }
     }
 }
 

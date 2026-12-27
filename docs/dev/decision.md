@@ -3106,12 +3106,12 @@ fuzzer's spelling, a refinement carrying no constraint, and
 **A field's name is read as a word of a clause narrowed by a language**
 (`holds_the_name_as_a_word`), in the asking by leaves, under the assumption [the soundness
 page](../explanation/soundness.md) states of a `str` key. The sets answer this of one mapping
-whole, and a reference in the way stopped them, so the rule asks them of the one name and the one
-key. It moved 0 answers over the drawn families, since none draws a record below a recursion over
-narrowed keys, which is what JSON Schema means by `properties` beside `patternProperties`. A key
-no set reads makes a witness impossible, so the first unproved field ends the reading: asked of
-them all, a record of 1,024 optional fields below a recursion over 16 languages declined in 95 ms
-against 3.9 ms, and stopped there it takes 7.6 ms.
+whole, and a reference in the way stops them, so the rule asks it of the one name and the one key.
+The name is run through the table of each pattern of the key and measured by each length, and a
+union, a meet and a complement take their members' answers (`holds_a_word`), so no language is met
+with another and no set of dicts is built. That is what JSON Schema means by `properties` beside
+`patternProperties`. A key left open makes a witness impossible, so the first unproved field ends
+the reading.
 
 **The same reading says a clause leaves a name out, and both refute.** A clause whose words
 the name is not among reads no entry under it, so a field of the subject is refuted where one
@@ -3124,6 +3124,19 @@ leave the field a proof or nothing. Over 6,000 drawn pairs of records and maps s
 it moved 84 answers from undecided, 14 to subset and 70 to not_subset, and no other; a JSON Schema
 of `properties` beside `patternProperties` is told from its edit by it.
 
+**A meet of maps is read at the names it requires** (`the_required_names_verdict`), in the asking
+by leaves, where a clause holds part of the strings, which R◦ does not read
+(`record_of_maps_verdict`), and the sets find no value. Two map atoms meet pointwise [Cas23, (12)]
+and are empty where a label is [Cas23, (11)], which an optional label never is, holding `⊥`. So a
+name one of the maps requires takes the meet of what each gives it, its field's type or the value
+of the one clause whose key holds the name, and no other key is read. A map no clause of which
+holds the name empties the meet; two clauses that hold it, or a key no name is read through, leave
+it open. A refutation beneath a field stands on a value of the record around it, so without this
+reading a record beside such a meet was refuted by the sets or not at all, and the sets read every
+part the patterns cut the strings into. It comes after the sets, so a meet they read costs what it
+did. `the_required_names_decide_a_meet_as_its_dicts_do` holds the verdict to the dicts small maps
+share.
+
 **A key is read by its text where each of its atoms is** (`reads_a_word_by_its_text`), so
 the name's reading takes a meet and a complement of languages as it takes a pattern:
 `{"b": t}` is below `{str & P: t, str & ~P: t}` for a recursion `t`, which is the split
@@ -3135,12 +3148,7 @@ plain text, and a predicate or a reference reads what the text does not show, so
 holding one of them is not read and the pair declines: under the assumption, a `str`
 subclass keeping `str`'s hash and `==` is a key the field reads and the literal refuses.
 Over 2,000 drawn pairs of a record and a map split by languages it moved 24 answers from
-undecided to subset and no other, at 10% more instructions on the pairs whose record names a
-field and none on the rest, the sets now asked of a key the rule refused at its kind. A
-record of 64 optional fields, each named by one of 4 languages, is proved below the languages
-met with `str` in 12 ms, as below the bare patterns, where it declined in 1.8 ms; at 1,024
-fields and 16 languages the query's steps end both readings, in 55 ms and 56 ms, where the met
-one declined in 2.5 ms.
+undecided to subset and no other.
 
 **A meet of refinements of one base is read as the one they are**
 (`one_refinement_of`): first in the readings a meet left undecided hands
