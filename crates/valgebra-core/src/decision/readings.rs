@@ -747,6 +747,38 @@ impl Schema {
         a_container_of_anything(inner).map(|kind| EVERY_KIND & !bit(kind))
     }
 
+    /// The pair of this schema below `other` with each set this one leaves out on the other
+    /// side: `a ∧ ¬b ∧ ¬c ⊆ d` is `a ⊆ b ∪ c ∪ d` [FCB08, §4.1]. `None` of any but a meet
+    /// holding the complement of a set.
+    ///
+    /// A complement of what runs a callback is no set's, since the callback may answer two
+    /// calls apart, and stays beside the other members.
+    #[must_use]
+    pub fn beside_what_it_leaves_out(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Option<[Schema; 2]> {
+        let Schema::Intersection(members) = self else {
+            return None;
+        };
+        let (mut kept, mut wider) = (Vec::new(), Vec::new());
+        for member in members.iter() {
+            match member {
+                Schema::Complement(inner) if denotes_a_set_within(inner, oracle, defs) => {
+                    wider.push((**inner).clone());
+                }
+                member => kept.push(member.clone()),
+            }
+        }
+        if wider.is_empty() {
+            return None;
+        }
+        wider.push(other.clone());
+        Some([Schema::meet(kept), Schema::union(wider)])
+    }
+
     /// Whether this is a meet the asking by leaves reads as its other members below the
     /// sets it leaves out (`a_meet_below_what_it_leaves_out`): one leaving out two sets of
     /// one container ([`two_of_one_container_met`]), or one of a container a member it holds

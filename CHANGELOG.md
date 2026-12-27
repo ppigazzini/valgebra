@@ -17,6 +17,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: join the products of a wide union before it is split
 - fix: read a meet of maps at the names it requires
 - fix: ask a meet less one set of its container as a relation
+- fix: relate a meet to what it leaves out at a function's bounds
 
 -->
 
@@ -81,6 +82,13 @@ answer of its own, or a repair to a change not yet released.
   `row` is empty: `is_empty()` is `True` and `relation_to(nothing)` is `"subset"`, where 0.0.44
   answers `False` and `"undecided"`, though it reads `list[list[int]]` as `"subset"` of the lists that
   hold no `row`.
+- **A meet beside a function is related to what it leaves out.** A function's two bounds are read
+  as a relation of what the meet holds and what it leaves out, where the meet alone was read. For
+  `F` a function of a list and `S` the lists of one item at most, the lists of items `F` takes that
+  `S` holds or `F` takes, less `S` and less every list not of texts, hold nothing whatever `F`
+  answers: `relation_to(nothing)` is `"subset"`, and `"undecided"` on 0.0.44. A set holding a function,
+  less itself, stays `"undecided"`, since a function may answer two calls apart, and is left so
+  without a reading past the rules, which on 0.0.44 grows with the lengths the set holds.
 
 ## [0.0.44] - 2026-12-25
 

@@ -1397,6 +1397,59 @@ def test_a_value_answering_two_ways_is_in_no_meet_of_a_set_and_its_complement(
     )
 
 
+def _beside_a_pattern(rule: at.Predicate) -> Validator[Any]:
+    words = Annotated[str, Regex("[ab]{2}")]
+    return union(complement(words), Annotated[int, rule], Annotated[str, rule])
+
+
+def _of_a_length(rule: at.Predicate) -> Validator[Any]:
+    lengths = Annotated[list[Any], at.MaxLen(1)] | Annotated[list[Any], rule]
+    return intersection(list[str], Annotated[list[Any], at.MaxLen(400)], lengths)
+
+
+def _under_a_field(rule: at.Predicate) -> Validator[Any]:
+    beside = list[Annotated[str, Regex("[ab]{2}"), rule]]
+    return Validator({"a": list[Annotated[list[Any], rule]], "b?": beside})
+
+
+# THEORY: a-predicate-is-a-variable
+@pytest.mark.parametrize(
+    ("made", "value"),
+    [
+        pytest.param(_beside_a_pattern, "ab", id="beside-a-pattern"),
+        pytest.param(_of_a_length, ["a", "b"], id="of-a-length"),
+        pytest.param(_under_a_field, {"a": [[]]}, id="under-a-field"),
+    ],
+)
+def test_a_set_less_itself_is_open_where_a_function_answers_two_ways(
+    made: Callable[[at.Predicate], Validator[Any]], value: object
+) -> None:
+    """``S & ~S`` holds a value a function admits on one call and refuses next."""
+    answers = _TwoAnswers()
+    schema = made(at.Predicate(lambda _: answers.next()))
+    less_itself = intersection(schema, complement(schema))
+    assert any(less_itself.is_valid(value) for _ in range(4))
+    schema = made(at.Predicate(lambda _: True))
+    less_itself = intersection(schema, complement(schema))
+    assert less_itself.relation_to(nothing) == "undecided"
+    assert not less_itself.is_empty()
+    assert schema.relation_to(schema) == "subset"
+
+
+# THEORY: a-predicate-is-a-variable
+def test_a_meet_is_empty_whatever_its_function_answers() -> None:
+    """A list of lists and of texts is ``[]``, which a list of one item at most is."""
+    rule = Annotated[list[Any], at.Predicate(lambda _: True)]
+    short = Annotated[list[Any], at.MaxLen(1)]
+    of_lists = intersection(list[rule], union(short, rule))
+    left_out = union(complement(list[str]), short)
+    assert intersection(of_lists, complement(left_out)).relation_to(nothing) == "subset"
+    assert Validator(of_lists).relation_to(left_out) == "subset"
+    longer = intersection(of_lists, complement(short))
+    assert longer.is_valid([[], []])
+    assert longer.relation_to(nothing) == "undecided"
+
+
 def test_a_fractional_number_met_with_a_recursive_universe_is_inhabited() -> None:
     """A meet holding `int | float` twice beside a reference is not proved empty.
 

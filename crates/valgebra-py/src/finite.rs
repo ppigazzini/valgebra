@@ -417,7 +417,9 @@ pub(crate) fn bounded_by_facts(
 /// it answered here is no proof.
 ///
 /// The pairs that part it hold none of the code, so the rules and the values mostly answer
-/// them, for less than the readings past the rules spend to decline the pair. One that
+/// them, for less than the readings past the rules spend to decline the pair. A meet they
+/// leave open is asked them again below what it leaves out as well
+/// ([`Schema::beside_what_it_leaves_out`]), which a set less itself is answered by. One that
 /// is open at the least is left to its own readings, with nothing asked at the most: the most
 /// holds the least, so a proof there is one the least was owed. One that
 /// holds at the least and is open at the most is asked past the rules there, by the readings
@@ -461,17 +463,26 @@ pub(crate) fn read_at_the_bounds_of_its_code(
             side.assigned(&set_of).unwrap_or_else(|| side.clone())
         })
     };
-    let read_at = |the_most: bool, to_stand: bool, past_the_rules: bool| {
-        let [below, above] = &pair_at(the_most, to_stand);
+    let by_rules_and_values = |[below, above]: &[Schema; 2]| {
         let mut read = Ok(Relation::Unknown);
         let by_the_rules = below.subtype_relation_beside(above, oracle, definitions, || {
             read = by_values(below, above);
             Some(Relation::Unknown)
         });
-        let answer = match by_the_rules {
-            Relation::Unknown => read?,
-            answer => oracle.answer(answer)?,
-        };
+        match by_the_rules {
+            Relation::Unknown => read,
+            answer => oracle.answer(answer),
+        }
+    };
+    let read_at = |the_most: bool, to_stand: bool, past_the_rules: bool| {
+        let pair = pair_at(the_most, to_stand);
+        let mut answer = by_rules_and_values(&pair)?;
+        let [below, above] = &pair;
+        if answer == Relation::Unknown
+            && let Some(across) = below.beside_what_it_leaves_out(above, oracle, definitions)
+        {
+            answer = by_rules_and_values(&across)?;
+        }
         if answer == Relation::Unknown && past_the_rules {
             return oracle.answer(below.relation_past_the_rules(above, oracle, definitions));
         }

@@ -1054,6 +1054,47 @@ fn a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there() {
 }
 
 // THEORY: a-predicate-is-a-variable
+/// A set holding a predicate, less itself, is undecided at its bounds, and so it is below
+/// the texts: what it leaves out is a set there, on the other side of the relation. A
+/// predicate given no assignment, beside a pattern whose texts its base holds, is no set and
+/// moves across nothing: the integers of the predicate at `3` or the texts of the one at `4`
+/// or the values outside two words, less themselves, are left to the pair's own readings.
+#[test]
+fn a_set_less_itself_is_undecided_at_its_bounds() {
+    Python::attach(|py| {
+        let literals = pool(py, "[1, 2, 'a', lambda value: True, lambda value: True]");
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let less_itself =
+            |schema: &Schema| Schema::meet([schema.clone(), schema.clone().complement()]);
+        let of_length =
+            |most: usize| Schema::refine(list_of(Schema::ANYTHING), vec![Constraint::MaxLen(most)]);
+        let ruled_lists = ruled_by(3, list_of(Schema::ANYTHING));
+        let unique = Schema::meet([
+            list_of(Schema::Str),
+            of_length(400),
+            Schema::union([of_length(1), ruled_lists]),
+        ]);
+        let difference = less_itself(&unique);
+        for above in [Schema::Nothing, Schema::Str] {
+            assert_eq!(
+                at_the_bounds(py, &oracle, &literals, [&difference, &above]),
+                Some(Relation::Unknown),
+                "{above:?}"
+            );
+        }
+        let words = Schema::refine(Schema::Str, vec![Constraint::Regex("a|b".into())]);
+        let beside_words = Schema::union([
+            words.complement(),
+            ruled_by(3, Schema::Int),
+            ruled_by(4, Schema::Str),
+        ]);
+        let difference = less_itself(&beside_words);
+        let read = at_the_bounds(py, &oracle, &literals, [&difference, &Schema::Nothing]);
+        assert_ne!(read, Some(Relation::Holds));
+    });
+}
+
+// THEORY: a-predicate-is-a-variable
 /// A pair read at its bounds is read by values once at each, and not again for its answer to
 /// stand: neither where no constant is asked of its predicate, so the bounds are the pair the
 /// answer stands on, nor where one is, so that pair is the one asked.

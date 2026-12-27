@@ -23684,6 +23684,39 @@ fn a_pair_is_asked_canceled_where_one_side_holds_complements() {
     }
 }
 
+// THEORY: semantic-subtyping
+/// A meet below a set is its other members below that set and the ones it leaves out
+/// [FCB08, §4.1], where it leaves one out: the complement of what runs a callback stays
+/// beside them, and a schema leaving out no set is no such pair.
+#[test]
+fn a_meet_is_asked_beside_what_it_leaves_out() {
+    let ruled = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+    let across = |members: &[Schema], other: &Schema| {
+        let meet = Schema::Intersection(members.to_vec().into());
+        meet.beside_what_it_leaves_out(other, &NoLeafRelations, &[])
+    };
+    let [ints, texts] = [Schema::Int, Schema::Str].map(Schema::complement);
+    let not_ruled = ruled.complement();
+    let floats = Schema::Float;
+    assert_eq!(
+        across(&[floats.clone(), ints.clone(), texts], &Schema::NoneType),
+        Some([
+            floats.clone(),
+            Schema::union([Schema::Int, Schema::Str, Schema::NoneType])
+        ])
+    );
+    assert_eq!(
+        across(&[floats.clone(), not_ruled.clone(), ints], &Schema::Nothing),
+        Some([
+            Schema::meet([floats.clone(), not_ruled.clone()]),
+            Schema::Int
+        ])
+    );
+    assert_eq!(across(&[floats.clone(), not_ruled], &Schema::Nothing), None);
+    let whole = floats.beside_what_it_leaves_out(&Schema::Nothing, &NoLeafRelations, &[]);
+    assert_eq!(whole, None);
+}
+
 /// The asking by leaves is given a meet for a set it leaves out of a container it holds, and
 /// for two it leaves out of one container, where the complement can move across: that of
 /// what runs a callback cannot, being no set's. `list[object]` is asked less the lists of

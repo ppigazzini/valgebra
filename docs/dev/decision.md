@@ -1053,8 +1053,15 @@ other objects, at the member of an enumeration, where it raises, and past
 `FINITE_VALUES` constants. With each one asked of a constant left as it stands from the
 start, the 9,600 pairs take 53% more instructions, and no answer moves.
 
-Each pair is asked the rules and the values. Where it holds at the least and these leave
-it open at the most, the readings past the rules that may refute it are asked there
+Each pair is asked the rules and the values, and a meet these leave open is asked them
+again with each set it leaves out on the other side, `R & ~I` below `C` as `R` below
+`I | C` [FCB08, §4.1] (`Schema::beside_what_it_leaves_out`). A set less itself is that
+meet: at the most and at the least its two copies differ where the predicate stood and
+nowhere else, so the rules relate them a member at a time, where a reading of the meet
+goes past them. The complement of a predicate given no set is left where it is, since
+code that answers two calls apart moves across nothing.
+`a_set_less_itself_is_undecided_at_its_bounds` holds both. Where a pair holds at the
+least and these leave it open at the most, the readings past the rules that may refute it are asked there
 (`Schema::relation_past_the_rules`), and the ones that only prove are not. Asking those
 too takes 45% more instructions over the 9,600 pairs and moves no answer, and asking
 none takes 3% more and leaves 19 more open. Where the pair is open at the least, nothing
