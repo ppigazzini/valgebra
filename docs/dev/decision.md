@@ -2456,9 +2456,13 @@ a meet: `¬set ⊆ ¬None ∪ ¬ℓ`, for a literal `ℓ`, asks `None ⊆ ¬(ℓ
 sequence or a mapping below a union asks its one item against the union of
 what the branches hold at one position, which are children of the branches. The
 branches of a union that agree in every part but one are asked as one branch, which holds
-at that part the union of what they hold there and at every other what each does
+at that part the union of what they hold there and at every other what each does, beside
+the branches that join with none; what it leaves out, whole or at that part, is asked as
+its complement
 (`a_pair_whose_complements_cancel_is_asked_inside_the_closure`,
-`a_field_asked_below_its_split_is_asked_inside_the_closure`). A
+`a_field_asked_below_its_split_is_asked_inside_the_closure`,
+`a_product_joined_beside_another_member_is_asked_inside_the_closure`,
+`what_is_left_of_a_joined_product_is_asked_inside_the_closure`). A
 meet of sequences is asked as the one sequence of its items' meets under the
 members' bounds, each item a meet of the items the members hold at one
 position. A meet of refinements of one base is asked as the one refinement of it,
@@ -2483,9 +2487,10 @@ each complement a meet of some of the members it is of, and pushed, the compleme
 its atoms, one for each subterm, which holds none to push again
 (`a_field_asked_below_its_split_is_asked_inside_the_closure`). A member counted under a
 length bound is asked whether it holds a kind whole, one of the nine a class derives from
-(`kinds_of_copies` in `decision/copies.rs`), so where a subterm bounds a length those nine
-join the closure
-(`a_member_counted_by_a_whole_kind_is_asked_inside_the_closure`). And a meet or a
+(`kinds_of_copies` in `decision/copies.rs`), so where a subterm bounds a length, by a
+constraint or by a shape of a few keys or members at most, those nine join the closure
+(`a_member_counted_by_a_whole_kind_is_asked_inside_the_closure`,
+`a_key_counted_by_a_whole_kind_is_asked_inside_the_closure`). And a meet or a
 complement folds to the top or the bottom. So every
 goal is a pair drawn from a finite closure `C` -- which stands where the `N(A)`
 of [FCB08, §6.9] stands, the normal forms over the atoms a type mentions, read

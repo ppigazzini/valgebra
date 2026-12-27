@@ -568,8 +568,9 @@ fn product_split() -> Schema {
 /// refinement, which the record reading asks in its place, and the widened
 /// unfolding of each term naming a definition, which the set representation
 /// reads ([`read_widened`](crate::descr::lower::read_widened)) and the rules
-/// are asked of before it builds. Where one of them bounds a length, the kinds a class
-/// derives from stand beside them too, each whole
+/// are asked of before it builds. Where one of them bounds a length, by a constraint or by
+/// a shape of a few keys or members at most, the kinds a class derives from stand beside
+/// them too, each whole
 /// ([`kinds_of_copies`](super::copies::kinds_of_copies)): a member is counted by whether it
 /// holds one, and there are nine whatever the query.
 fn subterms(schema: &Schema, defs: &[Schema]) -> Vec<Schema> {
@@ -609,7 +610,9 @@ fn subterms(schema: &Schema, defs: &[Schema]) -> Vec<Schema> {
         matches!(term, Schema::Refine { constraints, .. }
         if constraints.iter().any(|bound| {
             matches!(bound, Constraint::MinLen(_) | Constraint::MaxLen(_))
-        }))
+        })) || term
+            .lengths_held(&super::NoLeafRelations)
+            .is_some_and(|(_, most)| most.is_some())
     };
     if out.iter().any(bounds_a_length) {
         for (_, whole) in super::copies::kinds_of_copies(super::copies::Of::AnyKind) {
@@ -676,14 +679,15 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// ([`one_container_of`]), and a meet of refinements of one base as the one
 /// refinement of it ([`one_refinement_among`]). A meet's complements moved to its
 /// supertype make a union of subterms. The branches of a union that agree in every part but
-/// one are asked as one branch holding the union of what they hold there
-/// ([`joined_at_a_part`](super::joined_at_a_part)), and what a split leaves of a part there
+/// one are asked as one branch holding the union of what they hold there, beside the
+/// branches that join with none ([`joined_at_a_part`](super::joined_at_a_part)), and what a split leaves of a part there
 /// is the part less that union. A meet read against its complements
 /// keeps of each what its other members do not settle, the complement of a meet of some of
 /// a meet's members. A container cut by length is asked at one length, a set or a mapping
 /// under both bounds there, for each length to a constant
 /// ([`counted::LONGEST_ASKED`](super::counted::LONGEST_ASKED)).
 /// And a complement or a meet folds to a bound, the top or the bottom.
+/// What is left out of a joined branch, or of a part joined there, is asked as its complement.
 /// Each of the twelve is a subset, a sign or a meet of the subterms, the sign of such a
 /// meet, a union of those at one part or its sign, or one of them at one of those lengths,
 /// so the closure is finite because they are.
@@ -715,24 +719,27 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
         matches!(t, Schema::Complement(inner)
             if matches!(&**inner, Schema::Union(members) if members.iter().all(signed)))
     };
+    let less_a_container =
+        |t: &Schema| matches!(t, Schema::Complement(inner) if one_container_of(inner, subterms));
     match term {
         _ if signed(term) || one_refinement_among(term, subterms) => true,
         Schema::Nothing | Schema::Anything(_) => true,
         Schema::Intersection(members) => members.iter().all(|m| {
             signed(m)
                 || built(m)
+                || less_a_container(m)
                 || less_a_meet(m)
                 || less_a_union(m)
                 || matches!(m, Schema::Union(theirs)
                     if of_a_union(theirs) || theirs.iter().all(signed))
         }),
-        Schema::Complement(_) => less_a_meet(term),
+        Schema::Complement(_) => less_a_meet(term) || less_a_union(term) || less_a_container(term),
         Schema::Union(members) => {
-            members
-                .iter()
-                .all(|member| subterms.contains(member) || a_meet_of_signed(member))
-                || of_a_union(members)
-                || built(term)
+            members.iter().all(|member| {
+                subterms.contains(member)
+                    || a_meet_of_signed(member)
+                    || one_container_of(member, subterms)
+            }) || of_a_union(members)
         }
         _ => built(term),
     }
@@ -1840,7 +1847,8 @@ fn a_set_a_branch_leaves_out_is_met_with_the_subject_inside_the_closure() {
 // THEORY: regularity-bounds-the-goals
 /// A member is counted under a length bound by the kinds it may hold whole, which are goals
 /// of a fixed list beside the subterms: a set of a constant that is no `str`, and one of a
-/// meet no constructor builds, of a single member. A query with no length bound asks none of them.
+/// meet no constructor builds, of a single member. A query no term of which bounds a length asks
+/// none of them.
 #[test]
 fn a_member_counted_by_a_whole_kind_is_asked_inside_the_closure() {
     let set_of = |element: &Schema| Schema::set(element.clone());
@@ -1858,9 +1866,105 @@ fn a_member_counted_by_a_whole_kind_is_asked_inside_the_closure() {
         assert!(asked.iter().any(by_a_kind), "{element:?} asks no kind");
         let (outside, _) = outside_the_closure(&bounded, &other, &[]);
         assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
-        let unbounded = drawn_from(&set_of(&element), &other, &[]);
-        assert!(!in_closure(&Schema::Bytes, &unbounded));
     }
+    let unbounded = drawn_from(&set_of(&Schema::Int), &set_of(&Schema::Str), &[]);
+    assert!(!in_closure(&Schema::Bytes, &unbounded));
+}
+
+// THEORY: regularity-bounds-the-goals
+/// The products of a union are joined in their place, so what is asked holds the joined one
+/// beside the members that are no product, a subterm each: `tuple[bool, float | None]` below
+/// `bytes`, `tuple[int, float]` and `tuple[int, None]`.
+#[test]
+fn a_product_joined_beside_another_member_is_asked_inside_the_closure() {
+    let pair = |first, second| Schema::tuple(SeqShape::fixed([first, second]));
+    let either = Schema::union([Schema::Float, Schema::NoneType]);
+    let narrower = pair(Schema::Bool, either.clone());
+    let split = Schema::union([
+        Schema::Bytes,
+        pair(Schema::Int, Schema::Float),
+        pair(Schema::Int, Schema::NoneType),
+    ]);
+    let ask = || narrower.subtype_relation_under(&split, &PlainClasses, &[]);
+    let (answer, asked) = goals::recorded(ask);
+    assert_eq!(answer, Relation::Holds);
+    let product = pair(Schema::Int, either);
+    let joined = Schema::union([Schema::Bytes, product.clone()]);
+    assert!(asked.iter().any(|(_, wider)| *wider == joined));
+    assert_eq!(outside_the_closure(&narrower, &split, &[]).0, []);
+    // Beside a set that is no subterm it is outside.
+    let found = drawn_from(&narrower, &split, &[]);
+    assert!(!in_closure(&Schema::union([Schema::Str, product]), &found));
+}
+
+// THEORY: regularity-bounds-the-goals
+/// The products a union and its definition hold are joined, so a goal may hold the complement
+/// of a joined product, and a part of the subject is asked beside the complement of the union
+/// at the joined part: `list[float]` and `tuple[bool, Literal[0]]` below `tuple[int, float]`
+/// and `R`, for `R` the union of a constant and `tuple[int, R]`.
+#[test]
+fn what_is_left_of_a_joined_product_is_asked_inside_the_closure() {
+    let literal = |at| Schema::Literal(crate::ir::ConstIx::new(at));
+    let pair = |first, second| Schema::tuple(SeqShape::fixed([first, second]));
+    let this = Schema::Ref(DefIx::new(0));
+    let defs = [Schema::union([literal(4), pair(Schema::Int, this.clone())])];
+    let split = Schema::union([pair(Schema::Int, Schema::Float), this.clone()]);
+    let at_the_part = Schema::union([Schema::Float, this]);
+    let rows = [
+        (
+            list_of(Schema::Float),
+            pair(Schema::Int, at_the_part.clone()),
+        ),
+        (pair(Schema::Bool, literal(0)), at_the_part),
+    ];
+    for (sub, joined) in rows {
+        let ask = || sub.subtype_relation_under(&split, &PlainClasses, &defs);
+        let (_, asked) = goals::recorded(ask);
+        let left = joined.complement();
+        let holds_it = |(narrower, wider): &(Schema, Schema)| [narrower, wider].contains(&&left);
+        assert!(asked.iter().any(holds_it), "{left:?} is asked nowhere");
+        assert_eq!(outside_the_closure(&sub, &split, &defs).0, [], "{sub:?}");
+    }
+}
+
+// THEORY: regularity-bounds-the-goals
+/// A mapping of a few keys at most bounds a length as a refinement does, so the keys of a
+/// mapping asked beside it are counted by the kinds they may hold whole: `{str: int}` below
+/// `R` and what `{Literal[3]: object}` leaves out, for `R` the union of `int` and `{n?: R}`.
+#[test]
+fn a_key_counted_by_a_whole_kind_is_asked_inside_the_closure() {
+    use crate::ir::{ConstIx, Field, MapClause};
+    let map = |key, value| Schema::keyed_map(Vec::new(), vec![MapClause { key, value }]);
+    let this = Schema::Ref(DefIx::new(0));
+    let named = Field {
+        name: "n".into(),
+        schema: this.clone(),
+        required: false,
+    };
+    let defs = [Schema::union([
+        Schema::Int,
+        Schema::keyed_map(vec![named], Vec::new()),
+    ])];
+    let one_key = Schema::keyed_map(
+        Vec::new(),
+        vec![
+            MapClause {
+                key: Schema::Literal(ConstIx::new(3)),
+                value: Schema::ANYTHING,
+            },
+            MapClause {
+                key: Schema::Str,
+                value: Schema::Nothing,
+            },
+        ],
+    );
+    let words = map(Schema::Str, Schema::Int);
+    let split = Schema::union([one_key.complement(), this]);
+    let ask = || words.subtype_relation_under(&split, &PlainClasses, &defs);
+    let (_, asked) = goals::recorded(ask);
+    let by_a_kind = |(narrower, _): &(Schema, Schema)| *narrower == Schema::Bytes;
+    assert!(asked.iter().any(by_a_kind), "asks no kind");
+    assert_eq!(outside_the_closure(&words, &split, &defs).0, []);
 }
 
 /// The same bound, asked of drawn pairs over drawn definitions.
