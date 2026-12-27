@@ -1198,9 +1198,9 @@ program that builds validators per request, and to no validation call.
   does among a refinement's constraints. So a pattern beside a rule settles the
   values it spells with no call into Python, and what that saves is the rule's
   own cost (`a_union_asks_its_predicate_only_where_no_other_branch_admits`).
-- **A union of literals is a table.** A union whose members are all literals --
-  a `Literal["a", "b", ...]`, a discriminator -- is compiled once into
-  value-keyed sets, one for its integer literals and one for its string
+- **A union of literals is a table.** A union whose members are all literals, or
+  `None` and literals -- a `Literal["a", "b", ...]`, a discriminator, a
+  `Literal["a"] | None` -- is compiled once into value-keyed sets, one for its integer literals and one for its string
   literals (`UnionPlan` in `crates/valgebra-py/src/check/index.rs`). An exact
   `int` or `str` value is one set lookup, so the cost stops growing with the
   number of literals. The integer set is consulted only for an exact `int`
@@ -1219,10 +1219,16 @@ program that builds validators per request, and to no validation call.
   element the table leaves to the walk (`UnionPlan::decide_object`): the list
   of literals reads 7.7% fewer instructions walked and 4.7% fewer explained on
   the build without a profile (`--binding-literal`, `--binding-literal-explain`).
-  Any other value -- a
-  `bool`, a `float`, `None`, a subclass instance, another parsed value -- falls
-  back to the scan, which remains the single source of truth, and tests hold
-  the two to one verdict over the cross-type cases. The table also keeps its
+  `None`, a `bool` or a `bytes` that is one of the constants is answered by its
+  address, and a member of an enumeration by its address and its own `==`, where the
+  scan compared it with each member in turn; a parsed `null` or boolean is answered
+  either way. Any other value -- a `float`, a subclass instance, another parsed
+  value -- falls back to the scan, which remains the single source of truth, and tests
+  hold the two to one verdict over the cross-type cases. On the wheel built without a
+  profile, on CPython 3.15, a list of `Literal["a", "b", "c", "d"] | None` reads 75%
+  fewer instructions walked and 87% fewer through `validate` than read by the scan, a
+  parsed array of it 45% fewer, and a list of a `Literal` of an enumeration's members
+  63% and 68% fewer. The table also keeps its
   constants' addresses, so a value that is the constant itself is answered
   without reading its text: a thousand-element list of four string literals
   costs 37% fewer instructions than reading each value's text. Up to eight

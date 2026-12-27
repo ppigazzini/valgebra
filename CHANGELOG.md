@@ -58,6 +58,13 @@ answer of its own, or a repair to a change not yet released.
   `typing.get_origin` where the type of the part says it has no origin. On CPython 3.15 a `Literal` of
   four strings takes 52% fewer instructions to compile than on 0.0.44, `tuple[int, str]` 47% fewer,
   a `Literal` of two members of an enumeration 59% fewer and `typing.Callable[[int], str]` 8% fewer.
+- **An optional `Literal`, and a `Literal` of an enumeration's members, cost what a `Literal` of
+  strings does or near it.** `None`, a boolean, a `bytes` and an enumeration's member are found among a
+  union's constants by one lookup, where each constant was compared in turn. A list of
+  `Literal["a", "b", "c", "d"] | None` takes 75% fewer instructions in `is_valid` than on 0.0.44, 87%
+  fewer in `validate` and 45% fewer in `is_valid_json`; a list of a `Literal` of two members of an
+  enumeration takes 63% fewer in `is_valid` and 68% fewer in `validate`. No answer moves, and no
+  report.
 
 ### Fixed
 

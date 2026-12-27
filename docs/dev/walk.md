@@ -570,8 +570,9 @@ where none does. A schema a query builds is made of its validators' own
 patterns, so it compiles none of them: `str` met with eleven patterns, each in
 or complemented, is 2,048 schemas over eleven programs. An oracle that walked
 nothing touches no thread-local when it goes (`walked`). The literal-union plan
-answers only for an exact int or str: a `str` subclass equals no literal and is
-in a pattern's language by its text, so its members are read in turn
+answers for an exact int or str either way, and for any other object only where
+it is one of the constants: a `str` subclass equals no literal and is in a
+pattern's language by its text, so its members are read in turn
 (`test_a_pattern_listing_its_words_holds_each_and_no_other`). The tagged plan
 answers only for an exact dict whose tag is an exact int or str: the tag names
 the one record the dict can belong to, or none, and the deciding walk walks that
@@ -584,27 +585,28 @@ rest, so every report is the scan's. The literal plan's deciding walk takes its
 answer either way; the explaining walk takes only its *yes*, for the elements of
 a list of the union (`literal_list_matches`), and walks every other element. A
 parsed JSON string, or integer that fits a machine word, is the exact `str` or
-`int` `json.loads` builds of it, so the deciding walk asks the literal plan's
-sets of it as of that object (`UnionPlan::decide_parsed`), and the explaining
-walk scans it; in a parsed array of the union the deciding walk finds the plan
-once for the array and asks it of each item (`literal_array_matches`), where the
-union's level and its branch's are free, and walks an item it does not decide. A
-non-literal union, another value type, any other parsed value and a parsed
-object under a tagged union all fall through to the linear scan, which stays the
-one source of truth for behavior, but for an element of a parsed array or a list
-of a tagged union: the deciding walk reads the array's objects at the key, the
-last of a repeated key's values winning as `json.loads` keeps it, and walks the
-one record each names (`tagged_array_matches`), reads a list's exact dicts at it
-as the union reads them (`tagged_list_matches`), and walks to the union any item
-the plan cannot say for. The list's reader is found among the leaves' readings,
-a mark the index holds for the list's element (`ListPlan::Tagged`), so a list of
-any other union asks the one lookup it asked; the explaining walk declines it
-after that lookup, since the union's own explaining walk keeps the named
-record's decision for its report, and a record that refuses would be decided a
-second time, its predicates run a third. A **report** does depend on one: a
-record the index holds a plan for is read by its keys, and one it holds none for
-by its entries, which decides how far a deciding pass gets and so which branch
-of a union of records is explained ([the error model
+`int` `json.loads` builds of it, and a `null` or a boolean the one object of its
+value, so the deciding walk asks the literal plan of it as of that object
+(`UnionPlan::decide_parsed`), and the explaining walk scans it; in a parsed
+array of the union the deciding walk finds the plan once for the array and asks
+it of each item (`literal_array_matches`), where the union's level and its
+branch's are free, and walks an item it does not decide. A non-literal union,
+another value type, any other parsed value and a parsed object under a tagged
+union all fall through to the linear scan, which stays the one source of truth
+for behavior, but for an element of a parsed array or a list of a tagged union:
+the deciding walk reads the array's objects at the key, the last of a repeated
+key's values winning as `json.loads` keeps it, and walks the one record each
+names (`tagged_array_matches`), reads a list's exact dicts at it as the union
+reads them (`tagged_list_matches`), and walks to the union any item the plan
+cannot say for. The list's reader is found among the leaves' readings, a mark
+the index holds for the list's element (`ListPlan::Tagged`), so a list of any
+other union asks the one lookup it asked; the explaining walk declines it after
+that lookup, since the union's own explaining walk keeps the named record's
+decision for its report, and a record that refuses would be decided a second
+time, its predicates run a third. A **report** does depend on one: a record the
+index holds a plan for is read by its keys, and one it holds none for by its
+entries, which decides how far a deciding pass gets and so which branch of a
+union of records is explained ([the error model
 page](../guides/error-model.md)). So the traversal that builds the index
 descends into every node a record can sit under.
 
@@ -618,22 +620,29 @@ literal answers its own constant without the type reads and the comparison
 (`is_the_constant`): a thousand-element `list[Literal["a", "b", "c", "d"]]`
 costs 37% fewer instructions. A float is not among the types -- the same `nan`
 is not equal to itself -- and neither is a class with an `__eq__` of its own,
-whose answer is its own and whose running is a call.
+whose answer is its own and whose running is a call. A class that takes `==` from
+`object`, `str` or `int`, as an enumeration does, runs no Python to compare
+(`compares_without_python`), so which constant is asked first is nothing a program
+sees: the plan holds the addresses of such constants apart, and asks one it finds its
+own `==`, which a program may have replaced since the validator was built. Read by the
+scan, a member of an enumeration was compared with each before it
+(`a_union_plan_answers_its_other_constants_where_they_are_the_value`,
+`test_a_union_of_constants_holds_each_and_no_other`).
 
 The plan asks an address before the value's type, since the object at a pooled
-address is an exact `int` or `str`, and asks it as a tagged union's plan asks a
-tag: up to eight addresses (`UNION_POOLED_MAX`) are held in the plan itself
-beside the bit each sets (`Pooled` in `crates/valgebra-py/src/check/index.rs`),
-so a value whose bit is clear is none of them with nothing compared -- as a
-string `json.loads` built usually is -- and one whose bit is set is compared
-with each in turn. Past eight the bits are mostly set and the comparisons many,
-and the addresses are a hash set behind the same bits
-(`a_union_plan_asks_an_address_its_bit_and_then_compares`). Held in a set alone,
-every element paid a hash and a probe to find one address among four. The
-addresses are in the plan rather than in a slice beside it because a slice
+address is of a builtin type whose every object equals itself, and asks it as a
+tagged union's plan asks a tag: up to eight addresses (`UNION_POOLED_MAX`) are
+held in the plan itself beside the bit each sets (`Pooled` in
+`crates/valgebra-py/src/check/index.rs`), so a value whose bit is clear is none
+of them with nothing compared -- as a string `json.loads` built usually is --
+and one whose bit is set is compared with each in turn. Past eight the bits are
+mostly set and the comparisons many, and the addresses are a hash set behind the
+same bits (`a_union_plan_asks_an_address_its_bit_and_then_compares`). Held in a
+set alone, every element paid a hash and a probe to find one address among four.
+The addresses are in the plan rather than in a slice beside it because a slice
 leaves the heap otherwise than the set did, and the JSON parser's allocations
-that follow the plan's build moved with it: the gate's document of literals
-read 0.85% more, all of it in `malloc`.
+that follow the plan's build moved with it: the gate's document of literals read
+0.85% more, all of it in `malloc`.
 
 The deciding walk's
 reader of a list of the union asks the plan of each element's object

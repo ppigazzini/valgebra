@@ -1850,8 +1850,8 @@ fn a_union_of_listed_patterns_is_read_by_its_table() {
     });
 }
 
-/// A parsed string or machine integer under a union of literals is answered by
-/// the union's table in a deciding walk, once for each element the walk reads,
+/// A parsed string, machine integer, boolean or `null` under a union of literals is
+/// answered by the union's table in a deciding walk, once for each element the walk reads,
 /// and its answer is the walk's: in a list it stops at the first the table
 /// refuses, and a list is read by the table found once for it. An item the
 /// table does not decide is walked. An explaining walk, one settling a
@@ -1899,7 +1899,8 @@ fn a_parsed_word_under_a_union_of_literals_is_answered_by_its_table() {
             (&words, r#"["red", "green", "blue"]"#, false, 2, 1),
             (&words, r#"["red", 8]"#, false, 2, 1),
             (&words, r#"["red", 7.0]"#, false, 1, 1),
-            (&words, r#"["red", null, true]"#, false, 1, 1),
+            (&words, r#"["red", null, true]"#, false, 2, 1),
+            (&words, r#"["red", true, 7]"#, false, 2, 1),
             (&words, "[]", true, 0, 1),
             (&union, r#""blue""#, true, 1, 0),
             (&union, r#"{"red": 7}"#, false, 0, 0),

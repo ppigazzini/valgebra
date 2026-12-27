@@ -1,4 +1,5 @@
 import copy
+import enum
 import json
 import re
 from collections.abc import Callable
@@ -429,3 +430,57 @@ def test_a_tagged_union_reads_its_tag_once() -> None:
         _CountedKey.asked = 0
         assert schema.is_valid({_CountedKey("kind"): tag, "v": 1}) == admitted
         assert _CountedKey.asked <= 2
+
+
+class _Hue(enum.Enum):
+    RED = "red"
+    BLUE = "blue"
+    GREEN = "green"
+
+
+class _Level(enum.IntEnum):
+    LOW = 1
+    HIGH = 2
+
+
+@pytest.mark.parametrize(
+    "constants",
+    [
+        ("a", "b"),
+        (1, 2),
+        (True,),
+        (False, b"raw", "a"),
+        (_Hue.RED, _Hue.BLUE),
+        (_Level.LOW, 2),
+        ("red", _Hue.RED),
+    ],
+    ids=repr,
+)
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-none"])
+def test_a_union_of_constants_holds_each_and_no_other(
+    constants: tuple[object, ...], *, beside: bool
+) -> None:
+    # One table answers a union of constants, `None` among them. Every value is held to
+    # the constants themselves, by class and `==`, alone and in a list, decided and
+    # explained; and every one JSON spells, parsed and in place.
+    schema = Validator(Literal[constants] | None if beside else Literal[constants])  # ty: ignore[invalid-type-form]
+    listed = Validator(list[schema])  # ty: ignore[invalid-type-form]
+    values: list[object] = [None, True, False, 0, 1, 2, 3, 1.0, 2**70, [], {}]
+    values += ["a", "b", "red", "zz", b"raw", b"no", *_Hue, *_Level]
+    for value in values:
+        held = (beside and value is None) or any(
+            type(value) is type(one) and value == one for one in constants
+        )
+        assert schema.is_valid(value) == held, value
+        assert listed.is_valid([value, value]) == held, value
+        for validator, given_ in ((schema, value), (listed, [value])):
+            if held:
+                validator.validate(given_)
+            else:
+                with pytest.raises(ValidationError):
+                    validator.validate(given_)
+        if type(value) in {bytes, _Hue, _Level}:
+            continue
+        text = json.dumps(value)
+        assert schema.is_valid_json(text) == held, value
+        assert listed.is_valid_json(f"[{text}, {text}]") == held, value

@@ -3,9 +3,10 @@
 
 use jiter::JsonValue;
 use pyo3::basic::CompareOp;
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
-use pyo3::types::{PyFloat, PyInt, PyString};
+use pyo3::types::{PyBool, PyFloat, PyInt, PyString};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -15,6 +16,7 @@ use valgebra_core::{Constraint, DefIx, Field, MapClause, OperandIx, Schema, SeqK
 
 use super::memo::{self, MemoPlan, for_each_child};
 use super::pattern::{Regex, compile_pattern};
+use super::walk::is_the_constant;
 use crate::input::Value;
 use crate::oracle::{is_the_decimal_class, kind_beneath};
 
@@ -178,10 +180,10 @@ pub(crate) type AttrsIndex = FxHashMap<usize, AttrsPlan>;
 /// schema, so an entry always refers to the same live node.
 pub(crate) type RecordIndex = FxHashMap<usize, RecordPlan>;
 
-/// A precomputed decision table for one union whose members are all literals: the
-/// `int`-typed literal values that fit a machine integer, and the `str`-typed
-/// literal values. An exact `int`/`str` value's membership is then a single set
-/// lookup instead of a scan of every branch.
+/// A precomputed decision table for one union whose members are all literals, or
+/// `None` and literals: the `int`-typed literal values that fit a machine integer,
+/// and the `str`-typed literal values. An exact `int`/`str` value's membership is
+/// then a single set lookup instead of a scan of every branch.
 ///
 /// And the addresses of the pooled constants behind those values, so the
 /// constant itself -- an interned string, a cached small integer, which is what
@@ -189,11 +191,22 @@ pub(crate) type RecordIndex = FxHashMap<usize, RecordPlan>;
 /// address, without decoding or hashing its text. The pool holds each constant
 /// for as long as the validator lives, so no other object can have its address
 /// meanwhile, and an exact `int` or `str` is equal to itself: an address found
-/// here is a value the set beside it holds.
+/// here is a value the set beside it holds. So are `None`, a `bool` and an exact
+/// `bytes`, which are found by their address alone.
 pub(crate) struct UnionPlan {
     ints: FxHashSet<i64>,
     strs: FxHashSet<Box<str>>,
     pooled: Pooled,
+    /// Whether the union holds `None`, `True` and `False`, asked of a parsed value,
+    /// which has no address.
+    null: bool,
+    truth: bool,
+    falsity: bool,
+    /// The addresses of the constants of any other class whose `==` is `object`'s,
+    /// `str`'s or `int`'s ([`compares_without_python`]): the members of an
+    /// enumeration. One found here is asked its own `==`, which a program may have
+    /// put on the class since.
+    compared: FxHashSet<usize>,
     /// The levels a member's own walk opens, which the table answers in place of:
     /// a literal's one, and where a pattern is among them its refinement's and its
     /// base's ([`Ctx::room_for`](crate::check::ctx::Ctx::room_for)).
@@ -271,10 +284,12 @@ impl UnionPlan {
     /// covers, else `None` to defer to the linear scan. Only an exact `int`
     /// matches `int` literals and only an exact `str` matches `str` literals
     /// (Python's cross-type equality is excluded by the same-type literal rule),
-    /// so the set lookup is authoritative for those two types. A boolean,
-    /// float, `None`, bytes, big integer, subclass instance, or JSON value
-    /// returns `None` and is scanned linearly, matching `literal_matches`
-    /// exactly; a parsed value is asked of [`UnionPlan::decide_parsed`] apart.
+    /// so the set lookup is authoritative for those two types. `None`, a boolean,
+    /// a `bytes` and an enumeration's member are answered where they are a constant
+    /// the plan holds. Any of them that is none, a float, a big integer, another
+    /// subclass instance, or a JSON value returns `None` and is scanned linearly,
+    /// matching `literal_matches` exactly; a parsed value is asked of
+    /// [`UnionPlan::decide_parsed`] apart.
     pub(crate) fn decide(&self, value: &Value<'_, '_>) -> Option<bool> {
         let Value::Py(v) = value else { return None };
         self.decide_object(v)
@@ -285,11 +300,25 @@ impl UnionPlan {
     /// builds of it, so the two sets answer for it as they answer for that
     /// object: its text is valid UTF-8, so no literal the `str` set leaves out --
     /// one holding a lone surrogate -- equals it, and no big-integer literal
-    /// equals a machine word. Any other parsed value is scanned.
+    /// equals a machine word. A `null` and a boolean are the one object of their
+    /// value. Any other parsed value is scanned.
+    #[inline]
     pub(crate) fn decide_parsed(&self, json: &JsonValue<'_>) -> Option<bool> {
         match json {
             JsonValue::Str(text) => Some(self.strs.contains(text.as_ref())),
             JsonValue::Int(number) => Some(self.ints.contains(number)),
+            _ => self.decide_parsed_singleton(json),
+        }
+    }
+
+    /// [`UnionPlan::decide_parsed`] for a `null` or a boolean. Out of line, so an array
+    /// of strings or integers reads the two sets in place.
+    #[inline(never)]
+    fn decide_parsed_singleton(&self, json: &JsonValue<'_>) -> Option<bool> {
+        match json {
+            JsonValue::Null => Some(self.null),
+            JsonValue::Bool(true) => Some(self.truth),
+            JsonValue::Bool(false) => Some(self.falsity),
             _ => None,
         }
     }
@@ -298,7 +327,7 @@ impl UnionPlan {
     /// asks without making a [`Value`] of it.
     pub(crate) fn decide_object(&self, v: &Bound<'_, PyAny>) -> Option<bool> {
         // Asked before the type: the object at a pooled address is the
-        // constant, an exact `int` or `str` equal to itself.
+        // constant, of a builtin type whose every object equals itself.
         if self.pooled.holds(v.as_ptr() as usize) {
             return Some(true);
         }
@@ -312,8 +341,36 @@ impl UnionPlan {
             let s = v.cast::<PyString>().ok()?.to_str().ok()?;
             return Some(self.strs.contains(s));
         }
-        None
+        self.is_a_compared_constant(v).then_some(true)
     }
+
+    /// Whether `v` is a constant the plan asks its own `==` and equals itself, as the
+    /// branch of that constant admits it. An error is no answer, and the scan meets it
+    /// again. Out of line: a list of strings or integers is read through
+    /// [`UnionPlan::decide_object`] and pays nothing for it.
+    #[inline(never)]
+    fn is_a_compared_constant(&self, v: &Bound<'_, PyAny>) -> bool {
+        self.compared.contains(&(v.as_ptr() as usize)) && v.eq(v).is_ok_and(|equal| equal)
+    }
+}
+
+/// Whether `==` between two objects of the class of `constant` runs no Python: the
+/// class takes it from `object`, which compares by identity, or from `str` or `int`,
+/// as an enumeration of either does. So which constant is asked first is nothing a
+/// program can see.
+fn compares_without_python(constant: &Bound<'_, PyAny>) -> bool {
+    let py = constant.py();
+    let name = intern!(py, "__eq__");
+    let bases = [
+        py.get_type::<PyAny>(),
+        py.get_type::<PyString>(),
+        py.get_type::<PyInt>(),
+    ];
+    constant.get_type().getattr(name).is_ok_and(|own| {
+        bases
+            .iter()
+            .any(|base| base.getattr(name).is_ok_and(|held| own.is(&held)))
+    })
 }
 
 /// The union index for a whole validator: each all-literal union's members-buffer
@@ -1901,7 +1958,7 @@ fn words_of(schema: &Schema) -> Option<Vec<Box<str>>> {
     }
 }
 
-/// Build a [`UnionPlan`] when every union member is a literal or a pattern
+/// Build a [`UnionPlan`] when every union member is `None`, a literal or a pattern
 /// listing its words ([`words_of`]), bucketing the `int` and `str` literal values
 /// and the words; returns `None` (so the union stays a linear scan) when any
 /// member is neither. A big-integer or other-typed literal is not bucketed —
@@ -1911,10 +1968,20 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
     let mut ints = FxHashSet::default();
     let mut strs = FxHashSet::default();
     let mut pooled = Vec::new();
+    let mut compared = FxHashSet::default();
+    let (mut null, mut truth, mut falsity) = (false, false, false);
     for member in members {
-        let Schema::Literal(idx) = member else {
-            strs.extend(words_of(member)?);
-            continue;
+        let idx = match member {
+            Schema::Literal(idx) => idx,
+            Schema::NoneType => {
+                null = true;
+                pooled.push(py.None().as_ptr() as usize);
+                continue;
+            }
+            _ => {
+                strs.extend(words_of(member)?);
+                continue;
+            }
         };
         // Bounds-check rather than index directly: a corrupt pool index abandons
         // the precompute (no fast path) instead of panicking across the FFI
@@ -1941,14 +2008,29 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
             }
             strs.insert(s.into());
             pooled.push(constant.as_ptr() as usize);
+        } else if is_the_constant(constant, constant) {
+            null |= constant.is_none();
+            if let Ok(boolean) = constant.cast::<PyBool>() {
+                truth |= boolean.is_true();
+                falsity |= !boolean.is_true();
+            }
+            pooled.push(constant.as_ptr() as usize);
+        } else if compares_without_python(constant) {
+            compared.insert(constant.as_ptr() as usize);
         }
     }
-    let holds_a_pattern = !members.iter().all(|one| matches!(one, Schema::Literal(_)));
+    let holds_a_pattern = members
+        .iter()
+        .any(|one| matches!(one, Schema::Refine { .. }));
     Some(UnionPlan {
         levels: 1 + usize::from(holds_a_pattern),
         ints,
         strs,
         pooled: Pooled::of(&pooled),
+        null,
+        truth,
+        falsity,
+        compared,
     })
 }
 

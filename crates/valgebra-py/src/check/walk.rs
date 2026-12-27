@@ -80,7 +80,7 @@ use sequence::{check_frozenset, check_seq, check_set};
 use tags::read_the_tags;
 use tree::tree_member;
 
-pub(crate) use scalar::root_scalar;
+pub(crate) use scalar::{is_the_constant, root_scalar};
 
 /// Where a walk is, and what it has found there, beside the context it reads.
 ///
@@ -1041,9 +1041,10 @@ fn parsed_union_decides(members: &[Schema], json: &JsonValue<'_>, ctx: Ctx<'_>) 
     decided
 }
 
-/// [`check_union`]'s table answer for a union of patterns listing their words, where
-/// the levels its branches open are free, or `None` for the scan: a union holding a literal
-/// begins with one, which [`check_union`] reads itself.
+/// [`check_union`]'s table answer for a union of patterns listing their words, or of
+/// `None` and literals, where the levels its branches open are free, or `None` for the
+/// scan: any other union holding a literal begins with one, which [`check_union`] reads
+/// itself.
 #[inline(never)]
 fn listed_union_decides(members: &[Schema], value: &Value<'_, '_>, ctx: Ctx<'_>) -> Option<bool> {
     let object = match value {
@@ -1064,11 +1065,12 @@ fn listed_union_decides(members: &[Schema], value: &Value<'_, '_>, ctx: Ctx<'_>)
 
 /// Whether a union of `members` may hold a table of its constants
 /// ([`UnionPlan`](crate::check::index::UnionPlan)): it begins with a literal, or
-/// with a pattern where it holds none.
+/// with a pattern where it holds none, or with `None` and a literal.
 fn may_hold_a_table(members: &[Schema]) -> bool {
     matches!(
-        members.first(),
-        Some(Schema::Literal(_) | Schema::Refine { .. })
+        members,
+        [Schema::Literal(_) | Schema::Refine { .. }, ..]
+            | [Schema::NoneType, Schema::Literal(_), ..]
     )
 }
 
@@ -1111,14 +1113,17 @@ fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, 
             return decided;
         }
     // Any other union a table answers begins with a record, with a rule or a meet that
-    // may narrow one ([`in_its_records`]), or with a pattern. The validator is asked
-    // first whether it holds such a table, and the reading is out of line
-    // ([`tabled_member`]), since this scan is inlined into every walk and what it
-    // carries costs the walks that never meet one.
+    // may narrow one ([`in_its_records`]), with a pattern, or with `None` before a
+    // literal. The validator is asked first whether it holds such a table, and the
+    // reading is out of line ([`tabled_member`]), since this scan is inlined into every
+    // walk and what it carries costs the walks that never meet one.
     } else if ctx.index.tables_past_literals
         && matches!(
-            members.first(),
-            Some(Schema::KeyedMap { .. } | Schema::Refine { .. } | Schema::Intersection(_))
+            members,
+            [
+                Schema::KeyedMap { .. } | Schema::Refine { .. } | Schema::Intersection(_),
+                ..
+            ] | [Schema::NoneType, Schema::Literal(_), ..]
         )
         && let Some(admitted) = tabled_member(members, value, frame)
     {
@@ -1151,15 +1156,15 @@ fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, 
 }
 
 /// [`check_union`] of a union that begins with no literal, read by its table: of the
-/// words its patterns list ([`listed_union_decides`]), or of its records' tags
-/// ([`tagged_member`]), one lookup where the scan makes one a branch.
+/// words its patterns list or its constants beside `None` ([`listed_union_decides`]), or
+/// of its records' tags ([`tagged_member`]), one lookup where the scan makes one a branch.
 #[inline(never)]
 fn tabled_member(
     members: &[Schema],
     value: &Value<'_, '_>,
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
-    if matches!(members.first(), Some(Schema::Refine { .. }))
+    if may_hold_a_table(members)
         && let Some(decided) = listed_union_decides(members, value, frame.ctx)
     {
         return Some(decided);

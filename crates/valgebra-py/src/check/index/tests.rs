@@ -258,13 +258,88 @@ mod interpreter {
         });
     }
 
+    /// Every other constant a table can answer is answered where it is the value:
+    /// `None`, a boolean and a `bytes` by their address, and a member of an
+    /// enumeration by its address and its own `==`. The rest is left to the scan: an
+    /// equal object at another address, a member of another class, a class with an
+    /// `__eq__` of its own, a float, and a member whose class was given one that
+    /// refuses it once the table was built.
+    #[test]
+    fn a_union_plan_answers_its_other_constants_where_they_are_the_value() {
+        use pyo3::types::{PyList, PyModule};
+        Python::attach(|py| {
+            let module = PyModule::from_code(
+                py,
+                c"import enum\n\
+                  class Hue(enum.Enum):\n\
+                  \x20   RED = 1\n\
+                  \x20   BLUE = 2\n\
+                  class Level(enum.IntEnum):\n\
+                  \x20   THREE = 3\n\
+                  class Word(enum.StrEnum):\n\
+                  \x20   YES = 'yes'\n\
+                  class Bit(enum.Flag):\n\
+                  \x20   ONE = 1\n\
+                  class Own:\n\
+                  \x20   __hash__ = None\n\
+                  \x20   def __eq__(self, other): return self is other\n\
+                  BY_ADDRESS = [True, b'raw', 'text', 7]\n\
+                  BY_EQUALITY = [Hue.RED, Level.THREE, Word.YES, Bit.ONE]\n\
+                  SCANNED = [Own(), 1.5]\n\
+                  OUTSIDE = [Hue.BLUE, False, bytes([114, 97, 119]), Own(), 2.5]\n\
+                  def spoil():\n\
+                  \x20   Hue.__eq__ = lambda self, other: False\n",
+                c"constants.py",
+                c"constants",
+            )
+            .expect("the module compiles");
+            let listed = |name: &str| -> Vec<Py<PyAny>> {
+                let list = module.getattr(name).expect("the list is defined");
+                let list = list.cast_into::<PyList>().expect("a list");
+                list.iter().map(Bound::unbind).collect()
+            };
+            let by_address = listed("BY_ADDRESS");
+            let by_equality = listed("BY_EQUALITY");
+            let scanned = listed("SCANNED");
+            let pool: Vec<Py<PyAny>> = [&by_address, &by_equality, &scanned]
+                .into_iter()
+                .flatten()
+                .map(|one| one.clone_ref(py))
+                .collect();
+            let members: Vec<Schema> = std::iter::once(Schema::NoneType)
+                .chain((0..pool.len()).map(|i| Schema::Literal(ConstIx::new(i))))
+                .collect();
+            let plan = literal_union_plan(py, &members, &pool).expect("every member is a constant");
+            let none = py.None();
+            for one in by_address.iter().chain([&none]) {
+                let one = one.bind(py);
+                assert!(plan.pooled.holds(one.as_ptr() as usize), "{one:?}");
+                assert_eq!(plan.decide_object(one), Some(true), "{one:?}");
+            }
+            for one in &by_equality {
+                let one = one.bind(py);
+                assert!(!plan.pooled.holds(one.as_ptr() as usize), "{one:?}");
+                assert_eq!(plan.decide_object(one), Some(true), "{one:?}");
+            }
+            for one in scanned.iter().chain(&listed("OUTSIDE")) {
+                assert_eq!(plan.decide_object(one.bind(py)), None, "{one:?}");
+            }
+            module.call_method0("spoil").expect("the class takes it");
+            let [red, three, ..] = &by_equality[..] else {
+                panic!("four members")
+            };
+            assert_eq!(plan.decide_object(red.bind(py)), None);
+            assert_eq!(plan.decide_object(three.bind(py)), Some(true));
+        });
+    }
+
     /// The table answers a parsed JSON string and machine integer as the scan
     /// answers the object `json.loads` builds of it, against literals of every
     /// kind the table buckets and every kind it leaves out: a `str` subclass,
     /// the members of a `StrEnum` and an `IntEnum`, a `str` holding a lone
     /// surrogate, a big integer, a boolean, `None` and a float. Every parsed
-    /// string and integer is answered, and every other parsed value is left to
-    /// the scan; the table's answer for a live object answers none of them.
+    /// string, integer, boolean and `null` is answered, and every other parsed value is
+    /// left to the scan; the table's answer for a live object answers none of them.
     #[test]
     fn union_plan_decides_a_parsed_value_as_the_scan_does() {
         use pyo3::types::{PyList, PyModule};
@@ -314,7 +389,10 @@ mod interpreter {
                     .any(|lit| literal_matches(&built, lit.bind(py)).unwrap_or(false));
                 assert_eq!(plan.decide(&Value::Json(py, json)), None, "{json:?}");
                 let decided = plan.decide_parsed(json);
-                let answerable = matches!(json, JsonValue::Str(_) | JsonValue::Int(_));
+                let answerable = matches!(
+                    json,
+                    JsonValue::Str(_) | JsonValue::Int(_) | JsonValue::Bool(_) | JsonValue::Null
+                );
                 assert_eq!(decided.is_some(), answerable, "{json:?}");
                 if let Some(decided) = decided {
                     assert_eq!(decided, scan, "{json:?}");
@@ -322,8 +400,24 @@ mod interpreter {
                     admitted += usize::from(decided);
                 }
             }
-            assert_eq!(committed, 11, "every parsed string and machine integer");
-            assert_eq!(admitted, 5, "\"ok\", \"\", \"\u{e9}\", 1 and 7");
+            assert_eq!(
+                committed, 14,
+                "every parsed value but the big integer, the float and the containers"
+            );
+            assert_eq!(admitted, 7, "\"ok\", \"\", \"\u{e9}\", 1, 7, true and null");
+            let either = literal_union_plan(
+                py,
+                &[Schema::NoneType, members[0].clone()],
+                &[PyBool::new(py, false).to_owned().into_any().unbind()],
+            )
+            .expect("every member is a constant");
+            for (json, held) in [
+                (JsonValue::Null, true),
+                (JsonValue::Bool(false), true),
+                (JsonValue::Bool(true), false),
+            ] {
+                assert_eq!(either.decide_parsed(&json), Some(held), "{json:?}");
+            }
         });
     }
 
