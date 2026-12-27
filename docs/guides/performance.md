@@ -1375,9 +1375,9 @@ program that builds validators per request, and to no validation call.
   the others (`docs/dev/walk.md` in the repository).
 - **A union explains no branch for a value it admits.** Only a refused
   value's report reads the branches that did not match, so a branch that fails
-  at the union's own location -- a scalar, a literal, a container of another
-  kind, a class -- is decided by its test (`decided_quietly` in
-  `check/walk.rs`), and a record branch by its deciding pass, its explaining
+  at the union's own location -- a scalar, a literal, a bound on a scalar kind,
+  a complement or a meet of these, a container of another kind, a class -- is
+  decided by its test (`decided_quietly` in `check/walk.rs`), and a record branch by its deciding pass, its explaining
   pass waiting until no branch has admitted the value (`explain_union`).
   `validate` on a hundred values of a tagged union of three `TypedDict`s costs
   a fifth of the instructions it costs with each refused branch explained in
@@ -1390,6 +1390,16 @@ program that builds validators per request, and to no validation call.
   `validate` its tag and that one record (`named_record_decided`): sixty-four
   values of a union of three `TypedDict`s that belong cost 27% fewer
   instructions (`--binding-tagged-explain`).
+- **A refused union writes its text once.** The branches the value's own test refuses are
+  named in the union's one error, so the value is summarized once and each bound named
+  once, whatever their number: a word refused by a union of eight patterns costs
+  `validate` 28,844 instructions, and 54,084 with each branch explained and then named.
+- **A name is written by its runs.** The text of a pattern in a message is copied a run of
+  plain characters at a time (`write_escaped` in `violation.rs`), four instructions a
+  character: a word refused by a pattern of 2,560 characters costs `validate` 19,408
+  instructions, by one of 640 characters 10,827 and by one of four 8,693, where writing
+  each character by itself takes 126,781, 38,144 and 8,966 (CPython 3.15, the `profiling`
+  build). The text is written whole, so its length is still read.
 - **How far a branch went is counted only between two.** A union reports the branch
   whose first failure lies deepest. A branch that stopped at the union's own location is
   told by its path's length, so levels are counted only where two branches both went

@@ -11272,8 +11272,8 @@ fn a_branch_read_by_its_entries_ranks_by_how_far_it_got() {
 /// A union no branch admits summarizes the value once, in the error that
 /// stands for every branch: a branch refusing the value at the union's own
 /// location -- a scalar kind, a literal, a container kind, a class, a class
-/// met with its attributes -- is decided without a report of its own, so its
-/// mismatch never renders it.
+/// met with its attributes, a bound, a meet or a complement of bounds -- is
+/// decided without a report of its own, so its mismatch never renders it.
 #[test]
 fn a_refused_union_summarizes_the_value_once() {
     Python::attach(|py| {
@@ -11281,6 +11281,8 @@ fn a_refused_union_summarizes_the_value_once() {
             py,
             "class Seen:\n\
              \x20   reprs = 0\n\
+             \x20   def __len__(self):\n\
+             \x20       return 2\n\
              \x20   def __repr__(self):\n\
              \x20       Seen.reprs += 1\n\
              \x20       return 'Seen()'\n\
@@ -11291,6 +11293,7 @@ fn a_refused_union_summarizes_the_value_once() {
             "summarized_once",
         );
         let seen = module.getattr("Seen").expect("the class");
+        let longer = |n: usize| refined_by(Schema::ANYTHING, vec![Constraint::MinLen(n)]);
         let pool: Vec<Py<PyAny>> = vec![
             module.getattr("Other").expect("the class").unbind(),
             PyInt::new(py, 0i64).into_any().unbind(),
@@ -11310,6 +11313,11 @@ fn a_refused_union_summarizes_the_value_once() {
                         fields: vec![attribute("x", Schema::Int)].into(),
                     },
                 ]),
+                longer(3),
+                Schema::Intersection(
+                    vec![longer(1), Schema::Complement(Arc::new(longer(2)))].into(),
+                ),
+                Schema::Complement(Arc::new(longer(1))),
             ]
             .into(),
         );
@@ -11323,6 +11331,93 @@ fn a_refused_union_summarizes_the_value_once() {
                 ["union_error"]
             );
             assert_eq!(count_of(&module, "Seen", "reprs") - before, 1, "{mode:?}");
+        }
+    });
+}
+
+/// A branch decided without being explained answers as its walk does, and refuses where the
+/// union does, with a mismatch: a report reads such a failure only as the union's label.
+/// Read over the bounds, their meets and their complements, from starts near the depth
+/// bound, where the branch is left to its walk.
+#[test]
+fn a_branch_decided_quietly_fails_where_its_union_does() {
+    Python::attach(|py| {
+        let (values, mut pool) = meet_values(py, c"meet_values_quietly");
+        let at = OperandIx::new;
+        let mut bounds = Vec::new();
+        for base in [Schema::ANYTHING, Schema::Int, Schema::Float, Schema::Str] {
+            bounds.extend([
+                refined_by(base.clone(), vec![Constraint::Ge(at(1))]),
+                refined_by(base.clone(), vec![Constraint::MultipleOf(at(1))]),
+                refined_by(base.clone(), vec![Constraint::Regex("a+".into())]),
+                refined_by(base, vec![Constraint::MinLen(1), Constraint::MaxLen(2)]),
+            ]);
+        }
+        let complement = |test: &Schema| Schema::Complement(Arc::new(test.clone()));
+        let complements: Vec<Schema> = bounds.iter().map(complement).collect();
+        let not_a_literal = complement(&Schema::Literal(ConstIx::new(1)));
+        let mut tests = bounded_meets();
+        tests.extend([
+            Schema::Intersection(complements.clone().into()),
+            Schema::Intersection(vec![Schema::Int, not_a_literal.clone()].into()),
+            not_a_literal,
+        ]);
+        tests.extend(bounds.into_iter().chain(complements));
+        // A predicate may raise, which is reported: a refinement asking one is decided by
+        // its base alone, and a complement and a meet of one are walked. A refinement of a
+        // class asks the class again in its walk, so it is walked where the class admits.
+        let raises = helpers(
+            py,
+            "def raises(x):\n    raise KeyError(x)\n",
+            "raises_quietly",
+        );
+        pool.push(raises.getattr("raises").expect("the predicate").unbind());
+        pool.push(py.get_type::<PyAny>().into_any().unbind());
+        let object = Schema::Instance(ClassIx::new(pool.len() - 1));
+        let asked = refined_by(
+            Schema::Int,
+            vec![Constraint::Predicate(PredIx::new(pool.len() - 2))],
+        );
+        let walked = [
+            asked.clone(),
+            refined_by(object, vec![Constraint::MinLen(1)]),
+            Schema::Complement(Arc::new(asked.clone())),
+            Schema::Intersection(vec![Schema::Int, asked].into()),
+        ];
+        let settled = tests.len();
+        for (place, schema) in tests.iter().chain(&walked).enumerate() {
+            let index = build_index(py, schema, &[], &pool);
+            for value in &values {
+                for depth in [
+                    0,
+                    MAX_WALK_DEPTH - 3,
+                    MAX_WALK_DEPTH - 2,
+                    MAX_WALK_DEPTH - 1,
+                ] {
+                    let state = WalkState::new();
+                    state.depth.set(depth);
+                    let ctx = Ctx {
+                        pool: &pool,
+                        defs: &[],
+                        index: &index,
+                        state: &state,
+                        mode: WalkMode::Explain,
+                    };
+                    let quiet = decided_quietly(schema, &Value::Py(value), ctx);
+                    let (mut path, mut out) = (Vec::new(), Vec::new());
+                    let mut frame = Frame::new(&mut path, &mut out, ctx);
+                    let admits = member(schema, &Value::Py(value), &mut frame);
+                    let case = format!("{schema:?} of {value} from {depth}");
+                    if depth == 0 {
+                        let base_refuses = place == settled && !value.is_instance_of::<PyInt>();
+                        assert_eq!(quiet.is_some(), place < settled || base_refuses, "{case}");
+                    }
+                    let Some(quiet) = quiet else { continue };
+                    assert_eq!(quiet, admits, "{case}");
+                    let there = |v: &Violation| v.path.is_empty() && !walk_declined(v.code);
+                    assert!(out.iter().all(there) && out.is_empty() == admits, "{case}");
+                }
+            }
         }
     });
 }

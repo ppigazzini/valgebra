@@ -145,27 +145,74 @@ fn quote_for(text: &str) -> char {
 }
 
 /// `text` between quotes of `quote`, escaped as [`quoted`] escapes it.
+///
+/// A run of characters written as they are is one slice, as the standard library
+/// writes a `str` for `Debug`: a formatter takes a character through a call of its
+/// own, and the text of a long pattern was most of what refusing it cost.
 fn write_escaped(out: &mut impl core::fmt::Write, text: &str, quote: char) -> core::fmt::Result {
-    for c in text.chars() {
-        match c {
-            '\\' => out.write_str("\\\\")?,
-            '\n' => out.write_str("\\n")?,
-            '\r' => out.write_str("\\r")?,
-            '\t' => out.write_str("\\t")?,
-            c if c == quote => {
-                out.write_char('\\')?;
-                out.write_char(c)?;
-            }
-            // Every control and whitespace character lies in the first plane,
-            // so the four-digit escape is the widest one needed.
-            c if c != ' ' && (c.is_control() || c.is_whitespace()) => match u32::from(c) {
-                code @ 0..=0xff => write!(out, "\\x{code:02x}")?,
-                code => write!(out, "\\u{code:04x}")?,
-            },
-            c => out.write_char(c)?,
-        }
+    let mut rest = text;
+    while let Some(at) = first_escaped(rest, quote) {
+        let (plain, escaped) = rest.split_at(at);
+        out.write_str(plain)?;
+        let mut chars = escaped.chars();
+        let Some(c) = chars.next() else {
+            return Ok(());
+        };
+        write_escape(out, c)?;
+        rest = chars.as_str();
     }
-    Ok(())
+    out.write_str(rest)
+}
+
+/// Where the first character of `text` escaped between quotes of `quote` stands.
+///
+/// Blocks of printable ASCII holding none are passed whole, what each byte breaks added up
+/// as bytes: the sum has no branch and one width, so the compiler reads several bytes at a
+/// time. The characters are decoded from the first other block on, so each escape costs
+/// the scan of one block more.
+fn first_escaped(text: &str, quote: char) -> Option<usize> {
+    const BLOCK: usize = 32;
+    let (blocks, _) = text.as_bytes().as_chunks::<BLOCK>();
+    // A quote past ASCII is written in bytes no plain block holds.
+    let quoting = u8::try_from(quote).unwrap_or(b'\\');
+    let broken = |byte: &u8| {
+        u8::from(!(b' '..=b'~').contains(byte))
+            + u8::from(*byte == b'\\')
+            + u8::from(*byte == quoting)
+    };
+    let is_plain = |block: &&[u8; BLOCK]| block.iter().map(broken).sum::<u8>() == 0;
+    let skipped = BLOCK * blocks.iter().take_while(is_plain).count();
+    let at = text.get(skipped..)?.find(|c| is_escaped(c, quote))?;
+    Some(skipped + at)
+}
+
+/// Whether `c` is escaped between quotes of `quote`: the backslash, the quote, and
+/// every control and whitespace character but the space.
+#[inline]
+fn is_escaped(c: char, quote: char) -> bool {
+    match c {
+        ' '..='~' => c == '\\' || c == quote,
+        c => c.is_control() || c.is_whitespace(),
+    }
+}
+
+/// The escape of `c`, a character [`is_escaped`] holds of.
+fn write_escape(out: &mut impl core::fmt::Write, c: char) -> core::fmt::Result {
+    match c {
+        '\n' => out.write_str("\\n"),
+        '\r' => out.write_str("\\r"),
+        '\t' => out.write_str("\\t"),
+        ' '..='~' => {
+            out.write_char('\\')?;
+            out.write_char(c)
+        }
+        // Every control and whitespace character lies in the first plane, so the
+        // four-digit escape is the widest one needed.
+        c => match u32::from(c) {
+            code @ 0..=0xff => write!(out, "\\x{code:02x}"),
+            code => write!(out, "\\u{code:04x}"),
+        },
+    }
 }
 
 impl std::fmt::Display for Violation {

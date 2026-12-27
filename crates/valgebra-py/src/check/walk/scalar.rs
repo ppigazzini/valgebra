@@ -1133,7 +1133,7 @@ impl Expected<'_> {
             Self::Order(symbol, operand) => format!("{symbol} {}", summarize_in(operand, ctx)),
             Self::Length(symbol, n) => format!("length {symbol} {n}"),
             Self::Multiple(operand) => format!("a multiple of {}", summarize_in(operand, ctx)),
-            Self::Pattern(pattern) => format!("a string matching {}", quoted(pattern)),
+            Self::Pattern(pattern) => ["a string matching ", &quoted(pattern)].concat(),
             Self::Passing(predicate) => format!("a passing {}", predicate_name(predicate, ctx)),
             Self::Raised(predicate, error) => {
                 format!(

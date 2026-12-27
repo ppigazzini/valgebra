@@ -33,6 +33,15 @@ article standing before a name, since no rule picks one right for `is_email`,
 (`raised_text`), since that text is the predicate's author's account of what is
 wrong -- which numbers disagree, and by how much -- and is read only whole.
 
+**A quoted text is written a run at a time.** `quoted` writes a pattern, or a key
+that is no bare name, as `repr` spells a string, and the characters it writes as
+they are go to the buffer as one slice (`write_escaped`), found thirty-two
+printable bytes at a step (`first_escaped`), as Rust's own `Debug` for a string
+writes its runs. A formatter takes one character through a call of its own,
+forty-six instructions of a refusal where a character of a run takes four.
+`quoted_text_is_its_characters_escaped_one_at_a_time` holds the runs to the
+characters over drawn text.
+
 **The code, the exception type and the path format are part of the documented
 API.** They are pinned by snapshot tests, so a wording change is a reviewed diff
 rather than a silent break in someone's error handling. `docs/guides/error-model.md`

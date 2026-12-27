@@ -297,6 +297,18 @@ for them and runs no `__repr__` the report would discard. It holds each level
 the branch's own walk would enter, so at the depth bound the branch is
 explained and reports the bound, which a report does read.
 
+A bound fails at the union's own location as well, so a refinement of a scalar
+kind by order bounds, lengths, steps and patterns is such a branch, and so are
+the complement and the meet of tests of this kind (`is_one_test`): a value eight
+patterns refuse is summarized once, for the union, where each branch explained
+would summarize it and name its pattern a second time. A predicate is not, since
+one that raises is reported by name, and neither is a refinement of any other
+base, whose walk asks the base again. A meet holding any other member is decided
+by its first class alone, as below, so no member that runs a caller's code is
+asked twice. `a_branch_decided_quietly_fails_where_its_union_does` holds each
+answer to the branch's own walk, and each refusal to the value itself and to a
+mismatch.
+
 A class is such a branch: its walk is one `isinstance`, which `decided_quietly`
 asks in its place. So is a class met with the attributes it declares -- a
 dataclass -- whose class refuses the value, because the meet stops at a member

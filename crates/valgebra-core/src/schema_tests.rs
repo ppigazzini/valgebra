@@ -631,6 +631,59 @@ fn quoted_text_is_a_python_literal_of_itself() {
     ] {
         assert_eq!(quoted(text), literal, "{text:?}");
     }
+    // A block of one escaped character alone, past the blocks passed whole.
+    for (text, escape) in [
+        ("\n", "\\n"),
+        ("\\", "\\\\"),
+        ("\u{7f}", "\\x7f"),
+        ("\u{a0}", "\\xa0"),
+    ] {
+        let literal = format!("'{}'", escape.repeat(70));
+        assert_eq!(quoted(&text.repeat(70)), literal, "{text:?} repeated");
+    }
+}
+
+/// Text of runs of each length up to past two of the blocks the writer passes whole:
+/// characters written as they are between those it escapes and others, or one of these
+/// repeated, which fills a block with it alone.
+fn text_of_runs() -> impl proptest::strategy::Strategy<Value = String> {
+    use proptest::prelude::*;
+    let marks = [
+        "'", "\"", "\\", "\n", "\r", "\t", " ", "~", "\u{0}", "\u{1f}", "\u{7f}", "\u{85}",
+        "\u{a0}", "\u{2028}", "é", "𝄞",
+    ];
+    let mark = proptest::sample::select(marks.to_vec());
+    let run = (0_usize..70, mark, any::<bool>());
+    proptest::collection::vec(run, 0..6).prop_map(|runs| {
+        let written = runs.iter().map(|(length, mark, repeated)| {
+            if *repeated {
+                mark.repeat(*length)
+            } else {
+                "a.".repeat(*length) + mark
+            }
+        });
+        written.collect()
+    })
+}
+
+proptest::proptest! {
+    /// The runs `quoted` writes as one slice each spell what the characters spell one at
+    /// a time.
+    #[test]
+    fn quoted_text_is_its_characters_escaped_one_at_a_time(text in text_of_runs()) {
+        let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+        let spelled = |c: char| match c {
+            '\n' => "\\n".to_owned(),
+            '\r' => "\\r".to_owned(),
+            '\t' => "\\t".to_owned(),
+            c if c == '\\' || c == quote => format!("\\{c}"),
+            c if c == ' ' || !(c.is_control() || c.is_whitespace()) => c.to_string(),
+            c if u32::from(c) <= 0xff => format!("\\x{:02x}", u32::from(c)),
+            c => format!("\\u{:04x}", u32::from(c)),
+        };
+        let spelled: String = text.chars().map(spelled).collect();
+        proptest::prop_assert_eq!(quoted(&text), format!("{quote}{spelled}{quote}"));
+    }
 }
 
 #[test]

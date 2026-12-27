@@ -24,6 +24,11 @@ answer of its own, or a repair to a change not yet released.
   instructions than on 0.0.44, as many as against `list[Annotated[int, Ge(0)]]`, and with a second
   bound in a member of its own 70% fewer. A mapping's values and a JSON array's items under such
   a meet of numbers take 66% and 69% fewer. No answer and no report moves.
+- **A refusal costs less where its message is long.** The text of a pattern is copied in runs, so
+  a word refused by a pattern of 2,560 characters takes 85% fewer instructions than on 0.0.44, and
+  by one of 640 characters 72% fewer. A union whose branches are bounds, or meets and complements of
+  them, summarizes the value once and names each branch once: a word refused by eight patterns
+  takes 47% fewer. Every message reads as it did.
 
 ## [0.0.44] - 2026-12-25
 

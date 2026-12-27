@@ -870,13 +870,12 @@ fn push_branch_label_within(
         // A refinement's set is its base and its bounds, as it names itself alone:
         // `int and >= 10`, where the base would call `5` no int.
         Schema::Refine { base, constraints } => {
-            let mut parts = vec![operand_label(base, ctx, py, unfolded)];
-            parts.extend(
-                constraints
-                    .iter()
-                    .map(|constraint| scalar::constraint_label(constraint, ctx, py)),
-            );
-            out.push(parts.join(" and "));
+            let mut label = operand_label(base, ctx, py, unfolded);
+            for constraint in constraints.iter() {
+                label.push_str(" and ");
+                label.push_str(&scalar::constraint_label(constraint, ctx, py));
+            }
+            out.push(label);
             out.joined = true;
         }
         other => out.push(other.expected().to_owned()),
@@ -907,6 +906,9 @@ fn complement_label(inner: &Schema, ctx: Ctx<'_>, py: Python<'_>, unfolded: u32)
 /// joins a meet's members, so `not (int or str)` and `not (int and not bool)`
 /// read over the whole of what they name.
 fn operand_label(schema: &Schema, ctx: Ctx<'_>, py: Python<'_>, unfolded: u32) -> String {
+    if scalar_of(schema).is_some() {
+        return schema.expected().to_owned();
+    }
     let mut labels = BranchLabels::new();
     push_branch_label_within(schema, ctx, py, &mut labels, unfolded);
     let mut joined = labels.rendered.join(" or ");
@@ -1714,6 +1716,10 @@ fn record_explained(
 /// branch before the one that matched, and a repr that raised a fatal signal
 /// would make `validate` raise for a member.
 ///
+/// A bound fails there too, so a refinement of a scalar kind by bounds is decided, and so
+/// are a complement and a meet of such tests ([`is_one_test`]): a value refused by eight
+/// patterns is summarized once, and each pattern named once.
+///
 /// A class is such a branch too: it is its instance test, asked once either
 /// way. So is a class met with the attributes it declares -- a dataclass --
 /// whose class refuses the value, since the meet stops at a member that
@@ -1740,7 +1746,22 @@ fn decided_quietly(schema: &Schema, value: &Value<'_, '_>, ctx: Ctx<'_>) -> Opti
             value,
             &mut Unwritten::default().frame(ctx),
         )),
-        Schema::Refine { base, .. } => decided_quietly(base, value, ctx).filter(|admits| !admits),
+        Schema::Refine { base, constraints } => {
+            let admits = decided_quietly(base, value, ctx)?;
+            if !admits || !is_one_test(schema) {
+                return Some(admits).filter(|admits| !admits);
+            }
+            let mut unwritten = Unwritten::default();
+            Some(check_refine(
+                base,
+                constraints,
+                value,
+                &mut unwritten.frame(ctx),
+            ))
+        }
+        Schema::Complement(inner) if is_one_test(inner) => {
+            decided_quietly(inner, value, ctx).map(|admits| !admits)
+        }
         Schema::Seq { .. } | Schema::Coll { .. } | Schema::KeyedMap { .. } => {
             (!is_of_its_kind(schema, value)).then_some(false)
         }
@@ -1751,6 +1772,14 @@ fn decided_quietly(schema: &Schema, value: &Value<'_, '_>, ctx: Ctx<'_>) -> Opti
             let class = class_at(ctx, *index, obj.py())?;
             Some(is_exactly_a(obj, class) || fold(obj.is_instance(class), obj.py(), ctx))
         }
+        Schema::Intersection(members) if members.iter().all(is_one_test) => {
+            for member in members.iter() {
+                if !decided_quietly(member, value, ctx)? {
+                    return Some(false);
+                }
+            }
+            Some(true)
+        }
         Schema::Intersection(members) => match members.first() {
             Some(first @ Schema::Instance(index))
                 if class_at(ctx, *index, value.py()).is_some_and(made_by_type) =>
@@ -1760,6 +1789,25 @@ fn decided_quietly(schema: &Schema, value: &Value<'_, '_>, ctx: Ctx<'_>) -> Opti
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// Whether `schema` is a test of the value itself, which no part of the value is read for
+/// and no predicate is asked in: a scalar kind, a literal, a refinement of a scalar kind by
+/// bounds, or the complement of one. Each fails where the union does, with a mismatch.
+///
+/// A predicate is left out because one that raises is reported by name
+/// ([`walk_declined`]), and a refinement of any other base because its walk asks the base
+/// again, which a class may answer with code.
+fn is_one_test(schema: &Schema) -> bool {
+    let tested = match schema {
+        Schema::Complement(inner) => inner,
+        _ => schema,
+    };
+    match tested {
+        Schema::Literal(_) => true,
+        Schema::Refine { base, .. } => scalar_of(base).is_some() && !tested.asks_a_predicate(),
+        _ => scalar_of(tested).is_some(),
     }
 }
 
