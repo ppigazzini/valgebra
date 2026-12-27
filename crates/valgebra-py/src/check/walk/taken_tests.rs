@@ -1527,6 +1527,93 @@ fn an_explained_tagged_union_decides_the_named_record_first() {
     });
 }
 
+/// An explaining walk enters the function a union's report needs only for a value
+/// nothing before it admits. A union that begins with a scalar, a literal or a class asks
+/// its branches first, one a table of tags may decide asks the table, and any other goes
+/// to that function at once, as does one that begins with a rule in a validator holding no
+/// table of tags.
+#[test]
+fn an_explained_union_enters_its_report_past_what_settles_it() {
+    type Case<'a> = (&'a Schema, &'a [Py<PyAny>], &'a str, bool, [usize; 3]);
+    Python::attach(|py| {
+        let module = module(py, "reported_unions", "class P:\n    pass\n");
+        let pool = vec![
+            evaluated(py, Some(&module), "P").unbind(),
+            evaluated(py, None, "'a'").unbind(),
+        ];
+        let class = Schema::Instance(ClassIx::new(0));
+        let literal = Schema::Literal(ConstIx::new(1));
+        let texts = Schema::list(SeqShape::homogeneous(Schema::Str));
+        let ruled = Schema::Refine {
+            base: Arc::new(Schema::Int),
+            constraints: vec![Constraint::Ge(OperandIx::new(1))].into(),
+        };
+        let union = |members: [&Schema; 2]| Schema::Union(members.map(Clone::clone).into());
+        let (tagged, tagged_pool) = tagged_by_t(
+            py,
+            &self::module(
+                py,
+                "reported_tags",
+                "def counted(value):\n\x20   return True\n",
+            ),
+        );
+        let optional = union([&Schema::NoneType, &class]);
+        let either = union([&literal, &class]);
+        let classed = union([&class, &texts]);
+        let listed = union([&texts, &Schema::NoneType]);
+        let bounded = union([&ruled, &texts]);
+        // How often each walk asks the branches, asks the table and enters the report.
+        let cases: [Case<'_>; 12] = [
+            (&optional, &pool, "None", true, [1, 0, 0]),
+            (&optional, &pool, "P()", true, [1, 0, 0]),
+            (&optional, &pool, "1.5", false, [1, 0, 1]),
+            (&either, &pool, "'a'", true, [1, 0, 0]),
+            (&either, &pool, "'b'", false, [1, 0, 1]),
+            (&classed, &pool, "P()", true, [1, 0, 0]),
+            (&classed, &pool, "['b']", true, [1, 0, 1]),
+            (&listed, &pool, "None", true, [0, 0, 1]),
+            (&bounded, &pool, "['b']", true, [0, 0, 1]),
+            (
+                &tagged,
+                &tagged_pool,
+                "{'a': 1, 't': 'a', 'x': [1]}",
+                true,
+                [0, 1, 0],
+            ),
+            (
+                &tagged,
+                &tagged_pool,
+                "{'a': 1, 't': 'b', 'x': 's'}",
+                false,
+                [0, 1, 1],
+            ),
+            (&tagged, &tagged_pool, "[1]", false, [0, 1, 1]),
+        ];
+        for (schema, pool, source, admits, entered) in cases {
+            let value = evaluated(py, Some(&module), source);
+            let index = build_index(py, schema, &[], pool);
+            let readings = [
+                Reading::OneTestFirst,
+                Reading::TagFirst,
+                Reading::UnionReport,
+            ];
+            for (reading, times) in readings.into_iter().zip(entered) {
+                assert_eq!(
+                    taken(
+                        reading,
+                        (schema, &[], pool),
+                        &index,
+                        &value,
+                        WalkMode::Explain
+                    ),
+                    (admits, times),
+                    "{source} in {reading:?}"
+                );
+            }
+        }
+    });
+}
+
 /// A tag, a constant or a word of a pattern, names a branch that narrows its record,
 /// a rule over it or a meet with it, and the union reports what that branch alone does, the rule's refusal at
 /// the union's own location among it. The rule runs once to decide the value

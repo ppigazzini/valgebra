@@ -65,6 +65,8 @@ answer of its own, or a repair to a change not yet released.
   fewer in `validate` and 45% fewer in `is_valid_json`; a list of a `Literal` of two members of an
   enumeration takes 63% fewer in `is_valid` and 68% fewer in `validate`. No answer moves, and no
   report.
+- **`validate` costs less for a value one test of a union admits.** A list of `date | None` takes 7%
+  fewer instructions than on 0.0.44, and one of three `TypedDict`s a key tags 3% fewer.
 
 ### Fixed
 

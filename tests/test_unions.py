@@ -484,3 +484,47 @@ def test_a_union_of_constants_holds_each_and_no_other(
         text = json.dumps(value)
         assert schema.is_valid_json(text) == held, value
         assert listed.is_valid_json(f"[{text}, {text}]") == held, value
+
+
+def test_a_report_asks_a_class_its_instances_as_often_as_before_it_walks() -> None:
+    # A class may answer `isinstance` with code of its own, so how often it is asked is
+    # seen. A branch the report asks what it answers without a walk is asked once for
+    # that, and once more by the walk where one decides it.
+    asked: list[str] = []
+
+    class Counted(type):
+        def __instancecheck__(cls, value: object) -> bool:
+            asked.append(cls.__name__)
+            return cls.__name__ == "First" and type(value) is int
+
+    class First(metaclass=Counted):
+        pass
+
+    class Second(metaclass=Counted):
+        pass
+
+    def three(value: object) -> bool:
+        asked.append("three")
+        return value == 3
+
+    ruled = Annotated[First, Predicate(three)]
+    walked, held = ["First", "Second", "First", "three"], ["Second", "First"]
+    both = Annotated[Second, Predicate(three)]
+    for form, value, calls in (
+        (ruled | both, 3, walked),
+        (ruled | both, 4, walked),
+        (ruled | both, "s", ["First", "Second"]),
+        (Second | ruled, 3, [*held, "First", "three"]),
+        (Second | ruled, 4, [*held, "First", "three"]),
+        (Second | ruled, "s", held),
+        (None | ruled, 3, ["First", "First", "three"]),
+        (None | ruled, "s", ["First"]),
+    ):
+        schema = Validator(form)
+        asked.clear()
+        if value == 3:
+            schema.validate(value)
+        else:
+            with pytest.raises(ValidationError):
+                schema.validate(value)
+        assert asked == calls, (form, value)

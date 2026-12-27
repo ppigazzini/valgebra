@@ -1356,6 +1356,111 @@ pub(super) fn member_again(
 /// other branches and explains one of them, [`chosen_record`]: explaining each
 /// walked the levels below once per branch.
 fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
+    match members.first() {
+        Some(Schema::KeyedMap { .. } | Schema::Refine { .. } | Schema::Intersection(_))
+            if !frame.ctx.index.tagged.is_empty() =>
+        {
+            explain_past_the_tag(members, value, frame)
+        }
+        Some(first)
+            if scalar_of(first).is_some()
+                || matches!(first, Schema::Literal(_) | Schema::Instance(_)) =>
+        {
+            explain_past_one_test(members, value, frame)
+        }
+        _ => explain_the_walked(members, value, None, frame),
+    }
+}
+
+/// What a union's branches answered before any is walked for a report.
+struct Asked {
+    /// Where the walk stood in the definitions it had entered before any of them was
+    /// asked, which arms each walk after one that entered another ([`again`]).
+    entered: usize,
+    /// How many branches, from the first on, were asked what they answer without a walk.
+    /// None is asked again, since a class may answer `isinstance` with code of its own.
+    branches: usize,
+    /// A bit for each of those a walk decides: every other refused.
+    walked: u64,
+    /// The record the value's tag names, which refused it, and where its pass stopped.
+    named: Option<(usize, Option<Decided>)>,
+}
+
+impl Asked {
+    /// No branch asked yet.
+    fn nothing(ctx: Ctx<'_>) -> Self {
+        Self {
+            entered: ctx.state.memo.entered(),
+            branches: 0,
+            walked: 0,
+            named: None,
+        }
+    }
+}
+
+/// [`explain_union`] of a union a table of tags may decide ([`TaggedPlan`]): the record
+/// the tag names is decided first, and one that admits the value answers for the union,
+/// as the deciding walk reads it. Out of line, so any other union pays no frame for it.
+#[inline(never)]
+fn explain_past_the_tag(
+    members: &[Schema],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    #[cfg(test)]
+    taken::note(taken::Reading::TagFirst);
+    let ctx = frame.ctx;
+    let node = members.as_ptr() as usize;
+    let mut asked = Asked::nothing(ctx);
+    if let Some(plan) = ctx.index.tagged.get(&node) {
+        match named_record_decided(plan, members, value, node, asked.entered, ctx) {
+            ControlFlow::Break(()) => return true,
+            ControlFlow::Continue(refused) => asked.named = refused,
+        }
+    }
+    explain_the_walked(members, value, Some(&mut asked), frame)
+}
+
+/// [`explain_union`] of a union that begins with a scalar, a literal or a class: its
+/// branches are asked what they answer without a walk, up to the first a walk decides.
+/// Out of line, so a union of records pays no frame for it.
+#[inline(never)]
+fn explain_past_one_test(
+    members: &[Schema],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    #[cfg(test)]
+    taken::note(taken::Reading::OneTestFirst);
+    let mut asked = Asked::nothing(frame.ctx);
+    let probed = members.get(..CLOSEST_BRANCH_PROBE_LIMIT).unwrap_or(members);
+    for (position, branch_schema) in probed.iter().enumerate() {
+        asked.branches = position + 1;
+        match decided_quietly(branch_schema, value, frame.ctx) {
+            Some(true) => return true,
+            Some(false) => {}
+            None => {
+                asked.walked = 1 << position;
+                break;
+            }
+        }
+    }
+    explain_the_walked(members, value, Some(&mut asked), frame)
+}
+
+/// [`explain_union`] of a value no branch admits by what `asked` tells of them, or, where
+/// it is `None`, of one no branch was asked for. Out of line: a value a scalar, a literal or a class of the union admits, as most a `T | None`
+/// holds, and one the record its tag names admits, are answered before it, and pay
+/// nothing for the frame a report needs.
+#[inline(never)]
+fn explain_the_walked(
+    members: &[Schema],
+    value: &Value<'_, '_>,
+    asked: Option<&mut Asked>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    #[cfg(test)]
+    taken::note(taken::Reading::UnionReport);
     let ctx = frame.ctx;
     // The *closest* branch -- the one that descended furthest into the value
     // before failing -- is reported, rather than every branch. "Furthest" is the
@@ -1370,7 +1475,7 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
     // same branch, so the one failure fail-fast keeps is the one the full report
     // leads with. This runs only where a value is being explained.
     let base_depth = frame.path.len();
-    let Some(mut refused) = refused_branches(members, value, ctx) else {
+    let Some(mut refused) = refused_branches(members, value, asked, ctx) else {
         return true;
     };
     // A fatal signal a branch raised while it was decided unwinds the walk
@@ -1565,34 +1670,23 @@ fn refused_naming(expected: String, value: &Value<'_, '_>, frame: &mut Frame<'_,
 fn refused_branches<'s>(
     members: &'s [Schema],
     value: &Value<'_, '_>,
+    asked: Option<&mut Asked>,
     ctx: Ctx<'_>,
 ) -> Option<Vec<(usize, Refused<'s>)>> {
     const _: () = assert!(CLOSEST_BRANCH_PROBE_LIMIT <= u64::BITS as usize);
-    // Each walk below is one more of the union's, armed as the deciding scan
-    // arms it ([`again`]).
     let node = members.as_ptr() as usize;
-    let entered = ctx.state.memo.entered();
-    // The record a tagged union's tag names is decided first, and one that
-    // admits the value answers for the union, as the deciding walk reads it.
-    // The table is asked first whether it holds any, as in [`check_union`], and the
-    // reading is out of line.
-    let mut named = None;
-    if !ctx.index.tagged.is_empty()
-        && matches!(
-            members.first(),
-            Some(Schema::KeyedMap { .. } | Schema::Refine { .. } | Schema::Intersection(_))
-        )
-        && let Some(plan) = ctx.index.tagged.get(&node)
-    {
-        match named_record_decided(plan, members, value, node, entered, ctx) {
-            ControlFlow::Break(()) => return None,
-            ControlFlow::Continue(refused) => named = refused,
-        }
-    }
+    let (entered, branches, mut walked, mut named) = match asked {
+        Some(asked) => (
+            asked.entered,
+            asked.branches,
+            asked.walked,
+            asked.named.take(),
+        ),
+        None => (ctx.state.memo.entered(), 0, 0, None),
+    };
     let probed = members.get(..CLOSEST_BRANCH_PROBE_LIMIT).unwrap_or(members);
     // The probed branches a walk decides, one bit each.
-    let mut walked = 0u64;
-    for (position, branch_schema) in probed.iter().enumerate() {
+    for (position, branch_schema) in probed.iter().enumerate().skip(branches) {
         match decided_quietly(branch_schema, value, ctx) {
             Some(true) => return None,
             Some(false) => {}

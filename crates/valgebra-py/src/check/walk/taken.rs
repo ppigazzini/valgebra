@@ -50,6 +50,13 @@ pub(super) enum Reading {
     /// The record a tagged union's tag names, decided before the other
     /// branches in a walk that explains.
     NamedRecord,
+    /// An explained union's branches asked what they answer without a walk, before the
+    /// function its report needs is entered.
+    OneTestFirst,
+    /// An explained union's table of tags looked up, before that function is entered.
+    TagFirst,
+    /// The function an explained union's report needs, entered.
+    UnionReport,
     /// A tagged union's tag found by its address among the plan's pooled
     /// constants, rather than by its text.
     PooledTag,

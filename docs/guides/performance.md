@@ -1407,7 +1407,11 @@ program that builds validators per request, and to no validation call.
   at the union's own location -- a scalar, a literal, a bound on a scalar kind,
   a complement or a meet of these, a container of another kind, a class -- is
   decided by its test (`decided_quietly` in `check/walk.rs`), and a record branch by its deciding pass, its explaining
-  pass waiting until no branch has admitted the value (`explain_union`).
+  pass waiting until no branch has admitted the value (`explain_union`). A value a
+  scalar, a literal or a class of the union admits is answered before the function a
+  report needs is entered (`explain_past_one_test`), and so is one its tag's record
+  admits (`explain_past_the_tag`): on the wheel built without a profile, on CPython
+  3.15, `validate` on a list of `date | None` reads 7% fewer instructions.
   `validate` on a hundred values of a tagged union of three `TypedDict`s costs
   a fifth of the instructions it costs with each refused branch explained in
   turn, close to what `is_valid` costs, and a union of dataclasses about as

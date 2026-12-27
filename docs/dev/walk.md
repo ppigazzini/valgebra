@@ -259,25 +259,29 @@ a union at each of its levels -- `int | list[T]` refused at the depth bound --
 would read its path once a level, the square of its depth.
 
 **The union is decided before it is explained.** `explain_union` decides every
-branch before it explains any (`refused_branches`) -- a record branch by its own
-deciding pass, which keeps where it stopped, and any other on the fast path --
-and a value one of them admits returns with no branch explained. A fatal signal
-a branch raises while they are decided unwinds the walk before any is
-explained. A tagged union's record that its tag names is decided before the
-rest (`named_record_decided`), so a member costs `validate` the tag and one
-record, as it costs `is_valid`, rather than each record before its own and a
-table of their refusals; a record it refuses is kept in its place, decided
-once (`an_explained_tagged_union_decides_the_named_record_first`).
-Explaining a branch renders the value, which runs its `__repr__`,
-so deciding first is what keeps a member from running one -- and a repr raising
+branch before it explains any -- a branch one test decides ahead of the rest
+where the union begins with one (`explain_past_one_test`), and every other after
+(`refused_branches`), none of them twice (`Asked`), since a class may answer
+`isinstance` with code of its own
+(`test_a_report_asks_a_class_its_instances_as_often_as_before_it_walks`) -- a
+record branch by its own deciding pass, which keeps where it stopped, and any
+other on the fast path -- and a value one of them admits returns with no branch
+explained. A fatal signal a branch raises while they are decided unwinds the
+walk before any is explained. A tagged union's record that its tag names is
+decided before the rest (`named_record_decided`), so a member costs `validate`
+the tag and one record, as it costs `is_valid`, rather than each record before
+its own and a table of their refusals; a record it refuses is kept in its place,
+decided once (`an_explained_tagged_union_decides_the_named_record_first`).
+Explaining a branch renders the value, which runs its `__repr__`, so deciding
+first is what keeps a member from running one -- and a repr raising
 `MemoryError` from making `validate` raise for a member. What it costs a refused
 value is one fast walk of each branch that is not a record, beside the
-explaining one; a record branch's deciding pass is the one it takes in any
-case. Each branch is asked what it answers without a walk first, and where one
-branch is left to walk, deciding it first protects no other branch, so it is
-explained once: decided and then explained, a union over a recursive branch,
-`int | list[T]`, would walk the levels below every level it explained, and a
-refused chain would cost the square of its depth
+explaining one; a record branch's deciding pass is the one it takes in any case.
+Each branch is asked what it answers without a walk first, and where one branch
+is left to walk, deciding it first protects no other branch, so it is explained
+once: decided and then explained, a union over a recursive branch, `int |
+list[T]`, would walk the levels below every level it explained, and a refused
+chain would cost the square of its depth
 (`a_union_explains_a_lone_walked_branch_once`).
 
 **A branch the walk could not answer for keeps its own report.** A branch whose
