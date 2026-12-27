@@ -2554,18 +2554,28 @@ fn walk_json(
     mode: WalkMode,
 ) -> (bool, Vec<Violation>) {
     let index = build_index(py, schema, &[], pool);
+    walk_over((schema, &index), &Value::Json(py, json), pool, mode)
+}
+
+/// Walk `value` in `mode` over an index built once for its schema.
+fn walk_over(
+    (schema, index): (&Schema, &ValidatorIndex),
+    value: &Value<'_, '_>,
+    pool: &[Py<PyAny>],
+    mode: WalkMode,
+) -> (bool, Vec<Violation>) {
     let state = WalkState::new();
     let ctx = Ctx {
         pool,
         defs: &[],
-        index: &index,
+        index,
         state: &state,
         mode,
     };
     let mut out = Vec::new();
     let ok = member(
         schema,
-        &Value::Json(py, json),
+        value,
         &mut Frame::new(&mut Vec::new(), &mut out, ctx),
     );
     (ok, out)
@@ -13687,7 +13697,8 @@ VALUES = ['', 'x', 'ab', 'abc', '\\ud800\\ud800', S('ab'), S(''), None, b'ab', [
 /// The meets of one scalar kind and its bounds a list reads by one range, over the
 /// operands of [`MEET_VALUES`]: `str` and its length refinements, what JSON Schema means by
 /// `minLength` beside `maxLength`; and each kind met with refinements of the top, of the
-/// kind, and of both, each kind standing alone or by its refinements alone.
+/// kind, and of both, each kind standing alone or by its refinements alone; and `str` met
+/// with one pattern, beside lengths and alone.
 fn bounded_meets() -> Vec<Schema> {
     let at = OperandIx::new;
     let refined = |base: Schema, constraint: Constraint| Schema::Refine {
@@ -13725,6 +13736,13 @@ fn bounded_meets() -> Vec<Schema> {
             ],
         ]);
     }
+    // A pattern beside lengths, and one alone, whose program the index holds.
+    let word = || Constraint::Regex("[a-cx]+|é".into());
+    meets.extend([
+        vec![Schema::Str, top(Constraint::MinLen(2)), top(word())],
+        vec![top(Constraint::MaxLen(2)), refined(Schema::Str, word())],
+        vec![Schema::Str, refined(Schema::Str, word())],
+    ]);
     let meet = |members: Vec<Schema>| Schema::Intersection(members.into());
     meets.into_iter().map(meet).collect()
 }
@@ -13754,11 +13772,6 @@ fn unread_meets() -> Vec<Schema> {
         meet(vec![Schema::Int, top(Constraint::Ge(at(2)))]),
         meet(vec![Schema::Float, top(Constraint::Ge(at(2)))]),
         meet(vec![Schema::Int, top(Constraint::MultipleOf(at(1)))]),
-        meet(vec![
-            Schema::Str,
-            top(Constraint::MinLen(1)),
-            top(Constraint::Regex("a+".into())),
-        ]),
         meet(vec![
             Schema::Int,
             top(Constraint::Ge(at(0))),
@@ -13890,7 +13903,7 @@ fn a_list_of_a_meet_of_bounds_is_read_where_its_levels_are_free() {
         let list = PyList::empty(py);
         let none = ValidatorIndex::default();
         for element in bounded_meets() {
-            // The float operands are the index's.
+            // The float operands and the programs are the index's.
             let alone = Schema::list(SeqShape::homogeneous(element.clone()));
             let alone = build_index(py, &alone, &[], &pool);
             let read_at = |depth: usize, mode: WalkMode, prefix: &[Schema]| {
@@ -13929,8 +13942,9 @@ fn a_list_of_a_meet_of_bounds_is_read_where_its_levels_are_free() {
 fn an_explained_list_of_a_meet_of_bounds_reports_as_the_walk_does() {
     Python::attach(|py| {
         let (values, pool) = meet_values(py, c"meet_values_explained");
-        let report = |schema: &Schema, value: &Bound<'_, PyAny>, reported: usize| {
-            let index = build_index(py, schema, &[], &pool);
+        let report = |(schema, index): (&Schema, &ValidatorIndex),
+                      value: &Bound<'_, PyAny>,
+                      reported: usize| {
             let mode = WalkMode::explaining(reported);
             let mut state = WalkState::new();
             if mode == WalkMode::ExplainLimited {
@@ -13939,7 +13953,7 @@ fn an_explained_list_of_a_meet_of_bounds_reports_as_the_walk_does() {
             let ctx = Ctx {
                 pool: &pool,
                 defs: &[],
-                index: &index,
+                index,
                 state: &state,
                 mode,
             };
@@ -13969,6 +13983,8 @@ fn an_explained_list_of_a_meet_of_bounds_reports_as_the_walk_does() {
                 };
                 let listed_root = root(Schema::list(SeqShape::homogeneous(meet.clone())));
                 let tupled_root = root(Schema::tuple(SeqShape::homogeneous(meet.clone())));
+                let read = build_index(py, &listed_root, &[], &pool);
+                let walked = build_index(py, &tupled_root, &[], &pool);
                 for case in &cases {
                     let listed = PyList::new(py, case).expect("a list").into_any();
                     let tupled = PyTuple::new(py, case).expect("a tuple").into_any();
@@ -13981,8 +13997,8 @@ fn an_explained_list_of_a_meet_of_bounds_reports_as_the_walk_does() {
                     };
                     for reported in [usize::MAX, 1, 2] {
                         assert_eq!(
-                            report(&listed_root, &listed, reported),
-                            report(&tupled_root, &tupled, reported),
+                            report((&listed_root, &read), &listed, reported),
+                            report((&tupled_root, &walked), &tupled, reported),
                             "{meet:?} at {listed:?}, reporting {reported}"
                         );
                     }
@@ -14162,6 +14178,261 @@ fn a_parsed_array_of_leaves_is_read_as_the_walk_reads_it() {
                     );
                 }
             }
+        }
+    });
+}
+
+/// Every element [`Bounded`] reads: the meets of [`bounded_meets`], and one refinement of
+/// each kind by its bounds, a pattern among them.
+fn bounded_elements() -> Vec<Schema> {
+    let at = OperandIx::new;
+    let word = || Constraint::Regex("[a-cx]+|é".into());
+    let mut elements = bounded_meets();
+    elements.extend([
+        refined_by(Schema::Int, vec![Constraint::Ge(at(0))]),
+        refined_by(
+            Schema::Int,
+            vec![Constraint::Gt(at(0)), Constraint::Lt(at(1))],
+        ),
+        refined_by(
+            Schema::Float,
+            vec![Constraint::Ge(at(0)), Constraint::Le(at(1))],
+        ),
+        refined_by(
+            Schema::Str,
+            vec![Constraint::MinLen(1), Constraint::MaxLen(2)],
+        ),
+        refined_by(Schema::Str, vec![word()]),
+        refined_by(Schema::Str, vec![Constraint::MaxLen(2), word()]),
+    ]);
+    elements
+}
+
+/// A mapping of `str` keys to one scalar kind under bounds, read once for the mapping,
+/// answers as the walk of a tuple of the same values, which no reader takes: the verdict,
+/// the stop and the fatal signal, for a mapping of each value and of all of them, from
+/// starts near the depth bound. A key that is no `str` refuses it.
+#[test]
+fn a_mapping_of_bounds_is_read_as_the_walk_reads_it() {
+    Python::attach(|py| {
+        let (values, pool) = meet_values(py, c"meet_values_mapped");
+        let mut cases: Vec<Vec<&Bound<'_, PyAny>>> = values.iter().map(|v| vec![v]).collect();
+        cases.extend([vec![], values.iter().collect()]);
+        for element in bounded_elements() {
+            let clause = MapClause {
+                key: Schema::Str,
+                value: element.clone(),
+            };
+            let mapping = Schema::keyed_map(Vec::new(), vec![clause]);
+            let tuple = Schema::tuple(SeqShape::homogeneous(element.clone()));
+            let read = build_index(py, &mapping, &[], &pool);
+            let walked = build_index(py, &tuple, &[], &pool);
+            let keyed = evaluate(py, "{1: 1}");
+            for mode in [WalkMode::Fast, WalkMode::Settle] {
+                let answer = |index: &ValidatorIndex,
+                              schema: &Schema,
+                              value: &Bound<'_, PyAny>,
+                              depth: usize| {
+                    let walk = walked_in(index, (schema, &[], &pool), value, (depth, 0), mode);
+                    (walk.0, walk.1, walk.3, walk.4)
+                };
+                assert!(
+                    !answer(&read, &mapping, &keyed, 0).0,
+                    "{element:?} by an int"
+                );
+                for case in &cases {
+                    let map = PyDict::new(py);
+                    for (at, value) in case.iter().enumerate() {
+                        map.set_item(format!("k{at}"), value).expect("a key");
+                    }
+                    let held = PyTuple::new(py, case).expect("a tuple").into_any();
+                    for depth in std::iter::once(0).chain(MAX_WALK_DEPTH - 5..=MAX_WALK_DEPTH) {
+                        assert_eq!(
+                            answer(&read, &mapping, map.as_any(), depth),
+                            answer(&walked, &tuple, &held, depth),
+                            "{element:?} at {map:?} from {depth} in {mode:?}"
+                        );
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// An object past `SMALL_OBJECT`, whose every key holds `first` but `k0`, repeated to hold
+/// `last`: the document's value there is the last alone.
+fn repeating(first: &str, last: &str) -> String {
+    let keys = (0..SMALL_OBJECT).map(|at| format!("\"k{at}\": {first}"));
+    let keys: Vec<String> = keys.collect();
+    format!("{{{}, \"k0\": {last}}}", keys.join(", "))
+}
+
+/// A parsed number or text is compared with its bounds where it lies, and answers as the
+/// object `json.loads` builds from it: alone, in an array, in an object, and with every
+/// other one, for the bounds one range holds and for those it does not.
+#[test]
+fn a_parsed_value_under_bounds_answers_as_the_object_it_loads_to() {
+    Python::attach(|py| {
+        let (_, pool) = meet_values(py, c"meet_values_parsed");
+        let at = OperandIx::new;
+        let mut elements = bounded_elements();
+        elements.extend([
+            refined_by(Schema::ANYTHING, vec![Constraint::Ge(at(0))]),
+            refined_by(Schema::ANYTHING, vec![Constraint::MinLen(1)]),
+            // A bound with a subclass's operand, and a step, are asked of the object.
+            refined_by(Schema::Int, vec![Constraint::Le(at(2))]),
+            refined_by(
+                Schema::Int,
+                vec![Constraint::Ge(at(0)), Constraint::MultipleOf(at(1))],
+            ),
+            Schema::Union(
+                vec![
+                    refined_by(Schema::Int, vec![Constraint::Lt(at(1))]),
+                    refined_by(Schema::Str, vec![Constraint::MaxLen(1)]),
+                ]
+                .into(),
+            ),
+        ]);
+        let mut items = documents();
+        items.extend(
+            [
+                "\"é\"",
+                "\"ab\"",
+                "\"abc\"",
+                "\"𝄞𝄞\"",
+                "4",
+                "4.0",
+                "4.5",
+                "-1",
+            ]
+            .map(String::from),
+        );
+        let loads = py
+            .import("json")
+            .and_then(|json| json.getattr("loads"))
+            .expect("loads");
+        for element in &elements {
+            let array = Schema::list(SeqShape::homogeneous(element.clone()));
+            let object = Schema::keyed_map(
+                Vec::new(),
+                vec![MapClause {
+                    key: Schema::Str,
+                    value: element.clone(),
+                }],
+            );
+            // One index a schema: each builds the pattern's program.
+            let index = |schema: &Schema| build_index(py, schema, &[], &pool);
+            let indexes = [index(element), index(&array), index(&object)];
+            let [alone, listed, mapped] = &indexes;
+            let holds = |value: &Bound<'_, PyAny>| {
+                walk_over((element, alone), &Value::Py(value), &pool, WalkMode::Fast).0
+            };
+            for item in &items {
+                let expected = loads
+                    .call1((item,))
+                    .map(|value| holds(&value))
+                    .expect("a document");
+                let of_all = |others: &str| {
+                    let other = loads.call1((others,)).expect("a document");
+                    expected && holds(&other)
+                };
+                let mut texts = vec![
+                    ((element, alone), item.clone(), expected),
+                    ((&array, listed), format!("[{item}]"), expected),
+                    ((&object, mapped), format!("{{\"k\": {item}}}"), expected),
+                    ((&object, mapped), repeating(item, item), expected),
+                ];
+                for other in ["1", "0.5", "\"ab\""] {
+                    let replaced = format!("{{\"k0\": {item}, {}", &repeating(other, other)[1..]);
+                    let other_holds = loads
+                        .call1((other,))
+                        .map(|value| holds(&value))
+                        .expect("a document");
+                    texts.push(((&object, mapped), replaced, other_holds));
+                    texts.push(((&object, mapped), repeating(other, item), of_all(other)));
+                    texts.push((
+                        (&array, listed),
+                        format!("[{other}, {item}]"),
+                        of_all(other),
+                    ));
+                }
+                for (schema, text, expected) in &texts {
+                    let document = JsonValue::parse(text.as_bytes(), false).expect("a document");
+                    for mode in [WalkMode::Fast, WalkMode::Explain] {
+                        let document = Value::Json(py, &document);
+                        let (admitted, report) = walk_over(*schema, &document, &pool, mode);
+                        let case = format!("{:?} at {text} in {mode:?}", schema.0);
+                        assert_eq!(admitted, *expected, "{case}");
+                        // A refusal is reported where the walk explains.
+                        let is_reported = mode == WalkMode::Explain && !admitted;
+                        assert_eq!(!report.is_empty(), is_reported, "{case}");
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// A number or a text the bounds' one range answers builds no object, and an array and a
+/// mapping are read by it where the three levels to the kind's type test are free below
+/// them.
+#[test]
+fn bounds_are_read_once_where_their_levels_are_free() {
+    use super::scalar::Bounded;
+    Python::attach(|py| {
+        let (_, pool) = meet_values(py, c"meet_values_once");
+        for element in bounded_elements() {
+            let index = build_index(py, &element, &[], &pool);
+            let state = WalkState::new();
+            let ctx = Ctx {
+                pool: &pool,
+                defs: &[],
+                index: &index,
+                state: &state,
+                mode: WalkMode::Fast,
+            };
+            for depth in [0, MAX_WALK_DEPTH - 3, MAX_WALK_DEPTH - 2] {
+                state.depth.set(depth);
+                let read = Bounded::of_element(&element, ctx, py);
+                assert_eq!(
+                    read.is_some(),
+                    depth < MAX_WALK_DEPTH - 2,
+                    "{element:?} from {depth}"
+                );
+                let Some(read) = read else { continue };
+                let answered = [
+                    JsonValue::Int(1),
+                    JsonValue::Float(0.5),
+                    JsonValue::Str("ab".into()),
+                ]
+                .iter()
+                .filter(|item| read.admits_parsed(item).is_some())
+                .count();
+                assert_eq!(answered, 1, "{element:?} reads its own kind");
+                let answered = ["1", "0.5", "'ab'"]
+                    .iter()
+                    .filter(|source| read.admits(&evaluate(py, source)).is_some())
+                    .count();
+                assert_eq!(answered, 1, "{element:?} reads an object of its kind");
+            }
+        }
+        // A kind no range reads, and a refinement of no one kind.
+        let bytes = refined_by(Schema::Bytes, vec![Constraint::MinLen(1)]);
+        let top = refined_by(Schema::ANYTHING, vec![Constraint::MinLen(1)]);
+        let index = ValidatorIndex::default();
+        let state = WalkState::new();
+        let ctx = Ctx {
+            pool: &pool,
+            defs: &[],
+            index: &index,
+            state: &state,
+            mode: WalkMode::Fast,
+        };
+        for element in [bytes, top, Schema::Int] {
+            assert!(
+                Bounded::of_element(&element, ctx, py).is_none(),
+                "{element:?}"
+            );
         }
     });
 }

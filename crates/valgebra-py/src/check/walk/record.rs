@@ -21,7 +21,7 @@ use rustc_hash::FxHashMap;
 use valgebra_core::{Attribute, Field, MapClause, PathSegment, Schema, Violation, quoted};
 
 use super::scalar::{
-    Scalar, admitted_quietly, exact_of, exact_text, exact_text_length, leaf_reads_here,
+    Bounded, Scalar, admitted_quietly, exact_of, exact_text, exact_text_length, leaf_reads_here,
     pattern_range, scalar_admits, scalar_member, scalar_of, tree_leaf_admits,
 };
 use super::tree::tree_dict_read;
@@ -1514,6 +1514,9 @@ pub(super) fn str_keyed_dict_read(
     }
     #[cfg(test)]
     super::taken::note(super::taken::Reading::StrKeyedMap);
+    if let Some(read) = Bounded::of_element(schema, ctx, dict.py()) {
+        return Some(bounded_dict_read(schema, &read, dict, frame));
+    }
     let scan = scan_dict(dict, ctx.state, |key, item| {
         if key.is_instance_of::<PyString>() && member(schema, &Value::Py(item), frame) {
             ControlFlow::Continue(())
@@ -1522,6 +1525,31 @@ pub(super) fn str_keyed_dict_read(
         }
     });
     Some(read_whole(&scan, ctx))
+}
+
+/// [`str_keyed_dict_read`] of a value that is one scalar kind under bounds, `read` once for
+/// the mapping: a machine word, an exact `float` and an exact `str` are compared with it,
+/// and any other value is walked.
+#[inline(never)]
+fn bounded_dict_read(
+    schema: &Schema,
+    read: &Bounded<'_>,
+    dict: &Bound<'_, PyDict>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    let ctx = frame.ctx;
+    let scan = scan_dict(dict, ctx.state, |key, item| {
+        let holds = key.is_instance_of::<PyString>()
+            && read
+                .admits(item)
+                .unwrap_or_else(|| member(schema, &Value::Py(item), frame));
+        if holds {
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        }
+    });
+    read_whole(&scan, ctx)
 }
 
 /// A mapping of one clause whose key is a `str` narrowed by one pattern, beside
@@ -2274,6 +2302,13 @@ fn undeclared_covered(
     {
         return true;
     }
+    // A bound compared with a number or a text where it lies runs no code either.
+    if let Some(schema) = value_only
+        && !ctx.state.signals.fatal_seen.get()
+        && bounded_entries_hold(schema, py, entries, ctx, &declares)
+    {
+        return true;
+    }
     // Which entries the document means, found in one pass, so a document with
     // many keys (or many duplicates) is covered linearly rather than by
     // rescanning the tail per key: an entry a field declares is not this
@@ -2303,6 +2338,24 @@ fn undeclared_covered(
         .iter()
         .zip(&skipped)
         .all(|((key, val), &skipped)| skipped || covers(key.as_ref(), val))
+}
+
+/// Whether every entry of `entries` that `declares` does not name holds a number or a text
+/// `schema` admits, one scalar kind under bounds ([`Bounded`]), each asked by the bounds
+/// alone ([`undeclared_covered`]).
+#[inline(never)]
+fn bounded_entries_hold(
+    schema: &Schema,
+    py: Python<'_>,
+    entries: &[(Cow<'_, str>, JsonValue<'_>)],
+    ctx: Ctx<'_>,
+    declares: &impl Fn(&str) -> bool,
+) -> bool {
+    Bounded::of_element(schema, ctx, py).is_some_and(|read| {
+        entries
+            .iter()
+            .all(|(key, val)| declares(key.as_ref()) || read.admits_parsed(val) == Some(true))
+    })
 }
 
 /// Whether every entry of `entries` that `declares` does not name holds the

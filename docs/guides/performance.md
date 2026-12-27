@@ -767,7 +767,10 @@ program that builds validators per request, and to no validation call.
   (`str_keyed_dict_read`), where the scan read each half as a field: on the
   profiled CPython 3.15 wheel a hundred-entry `dict[str, list[int]]` costs
   16.1% fewer instructions that way and a hundred-entry `dict[str, TypedDict]`
-  8.2% fewer. A Rust test holds the direct
+  8.2% fewer. Bounds on one scalar kind are read once for the mapping, as they are for
+  a list (`bounded_dict_read`): over a thousand entries in the `profiling` build an
+  integer under one bound costs 154 instructions against 496, a float 120 against 273, and
+  a word under two lengths 168 against 415. A Rust test holds the direct
   reading to the walk's verdict for every scalar schema against every kind of
   value.
 - **A literal's check stays out of the walk's every node.** A relation walks a
@@ -1052,7 +1055,9 @@ program that builds validators per request, and to no validation call.
   element is its own check. A meet of `int`, `float` or `str` and refinements by such
   bounds, of the kind or of `object` beside it, is one range too (`bounded_meet_list`),
   whatever else the validator holds, so `intersection(int, Annotated[object, Ge(0)])`
-  and `Annotated[int, Ge(0)]` cost an element of a list alike. A list of records reads
+  and `Annotated[int, Ge(0)]` cost an element of a list alike. One pattern among a `str`'s
+  bounds is read beside their range: a thousand words under a length and a pattern met
+  with `str` cost 55% fewer instructions than walked. A list of records reads
   each element by its record's check, inlined into the reader, with that level held the
   same way (`record_list_matches`): two hundred three-field `TypedDict`s cost 7.5% fewer
   instructions on 3.12 and 3.14. What its node says of every element, its plan and what
@@ -1314,6 +1319,16 @@ program that builds validators per request, and to no validation call.
   asking the test first. On the gate's build the records read by a clause read 3.7%
   fewer (`--binding-json-open`), and 1.5% more again with the walk's loop out of line,
   though they never reach it: a placement of that build.
+- **A bound is asked of a parsed number or text where it lies.** An order bound, a length
+  bound and a pattern need the number or the characters the parser holds, and no Python
+  object (`parsed_bounds_hold` in `check/walk/scalar.rs`), and an array or an object of
+  one kind under bounds reads them once (`Bounded`). Over a thousand items on CPython 3.15,
+  in the `profiling` build, an integer under one bound costs `is_valid_json` 243
+  instructions in an array and 503 in an object, where building each takes 753 and 1,127,
+  and a plain `int` costs 225 and 487. A word under two lengths costs 306 and 565 against
+  939 and 1,302, and one under a pattern 537 and 766 against 1,144 and 1,477. A meet of a
+  kind and its bounds is read by them before the leaf the index holds of it: an integer
+  met with two bounds costs 242 an item of an array, against 375 by the leaf.
 - **A length bound counts a parsed container where it lies.** An array's
   length is its item count, and an object's is its distinct keys, counted by
   the same two readings (`distinct_keys` in `check/walk/record.rs`), since the

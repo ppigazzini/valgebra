@@ -220,7 +220,7 @@ handing it over ([limits](limits.md#what-the-bounds-do-not-bound)).
 `is_valid_json` parses with jiter and validates the parsed JSON value **in
 place**: no intermediate Python objects are built for the structure it walks, so
 membership of a large array or a deep document is decided in Rust. A comparison
-against a Python object — a refinement's constraint, or an instance or
+against a Python object — a predicate or a step, or an instance or
 attribute check — is the documented step back into Python (detailed below). The
 same walk runs over either input source — a Python object or a JSON value — so
 the two paths stay equivalent. On the benchmark machine (AMD Ryzen 7 PRO 7840U,
@@ -296,11 +296,11 @@ stream answers differently from the tree on documents the tests hold. The
 document shape is a tree the walk reads once and drops.
 
 A node that reads a Python object — an instance or attribute check, a
-refinement's constraint, a literal beside a float or a container — materializes just
+predicate, a `MultipleOf`, a literal beside a float or a container — materializes just
 the value at that node. Where the walk can read the parsed value itself, it builds
 nothing: a literal is compared with a string, an integer that fits a machine word, a
-boolean or `null` where the document holds it, and number bounds on an array's items
-are read off each number the same way. A length bound on an array or an object compares
+boolean or `null` where the document holds it, and order bounds, length bounds and a
+pattern are asked of the number or the text there. A length bound on an array or an object compares
 nothing, so it builds nothing: an array's items are counted, and an object's
 keys as the dict `json.loads` builds holds them, a repeated key once.
 `validate_json` and `load` materialize the whole document, since each hands back

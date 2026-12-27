@@ -24,6 +24,13 @@ answer of its own, or a repair to a change not yet released.
   instructions than on 0.0.44, as many as against `list[Annotated[int, Ge(0)]]`, and with a second
   bound in a member of its own 70% fewer. A mapping's values and a JSON array's items under such
   a meet of numbers take 66% and 69% fewer. No answer and no report moves.
+- **Bounds on the values of a mapping or of a JSON document cost what they do in a list.** The
+  bounds of `dict[str, Annotated[int, Ge(0)]]` are read once for the mapping: a value takes 69%
+  fewer instructions than on 0.0.44. `is_valid_json` compares a number or a string with its order
+  bounds, length bounds and pattern where the document holds it, and builds no Python object for
+  them: an integer under one bound takes 68% fewer in an array and 55% fewer in an object, and a
+  string under two length bounds 67% and 57% fewer. A string's pattern beside its lengths is read
+  so in a list as well: a string met with both takes 55% fewer. No answer moves.
 - **A refusal costs less where its message is long.** The text of a pattern is copied in runs, so
   a word refused by a pattern of 2,560 characters takes 85% fewer instructions than on 0.0.44, and
   by one of 640 characters 72% fewer. A union whose branches are bounds, or meets and complements of

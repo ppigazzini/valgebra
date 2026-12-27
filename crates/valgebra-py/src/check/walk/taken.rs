@@ -65,6 +65,11 @@ pub(super) enum Reading {
     /// A parsed object wider than the look forward, its every undeclared value
     /// held by a scalar's test, answered without finding the entries it means.
     ScalarEntries,
+    /// The bounds of one scalar kind read once, for a list, a mapping or a parsed
+    /// container, rather than at each of its values.
+    BoundsOnce,
+    /// A parsed value asked its refinement's bounds where it lies, rather than built.
+    ParsedBounds,
     /// A narrow parsed object's undeclared values, under a clause whose value is
     /// no scalar, walked by a loop of their own rather than asked a scalar's
     /// test first.

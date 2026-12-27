@@ -35,12 +35,14 @@ the object `json.loads` would give only for a node that reads one -- an instance
 or attribute check, a refinement's constraint, a literal beside a float, an array,
 an object or an integer past a machine word -- and only where no reading of the
 parsed value settles it first. A literal beside any other scalar is compared where
-the value lies (`parsed_literal_matches`), number bounds on an array's items are read
-off each parsed number that fits a machine word or a double (`leaf_array_read`), and
-a length bound on an array or an object compares nothing: an array's items and an
+the value lies (`parsed_literal_matches`). A bound is asked of a parsed number that fits
+a machine word or a double and of a parsed text in the same way (`parsed_bounds_hold`):
+order bounds with their operands, length bounds with the text's count of code points,
+which is the length of the `str` it loads to, and one pattern with the text. A length
+bound on an array or an object compares nothing: an array's items and an
 object's distinct keys are counted where they lie
-([below](#a-narrow-object-is-covered-where-it-lies)). A length bound on a string
-counts the `str` it builds.
+([below](#a-narrow-object-is-covered-where-it-lies)). A step, a bound whose operand is
+no exact number, and a predicate are asked of the object.
 
 **A streaming check is refused.** Reading the document with jiter's pull
 parser instead of its tree saves at most the tree's construction and drop, and
@@ -1304,7 +1306,9 @@ meet keeps its members, since one refinement in their place loses answers
 ([the schema IR page](schema-ir.md#refused-and-the-test-each-one-fails)), and
 the reader reads their bounds together, `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` being one refinement
 of the kind [JV20, §3.2]. A machine word, an exact `float` and an exact `str` are read against
-the range, and any other element is walked whole from the list's level. A walk
+the range, a `str` against one pattern beside its lengths too, and any other element is
+walked whole from the list's level. The kind is chosen once a list and each has a loop of
+its own: chosen at each element, sixty-four words cost `validate` 41% more instructions. A walk
 that explains reads the list through `list_explained` with the same test, so
 `validate` reads such a list that belongs by its range, where it walked every
 element through the meet: sixty-four words cost it 92% fewer instructions
@@ -1745,6 +1749,23 @@ it. A walk that explains reads the scan, which reports a refused entry by its
 key and keeps what a union's deciding pass asks.
 `a_mapping_of_leaves_is_read_as_the_walk_reads_it` holds it to the scan in every
 mode, and `a_mapping_of_leaves_is_read_where_its_levels_are_free` where it reads.
+
+One scalar kind under bounds, a refinement or a meet of them, is read once for a
+mapping's values and for a parsed array's items too, as it is for a list's elements:
+`Bounded` in `check/walk/scalar.rs` is that reading, a range of machine words, an
+interval of floats, or a range of lengths beside one pattern, and `bounded_meet_list`,
+`bounded_dict_read` and `bounded_array_read` ask it of each value. A value it says
+nothing of -- a subclass, another type, an integer past the word -- is walked from the
+container's level, and the reading is taken where the three levels to the kind's type
+test are free below that. A parsed object past `SMALL_OBJECT` entries is asked it of
+every entry in one pass (`bounded_entries_hold`), as it is asked a scalar's test: a bound
+runs no code, so an entry a later one repeats may be asked, and the table of the last
+entries is built only where one is refused. A tuple's elements are left to their walk,
+which the tests hold the readings to.
+`a_mapping_of_bounds_is_read_as_the_walk_reads_it` holds a mapping to the walk of a tuple
+of its values, `a_parsed_value_under_bounds_answers_as_the_object_it_loads_to` a parsed
+value, alone and in each container, to the walk of what `json.loads` builds, and
+`bounds_are_read_once_where_their_levels_are_free` where the reading is taken.
 
 A leaf may hold a reference to a tree of scalars (`Leaf::Tree`): a keyword's guard
 met with the JSON values is one, `(~NUMBER | Annotated[int, Ge(0)] |

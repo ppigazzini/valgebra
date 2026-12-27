@@ -11,6 +11,7 @@
 //! see the note there for what routing the arms through here costs and what
 //! test holds the two statements together.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::ops::ControlFlow;
 
@@ -31,7 +32,7 @@ use super::{
     Base, Frame, child_stops, const_at, fold, held_iter, held_len, is_fatal, member, operand_at,
     predicate_at, reads_its_length, record_fatal, record_if_fatal, record_stop, stop, stopped,
 };
-use crate::check::ctx::{Ctx, MAX_RECURSION_DEPTH, WalkState};
+use crate::check::ctx::{Ctx, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkState};
 use crate::check::index::{BoundOperand, Exact, LeafPlan, Number, matches_unindexed, ordered};
 use crate::check::pattern::Regex;
 use crate::check::violation::{mismatch, summarize_in, summarize_value};
@@ -615,13 +616,21 @@ pub(super) fn check_refine(
     let built;
     let obj = match value {
         Value::Py(obj) => *obj,
-        Value::Json(..) => match parsed_for_constraints(base, constraints, value, &frame.ctx) {
-            ControlFlow::Continue(obj) => {
-                built = obj;
-                &built
+        Value::Json(py, parsed) => {
+            if !matches!(parsed, JsonValue::Object(_) | JsonValue::Array(_))
+                && !frame.ctx.mode.explains()
+                && let Some(answer) = parsed_bounds_hold(constraints, parsed, frame.ctx, *py)
+            {
+                return answer;
             }
-            ControlFlow::Break(answer) => return answer,
-        },
+            match parsed_for_constraints(base, constraints, value, &frame.ctx) {
+                ControlFlow::Continue(obj) => {
+                    built = obj;
+                    &built
+                }
+                ControlFlow::Break(answer) => return answer,
+            }
+        }
     };
     constraints_hold(constraints, obj, frame)
 }
@@ -817,6 +826,228 @@ pub(super) fn length_range<'c>(
     Some((least, most))
 }
 
+/// The one scalar kind of `int`, `float` and `str` every member of a meet is or refines, a
+/// refinement of the top beside one of the kind among them -- `int` met with
+/// `Annotated[object, Ge(0)]`, whose bound is asked of an `int` alone -- or `None` where a
+/// member is any other node.
+///
+/// `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` is one refinement of the kind [JV20, §3.2], so the bounds of every
+/// member are read together. A reading of the meet and not a fold of it: the meet keeps its
+/// members, which a rule reads one at a time.
+pub(super) fn kind_of_a_meet(members: &[Schema]) -> Option<&Schema> {
+    let mut kind: Option<&Schema> = None;
+    for member in members {
+        let base = match member {
+            Schema::Refine { base, .. } => &**base,
+            member => member,
+        };
+        match (base, kind) {
+            (Schema::Anything(_), _)
+            | (Schema::Int, Some(Schema::Int))
+            | (Schema::Float, Some(Schema::Float))
+            | (Schema::Str, Some(Schema::Str)) => {}
+            (Schema::Int | Schema::Float | Schema::Str, None) => kind = Some(base),
+            _ => return None,
+        }
+    }
+    kind
+}
+
+/// How the values of one scalar kind under bounds are read: one range, and one pattern
+/// beside it, held across the values of a list, a mapping or a parsed array.
+///
+/// Each kind reads a value by a function of its own, so a scan of a list chooses the kind
+/// once for the list and not at each element.
+pub(super) enum Bounded<'i> {
+    /// Machine words between two.
+    Words(Words),
+    /// Floats in an interval.
+    Floats(FloatRange),
+    /// Texts of a length between two, which a program matches where there is one.
+    Texts(Texts<'i>),
+}
+
+/// The machine words between two, until a value past the word is met: its read raises, and
+/// no value after it is read here.
+pub(super) struct Words {
+    least: i64,
+    most: i64,
+    is_reading: Cell<bool>,
+}
+
+impl Words {
+    fn between((least, most): (i64, i64)) -> Self {
+        let is_reading = Cell::new(true);
+        Self {
+            least,
+            most,
+            is_reading,
+        }
+    }
+
+    fn holds(&self, word: i64) -> bool {
+        self.least <= word && word <= self.most
+    }
+
+    /// Whether the range holds `item`, where it is a machine word.
+    #[inline]
+    pub(super) fn admits(&self, item: &Bound<'_, PyAny>) -> Option<bool> {
+        if !self.is_reading.get() {
+            return None;
+        }
+        let word = machine_word(item).unwrap_or_else(|()| {
+            self.is_reading.set(false);
+            None
+        });
+        word.map(|word| self.holds(word))
+    }
+}
+
+/// The texts of a length between two, which the program matches where there is one.
+pub(super) struct Texts<'i> {
+    least: usize,
+    most: usize,
+    pub(super) program: Option<&'i Regex>,
+}
+
+impl<'i> Texts<'i> {
+    fn of((program, (least, most)): (Option<&'i Regex>, (usize, usize))) -> Self {
+        Self {
+            least,
+            most,
+            program,
+        }
+    }
+
+    fn has_length(&self, length: usize) -> bool {
+        self.least <= length && length <= self.most
+    }
+
+    /// Whether `item` has a length in the range, where it is an exact `str`.
+    #[inline]
+    pub(super) fn has_its_length(&self, item: &Bound<'_, PyAny>) -> Option<bool> {
+        exact_text_length(item).map(|length| self.has_length(length))
+    }
+
+    /// Whether the bounds and the program admit `item`, where it is an exact `str`.
+    #[inline]
+    pub(super) fn admits(&self, item: &Bound<'_, PyAny>) -> Option<bool> {
+        match (self.has_its_length(item)?, self.program) {
+            (true, Some(program)) => Some(program.is_match(exact_text(item)?)),
+            (held, _) => Some(held),
+        }
+    }
+
+    /// Whether they admit a parsed text, counted only where a length is asked of it.
+    #[inline]
+    fn admits_text(&self, text: &str) -> bool {
+        let is_bounded = (self.least, self.most) != (0, usize::MAX);
+        (!is_bounded || self.has_length(text.chars().count()))
+            && self.program.is_none_or(|program| program.is_match(text))
+    }
+}
+
+impl FloatRange {
+    /// Whether the interval holds `item`, where it is an exact `float`.
+    #[inline]
+    pub(super) fn admits(&self, item: &Bound<'_, PyAny>) -> Option<bool> {
+        let float = item.cast_exact::<PyFloat>().ok()?;
+        Some(self.holds(float.value()))
+    }
+}
+
+impl<'i> Bounded<'i> {
+    /// The reading of a meet of `kind` and the bounds of its `members`
+    /// ([`kind_of_a_meet`]), or `None` where a bound has none.
+    pub(super) fn of(
+        kind: &Schema,
+        members: &[Schema],
+        ctx: Ctx<'i>,
+        py: Python<'_>,
+    ) -> Option<Self> {
+        let bounds = members.iter().flat_map(|member| match member {
+            Schema::Refine { constraints, .. } => &constraints[..],
+            _ => &[],
+        });
+        let read = match kind {
+            Schema::Int => Self::Words(Words::between(machine_range(bounds, ctx, py)?)),
+            Schema::Float => Self::Floats(float_range(bounds, ctx)?),
+            _ => Self::Texts(Texts::of(text_range(bounds, &ctx)?)),
+        };
+        #[cfg(test)]
+        super::taken::note(super::taken::Reading::BoundsOnce);
+        Some(read)
+    }
+
+    /// [`Bounded::of`] the one refinement or the meet that `element` is, where the three
+    /// levels to its kind's type test are free below the level the walk is at.
+    ///
+    /// The element's node is told where this is asked, and the rest read out of line, so a
+    /// mapping or a document of any other element pays the one test.
+    #[inline]
+    pub(super) fn of_element(element: &Schema, ctx: Ctx<'i>, py: Python<'_>) -> Option<Self> {
+        match element {
+            Schema::Intersection(members) => Self::of_members(members, ctx, py),
+            Schema::Refine { .. } => Self::of_members(std::slice::from_ref(element), ctx, py),
+            _ => None,
+        }
+    }
+
+    /// [`Bounded::of_element`] of the element's `members`.
+    #[inline(never)]
+    fn of_members(members: &[Schema], ctx: Ctx<'i>, py: Python<'_>) -> Option<Self> {
+        if ctx.state.depth.get() + 3 > MAX_WALK_DEPTH {
+            return None;
+        }
+        Self::of(kind_of_a_meet(members)?, members, ctx, py)
+    }
+
+    /// Whether the bounds admit `item`, where it is a machine word, an exact `float` or an
+    /// exact `str` of the kind, and `None` for any other value, which is walked.
+    #[inline]
+    pub(super) fn admits(&self, item: &Bound<'_, PyAny>) -> Option<bool> {
+        match self {
+            Self::Words(words) => words.admits(item),
+            Self::Floats(range) => range.admits(item),
+            Self::Texts(texts) => texts.admits(item),
+        }
+    }
+
+    /// [`Bounded::admits`] of a parsed value, whose number or text is in hand.
+    #[inline]
+    pub(super) fn admits_parsed(&self, item: &JsonValue<'_>) -> Option<bool> {
+        match (self, item) {
+            (Self::Words(words), JsonValue::Int(word)) => Some(words.holds(*word)),
+            (Self::Words(words), JsonValue::Bool(truth)) => Some(words.holds(i64::from(*truth))),
+            (Self::Floats(range), JsonValue::Float(number)) => Some(range.holds(*number)),
+            (Self::Texts(texts), JsonValue::Str(text)) => Some(texts.admits_text(text)),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `constraints` hold of a parsed number or text, compared where it lies, or
+/// `None` where one of them reads the object `json.loads` would build.
+#[inline(never)]
+pub(super) fn parsed_bounds_hold(
+    constraints: &[Constraint],
+    value: &JsonValue<'_>,
+    ctx: Ctx<'_>,
+    py: Python<'_>,
+) -> Option<bool> {
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::ParsedBounds);
+    let read = match value {
+        JsonValue::Int(_) | JsonValue::Bool(_) => {
+            Bounded::Words(Words::between(machine_range(constraints, ctx, py)?))
+        }
+        JsonValue::Float(_) => Bounded::Floats(float_range(constraints, ctx)?),
+        JsonValue::Str(_) => Bounded::Texts(Texts::of(text_range(constraints, &ctx)?)),
+        _ => return None,
+    };
+    read.admits_parsed(value)
+}
+
 /// The one pattern among `constraints`, as the index compiled it, and the range
 /// of lengths the rest admit, where every other constraint is a length bound;
 /// `None` for two patterns, any other constraint, or a pattern the index does not
@@ -829,6 +1060,15 @@ pub(super) fn pattern_range<'i>(
     constraints: &[Constraint],
     ctx: &Ctx<'i>,
 ) -> Option<(&'i Regex, (usize, usize))> {
+    let (program, lengths) = text_range(constraints, ctx)?;
+    Some((program?, lengths))
+}
+
+/// [`pattern_range`] of constraints that may hold no pattern.
+fn text_range<'i, 'c>(
+    constraints: impl IntoIterator<Item = &'c Constraint>,
+    ctx: &Ctx<'i>,
+) -> Option<(Option<&'i Regex>, (usize, usize))> {
     let (mut program, mut least, mut most) = (None, 0, usize::MAX);
     for constraint in constraints {
         match constraint {
@@ -840,7 +1080,7 @@ pub(super) fn pattern_range<'i>(
             _ => return None,
         }
     }
-    Some((program?, (least, most)))
+    Some((program, (least, most)))
 }
 
 /// `value`'s text, where it is an exact `str` that holds no lone surrogate, the

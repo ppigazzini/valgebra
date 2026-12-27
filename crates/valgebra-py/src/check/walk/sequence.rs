@@ -6,7 +6,6 @@
 //! repeated tail, a count taken once and compared again, and the snapshot a
 //! list is read through where one test settles every element.
 
-use std::cell::Cell;
 use std::cmp::Ordering;
 use std::ops::ControlFlow;
 
@@ -25,10 +24,10 @@ use valgebra_core::{
 use super::reads_its_length;
 use super::record::{RecordReading, attr_record_holds, check_keyed_map};
 use super::scalar::{
-    FloatRange, Scalar, admitted_quietly, check_refine, constraints_hold, exact_of, exact_text,
-    exact_text_length, float_range, homogeneous_scalar_union, json_leaf_admits, leaf_admits,
-    leaf_reads_here, length_range, machine_range, machine_word, pattern_range, scalar_union_admits,
-    tree_json_leaf_admits, tree_leaf_admits,
+    Bounded, FloatRange, Scalar, Texts, admitted_quietly, check_refine, constraints_hold, exact_of,
+    exact_text, exact_text_length, float_range, homogeneous_scalar_union, json_leaf_admits,
+    kind_of_a_meet, leaf_admits, leaf_reads_here, length_range, machine_range, machine_word,
+    pattern_range, scalar_union_admits, tree_json_leaf_admits, tree_leaf_admits,
 };
 use super::tree::tree_list_read;
 use super::{
@@ -205,7 +204,8 @@ fn json_array_matches(
             | Schema::KeyedMap { .. }
             | Schema::Union(_)
             | Schema::Intersection(_)
-            | Schema::Complement(_)),
+            | Schema::Complement(_)
+            | Schema::Refine { .. }),
         ) = tail
         && let Some(answered) = json_array_read(element, py, items, frame)
     {
@@ -258,14 +258,34 @@ pub(super) fn json_array_read(
         );
     }
     match element {
+        Schema::Refine { .. } => bounded_array_read(element, py, items, frame),
         // A leaf, or a union of scalar kinds, which holds no plan and which
         // the leaf's reader hands to its own.
-        Schema::Union(_) | Schema::Intersection(_) | Schema::Complement(_) => {
-            leaf_array_read(element, py, items, frame)
-        }
+        Schema::Union(_) | Schema::Complement(_) => leaf_array_read(element, py, items, frame),
+        // A meet of one kind and its bounds is one range, read before the leaf the
+        // index may hold of it, as `meet_list_read` reads a list's.
+        Schema::Intersection(_) => bounded_array_read(element, py, items, frame)
+            .or_else(|| leaf_array_read(element, py, items, frame)),
         Schema::KeyedMap { .. } => record_array_matches(element, py, items, frame),
         _ => None,
     }
+}
+
+/// A parsed array whose element is one scalar kind under bounds ([`Bounded`]), each
+/// number and each text compared where it lies, or `None` where the bounds have no one
+/// range or the levels to the kind's type test are not free. Any other item is walked.
+#[inline(never)]
+fn bounded_array_read(
+    element: &Schema,
+    py: Python<'_>,
+    items: &[JsonValue<'_>],
+    frame: &mut Frame<'_, '_>,
+) -> Option<bool> {
+    let read = Bounded::of_element(element, frame.ctx, py)?;
+    Some(items.iter().all(|item| {
+        read.admits_parsed(item)
+            .unwrap_or_else(|| member(element, &Value::Json(py, item), frame))
+    }))
 }
 
 /// A parsed array whose element is a leaf
@@ -1063,33 +1083,6 @@ fn meet_list_read(
     }
 }
 
-/// The one scalar kind of `int`, `float` and `str` every member of a meet is or refines, a
-/// refinement of the top beside one of the kind among them -- `int` met with
-/// `Annotated[object, Ge(0)]`, whose bound is asked of an `int` alone -- or `None` where a
-/// member is any other node.
-///
-/// `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` is one refinement of the kind [JV20, §3.2], so the bounds of every
-/// member are read together. A reading of the meet and not a fold of it: the meet keeps its
-/// members, which a rule reads one at a time.
-fn kind_of_a_meet(members: &[Schema]) -> Option<&Schema> {
-    let mut kind: Option<&Schema> = None;
-    for member in members {
-        let base = match member {
-            Schema::Refine { base, .. } => &**base,
-            member => member,
-        };
-        match (base, kind) {
-            (Schema::Anything(_), _)
-            | (Schema::Int, Some(Schema::Int))
-            | (Schema::Float, Some(Schema::Float))
-            | (Schema::Str, Some(Schema::Str)) => {}
-            (Schema::Int | Schema::Float | Schema::Str, None) => kind = Some(base),
-            _ => return None,
-        }
-    }
-    kind
-}
-
 /// A list of a meet of one scalar kind and its bounds ([`kind_of_a_meet`]), each element
 /// that is a machine word, an exact `float` or an exact `str` read against the one range the
 /// bounds admit -- the set JSON Schema means by `minLength` beside `maxLength` -- or `None`
@@ -1116,42 +1109,19 @@ fn bounded_meet_list(
     if !prefix.is_empty() || ctx.state.depth.get() + 3 > MAX_WALK_DEPTH {
         return None;
     }
-    let bounds = members.iter().flat_map(|member| match member {
-        Schema::Refine { constraints, .. } => &constraints[..],
-        _ => &[],
-    });
-    Some(match kind {
-        Schema::Int => {
-            let (least, most) = machine_range(bounds, ctx, value.py())?;
-            // The first value past the word raises where it is read, and ends the reading
-            // for the list, as it does in `machine_range_list`.
-            let in_words = Cell::new(true);
-            let admits = |item: &Bound<'_, PyAny>| {
-                if !in_words.get() {
-                    return None;
-                }
-                let word = machine_word(item).unwrap_or_else(|()| {
-                    in_words.set(false);
-                    None
-                });
-                word.map(|word| least <= word && word <= most)
-            };
+    Some(match Bounded::of(kind, members, ctx, value.py())? {
+        Bounded::Words(words) => {
+            bounded_meet_scan(list, element, move |item| words.admits(item), value, frame)
+        }
+        Bounded::Floats(range) => {
+            bounded_meet_scan(list, element, move |item| range.admits(item), value, frame)
+        }
+        Bounded::Texts(texts @ Texts { program: None, .. }) => {
+            let admits = move |item: &Bound<'_, PyAny>| texts.has_its_length(item);
             bounded_meet_scan(list, element, admits, value, frame)
         }
-        Schema::Float => {
-            let range = float_range(bounds, ctx)?;
-            let admits = |item: &Bound<'_, PyAny>| {
-                let float = item.cast_exact::<PyFloat>().ok()?;
-                Some(range.holds(float.value()))
-            };
-            bounded_meet_scan(list, element, admits, value, frame)
-        }
-        _ => {
-            let (least, most) = length_range(bounds)?;
-            let admits = |item: &Bound<'_, PyAny>| {
-                exact_text_length(item).map(|length| least <= length && length <= most)
-            };
-            bounded_meet_scan(list, element, admits, value, frame)
+        Bounded::Texts(texts) => {
+            bounded_meet_scan(list, element, move |item| texts.admits(item), value, frame)
         }
     })
 }

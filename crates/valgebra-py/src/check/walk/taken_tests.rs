@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use jiter::JsonValue;
 use pyo3::types::{PyDict, PyInt, PyModule};
-use valgebra_core::{ConstIx, Constraint, Field, MapClause, Openness, SeqShape};
+use valgebra_core::{ConstIx, Constraint, Field, MapClause, Openness, OperandIx, SeqShape};
 
 use super::record::{RecordReading, SMALL_OBJECT, keyed_map_matches_json};
+use super::scalar::parsed_bounds_hold;
 use super::sequence::SNAPSHOT_BAND;
 use super::taken::{Reading, counted};
 use super::*;
@@ -1086,6 +1087,139 @@ fn a_wide_parsed_open_mapping_is_answered_by_its_scalar() {
             // The walk, and the pass a union makes of it.
             assert_eq!(left[0], "true None []");
             assert_eq!(read, 2 * want, "{map:?}");
+        }
+    });
+}
+
+/// The rows of [`bounds_are_asked_where_a_parsed_value_lies_and_once_for_a_container`],
+/// over a pool of the integer zero: the schema, the document, how often a value is asked
+/// alone, and how often the bounds are read once for the document and for the object it
+/// loads to.
+fn documents_under_bounds() -> Vec<(Schema, String, usize, usize, usize)> {
+    let refined = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(base),
+        constraints: constraints.into(),
+    };
+    let least = refined(Schema::Int, vec![Constraint::Ge(OperandIx::new(0))]);
+    let above = refined(Schema::Float, vec![Constraint::Ge(OperandIx::new(0))]);
+    let short = refined(Schema::Str, vec![Constraint::MaxLen(3)]);
+    let met = Schema::Intersection(vec![Schema::Str, short.clone()].into());
+    // A meet the index holds a leaf's plan of too is read by its bounds.
+    let leaf = Schema::Intersection(vec![Schema::Int, least.clone()].into());
+    let list = |element: &Schema| Schema::list(SeqShape::homogeneous(element.clone()));
+    let clause = |value: &Schema| MapClause {
+        key: Schema::Str,
+        value: value.clone(),
+    };
+    let mapping = |value: &Schema| Schema::keyed_map(Vec::new(), vec![clause(value)]);
+    let named = Schema::keyed_map(
+        vec![Field {
+            name: "k0".into(),
+            schema: Schema::Str,
+            required: true,
+        }],
+        vec![clause(&least)],
+    );
+    let sized = refined(mapping(&Schema::Int), vec![Constraint::MinLen(1)]);
+    let object = |len: usize, first: &str, rest: &str| {
+        let entries = (0..len).map(|at| {
+            let value = if at == 0 { first } else { rest };
+            format!("\"k{at}\": {value}")
+        });
+        format!("{{{}}}", entries.collect::<Vec<_>>().join(", "))
+    };
+    let wide = SMALL_OBJECT + 1;
+    vec![
+        (least.clone(), "1".into(), 1, 0, 0),
+        (least.clone(), "true".into(), 1, 0, 0),
+        (above.clone(), "0.5".into(), 1, 0, 0),
+        (short.clone(), "\"ab\"".into(), 1, 0, 0),
+        (sized.clone(), object(2, "1", "2"), 0, 0, 0),
+        (list(&least), "[1, 2]".into(), 0, 1, 0),
+        (list(&met), "[\"a\", \"b\"]".into(), 0, 1, 1),
+        (list(&leaf), "[1, 2]".into(), 0, 1, 1),
+        (mapping(&least), object(2, "1", "2"), 2, 0, 1),
+        (mapping(&least), object(wide, "1", "2"), 0, 1, 1),
+        (mapping(&met), object(wide, "\"a\"", "\"b\""), 0, 1, 1),
+        (named.clone(), object(wide, "\"a\"", "2"), 0, 1, 0),
+    ]
+}
+
+/// A parsed number or text is asked its refinement's bounds where it lies, alone, as a
+/// field's value and in a narrow object; a parsed array and a wide object read the bounds
+/// once, and ask none of their values alone, as a list and a mapping of `str` keys do. An
+/// object under a length bound holds no scalar to ask, and a walk that explains asks none
+/// alone or in an array.
+#[test]
+fn bounds_are_asked_where_a_parsed_value_lies_and_once_for_a_container() {
+    Python::attach(|py| {
+        let pool = vec![evaluated(py, None, "0").unbind()];
+        for (schema, source, alone, parsed_once, loaded_once) in &documents_under_bounds() {
+            let index = build_index(py, schema, &[], &pool);
+            let parsed = JsonValue::parse(source.as_bytes(), false).expect("a document");
+            let loads = py.import("json").and_then(|json| json.getattr("loads"));
+            let loaded = loads
+                .and_then(|loads| loads.call1((source,)))
+                .expect("a document");
+            let walk = |reading: Reading, value: &Value<'_, '_>, mode: WalkMode| {
+                let state = WalkState::new();
+                let ctx = Ctx {
+                    pool: &pool,
+                    defs: &[],
+                    index: &index,
+                    state: &state,
+                    mode,
+                };
+                counted(reading, || {
+                    member(
+                        schema,
+                        value,
+                        &mut Frame::new(&mut Vec::new(), &mut Vec::new(), ctx),
+                    )
+                })
+            };
+            // The bounds answer for the value they are asked of.
+            if let Schema::Refine { constraints, .. } = schema {
+                let state = WalkState::new();
+                let ctx = Ctx {
+                    pool: &pool,
+                    defs: &[],
+                    index: &index,
+                    state: &state,
+                    mode: WalkMode::Fast,
+                };
+                let answer = parsed_bounds_hold(constraints, &parsed, ctx, py);
+                assert_eq!(
+                    answer,
+                    (*alone == 1).then_some(true),
+                    "{schema:?} at {source}"
+                );
+            }
+            let document = Value::Json(py, &parsed);
+            let at = format!("{schema:?} at {source}");
+            assert_eq!(
+                walk(Reading::ParsedBounds, &document, WalkMode::Fast),
+                (true, *alone),
+                "{at} alone"
+            );
+            assert_eq!(
+                walk(Reading::BoundsOnce, &document, WalkMode::Fast),
+                (true, *parsed_once),
+                "{at} once"
+            );
+            assert_eq!(
+                walk(Reading::BoundsOnce, &Value::Py(&loaded), WalkMode::Fast),
+                (true, *loaded_once),
+                "{at} once, loaded"
+            );
+            // An explained object is decided first, which asks its values.
+            if !matches!(schema, Schema::KeyedMap { .. }) {
+                assert_eq!(
+                    walk(Reading::ParsedBounds, &document, WalkMode::Explain),
+                    (true, 0),
+                    "{at} explained"
+                );
+            }
         }
     });
 }
