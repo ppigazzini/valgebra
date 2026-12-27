@@ -29,12 +29,14 @@ use valgebra_core::{
 
 use super::record::distinct_keys;
 use super::{
-    Base, Frame, Naming, child_stops, const_at, fold, held_iter, held_len, is_fatal, member,
-    operand_at, predicate_at, reads_its_length, record_fatal, record_if_fatal, record_stop, stop,
-    stopped,
+    Base, Frame, Naming, child_stops, class_at, const_at, fold, held_iter, held_len, is_exactly_a,
+    is_fatal, made_by_type, may_hold_a_table, member, operand_at, predicate_at, reads_its_length,
+    record_fatal, record_if_fatal, record_stop, stop, stopped,
 };
 use crate::check::ctx::{Ctx, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkState};
-use crate::check::index::{BoundOperand, Exact, LeafPlan, Number, matches_unindexed, ordered};
+use crate::check::index::{
+    BoundOperand, Exact, LeafPlan, Number, UnionPlan, matches_unindexed, ordered,
+};
 use crate::check::pattern::Regex;
 use crate::check::violation::{mismatch, summarize_in, summarize_value};
 use crate::codes::{
@@ -340,6 +342,159 @@ pub(super) fn admitted_quietly(schema: &Schema, value: &Value<'_, '_>, ctx: Ctx<
         }
         _ => scalar_member(schema, value, ctx, ctx.room_to_descend()) == Some(true),
     }
+}
+
+/// What admits the values of a container with no walk around each, read off their schema once
+/// for the container, where the levels each walk would take are free: a set, a mapping, a
+/// tuple of any length, and a list of a union no other reader takes.
+///
+/// A value it admits is one the walk admits, running no Python and recording nothing, and
+/// `false` says only that the walk must run, as [`admitted_quietly`] answers for one value.
+pub(super) enum Settled<'a, 'py> {
+    /// A union of literals, by its table.
+    Table(&'a UnionPlan),
+    /// A class, by the type of a value it made ([`is_exactly_a`]).
+    Class(&'a Bound<'py, PyAny>),
+    /// The same, or `None`: `T | None`.
+    ClassOrNone(&'a Bound<'py, PyAny>),
+    /// A union of classes and scalar kinds, by each one's test.
+    Branches(&'a [Schema], Ctx<'a>),
+    /// One scalar kind under bounds.
+    Bounds(Bounded<'a>),
+}
+
+impl<'a, 'py> Settled<'a, 'py> {
+    /// The test of the values of `schema` a level below the walk, or `None` where only a
+    /// walk decides them. A scalar kind has none here: each reader has a loop for one.
+    ///
+    /// The schema's node is told where this is asked and the rest read out of line, so a
+    /// container of any other schema pays that one question.
+    #[inline]
+    pub(super) fn of(schema: &'a Schema, ctx: Ctx<'a>, py: Python<'py>) -> Option<Self> {
+        let settled = match schema {
+            Schema::Instance(index) if ctx.room_to_descend() => {
+                Self::Class(class_at(ctx, *index, py)?)
+            }
+            Schema::Union(members) if Self::may_be_of(schema) => {
+                Self::of_a_union(members, ctx, py)?
+            }
+            _ => Self::Bounds(Bounded::of_element(schema, ctx, py)?),
+        };
+        #[cfg(test)]
+        super::taken::note(super::taken::Reading::SettledOnce);
+        Some(settled)
+    }
+
+    /// Whether `schema` may have a test, by its node and one member. A union keeps its
+    /// scalar kinds first and its classes past every record, so one of no other member ends
+    /// in one of them, and a meet keeps the scalar kind it bounds first.
+    #[inline]
+    pub(super) fn may_be_of(schema: &Schema) -> bool {
+        match schema {
+            Schema::Instance(_) | Schema::Refine { .. } => true,
+            Schema::Union(members) => {
+                may_hold_a_table(members)
+                    || ends_in_a_class(members)
+                    || members.last().is_some_and(|m| scalar_of(m).is_some())
+            }
+            Schema::Intersection(members) => members
+                .first()
+                .is_some_and(|m| matches!(m, Schema::Refine { .. }) || scalar_of(m).is_some()),
+            _ => false,
+        }
+    }
+
+    /// [`Settled::of`] of a union, whose own level is held while a branch's is asked for.
+    #[inline(never)]
+    fn of_a_union(members: &'a [Schema], ctx: Ctx<'a>, py: Python<'py>) -> Option<Self> {
+        #[cfg(test)]
+        super::taken::note(super::taken::Reading::SettledUnion);
+        if may_hold_a_table(members)
+            && let Some(plan) = ctx.index.unions.get(&(members.as_ptr() as usize))
+        {
+            return ctx.room_for(1 + plan.levels).then_some(Self::Table(plan));
+        }
+        if !ctx.room_for(2) {
+            return None;
+        }
+        if let [Schema::NoneType, Schema::Instance(index)] = members {
+            return Some(Self::ClassOrNone(class_at(ctx, *index, py)?));
+        }
+        members
+            .iter()
+            .all(|member| matches!(member, Schema::Instance(_)) || scalar_of(member).is_some())
+            .then_some(Self::Branches(members, ctx))
+    }
+
+    /// Whether the test admits `value`: `false` for one the walk must read.
+    #[inline]
+    pub(super) fn admits(&self, value: &Value<'_, '_>) -> bool {
+        let Value::Py(object) = value else {
+            return false;
+        };
+        let told = match self {
+            Self::Table(plan) => plan.decide_object(object) == Some(true),
+            Self::Class(class) => is_exactly_a(object, class),
+            Self::ClassOrNone(class) => return made_or_none(value, class),
+            Self::Branches(members, ctx) => branch_admits(members, value, object, *ctx),
+            Self::Bounds(bounds) => bounds.admits(object) == Some(true),
+        };
+        #[cfg(test)]
+        if told {
+            super::taken::note(super::taken::Reading::SettledValue);
+        }
+        told
+    }
+}
+
+/// Whether `value` is an instance `class` made, by its type, or `None`.
+#[inline]
+pub(super) fn made_or_none(value: &Value<'_, '_>, class: &Bound<'_, PyAny>) -> bool {
+    let told = matches!(value, Value::Py(object)
+        if is_exactly_a(object, class) || object.is_none());
+    #[cfg(test)]
+    if told {
+        super::taken::note(super::taken::Reading::SettledValue);
+    }
+    told
+}
+
+/// Whether a branch of a union of classes and scalar kinds admits `value`, the `object`, by
+/// its type, asked in the order the walk asks them. A class `type` did not make
+/// ([`made_by_type`]) may answer for an instance of another by code of the caller's, which
+/// the walk runs before it asks the branches past it, so past one the walk answers.
+#[inline]
+fn branch_admits(
+    members: &[Schema],
+    value: &Value<'_, '_>,
+    object: &Bound<'_, PyAny>,
+    ctx: Ctx<'_>,
+) -> bool {
+    for member in members {
+        let Schema::Instance(index) = member else {
+            if scalar_of(member).is_some_and(|kind| scalar_admits(kind, value)) {
+                return true;
+            }
+            continue;
+        };
+        let Some(class) = class_at(ctx, *index, object.py()) else {
+            return false;
+        };
+        if is_exactly_a(object, class) {
+            return true;
+        }
+        if !made_by_type(class) {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether the last of a union's `members` is a class, as it is where the union holds one
+/// beside scalar kinds alone.
+#[inline]
+pub(super) fn ends_in_a_class(members: &[Schema]) -> bool {
+    matches!(members.last(), Some(Schema::Instance(_)))
 }
 
 /// Whether some member of a union of scalars admits `value`.
@@ -1005,7 +1160,12 @@ impl<'i> Bounded<'i> {
 
     /// Whether the bounds admit `item`, where it is a machine word, an exact `float` or an
     /// exact `str` of the kind, and `None` for any other value, which is walked.
-    #[inline]
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: left to `#[inline]` a mapping of integers under one bound reads 9% \
+                  more instructions, a call at each value"
+    )]
+    #[inline(always)]
     pub(super) fn admits(&self, item: &Bound<'_, PyAny>) -> Option<bool> {
         match self {
             Self::Words(words) => words.admits(item),

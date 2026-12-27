@@ -1911,7 +1911,10 @@ IMPLEMENTED-BY: decision/literals.rs::finite_set_below, decision/literals.rs::th
 HELD-BY: a_constant_that_does_not_equal_itself_denotes_no_value, a_constant_unequal_to_itself_is_shared_by_no_two_sets, a_literal_nan_is_the_empty_set, test_nan_never_matches_a_nan_literal, a_constant_speaks_for_its_literal_where_nothing_tells_equal_values_apart, a_constant_is_alone_where_equality_joins_nothing_to_it, test_a_float_zero_literal_is_not_proved_below_a_sign_predicate, test_a_decimal_literal_is_not_proved_below_a_predicate_on_its_exponent, test_an_attribute_record_tells_two_equal_constants_apart, test_a_literal_that_is_its_whole_class_is_proved_below_a_predicate, test_a_literal_is_not_always_a_singleton, a_meet_holding_a_table_is_read_by_its_constants, a_meet_holding_a_table_is_decided_as_its_constants_are_walked, test_a_meet_holding_a_literal_is_decided_as_its_values_are_walked, test_a_literal_met_with_a_deep_complement_is_decided_by_its_constant, equal_values_read_alike_where_the_atoms_read_their_equality, test_a_builtin_subclass_with_its_own_equality_is_not_proved_by_its_constant, test_a_subclass_keeping_its_builtins_equality_is_proved, test_a_proof_between_constants_needs_a_transitive_equality, a_finite_set_of_constants_misses_a_value_of_every_boundless_kind, test_a_finite_set_of_constants_misses_a_value_of_every_boundless_kind, none_is_below_a_schema_where_its_value_is, test_none_is_below_a_schema_where_its_value_is, the_interpreters_sentinel_compares_by_identity, test_a_sentinel_compares_by_identity, the_standard_library_is_the_module_the_interpreter_ships
 
 **Membership has a third answer.** The membership predicate is two-valued over
-the values it is defined on, and a negation is its `not` [Cas24, Def. 3]. The
+the values it is defined on, and a negation is its `not` [Cas24, Def. 3]. A value is
+in the complement of every atom of another kind than its own [FCB08, Lem. 6.21], so a
+walk that explains a union asks each branch its test first, and where one branch is
+left that branch answers for the union. The
 walk answers neither for a value past what it can read -- one past the depth
 bound, one inside itself, one that moved while read, one whose predicate raised
 -- and a complement reads its inner walk in Kleene's strong logic, where that
@@ -1920,7 +1923,7 @@ stop's code rather than admitting it
 ([A stop is not a non-member](walk.md#a-stop-is-not-a-non-member)).
 **[DEVIATION: membership-has-a-third-answer]**
 
-IMPLEMENTED-BY: valgebra-py/src/check/walk.rs::member, valgebra-py/src/check/walk.rs::check_union, valgebra-py/src/check/walk.rs::settled_union, valgebra-py/src/check/walk.rs::check_complement
+IMPLEMENTED-BY: valgebra-py/src/check/walk.rs::member, valgebra-py/src/check/walk.rs::check_union, valgebra-py/src/check/walk.rs::settled_union, valgebra-py/src/check/walk.rs::check_complement, valgebra-py/src/check/walk.rs::explain_past_one_test
 
 HELD-BY: test_a_complement_refuses_a_value_its_inner_walk_stopped_on, test_a_complement_refuses_a_document_its_inner_walk_stopped_on, a_complement_refuses_a_value_its_inner_walk_stopped_on
 

@@ -1146,6 +1146,8 @@ fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, 
         .iter()
         .any(|m| match scalar_member(m, value, ctx, room) {
             Some(admitted) => admitted,
+            // A class enters no definition, so its walk leaves the reading as it is.
+            None if matches!(m, Schema::Instance(_)) => class_branch(m, value, frame),
             None if entered == unread => {
                 entered = ctx.state.memo.entered();
                 member(m, value, frame)
@@ -1153,6 +1155,24 @@ fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, 
             None if ctx.state.memo.entered() == entered => member(m, value, frame),
             None => member_again(members.as_ptr() as usize, m, value, frame),
         })
+}
+
+/// A union's `branch` that is a class, asked of `value`: an instance the class made is told
+/// by its type ([`is_exactly_a`]), and any other value is walked. Out of line, so a union
+/// that holds no class pays one test of the branch's tag.
+#[inline(never)]
+fn class_branch(branch: &Schema, value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
+    let ctx = frame.ctx;
+    if let (Schema::Instance(index), Value::Py(object)) = (branch, value)
+        && ctx.room_to_descend()
+        && !ctx.state.signals.fatal_seen.get()
+        && class_at(ctx, *index, object.py()).is_some_and(|class| is_exactly_a(object, class))
+    {
+        #[cfg(test)]
+        taken::note(taken::Reading::ClassTold);
+        return true;
+    }
+    member(branch, value, frame)
 }
 
 /// [`check_union`] of a union that begins with no literal, read by its table: of the
@@ -1362,13 +1382,7 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
         {
             explain_past_the_tag(members, value, frame)
         }
-        Some(first)
-            if scalar_of(first).is_some()
-                || matches!(first, Schema::Literal(_) | Schema::Instance(_)) =>
-        {
-            explain_past_one_test(members, value, frame)
-        }
-        _ => explain_the_walked(members, value, None, frame),
+        _ => explain_past_one_test(members, value, frame),
     }
 }
 
@@ -1418,12 +1432,17 @@ fn explain_past_the_tag(
             ControlFlow::Continue(refused) => asked.named = refused,
         }
     }
-    explain_the_walked(members, value, Some(&mut asked), frame)
+    explain_the_walked(members, value, &mut asked, frame)
 }
 
-/// [`explain_union`] of a union that begins with a scalar, a literal or a class: its
-/// branches are asked what they answer without a walk, up to the first a walk decides.
-/// Out of line, so a union of records pays no frame for it.
+/// [`explain_union`] of any other union: every branch is asked what it answers without a
+/// walk ([`decided_quietly`]), and where one alone is left, it is the union's answer.
+///
+/// A value is outside every atom of another kind than its own [FCB08, Lem. 6.21], so the
+/// branches its kind or its class tells apart from it are refused by that test, and the
+/// value is in the union exactly where it is in one of the others. Left alone, as `T` is in
+/// `T | None` and in a union of two classes, that one is walked once, in the caller's mode,
+/// and what a report needs is built only where it refuses ([`refused_alone`]).
 #[inline(never)]
 fn explain_past_one_test(
     members: &[Schema],
@@ -1432,31 +1451,101 @@ fn explain_past_one_test(
 ) -> bool {
     #[cfg(test)]
     taken::note(taken::Reading::OneTestFirst);
-    let mut asked = Asked::nothing(frame.ctx);
+    let ctx = frame.ctx;
+    let entered = ctx.state.memo.entered();
     let probed = members.get(..CLOSEST_BRANCH_PROBE_LIMIT).unwrap_or(members);
+    // The branches a walk decides, one bit each.
+    let mut walked = 0_u64;
     for (position, branch_schema) in probed.iter().enumerate() {
-        asked.branches = position + 1;
-        match decided_quietly(branch_schema, value, frame.ctx) {
+        match decided_quietly(branch_schema, value, ctx) {
             Some(true) => return true,
             Some(false) => {}
-            None => {
-                asked.walked = 1 << position;
-                break;
-            }
+            None => walked |= 1 << position,
         }
     }
-    explain_the_walked(members, value, Some(&mut asked), frame)
+    if walked.is_power_of_two()
+        && probed.len() == members.len()
+        && let Some(alone) = members.get(walked.trailing_zeros() as usize)
+        && tells_its_own_failure(alone, members, value)
+    {
+        #[cfg(test)]
+        taken::note(taken::Reading::LoneBranch);
+        // A fatal signal a branch raised while it was asked unwinds the walk.
+        if ctx.state.signals.fatal_seen.get() {
+            return false;
+        }
+        let mut branch = Vec::new();
+        let mut explaining = Frame::new(&mut *frame.path, &mut branch, ctx);
+        return member(alone, value, &mut explaining)
+            || refused_alone(members, branch, value, frame);
+    }
+    let mut asked = Asked {
+        entered,
+        branches: probed.len(),
+        walked,
+        named: None,
+    };
+    explain_the_walked(members, value, &mut asked, frame)
 }
 
-/// [`explain_union`] of a value no branch admits by what `asked` tells of them, or, where
-/// it is `None`, of one no branch was asked for. Out of line: a value a scalar, a literal or a class of the union admits, as most a `T | None`
-/// holds, and one the record its tag names admits, are answered before it, and pay
-/// nothing for the frame a report needs.
+/// Whether what a union reports of a refused `value` is what `alone`, the one branch of
+/// `members` left to a walk, reports of it, or the union's own label: the union's tags tell
+/// nothing ([`read_the_tags`]), and the branch's failure is not one the label holds
+/// ([`is_told_by_the_union`]), which is decided before it is explained.
+///
+/// A value that is no dict has no tag. Of a dict, the one record of a union is reported
+/// whatever its tag says; a meet beside it may hold another, which its class refused.
+fn tells_its_own_failure(alone: &Schema, members: &[Schema], value: &Value<'_, '_>) -> bool {
+    if matches!(value, Value::Py(object) if object.is_instance_of::<PyDict>()) {
+        return matches!(alone, Schema::KeyedMap { .. })
+            && !members
+                .iter()
+                .any(|member| matches!(member, Schema::Intersection(_)));
+    }
+    !fails_where_it_stands(alone, &mut { CLOSEST_BRANCH_PROBE_LIMIT })
+}
+
+/// The refusal of a union whose other branches are refused where it stands, by the one that
+/// is left, which reported `branch`: that report where it lies inside the value or says the
+/// walk stopped, and the union's label where neither.
+#[cold]
+#[inline(never)]
+fn refused_alone(
+    members: &[Schema],
+    branch: Vec<Violation>,
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    let is_its_own =
+        |first: &Violation| first.path.len() > frame.path.len() || walk_declined(first.code);
+    if branch.first().is_some_and(is_its_own) {
+        keep_the_report(branch, frame);
+    } else {
+        refused_naming(union_text(members, frame.ctx, value.py()), value, frame);
+    }
+    false
+}
+
+/// Report the failures of the branch a refused union chose. A fail-fast walk recorded one
+/// violation, the one the full walk leads with; a full walk recorded every one, and all are
+/// reported.
+fn keep_the_report(branch: Vec<Violation>, frame: &mut Frame<'_, '_>) {
+    let reported = if frame.ctx.mode.stops_at_first() {
+        1
+    } else {
+        branch.len()
+    };
+    frame.out.extend(branch.into_iter().take(reported));
+}
+
+/// [`explain_union`] of a value `asked` left to more than one branch, or to one whose
+/// failure the value's tags or the union's label may tell. Out of line: a value admitted
+/// before it pays nothing for the frame a report needs.
 #[inline(never)]
 fn explain_the_walked(
     members: &[Schema],
     value: &Value<'_, '_>,
-    asked: Option<&mut Asked>,
+    asked: &mut Asked,
     frame: &mut Frame<'_, '_>,
 ) -> bool {
     #[cfg(test)]
@@ -1581,14 +1670,7 @@ fn explain_the_walked(
         };
     }
     if let Some(branch) = best.or(declined) {
-        // A fail-fast walk recorded one violation, the one the full walk leads
-        // with; a full walk recorded every one, and all are reported.
-        let reported = if ctx.mode.stops_at_first() {
-            1
-        } else {
-            branch.len()
-        };
-        frame.out.extend(branch.into_iter().take(reported));
+        keep_the_report(branch, frame);
     } else {
         refused_naming(union_text(members, ctx, value.py()), value, frame);
     }
@@ -1670,23 +1752,17 @@ fn refused_naming(expected: String, value: &Value<'_, '_>, frame: &mut Frame<'_,
 fn refused_branches<'s>(
     members: &'s [Schema],
     value: &Value<'_, '_>,
-    asked: Option<&mut Asked>,
+    asked: &mut Asked,
     ctx: Ctx<'_>,
 ) -> Option<Vec<(usize, Refused<'s>)>> {
     const _: () = assert!(CLOSEST_BRANCH_PROBE_LIMIT <= u64::BITS as usize);
     let node = members.as_ptr() as usize;
-    let (entered, branches, mut walked, mut named) = match asked {
-        Some(asked) => (
-            asked.entered,
-            asked.branches,
-            asked.walked,
-            asked.named.take(),
-        ),
-        None => (ctx.state.memo.entered(), 0, 0, None),
-    };
+    let entered = asked.entered;
+    let mut walked = asked.walked;
+    let mut named = asked.named.take();
     let probed = members.get(..CLOSEST_BRANCH_PROBE_LIMIT).unwrap_or(members);
     // The probed branches a walk decides, one bit each.
-    for (position, branch_schema) in probed.iter().enumerate().skip(branches) {
+    for (position, branch_schema) in probed.iter().enumerate().skip(asked.branches) {
         match decided_quietly(branch_schema, value, ctx) {
             Some(true) => return None,
             Some(false) => {}
@@ -2662,6 +2738,9 @@ mod label_tests;
 
 #[cfg(test)]
 mod meet_tests;
+
+#[cfg(all(test, feature = "interpreter-tests"))]
+mod settled_tests;
 
 // Noted by the readings chosen for their cost, behind `cfg(test)` at each
 // site, and read by `taken_tests`: compiled into every test build, since the

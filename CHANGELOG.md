@@ -65,8 +65,22 @@ answer of its own, or a repair to a change not yet released.
   fewer in `validate` and 45% fewer in `is_valid_json`; a list of a `Literal` of two members of an
   enumeration takes 63% fewer in `is_valid` and 68% fewer in `validate`. No answer moves, and no
   report.
-- **`validate` costs less for a value one test of a union admits.** A list of `date | None` takes 7%
-  fewer instructions than on 0.0.44, and one of three `TypedDict`s a key tags 3% fewer.
+- **`T | None`, and a union of classes and scalars, cost what their members do or near it.** An
+  instance of `T` in a list of `T | None` takes 90% fewer instructions in `is_valid` than on 0.0.44
+  and 95% fewer in `validate`, and one of `date | UUID` 68% and 78% fewer. Beside `None`, a
+  `TypedDict` and a list of integers take 23% fewer in `validate`, a dataclass 7% fewer and a
+  string under a length bound 29% fewer. A list of three `TypedDict`s a key tags takes 3% fewer. No
+  answer and no report moves.
+- **Sets, tuples of any length and mappings read what admits their values once.** The table of a
+  union of literals, a class, a class beside `None` or scalars, and the bounds of a number or a string
+  are found for the container and asked of each value, as they are for a list. Over forty values,
+  `set[date]` takes 21% fewer instructions in `is_valid` than on 0.0.44 and 38% fewer in
+  `validate`, `set[Annotated[int, Ge(0)]]` 61% and 65% fewer, `tuple[date, ...]` 59% and
+  71% fewer, and `dict[str, date | None]` 56% and 64% fewer. `validate` reads any
+  `dict[str, V]` as `is_valid` does: over forty lists of an integer, 21% fewer. A set of one value of
+  a union such as `str | int` takes 7% more in `is_valid` and 9% more in `validate`, a list of one
+  date 5% more in `validate`, and a mapping of one or two entries up to 5% more in `is_valid`. No
+  answer and no report moves.
 
 ### Fixed
 

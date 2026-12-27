@@ -1527,14 +1527,13 @@ fn an_explained_tagged_union_decides_the_named_record_first() {
     });
 }
 
-/// An explaining walk enters the function a union's report needs only for a value
-/// nothing before it admits. A union that begins with a scalar, a literal or a class asks
-/// its branches first, one a table of tags may decide asks the table, and any other goes
-/// to that function at once, as does one that begins with a rule in a validator holding no
-/// table of tags.
+/// An explaining walk enters the function a union's report needs only for a value nothing
+/// before it settles. A union a table of tags may decide asks the table, and any other asks
+/// each branch by one test; where the tests leave one branch alone, whose failure is the
+/// union's, that branch answers, admitting the value or refusing it.
 #[test]
 fn an_explained_union_enters_its_report_past_what_settles_it() {
-    type Case<'a> = (&'a Schema, &'a [Py<PyAny>], &'a str, bool, [usize; 3]);
+    type Case<'a> = (&'a Schema, &'a [Py<PyAny>], &'a str, bool, [usize; 4]);
     Python::attach(|py| {
         let module = module(py, "reported_unions", "class P:\n    pass\n");
         let pool = vec![
@@ -1562,32 +1561,40 @@ fn an_explained_union_enters_its_report_past_what_settles_it() {
         let classed = union([&class, &texts]);
         let listed = union([&texts, &Schema::NoneType]);
         let bounded = union([&ruled, &texts]);
-        // How often each walk asks the branches, asks the table and enters the report.
-        let cases: [Case<'_>; 12] = [
-            (&optional, &pool, "None", true, [1, 0, 0]),
-            (&optional, &pool, "P()", true, [1, 0, 0]),
-            (&optional, &pool, "1.5", false, [1, 0, 1]),
-            (&either, &pool, "'a'", true, [1, 0, 0]),
-            (&either, &pool, "'b'", false, [1, 0, 1]),
-            (&classed, &pool, "P()", true, [1, 0, 0]),
-            (&classed, &pool, "['b']", true, [1, 0, 1]),
-            (&listed, &pool, "None", true, [0, 0, 1]),
-            (&bounded, &pool, "['b']", true, [0, 0, 1]),
+        let lists = union([&texts, &Schema::list(SeqShape::homogeneous(Schema::Int))]);
+        // How often each walk asks the branches, asks the table, walks a branch alone and
+        // enters the report.
+        let cases: [Case<'_>; 17] = [
+            (&optional, &pool, "None", true, [1, 0, 0, 0]),
+            (&optional, &pool, "P()", true, [1, 0, 0, 0]),
+            // No branch is left where each test refuses.
+            (&optional, &pool, "1.5", false, [1, 0, 0, 1]),
+            (&either, &pool, "'a'", true, [1, 0, 0, 0]),
+            (&either, &pool, "'b'", false, [1, 0, 0, 1]),
+            (&classed, &pool, "P()", true, [1, 0, 0, 0]),
+            (&classed, &pool, "['b']", true, [1, 0, 1, 0]),
+            (&listed, &pool, "None", true, [1, 0, 0, 0]),
+            (&listed, &pool, "['b']", true, [1, 0, 1, 0]),
+            (&listed, &pool, "[1]", false, [1, 0, 1, 0]),
+            (&listed, &pool, "1.5", false, [1, 0, 0, 1]),
+            (&bounded, &pool, "['b']", true, [1, 0, 1, 0]),
+            (&lists, &pool, "[1]", true, [1, 0, 0, 1]),
+            (&lists, &pool, "[1.5]", false, [1, 0, 0, 1]),
             (
                 &tagged,
                 &tagged_pool,
                 "{'a': 1, 't': 'a', 'x': [1]}",
                 true,
-                [0, 1, 0],
+                [0, 1, 0, 0],
             ),
             (
                 &tagged,
                 &tagged_pool,
                 "{'a': 1, 't': 'b', 'x': 's'}",
                 false,
-                [0, 1, 1],
+                [0, 1, 0, 1],
             ),
-            (&tagged, &tagged_pool, "[1]", false, [0, 1, 1]),
+            (&tagged, &tagged_pool, "[1]", false, [0, 1, 0, 1]),
         ];
         for (schema, pool, source, admits, entered) in cases {
             let value = evaluated(py, Some(&module), source);
@@ -1595,6 +1602,7 @@ fn an_explained_union_enters_its_report_past_what_settles_it() {
             let readings = [
                 Reading::OneTestFirst,
                 Reading::TagFirst,
+                Reading::LoneBranch,
                 Reading::UnionReport,
             ];
             for (reading, times) in readings.into_iter().zip(entered) {

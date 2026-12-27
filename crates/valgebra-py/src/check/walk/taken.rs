@@ -53,8 +53,13 @@ pub(super) enum Reading {
     /// An explained union's branches asked what they answer without a walk, before the
     /// function its report needs is entered.
     OneTestFirst,
+    /// The one branch of an explained union left to a walk, walked in place, before that
+    /// function is entered.
+    LoneBranch,
     /// An explained union's table of tags looked up, before that function is entered.
     TagFirst,
+    /// An instance a union's class made, told by its type with no walk of the class.
+    ClassTold,
     /// The function an explained union's report needs, entered.
     UnionReport,
     /// A tagged union's tag found by its address among the plan's pooled
@@ -72,6 +77,14 @@ pub(super) enum Reading {
     /// A parsed object wider than the look forward, its every undeclared value
     /// held by a scalar's test, answered without finding the entries it means.
     ScalarEntries,
+    /// What admits a container's values with no walk, read once for the container.
+    SettledOnce,
+    /// A value it admits, which no walk is made of.
+    SettledValue,
+    /// The same, asked of a union that may have it.
+    SettledUnion,
+    /// The same, asked for a tuple of any length or a mapping whose values may have it.
+    SettledAsked,
     /// The bounds of one scalar kind read once, for a list, a mapping or a parsed
     /// container, rather than at each of its values.
     BoundsOnce,

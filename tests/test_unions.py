@@ -3,6 +3,7 @@ import enum
 import json
 import re
 from collections.abc import Callable
+from datetime import date
 from typing import Annotated, Any, Literal, Optional, Union, get_args
 
 import pytest
@@ -484,6 +485,44 @@ def test_a_union_of_constants_holds_each_and_no_other(
         text = json.dumps(value)
         assert schema.is_valid_json(text) == held, value
         assert listed.is_valid_json(f"[{text}, {text}]") == held, value
+
+
+def test_a_container_asks_a_class_of_each_value_as_often_as_of_one_alone() -> None:
+    # A container tells the values a union's classes made by their types, and a class
+    # that answers `isinstance` with code of its own is asked before the branches past
+    # it, as it is of the value alone.
+    asked: list[object] = []
+
+    class Counted(type):
+        def __instancecheck__(cls, value: object) -> bool:
+            asked.append(value)
+            return value == "taken"
+
+    class Asked(metaclass=Counted):
+        pass
+
+    days = [date(2026, 12, day) for day in (1, 2, 3)]
+    for form, values in (
+        (Asked | date, days),
+        (Asked | date | None, [*days, None]),
+        (Asked | date | None, [days[0], "taken", Asked(), None]),
+    ):
+        alone = Validator(form)
+        containers = [
+            (Validator(list[form]), values),
+            (Validator(tuple[form, ...]), tuple(values)),
+            (Validator(set[form]), set(values)),
+            (Validator(frozenset[form]), frozenset(values)),
+            (Validator(dict[str, form]), {str(value): value for value in values}),
+        ]
+        asked.clear()
+        assert all(alone.is_valid(value) for value in values)
+        times = len(asked)
+        assert times > 0, form
+        for schema, container in containers:
+            asked.clear()
+            assert schema.is_valid(container)
+            assert len(asked) == times, (form, schema)
 
 
 def test_a_report_asks_a_class_its_instances_as_often_as_before_it_walks() -> None:

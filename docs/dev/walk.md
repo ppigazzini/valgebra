@@ -259,8 +259,8 @@ a union at each of its levels -- `int | list[T]` refused at the depth bound --
 would read its path once a level, the square of its depth.
 
 **The union is decided before it is explained.** `explain_union` decides every
-branch before it explains any -- a branch one test decides ahead of the rest
-where the union begins with one (`explain_past_one_test`), and every other after
+branch before it explains any -- each branch one test decides ahead of the rest
+(`explain_past_one_test`), and every other after
 (`refused_branches`), none of them twice (`Asked`), since a class may answer
 `isinstance` with code of its own
 (`test_a_report_asks_a_class_its_instances_as_often_as_before_it_walks`) -- a
@@ -283,6 +283,20 @@ once: decided and then explained, a union over a recursive branch, `int |
 list[T]`, would walk the levels below every level it explained, and a refused
 chain would cost the square of its depth
 (`a_union_explains_a_lone_walked_branch_once`).
+
+**A branch left alone answers for the union.** A value lies outside every atom of
+another kind than its own, so the test of its kind, or of its class, refuses every
+branch of `T | None` but one, and the value is in the union where it is in that
+branch. `explain_past_one_test` walks it once, in the caller's mode, as a field of
+the type `T` is walked, and enters nothing a report needs unless it refuses. It
+does so only where the branch's failure is the one the union reports
+(`tells_its_own_failure`): any for a value that is no dict, but a failure where the
+union stands, which the union names itself, and for a dict the one record of a
+union that holds no meet, whose tags say nothing. A refusal is the branch's where
+it lies inside the value or says the walk stopped, and the union's label otherwise
+(`refused_alone`).
+`a_branch_left_alone_answers_where_its_failure_is_the_unions` holds which unions
+are read so, and each report is the one the search among the branches makes.
 
 **A branch the walk could not answer for keeps its own report.** A branch whose
 first failure says the *walk* stopped -- `recursion_limit`, `recursion_loop`,
@@ -1063,12 +1077,13 @@ most of what they cost, and each asks the test directly:
   (`--binding-mapping-lists`), and on the profiled CPython 3.15 wheel a
   hundred entries of ten integers 16.1% fewer and a hundred `TypedDict`s 8.2%
   fewer. A union's deciding pass in a walk that explains keeps how many
-  entries each refused branch admitted, to rank the branches by, so the reader
-  is asked only where nothing is kept, and declines a walk that explains and a
-  mapping with no level free, where the scan refuses the key at the bound.
+  entries each refused branch admitted, to rank the branches by, and the reader
+  counts them as the scan does. It declines a mapping with no level free, where
+  the scan refuses the key at the bound.
   `a_mapping_of_str_keys_walks_each_value` holds it to the walk in both modes
-  and where it declines, and
-  `a_branch_read_by_its_entries_ranks_by_how_far_it_got` the ranking.
+  and where it declines, `a_mapping_of_told_values_keeps_how_far_it_was_admitted`
+  the count, and `a_branch_read_by_its_entries_ranks_by_how_far_it_got` the
+  ranking.
 - **A map whose clauses part its keys.** A kind of key beside its complement,
   `{str: int, complement(str): anything}`, is one type test a key, which finds the one
   clause that governs the entry (`parted_by_kind`): `covered` asks that clause's
@@ -1197,11 +1212,10 @@ that way. A parsed array is never explained, and its readings refuse the mode.
 `validate` on a thousand-element `list[int]` that belongs costs 72% fewer
 instructions than it does with every element taken through the explaining
 walk's dispatch and location push, and on a list of `tuple[int, str, float]`
-22%. Where no reading applies, an element or a set
-member that `admitted_quietly` answers -- a scalar whose test passes, a union
+22%. Where no reading applies, an element
+that `admitted_quietly` answers -- a scalar whose test passes, a union
 of scalars one of whose tests does, at free levels and with no fatal signal
-recorded -- is passed without the push and the dispatch: `validate` on a
-`set[str]` costs 26% fewer instructions that way. A list of records names an
+recorded -- is passed without the push and the dispatch. A list of records names an
 element at its index only where the record's deciding pass refuses it: that
 pass writes no location and reads none, so the list's reader hands the index
 to the record's check, which puts it on the location for the explaining pass
@@ -1221,8 +1235,26 @@ with `type(obj) is C` answers yes before it asks `C`'s `__instancecheck__` --
 CPython's `PyObject_IsInstance` makes that test first, on every supported
 release and the current branch -- so `check_instance` reads it off the type pointer (`is_exactly_a`),
 and asks `isinstance` only of a subclass instance or another value. A list of
-`date`, or of one enumeration, costs 29% fewer instructions. PyPy implements
+`date`, or of one enumeration, costs 29% fewer instructions. A union asks a class
+among its branches the same way before it walks it (`class_branch`). PyPy implements
 `isinstance` otherwise, and there the call answers.
+
+**What admits a container's values is read once for the container.** A set, a
+tuple of any length and a mapping of `str` keys ask each value the test its
+schema has (`Settled`): the table of a union of literals, the type of a class's
+own instance, that or `None`, the tests of a union of classes and scalar kinds,
+the bounds of one kind. A list of a union of classes asks it too
+(`class_union_list_matches`). The schema's node, the levels the walk would open
+and the table, the class or the bounds are read once, and a value the test
+admits runs no Python and leaves no violation. It says nothing of any other:
+that value is walked, so a container with no such test pays one question.
+Reading the test costs what it saves on a few values, so a tuple of one value
+and a mapping of two walk them, a mapping's bounds excepted. A union's branches
+are asked in the order the walk asks them, and past a class that may answer for
+another's instance with code of its own the walk answers, so that code runs as
+often as it did. `a_container_of_told_values_answers_as_the_walk_of_each` holds
+verdicts, stops, signals, reports and those runs to the walk of the same values
+one by one.
 
 **A list of one class, of a union of literals, of a tuple of scalars or of a
 named tuple of them has a reader of its own.** Each element is the pointer test,
@@ -1782,7 +1814,7 @@ One scalar kind under bounds, a refinement or a meet of them, is read once for a
 mapping's values and for a parsed array's items too, as it is for a list's elements:
 `Bounded` in `check/walk/scalar.rs` is that reading, a range of machine words, an
 interval of floats, or a range of lengths beside one pattern, and `bounded_meet_list`,
-`bounded_dict_read` and `bounded_array_read` ask it of each value. A value it says
+`bounded_dict_scan` and `bounded_array_read` ask it of each value. A value it says
 nothing of -- a subclass, another type, an integer past the word -- is walked from the
 container's level, and the reading is taken where the three levels to the kind's type
 test are free below that. A parsed object past `SMALL_OBJECT` entries is asked it of

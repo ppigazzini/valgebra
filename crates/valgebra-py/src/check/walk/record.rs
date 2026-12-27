@@ -21,8 +21,8 @@ use rustc_hash::FxHashMap;
 use valgebra_core::{Attribute, Field, MapClause, PathSegment, Schema, Violation, quoted};
 
 use super::scalar::{
-    Bounded, Scalar, admitted_quietly, exact_of, exact_text, exact_text_length, leaf_reads_here,
-    pattern_range, scalar_admits, scalar_member, scalar_of, tree_leaf_admits,
+    Bounded, Scalar, Settled, admitted_quietly, exact_of, exact_text, exact_text_length,
+    leaf_reads_here, pattern_range, scalar_admits, scalar_member, scalar_of, tree_leaf_admits,
 };
 use super::tree::tree_dict_read;
 #[cfg(PyPy)]
@@ -1302,9 +1302,7 @@ fn keyed_map_matches_py(
         {
             return answered;
         }
-        if decided.is_none()
-            && let Some(answered) = str_keyed_dict_read(defaults, dict, frame)
-        {
+        if let Some(answered) = str_keyed_dict_read(defaults, dict, frame, decided.as_deref_mut()) {
             return answered;
         }
     }
@@ -1481,25 +1479,27 @@ fn leaf_values_read<const OPENED: bool>(
 /// `dict[str, Movie]` -- each key an instance of `str` and each value walked
 /// from the mapping's level, or `None` where the mapping has another clause,
 /// its value is a reference, which [`tree_dict_read`] reads, no level is free
-/// under it, or the walk explains.
+/// under it.
 ///
 /// The scan asks each entry through [`covered`]: the clause count, the level,
 /// and each half as a field ([`field_holds`]), the key's kind matched to reach
 /// its type test and the value's matched to find it is no scalar, around the
-/// walk of the value, which is all here. The answers are the scan's: a key that
-/// is no `str` stops it, as a value the walk refuses does, and a value's walk
-/// that records a signal refuses its entry. With no level free the scan walks
-/// the key through [`member`] to refuse it at the bound and record why, which
-/// this declines to. A union's deciding pass in a walk that explains keeps how
-/// many entries the scan admitted, to rank its refused branches by, and is
-/// read by the scan: its caller asks this only where nothing is kept.
+/// walk of the value, which is all here. What admits a value with no walk --
+/// a table of literals, a class, the bounds of a kind -- is read once for the
+/// mapping ([`Settled`]), and any other value is walked. The answers are the
+/// scan's: a key that is no `str` stops it, as a value the walk refuses does,
+/// and a value's walk that records a signal refuses its entry. With no level
+/// free the scan walks the key through [`member`] to refuse it at the bound and
+/// record why, which this declines to. What the deciding pass of a walk that
+/// explains keeps is what the scan keeps: the entries admitted before the
+/// refusal, and a refusal that is never inside a field.
 #[inline(never)]
 pub(super) fn str_keyed_dict_read(
     defaults: &[MapClause],
     dict: &Bound<'_, PyDict>,
     frame: &mut Frame<'_, '_>,
+    decided: Option<&mut Decided>,
 ) -> Option<bool> {
-    let ctx = frame.ctx;
     let [
         MapClause {
             key: Schema::Str,
@@ -1509,47 +1509,112 @@ pub(super) fn str_keyed_dict_read(
     else {
         return None;
     };
-    if matches!(schema, Schema::Ref(_)) || ctx.mode.explains() || !ctx.room_to_descend() {
+    let ctx = frame.ctx;
+    if matches!(schema, Schema::Ref(_)) || !ctx.room_to_descend() {
         return None;
     }
     #[cfg(test)]
     super::taken::note(super::taken::Reading::StrKeyedMap);
-    if let Some(read) = Bounded::of_element(schema, ctx, dict.py()) {
-        return Some(bounded_dict_read(schema, &read, dict, frame));
+    if let Some(keep) = decided {
+        return Some(decided_dict_read(schema, dict, ctx, keep));
     }
-    let scan = scan_dict(dict, ctx.state, |key, item| {
-        if key.is_instance_of::<PyString>() && member(schema, &Value::Py(item), frame) {
-            ControlFlow::Continue(())
-        } else {
-            ControlFlow::Break(())
-        }
+    let (_, scan) = told_dict_read(schema, dict, frame).unwrap_or_else(|| {
+        str_keyed_scan(dict, ctx, |item| member(schema, &Value::Py(item), frame))
     });
     Some(read_whole(&scan, ctx))
 }
 
-/// [`str_keyed_dict_read`] of a value that is one scalar kind under bounds, `read` once for
-/// the mapping: a machine word, an exact `float` and an exact `str` are compared with it,
-/// and any other value is walked.
+/// [`str_keyed_dict_read`] in the deciding pass of a walk that explains, which keeps how far
+/// it got: the values are walked in a frame that records nothing. Out of line, so a walk
+/// that only decides pays for neither.
 #[inline(never)]
-fn bounded_dict_read(
+fn decided_dict_read(
     schema: &Schema,
-    read: &Bounded<'_>,
+    dict: &Bound<'_, PyDict>,
+    ctx: Ctx<'_>,
+    keep: &mut Decided,
+) -> bool {
+    let mut unwritten = Unwritten::default();
+    let mut sub = unwritten.frame(ctx);
+    let (admitted, scan) = told_dict_read(schema, dict, &mut sub).unwrap_or_else(|| {
+        str_keyed_scan(dict, ctx, |item| member(schema, &Value::Py(item), &mut sub))
+    });
+    keep.admitted = admitted;
+    keep.inside = false;
+    read_whole(&scan, ctx)
+}
+
+/// The scan of [`str_keyed_dict_read`] where what admits its values is read once for the
+/// mapping, or `None` where each is walked.
+///
+/// The bounds of a kind are read for one value as for many, and any other test for three
+/// values or more: read for two, it costs what the walks of those two do.
+#[inline]
+fn told_dict_read(
+    schema: &Schema,
     dict: &Bound<'_, PyDict>,
     frame: &mut Frame<'_, '_>,
-) -> bool {
-    let ctx = frame.ctx;
+) -> Option<(usize, Scan)> {
+    let bounded = matches!(schema, Schema::Refine { .. } | Schema::Intersection(_));
+    if !(bounded || dict.len() > 2) || !Settled::may_be_of(schema) {
+        None
+    } else if bounded {
+        bounded_dict_scan(schema, dict, frame)
+    } else {
+        told_dict_scan(schema, dict, frame)
+    }
+}
+
+/// The scan of [`str_keyed_dict_read`] where a test read once for the mapping tells values
+/// of `schema` with no walk ([`Settled`]), and `None` where it has none. Out of line, so a
+/// mapping of any other value keeps its frame.
+#[inline(never)]
+fn told_dict_scan(
+    schema: &Schema,
+    dict: &Bound<'_, PyDict>,
+    frame: &mut Frame<'_, '_>,
+) -> Option<(usize, Scan)> {
+    #[cfg(test)]
+    super::taken::note(super::taken::Reading::SettledAsked);
+    let settled = Settled::of(schema, frame.ctx, dict.py())?;
+    Some(str_keyed_scan(dict, frame.ctx, |item| {
+        settled.admits(&Value::Py(item)) || member(schema, &Value::Py(item), frame)
+    }))
+}
+
+/// [`told_dict_scan`] of a value that is one scalar kind under bounds, read once for the
+/// mapping ([`Bounded`]): a machine word, an exact `float` and an exact `str` are compared
+/// with them, and any other value is walked.
+#[inline(never)]
+fn bounded_dict_scan(
+    schema: &Schema,
+    dict: &Bound<'_, PyDict>,
+    frame: &mut Frame<'_, '_>,
+) -> Option<(usize, Scan)> {
+    let read = Bounded::of_element(schema, frame.ctx, dict.py())?;
+    Some(str_keyed_scan(dict, frame.ctx, |item| {
+        read.admits(item)
+            .unwrap_or_else(|| member(schema, &Value::Py(item), frame))
+    }))
+}
+
+/// The scan of [`str_keyed_dict_read`], beside how many entries it admitted.
+#[inline]
+fn str_keyed_scan(
+    dict: &Bound<'_, PyDict>,
+    ctx: Ctx<'_>,
+    mut admits: impl FnMut(&Bound<'_, PyAny>) -> bool,
+) -> (usize, Scan) {
+    let mut admitted = 0;
     let scan = scan_dict(dict, ctx.state, |key, item| {
-        let holds = key.is_instance_of::<PyString>()
-            && read
-                .admits(item)
-                .unwrap_or_else(|| member(schema, &Value::Py(item), frame));
-        if holds {
+        if key.is_instance_of::<PyString>() && admits(item) {
+            admitted += 1;
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
         }
     });
-    read_whole(&scan, ctx)
+    (admitted, scan)
 }
 
 /// A mapping of one clause whose key is a `str` narrowed by one pattern, beside

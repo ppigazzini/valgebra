@@ -13837,9 +13837,8 @@ fn a_mapping_of_leaves_is_read_where_its_levels_are_free() {
 /// reads each key's type test and walks each value, and answers as the
 /// scan does in both modes: a key that is no `str`, or a value the walk
 /// refuses, refuses the mapping. It declines a reference, which the tree's
-/// reader reads, a walk that explains, a mapping with no level free under it,
-/// where the scan refuses the key at the bound, and a mapping of another
-/// clause.
+/// reader reads, a mapping with no level free under it, where the scan refuses
+/// the key at the bound, and a mapping of another clause.
 #[test]
 fn a_mapping_of_str_keys_walks_each_value() {
     use super::record::str_keyed_dict_read;
@@ -13899,7 +13898,6 @@ fn a_mapping_of_str_keys_walks_each_value() {
         for (root, defs, depth, mode, want) in [
             (&lists, &[][..], 0, WalkMode::Fast, Some(true)),
             (&lists, &[], 0, WalkMode::Settle, Some(true)),
-            (&lists, &[], 0, WalkMode::Explain, None),
             (&lists, &[], MAX_WALK_DEPTH - 1, WalkMode::Fast, Some(false)),
             (&lists, &[], MAX_WALK_DEPTH, WalkMode::Fast, None),
             (&tree, &defs, 0, WalkMode::Fast, None),
@@ -13919,8 +13917,8 @@ fn a_mapping_of_str_keys_walks_each_value() {
                 mode,
             };
             let (mut path, mut out) = (Vec::new(), Vec::new());
-            let read =
-                str_keyed_dict_read(defaults, dict, &mut Frame::new(&mut path, &mut out, ctx));
+            let mut frame = Frame::new(&mut path, &mut out, ctx);
+            let read = str_keyed_dict_read(defaults, dict, &mut frame, None);
             assert_eq!(read, want, "{root:?} from {depth} in {mode:?}");
         }
     });
@@ -14051,9 +14049,18 @@ fn list_of_a_leaf() -> Schema {
     Schema::list(SeqShape::homogeneous(leaf))
 }
 
+/// A tuple of one `element` or more, each in the same set, which no reader takes: the first
+/// has a place of its own, so each is walked. The walk a reader's answers are held to.
+fn walked_one_by_one(element: &Schema) -> SeqShape {
+    SeqShape {
+        prefix: SeqShape::fixed([element.clone()]).prefix,
+        ..SeqShape::homogeneous(element.clone())
+    }
+}
+
 // THEORY: a-refinement-narrows-its-base
 /// A list of a meet of one scalar kind and its bounds, read by the one range they admit,
-/// answers as the walk of a tuple of the same elements, which no reader takes: the
+/// answers as the walk of a tuple of the same elements ([`walked_one_by_one`]): the
 /// verdict, the stop, the moves, the fatal signal and the report, for a list of each value
 /// and of all of them, from starts near the depth bound, in every mode. The list is read
 /// alone, where the index may hold no reading, and beside a list of a leaf, where it holds
@@ -14077,7 +14084,7 @@ fn a_list_of_a_meet_of_bounds_is_read_as_the_walk_reads_it() {
                     }
                 };
                 let listed_root = root(Schema::list(SeqShape::homogeneous(meet.clone())));
-                let tupled_root = root(Schema::tuple(SeqShape::homogeneous(meet.clone())));
+                let tupled_root = root(Schema::tuple(walked_one_by_one(&meet)));
                 let read = build_index(py, &listed_root, &[], &pool);
                 let walked = build_index(py, &tupled_root, &[], &pool);
                 assert_eq!(walked.has_readings(), beside);
@@ -14232,7 +14239,7 @@ fn an_explained_list_of_a_meet_of_bounds_reports_as_the_walk_does() {
                     }
                 };
                 let listed_root = root(Schema::list(SeqShape::homogeneous(meet.clone())));
-                let tupled_root = root(Schema::tuple(SeqShape::homogeneous(meet.clone())));
+                let tupled_root = root(Schema::tuple(walked_one_by_one(&meet)));
                 let read = build_index(py, &listed_root, &[], &pool);
                 let walked = build_index(py, &tupled_root, &[], &pool);
                 for case in &cases {
@@ -14459,7 +14466,7 @@ fn bounded_elements() -> Vec<Schema> {
 }
 
 /// A mapping of `str` keys to one scalar kind under bounds, read once for the mapping,
-/// answers as the walk of a tuple of the same values, which no reader takes: the verdict,
+/// answers as the walk of a tuple of the same values ([`walked_one_by_one`]): the verdict,
 /// the stop and the fatal signal, for a mapping of each value and of all of them, from
 /// starts near the depth bound. A key that is no `str` refuses it.
 #[test]
@@ -14467,14 +14474,14 @@ fn a_mapping_of_bounds_is_read_as_the_walk_reads_it() {
     Python::attach(|py| {
         let (values, pool) = meet_values(py, c"meet_values_mapped");
         let mut cases: Vec<Vec<&Bound<'_, PyAny>>> = values.iter().map(|v| vec![v]).collect();
-        cases.extend([vec![], values.iter().collect()]);
+        cases.push(values.iter().collect());
         for element in bounded_elements() {
             let clause = MapClause {
                 key: Schema::Str,
                 value: element.clone(),
             };
             let mapping = Schema::keyed_map(Vec::new(), vec![clause]);
-            let tuple = Schema::tuple(SeqShape::homogeneous(element.clone()));
+            let tuple = Schema::tuple(walked_one_by_one(&element));
             let read = build_index(py, &mapping, &[], &pool);
             let walked = build_index(py, &tuple, &[], &pool);
             let keyed = evaluate(py, "{1: 1}");

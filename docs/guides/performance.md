@@ -776,11 +776,28 @@ program that builds validators per request, and to no validation call.
   profiled CPython 3.15 wheel a hundred-entry `dict[str, list[int]]` costs
   16.1% fewer instructions that way and a hundred-entry `dict[str, TypedDict]`
   8.2% fewer. Bounds on one scalar kind are read once for the mapping, as they are for
-  a list (`bounded_dict_read`): over a thousand entries in the `profiling` build an
+  a list (`bounded_dict_scan`): over a thousand entries in the `profiling` build an
   integer under one bound costs 154 instructions against 496, a float 120 against 273, and
   a word under two lengths 168 against 415. A Rust test holds the direct
   reading to the walk's verdict for every scalar schema against every kind of
   value.
+- **What admits a container's values is read once for the container.** A set, a tuple of
+  any length and a mapping of `str` keys find the table of a union of literals, the class,
+  the class beside `None` or scalar kinds, or the bounds of one kind, and ask it of each
+  value (`Settled` in `check/walk/scalar.rs`), as a list does; a value it does not admit
+  is walked. The walk of each value found it again, inside a level and a dispatch. On the
+  wheel built without a profile, on CPython 3.15, over forty values, `is_valid` reads 21%
+  fewer instructions on a `set[date]`, 59% fewer on a `tuple[date, ...]` and 56% fewer on
+  a `dict[str, date | None]`, and `validate` 38%, 71% and 64% fewer. A list of
+  `date | None` reads 90% and 94% fewer an element, since an instance of the class is its
+  type's address and `None` one more. Reading the test is a cost a few values do not earn
+  back, so a tuple of one value and a mapping of two walk them, a mapping's bounds
+  excepted; a set of one reads up to 9% more. A tuple asks for the test in the reader it
+  calls out of line (`scalar_positions_tuple_matches`): asked beside that call, in code
+  the profiled build lays out inside `member`, it costs a list nested twenty-five deep
+  0.6% more instructions and 8% more cycles. Rust tests hold each container to the walk of
+  its values one by one, the reports, the depth bound and the runs of a class's own code
+  among what they compare.
 - **A literal's check stays out of the walk's every node.** A relation walks a
   literal's constant, so a profile reads `check_literal` as hot, and inlined into
   `member` its explaining half puts 300 instructions and 48 bytes of frame in
@@ -1407,11 +1424,13 @@ program that builds validators per request, and to no validation call.
   at the union's own location -- a scalar, a literal, a bound on a scalar kind,
   a complement or a meet of these, a container of another kind, a class -- is
   decided by its test (`decided_quietly` in `check/walk.rs`), and a record branch by its deciding pass, its explaining
-  pass waiting until no branch has admitted the value (`explain_union`). A value a
-  scalar, a literal or a class of the union admits is answered before the function a
-  report needs is entered (`explain_past_one_test`), and so is one its tag's record
-  admits (`explain_past_the_tag`): on the wheel built without a profile, on CPython
-  3.15, `validate` on a list of `date | None` reads 7% fewer instructions.
+  pass waiting until no branch has admitted the value (`explain_union`). Every branch is
+  asked its test before the function a report needs is entered (`explain_past_one_test`),
+  and so is the record a tag names (`explain_past_the_tag`). Where the tests leave one
+  branch, as they do of `T | None`, that branch is walked once and answers for the union:
+  on the wheel built without a profile, on CPython 3.15, `validate` on a `TypedDict`
+  beside `None` reads 25% fewer instructions than through the search among the branches,
+  and on a dataclass beside it 16% fewer.
   `validate` on a hundred values of a tagged union of three `TypedDict`s costs
   a fifth of the instructions it costs with each refused branch explained in
   turn, close to what `is_valid` costs, and a union of dataclasses about as
