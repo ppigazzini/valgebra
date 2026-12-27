@@ -23684,25 +23684,66 @@ fn a_pair_is_asked_canceled_where_one_side_holds_complements() {
     }
 }
 
-/// The asking by leaves is given a meet for two sets of one container it leaves out where
-/// each can move across it, which the complement of what runs a callback cannot, being no
-/// set's: `list[object]` less the lists of integers and those of texts, and not less those
-/// of the integers a predicate takes. A predicate among the other members changes nothing.
+/// The asking by leaves is given a meet for a set it leaves out of a container it holds, and
+/// for two it leaves out of one container, where the complement can move across: that of
+/// what runs a callback cannot, being no set's. `list[object]` is asked less the lists of
+/// integers, and not less those of the integers a predicate takes, nor less the texts, which
+/// it is outside whole. A predicate among the other members changes nothing.
 #[test]
-fn a_meet_is_asked_by_its_leaves_for_two_complements_that_move() {
+fn a_meet_is_asked_by_its_leaves_for_a_complement_that_moves() {
     let ruled =
         |schema: Schema| Schema::refine(schema, vec![Constraint::Predicate(PredIx::new(0))]);
     let lists_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
-    let less = |held: Schema, left_out: [Schema; 2]| {
-        let meet = Schema::meet([held].into_iter().chain(left_out.map(Schema::complement)));
-        meet.leaves_out_two_of_one_container(&NoLeafRelations, &[])
+    let less = |held: Schema, left_out: &[&Schema]| {
+        let left_out = left_out.iter().map(|&out| out.clone().complement());
+        let meet = Schema::Intersection([held].into_iter().chain(left_out).collect());
+        meet.is_below_what_it_leaves_out(&NoLeafRelations, &[])
     };
     let [ints, texts] = [Schema::Int, Schema::Str].map(lists_of);
-    let any_list = || lists_of(Schema::ANYTHING);
-    assert!(less(any_list(), [ints.clone(), texts.clone()]));
-    assert!(less(ruled(any_list()), [ints.clone(), texts.clone()]));
-    assert!(!less(any_list(), [lists_of(ruled(Schema::Int)), texts]));
-    assert!(!less(any_list(), [ints, Schema::Str]));
+    let [any_list, ruled_ints] = [Schema::ANYTHING, ruled(Schema::Int)].map(lists_of);
+    let mapping = Schema::mapping(MapClause {
+        key: Schema::Str,
+        value: Schema::Int,
+    });
+    assert!(less(any_list.clone(), &[&ints]));
+    assert!(less(any_list.clone(), &[&Schema::Str, &ints]));
+    assert!(less(ruled(any_list.clone()), &[&ints]));
+    assert!(less(mapping.clone(), &[&ints, &texts]));
+    assert!(!less(any_list.clone(), &[&ruled_ints]));
+    assert!(!less(any_list, &[&Schema::Str, &mapping]));
+    assert!(!less(mapping.clone(), &[&ints]));
+    assert!(!less(mapping, &[&ruled_ints, &texts]));
+}
+
+// THEORY: semantic-subtyping
+/// A meet less one set of a container it holds is empty exactly where its other members lie
+/// inside that set [FCB08, §4.1], and is asked so: the lists of lists of integers hold no
+/// `row`, a list that holds a text among integers, texts and lists, so they are empty met
+/// with the lists that hold one, as they are below the lists that hold none. The lists of
+/// lists of texts hold such a list.
+#[test]
+fn a_meet_less_one_list_is_read_as_the_relation_is() {
+    let lists_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let any_list = lists_of(Schema::ANYTHING);
+    let part = Schema::union([Schema::Int, Schema::Str, any_list]);
+    let wider = Schema::union([part.clone(), Schema::NoneType]);
+    let row = Schema::meet([
+        lists_of(part),
+        Schema::union([
+            lists_of(Schema::Str.complement()),
+            lists_of(wider).complement(),
+        ])
+        .complement(),
+    ]);
+    let holding_none = lists_of(row.complement());
+    let read = |item: Schema| {
+        let held = lists_of(lists_of(item));
+        let relation = held.subtype_relation_under(&holding_none, &NoLeafRelations, &[]);
+        let less = Schema::meet([held, holding_none.clone().complement()]);
+        (relation, less.is_empty_with(&NoLeafRelations, &[]))
+    };
+    assert_eq!(read(Schema::Int), (Relation::Holds, true));
+    assert_eq!(read(Schema::Str), (Relation::Fails, false));
 }
 
 /// A meet is read by the branches of [`UNIONS_BRANCHED`] of its unions, one inside a clause
@@ -24631,9 +24672,9 @@ mod the_asking_by_leaves {
     // THEORY: semantic-subtyping
     /// A meet holding a guard's complement is its other members below that guard and the
     /// supertype, and empty where they are below the guard alone, in the asking by leaves, and
-    /// so is one holding the complement of a set of the supertype's container. A meet of
-    /// complements alone is every value below them. A complement of another container and a
-    /// predicate's are asked no such thing.
+    /// so is one holding the complement of a set of the supertype's container, or below
+    /// nothing of a container it holds. A meet of complements alone is every value below them.
+    /// A complement of another container and a predicate's are asked no such thing.
     #[test]
     fn a_meet_is_asked_below_what_it_leaves_out() {
         let (value, defs) = json();
@@ -24661,7 +24702,9 @@ mod the_asking_by_leaves {
         let written = [holding("a"), holding("b").complement()];
         assert_eq!(read(&written, &stated, true), Relation::Fails);
         assert_eq!(read(&written, &holding("a"), true), Relation::Holds);
-        assert_eq!(read(&written, &Schema::Nothing, true), Relation::Unknown);
+        assert_eq!(read(&written, &Schema::Nothing, true), Relation::Fails);
+        let less_lists = [holding("a"), list_of(Schema::Int).complement()];
+        assert_eq!(read(&less_lists, &Schema::Nothing, true), Relation::Unknown);
         assert_eq!(
             read(&written, &list_of(Schema::Int), true),
             Relation::Unknown

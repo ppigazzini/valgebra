@@ -133,6 +133,37 @@ def test_a_container_less_the_branches_one_range_is_cut_into_is_empty(
     assert left_over.relation_to(holding(cells[-1])) == "subset"
 
 
+#: What a row is made of: a union, one holding a list, and one of refinements of `str`.
+_PARTS: list[Any] = [
+    pytest.param(int | str, id="union"),
+    pytest.param(int | str | list[Any], id="union-holding-a-list"),
+    pytest.param(union(int, Annotated[str, at.MinLen(1)]), id="refinement"),
+]
+
+
+def _lists(item: object) -> Any:
+    return list[item]  # ty: ignore[invalid-type-form]
+
+
+# THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+@pytest.mark.parametrize("part", _PARTS)
+def test_a_container_less_one_of_its_kind_is_empty_where_it_lies_inside(
+    part: object,
+) -> None:
+    # A row of `part` holds a text, spelled as what is outside a union of complements.
+    no_text = union(_lists(complement(str)), complement(_lists(union(part, None))))
+    row = intersection(_lists(part), complement(no_text))
+    assert row.is_valid([1, "a"])
+    assert not row.is_valid([1])
+    holding_no_row = _lists(complement(row))
+    for held, answer in ((int, "subset"), (part, "not_subset")):
+        rows = _lists(_lists(held))
+        less = intersection(rows, complement(holding_no_row))
+        assert less.is_empty() is (answer == "subset")
+        assert less.relation_to(nothing) == answer
+        assert Validator(rows).relation_to(holding_no_row) == answer
+
+
 def test_a_product_is_not_below_branches_that_miss_it() -> None:
     assert not Validator(tuple[int, int]).is_subtype_of(
         union(tuple[str, int], tuple[int, str])

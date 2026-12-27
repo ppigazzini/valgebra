@@ -16,6 +16,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a map apart at a name and an object less two keywords
 - fix: join the products of a wide union before it is split
 - fix: read a meet of maps at the names it requires
+- fix: ask a meet less one set of its container as a relation
 
 -->
 
@@ -75,6 +76,11 @@ answer of its own, or a repair to a change not yet released.
   of a key and no set is built of the key. For `R` the integers and the mappings of `R` keyed by 16
   patterns, a record of 1,024 optional `int` fields, each named by one of the patterns, is
   `"subset"` of `R`, where 0.0.44 answers `"undecided"`.
+- **A set of containers less another is empty wherever it lies inside that one.** For `row` the lists
+  of integers, texts and lists that hold a text, `list[list[int]]` met with the lists that hold a
+  `row` is empty: `is_empty()` is `True` and `relation_to(nothing)` is `"subset"`, where 0.0.44
+  answers `False` and `"undecided"`, though it reads `list[list[int]]` as `"subset"` of the lists that
+  hold no `row`.
 
 ## [0.0.44] - 2026-12-25
 

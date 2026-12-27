@@ -1381,13 +1381,14 @@ fn a_meet_below_what_it_leaves_out(
     let a_union = left_out
         .iter()
         .any(|inner| readings::branches(inner, cx.defs).is_some());
-    left_out.push(other.clone());
-    let two_of_one = if matches!(other, Schema::Nothing) {
-        readings::two_of_one_container_met(&left_out.iter(), cx.defs)
+    let of_its_container = if matches!(other, Schema::Nothing) {
+        let [left_out, kept] = [&left_out, &kept].map(|sets| sets.iter().collect::<Vec<_>>());
+        readings::leaves_out_a_set_of_its_container(&left_out, &kept, cx.defs)
     } else {
-        readings::two_of_one_container(&left_out.iter(), cx.defs)
+        readings::two_of_one_container(&left_out.iter().chain([other]), cx.defs)
     };
-    if !a_union && !two_of_one {
+    left_out.push(other.clone());
+    if !a_union && !of_its_container {
         return Relation::Unknown;
     }
     let wider = Schema::union_within(left_out, cx.defs);

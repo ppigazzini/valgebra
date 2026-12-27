@@ -1555,10 +1555,15 @@ which a product or a record proves by its parts and neither reading of one compl
 does. `a_meet_less_two_lists_is_read_by_its_leaves` holds it. A meet is of the
 containers of its members, a union's branches among them, so the objects of JSON less
 `(R | ~dict) & J` and `(S | ~dict) & J`, two object keywords over the JSON values `J`,
-are asked so too (`two_of_one_container_met`). It is read of a set's emptiness alone:
-read of every goal below another set, it cost one pair of 3,500 drawn its proof. Only
-a `b` and a `c` that run no callback are counted
-(`leaves_out_two_of_one_container`): the complement
+are asked so too (`two_of_one_container_met`). One complement is enough where the meet
+holds a set of its container (`leaves_out_a_set_of_its_container`): `a & ~b` is empty
+exactly where `a <= b` [FCB08, §4.1], and between two containers that relation goes down
+to their items, each a meet with a complement of its own, where the one asked of the
+whole meet stops at the items' union.
+`a_meet_less_one_list_is_read_as_the_relation_is` holds the two to one answer. It is
+read of a set's emptiness alone: read of every goal below another set, it cost one pair
+of 3,500 drawn its proof. Only a `b` and a `c` that run no callback are counted
+(`is_below_what_it_leaves_out`): the complement
 of one that does is no set's and never moves across, so asked for it that reading
 repeats the ones before it and answers nothing they do not. A value the further
 asking finds refutes the pair below `nothing` as it leaves `is_empty` `False`

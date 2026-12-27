@@ -747,12 +747,17 @@ impl Schema {
         a_container_of_anything(inner).map(|kind| EVERY_KIND & !bit(kind))
     }
 
-    /// Whether this is a meet holding the complements of two sets of one container
-    /// ([`two_of_one_container_met`]), which the asking by leaves reads as its other members
-    /// below the union of the two (`a_meet_below_what_it_leaves_out`). A complement of what
-    /// runs a callback is no set's and stays beside the other members there, so it is not
-    /// counted: with fewer than two that move, that asking reads what the ones before it read.
-    pub(super) fn leaves_out_two_of_one_container(
+    /// Whether this is a meet the asking by leaves reads as its other members below the
+    /// sets it leaves out (`a_meet_below_what_it_leaves_out`): one leaving out two sets of
+    /// one container ([`two_of_one_container_met`]), or one of a container a member it holds
+    /// is of. `R ∧ ¬I` is empty where `R ⊆ I` [FCB08, §4.1], and between two containers that
+    /// is a relation of their parts, which no reading of the complement as a set asks. A set
+    /// of another kind than the members is outside them whole, and is not counted.
+    ///
+    /// A complement of what runs a callback is no set's and stays beside the other members
+    /// there, so it is not counted either: with none that moves, that asking reads what the
+    /// ones before it read.
+    pub(super) fn is_below_what_it_leaves_out(
         &self,
         oracle: &dyn LeafRelations,
         defs: &[Schema],
@@ -760,16 +765,16 @@ impl Schema {
         let Schema::Intersection(members) = self else {
             return false;
         };
-        let left_out: Vec<&Schema> = members
-            .iter()
-            .filter_map(|member| match member {
+        let (mut left_out, mut kept) = (Vec::new(), Vec::new());
+        for member in members.iter() {
+            match member {
                 Schema::Complement(inner) if denotes_a_set_within(inner, oracle, defs) => {
-                    Some(&**inner)
+                    left_out.push(&**inner);
                 }
-                _ => None,
-            })
-            .collect();
-        two_of_one_container_met(&left_out.iter().copied(), defs)
+                held => kept.push(held),
+            }
+        }
+        leaves_out_a_set_of_its_container(&left_out, &kept, defs)
     }
 
     /// Whether `guard` is the complement of a container of anything
@@ -1470,6 +1475,21 @@ pub(super) fn two_of_one_container_met<'s>(
         }),
         set => set.type_tag() == Some(kind),
     })
+}
+
+/// Whether a meet of `kept` less the sets `left_out` is one its own container relates to
+/// them: two of `left_out` are of one container, or one is of a container one of `kept` is
+/// of ([`two_of_one_container_met`]).
+pub(super) fn leaves_out_a_set_of_its_container(
+    left_out: &[&Schema],
+    kept: &[&Schema],
+    defs: &[Schema],
+) -> bool {
+    let of_one = |one, other| two_of_one_container_met(&[one, other].into_iter(), defs);
+    two_of_one_container_met(&left_out.iter().copied(), defs)
+        || kept
+            .iter()
+            .any(|&held| left_out.iter().any(|&out| of_one(held, out)))
 }
 
 /// Whether one of `branches` is of `kind`.
