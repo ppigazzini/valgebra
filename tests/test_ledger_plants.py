@@ -4181,7 +4181,7 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             ".github/workflows/ci.yml",
-            "VIRTUAL_ENV=.pypy uv pip install maturin==1.17.0\n",
+            "VIRTUAL_ENV=.pypy uv pip install maturin==1.17.1\n",
             "VIRTUAL_ENV=.pypy uv pip install maturin\n",
         ),
         trips=("test_every_maturin_fetched_past_the_lock_is_the_locks",),
@@ -4193,7 +4193,7 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             ".github/workflows/ci.yml",
-            '          maturin-version: "1.17.0"\n          # The interpreters the',
+            '          maturin-version: "1.17.1"\n          # The interpreters the',
             "          # The interpreters the",
         ),
         trips=("test_every_maturin_fetched_past_the_lock_is_the_locks",),
