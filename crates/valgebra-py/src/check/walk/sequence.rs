@@ -6,6 +6,7 @@
 //! repeated tail, a count taken once and compared again, and the snapshot a
 //! list is read through where one test settles every element.
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::ops::ControlFlow;
 
@@ -1045,9 +1046,9 @@ fn read_or_leaf(
     read.or_else(|| leaf_list_read(list, prefix, element, value, frame))
 }
 
-/// A list of a meet that is no class and its attributes: of `str` and its length bounds
-/// ([`text_meet_list`]), whatever else the index holds, or a named tuple's. A `list[...]` of
-/// the meet alone holds no reading beside it.
+/// A list of a meet that is no class and its attributes: of one scalar kind and its
+/// bounds ([`bounded_meet_list`]), whatever else the index holds, or a named tuple's. A
+/// `list[...]` of the meet alone may hold no reading beside it.
 fn meet_list_read(
     list: &Bound<'_, PyList>,
     prefix: &[Schema],
@@ -1056,47 +1057,58 @@ fn meet_list_read(
     value: &Value<'_, '_>,
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
-    match text_lengths(members) {
-        Some(range) => text_meet_list(list, prefix, element, range, value, frame),
+    match kind_of_a_meet(members) {
+        Some(kind) => bounded_meet_list(list, prefix, element, (kind, members), value, frame),
         None => named_tuple_list_matches(list, prefix, element, members, value, frame),
     }
 }
 
-/// The one range of lengths a meet of `str` and refinements of `str` by length bounds
-/// alone admits -- the set JSON Schema means by `minLength` beside `maxLength` -- or
-/// `None` where a member is any other node.
-fn text_lengths(members: &[Schema]) -> Option<(usize, usize)> {
-    members
-        .iter()
-        .try_fold((0, usize::MAX), |(least, most), member| match member {
-            Schema::Str => Some((least, most)),
-            Schema::Refine { base, constraints } if matches!(**base, Schema::Str) => {
-                let (low, high) = length_range(constraints)?;
-                Some((least.max(low), most.min(high)))
-            }
-            _ => None,
-        })
+/// The one scalar kind of `int`, `float` and `str` every member of a meet is or refines, a
+/// refinement of the top beside one of the kind among them -- `int` met with
+/// `Annotated[object, Ge(0)]`, whose bound is asked of an `int` alone -- or `None` where a
+/// member is any other node.
+///
+/// `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` is one refinement of the kind [JV20, §3.2], so the bounds of every
+/// member are read together. A reading of the meet and not a fold of it: the meet keeps its
+/// members, which a rule reads one at a time.
+fn kind_of_a_meet(members: &[Schema]) -> Option<&Schema> {
+    let mut kind: Option<&Schema> = None;
+    for member in members {
+        let base = match member {
+            Schema::Refine { base, .. } => &**base,
+            member => member,
+        };
+        match (base, kind) {
+            (Schema::Anything(_), _)
+            | (Schema::Int, Some(Schema::Int))
+            | (Schema::Float, Some(Schema::Float))
+            | (Schema::Str, Some(Schema::Str)) => {}
+            (Schema::Int | Schema::Float | Schema::Str, None) => kind = Some(base),
+            _ => return None,
+        }
+    }
+    kind
 }
 
-/// A list of a meet of `str` and its length refinements ([`text_lengths`]),
-/// each exact `str` read against the one range, or `None` behind a prefix, or
-/// where the three levels below the list's to the base's type test -- the
-/// meet's, the refinement's and the base's -- are not free.
+/// A list of a meet of one scalar kind and its bounds ([`kind_of_a_meet`]), each element
+/// that is a machine word, an exact `float` or an exact `str` read against the one range the
+/// bounds admit -- the set JSON Schema means by `minLength` beside `maxLength` -- or `None`
+/// behind a prefix, where a bound has no such reading, or where the three levels below the
+/// list's to the kind's type test -- the meet's, the refinement's and the base's -- are not
+/// free.
 ///
-/// The general loop walks each element through the meet and each refinement,
-/// reading the string's length once a bound. Here an exact `str` is its length
-/// against the range, which runs no Python and records nothing, and any other
-/// element is walked whole from the list's level, where the loop walks it. A
-/// walk that explains reads the list through [`list_explained`] with the same
-/// test: an element it admits is one the meet admits with nothing recorded,
-/// and one it refuses is walked at its index, which records why. `validate`
-/// explains as it decides, so this is how it reads such a list that belongs.
+/// The general loop walks each element through the meet and each refinement, asking each
+/// bound its comparison. Here the range answers what the bounds answer, runs no Python and
+/// records nothing, as it does for one refinement ([`refined_list_matches`]), and any other
+/// element is walked whole from the list's level, where the loop walks it. So is a refused
+/// one in a walk that explains, at its index, which records why. `validate` explains as it
+/// decides, so this is how it reads such a list that belongs.
 #[inline(never)]
-fn text_meet_list(
+fn bounded_meet_list(
     list: &Bound<'_, PyList>,
     prefix: &[Schema],
     element: &Schema,
-    (least, most): (usize, usize),
+    (kind, members): (&Schema, &[Schema]),
     value: &Value<'_, '_>,
     frame: &mut Frame<'_, '_>,
 ) -> Option<bool> {
@@ -1104,30 +1116,76 @@ fn text_meet_list(
     if !prefix.is_empty() || ctx.state.depth.get() + 3 > MAX_WALK_DEPTH {
         return None;
     }
-    if ctx.mode.explains() {
-        let admits = |item: &Value<'_, '_>| {
-            matches!(item, Value::Py(item) if exact_text_length(item)
-                .is_some_and(|length| least <= length && length <= most))
-        };
-        return Some(list_explained(list, element, admits, value, frame));
+    let bounds = members.iter().flat_map(|member| match member {
+        Schema::Refine { constraints, .. } => &constraints[..],
+        _ => &[],
+    });
+    Some(match kind {
+        Schema::Int => {
+            let (least, most) = machine_range(bounds, ctx, value.py())?;
+            // The first value past the word raises where it is read, and ends the reading
+            // for the list, as it does in `machine_range_list`.
+            let in_words = Cell::new(true);
+            let admits = |item: &Bound<'_, PyAny>| {
+                if !in_words.get() {
+                    return None;
+                }
+                let word = machine_word(item).unwrap_or_else(|()| {
+                    in_words.set(false);
+                    None
+                });
+                word.map(|word| least <= word && word <= most)
+            };
+            bounded_meet_scan(list, element, admits, value, frame)
+        }
+        Schema::Float => {
+            let range = float_range(bounds, ctx)?;
+            let admits = |item: &Bound<'_, PyAny>| {
+                let float = item.cast_exact::<PyFloat>().ok()?;
+                Some(range.holds(float.value()))
+            };
+            bounded_meet_scan(list, element, admits, value, frame)
+        }
+        _ => {
+            let (least, most) = length_range(bounds)?;
+            let admits = |item: &Bound<'_, PyAny>| {
+                exact_text_length(item).map(|length| least <= length && length <= most)
+            };
+            bounded_meet_scan(list, element, admits, value, frame)
+        }
+    })
+}
+
+/// The scan of [`bounded_meet_list`]: `admits` asked of each element, and one it says
+/// nothing of walked. A walk that explains reads the list as [`list_explained`] does, by the
+/// elements `admits` says are in the meet, and walks a refused one at its index.
+#[inline]
+fn bounded_meet_scan(
+    list: &Bound<'_, PyList>,
+    element: &Schema,
+    admits: impl Fn(&Bound<'_, PyAny>) -> Option<bool>,
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    if frame.ctx.mode.explains() {
+        let held =
+            |item: &Value<'_, '_>| matches!(item, Value::Py(item) if admits(item) == Some(true));
+        return list_explained(list, element, held, value, frame);
     }
     let mut ok = true;
     let scan = scan_list(list, |_, item| {
-        let held = match exact_text_length(item) {
-            Some(length) => least <= length && length <= most,
-            None => member(element, &Value::Py(item), frame),
-        };
+        let held = admits(item).unwrap_or_else(|| member(element, &Value::Py(item), frame));
         if child_stops(held, &mut ok, frame) {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
         }
     });
-    Some(match scan {
+    match scan {
         Scan::Complete => ok,
         Scan::Stopped => false,
         Scan::Unreadable => mutated(value, frame),
-    })
+    }
 }
 
 /// A list whose element is a union, a meet or a complement of leaves

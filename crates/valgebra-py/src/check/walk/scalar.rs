@@ -683,8 +683,8 @@ fn before_the_predicates(sorted: &[Constraint]) -> &[Constraint] {
 /// answers what the comparisons answer. Read once for a list
 /// ([`refined_list_matches`](super::sequence)): the operand costs its read once,
 /// where a read per comparison costs more than the comparison it replaces.
-pub(super) fn machine_range(
-    constraints: &[Constraint],
+pub(super) fn machine_range<'c>(
+    constraints: impl IntoIterator<Item = &'c Constraint>,
     ctx: Ctx<'_>,
     py: Python<'_>,
 ) -> Option<(i64, i64)> {
@@ -720,7 +720,10 @@ pub(super) fn machine_range(
 /// [`float_operand`]: crate::check::index::ValidatorIndex::float_operand
 /// [`float_range_list`]: super::sequence
 #[inline(never)]
-pub(super) fn float_range(constraints: &[Constraint], ctx: Ctx<'_>) -> Option<FloatRange> {
+pub(super) fn float_range<'c>(
+    constraints: impl IntoIterator<Item = &'c Constraint>,
+    ctx: Ctx<'_>,
+) -> Option<FloatRange> {
     let float = |index: &OperandIx| {
         ctx.index
             .float_operand(index.get())
@@ -800,7 +803,9 @@ impl FloatRange {
 /// off the string and runs no Python for, so for a string of that type the
 /// range answers what the bounds answer. Read once for a list
 /// ([`length_range_list`](super::sequence)), as [`machine_range`] is.
-pub(super) fn length_range(constraints: &[Constraint]) -> Option<(usize, usize)> {
+pub(super) fn length_range<'c>(
+    constraints: impl IntoIterator<Item = &'c Constraint>,
+) -> Option<(usize, usize)> {
     let (mut least, mut most) = (0, usize::MAX);
     for constraint in constraints {
         match constraint {

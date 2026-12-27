@@ -338,7 +338,11 @@ gained. It also breaks the associativity of the meet's own normal form,
 complementary-pair law reads a constraint subset. Read as a further reading in
 `intersection_verdict` it gains 54 and loses none, so that is what stands
 (`one_refinement_of`), and a relation asks the one refinement after its other readings of
-the meet, and the one that some of its members are for a proof.
+the meet, and the one that some of its members are for a proof. `int` met with
+`Annotated[object, Ge(0)]` is the same fold with the top for one base, and breaks the same
+associativity with `int` for `A`. What the two terms cost a check is the walk's to settle: a
+list reads the bounds of such a meet together, whatever its members refine
+([the walk page](walk.md#a-scalar-is-its-type-test-wherever-the-walk-asks-one)).
 
 **Records keyed by a non-string.** Refused. A record's fields are named by
 strings, and arbitrary keys are a different labeling than the record model

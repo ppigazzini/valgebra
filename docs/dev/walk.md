@@ -1282,23 +1282,28 @@ records why it is refused. Sixty-four integers under one bound cost `validate`
 83% fewer instructions (`--binding-refined-explain`).
 `an_explained_list_of_refinements_reports_as_the_walk_does` holds each report to
 the walk of a tuple of the same elements in the full report, the first failure
-and a count of two, and each reading's own answer to its bounds. A meet of `str`
-and its length refinements, the set JSON Schema means by `minLength` beside
-`maxLength`, is that one range too (`text_lengths`, read by `text_meet_list`
-where the three levels below the list's to the base's type test are free,
-whatever other reading the index holds): an exact `str` is its length against
+and a count of two, and each reading's own answer to its bounds. A meet of `int`,
+`float` or `str` and refinements by such bounds, of the kind itself or of the top
+beside it, is one range too (`kind_of_a_meet`, read by `bounded_meet_list` where
+the three levels below the list's to the kind's type test are free, whatever
+other reading the index holds): JSON Schema's `minLength` beside `maxLength` is
+one such meet, and `intersection(int, Annotated[object, Ge(0)])` another. The
+meet keeps its members, since one refinement in their place loses answers
+([the schema IR page](schema-ir.md#refused-and-the-test-each-one-fails)), and
+the reader reads their bounds together, `⟦b⟧ ∩ ⟦c1⟧ ∩ ⟦c2⟧` being one refinement
+of the kind [JV20, §3.2]. A machine word, an exact `float` and an exact `str` are read against
 the range, and any other element is walked whole from the list's level. A walk
 that explains reads the list through `list_explained` with the same test, so
 `validate` reads such a list that belongs by its range, where it walked every
 element through the meet: sixty-four words cost it 92% fewer instructions
 (`--binding-text-meet-explain`).
-`a_list_of_a_meet_of_lengths_is_read_as_the_walk_reads_it` holds it to the walk
+`a_list_of_a_meet_of_bounds_is_read_as_the_walk_reads_it` holds it to the walk
 of a tuple of the same elements, in every mode from starts near the depth bound,
 alone and beside a reading;
-`an_explained_list_of_a_meet_of_lengths_reports_as_the_walk_does` holds the
+`an_explained_list_of_a_meet_of_bounds_reports_as_the_walk_does` holds the
 report in the full report, the first failure and a count of two, and
-`an_explained_list_of_a_meet_of_lengths_is_read_by_its_range` the range's own
-answer. A list of records is read so too (`record_list_matches`): each element
+`a_list_of_a_meet_of_bounds_is_read_by_its_range` the range's own answer. A
+list of records is read so too (`record_list_matches`): each element
 is its record's check, inlined into the reader, with the level held across the
 list, and the fatal-signal flag read at every element, as `member` reads it,
 since a record that declares no field reads nothing that would refuse on it. Two
@@ -1665,10 +1670,13 @@ to a constant past the bounds.
 ## A leaf is decided by a value's type and number
 
 A union, a meet or a complement of scalar kinds, refinements of `int` by order
-bounds whose operands are exact `int`s a machine word holds, and refinements of
-`float` by order bounds and steps whose operands a float holds is a leaf
+bounds whose operands are exact `int`s a machine word holds, refinements of
+`float` by order bounds and steps whose operands a float holds, and refinements of
+the top by order bounds that are both is a leaf
 (`Leaf` and `LeafPlan` in `check/index.rs`): JSON Schema's `integer`, `(int |
 Annotated[float, MultipleOf(1)]) & ~bool`, is one, and its `number` another.
+Of the exact builtin types only the numbers compare with such an operand, so
+`Annotated[object, Ge(0)]` is the union of its `int` and its `float` readings.
 Every node of one asks a value's type before anything in it, and for a value
 of an exact builtin type none runs Python or reads past the number: a
 complement's inner walk decides, and a refinement's comparison and step are the
@@ -1694,8 +1702,8 @@ where the levels to the leaf's deepest type test are free below the list's
 (`LeafPlan::levels`), so the walk could not stop on an element the plan
 decides. `a_list_of_leaves_is_read_as_the_walk_reads_it` in
 `check/walk/interpreter.rs` holds the verdict, the stop, the moves, a fatal
-signal and the report to the general loop's for eight leaves over every exact
-type, subclasses and numbers at the edges of a word, of the floats and of a
+signal and the report to the general loop's for each leaf of a corpus over every
+exact type, subclasses and numbers at the edges of a word, of the floats and of a
 step, and a list that moves, and `a_list_of_leaves_is_read_where_its_levels_are_free`
 where it declines. In `tests/test_universe.py`,
 `test_a_list_of_numbers_answers_as_the_walk_of_the_same_set` holds a list of

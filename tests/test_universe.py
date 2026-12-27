@@ -181,6 +181,12 @@ _number_sets = st.recursive(
             st.sampled_from([at.Ge, at.Gt, at.Le, at.Lt]),
             st.sampled_from([-3, 0, 3, 2.5, 2**53, 1e300]),
         ),
+        # A bound over the top, which holds a number of either spelling.
+        st.builds(
+            lambda marker, bound: Validator(Annotated[object, marker(bound)]),
+            st.sampled_from([at.Ge, at.Gt, at.Le, at.Lt]),
+            st.sampled_from([-3, 0, 3, 2.5, 2**53, 1e300]),
+        ),
         st.builds(
             lambda step: _bounded(at.MultipleOf(step)),
             st.sampled_from([1, 2, 3, 1024, 0.5]),

@@ -570,41 +570,14 @@ impl Leaf {
             Schema::Str => Leaf::Kind(Exact::Str),
             Schema::Bytes => Leaf::Kind(Exact::Bytes),
             Schema::Refine { base, constraints } => match **base {
-                Schema::Int => {
-                    let word = |index: OperandIx| {
-                        let operand = operand(index)?;
-                        if !operand.is_exact_instance_of::<PyInt>() {
-                            return None;
-                        }
-                        operand.extract::<i64>().ok()
-                    };
-                    let (mut least, mut most) = (i64::MIN, i64::MAX);
-                    for constraint in constraints.iter() {
-                        match constraint {
-                            Constraint::Ge(i) => least = least.max(word(*i)?),
-                            Constraint::Gt(i) => least = least.max(word(*i)?.checked_add(1)?),
-                            Constraint::Le(i) => most = most.min(word(*i)?),
-                            Constraint::Lt(i) => most = most.min(word(*i)?.checked_sub(1)?),
-                            _ => return None,
-                        }
-                    }
-                    Leaf::Ints(least, most)
-                }
-                Schema::Float => Leaf::Floats(
-                    constraints
-                        .iter()
-                        .map(|constraint| {
-                            let (index, test): (_, fn(f64) -> FloatTest) = match constraint {
-                                Constraint::Ge(i) => (i, |f| FloatTest::Order(CompareOp::Ge, f)),
-                                Constraint::Gt(i) => (i, |f| FloatTest::Order(CompareOp::Gt, f)),
-                                Constraint::Le(i) => (i, |f| FloatTest::Order(CompareOp::Le, f)),
-                                Constraint::Lt(i) => (i, |f| FloatTest::Order(CompareOp::Lt, f)),
-                                Constraint::MultipleOf(i) => (i, FloatTest::Step),
-                                _ => return None,
-                            };
-                            Some(test(float_operand(operand(*index)?)?))
-                        })
-                        .collect::<Option<_>>()?,
+                Schema::Int => Leaf::ints(constraints, operand)?,
+                Schema::Float => Leaf::floats(constraints, operand)?,
+                Schema::Anything(_) => Leaf::Any(
+                    [
+                        Leaf::ints(constraints, operand)?,
+                        Leaf::floats(constraints, operand)?,
+                    ]
+                    .into(),
                 ),
                 _ => return None,
             },
@@ -620,6 +593,52 @@ impl Leaf {
             }
             _ => return None,
         })
+    }
+
+    /// A refinement of `int` by `constraints`, or `None` where one is no order
+    /// bound whose `operand` is an exact `int` a machine word holds.
+    fn ints<'p>(
+        constraints: &[Constraint],
+        operand: impl Fn(OperandIx) -> Option<&'p Bound<'p, PyAny>>,
+    ) -> Option<Leaf> {
+        let word = |index: OperandIx| {
+            let operand = operand(index)?;
+            if !operand.is_exact_instance_of::<PyInt>() {
+                return None;
+            }
+            operand.extract::<i64>().ok()
+        };
+        let (mut least, mut most) = (i64::MIN, i64::MAX);
+        for constraint in constraints {
+            match constraint {
+                Constraint::Ge(i) => least = least.max(word(*i)?),
+                Constraint::Gt(i) => least = least.max(word(*i)?.checked_add(1)?),
+                Constraint::Le(i) => most = most.min(word(*i)?),
+                Constraint::Lt(i) => most = most.min(word(*i)?.checked_sub(1)?),
+                _ => return None,
+            }
+        }
+        Some(Leaf::Ints(least, most))
+    }
+
+    /// A refinement of `float` by `constraints`, or `None` where one is no order
+    /// bound or step whose `operand` a float holds.
+    fn floats<'p>(
+        constraints: &[Constraint],
+        operand: impl Fn(OperandIx) -> Option<&'p Bound<'p, PyAny>>,
+    ) -> Option<Leaf> {
+        let tests = constraints.iter().map(|constraint| {
+            let (index, test): (_, fn(f64) -> FloatTest) = match constraint {
+                Constraint::Ge(i) => (i, |f| FloatTest::Order(CompareOp::Ge, f)),
+                Constraint::Gt(i) => (i, |f| FloatTest::Order(CompareOp::Gt, f)),
+                Constraint::Le(i) => (i, |f| FloatTest::Order(CompareOp::Le, f)),
+                Constraint::Lt(i) => (i, |f| FloatTest::Order(CompareOp::Lt, f)),
+                Constraint::MultipleOf(i) => (i, FloatTest::Step),
+                _ => return None,
+            };
+            Some(test(float_operand(operand(*index)?)?))
+        });
+        Some(Leaf::Floats(tests.collect::<Option<_>>()?))
     }
 
     /// Each of `members` as a leaf, or `None` where one is none.

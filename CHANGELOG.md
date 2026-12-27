@@ -16,6 +16,15 @@ answer of its own, or a repair to a change not yet released.
 
 -->
 
+### Changed
+
+- **A list of a meet of one kind costs what a list of one refinement does.** The bounds beside
+  `int`, `float` or `str` are read together, whether they stand on the kind or on `object`. A
+  thousand integers against `list[intersection(int, Annotated[object, Ge(0)])]` take 88% fewer
+  instructions than on 0.0.44, as many as against `list[Annotated[int, Ge(0)]]`, and with a second
+  bound in a member of its own 70% fewer. A mapping's values and a JSON array's items under such
+  a meet of numbers take 66% and 69% fewer. No answer and no report moves.
+
 ## [0.0.44] - 2026-12-25
 
 A release that stops proving a set below its split by a function, answers more relations in less

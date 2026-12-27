@@ -887,7 +887,8 @@ program that builds validators per request, and to no validation call.
   pairs in one small request, and a walk that enters no reference allocates
   nothing (`--binding-recursive`).
 - **A leaf is decided by a value's type and number.** A union, meet or complement of
-  scalar kinds and of refinements of `int` and `float` by bounds and steps -- JSON
+  scalar kinds, of refinements of `int` and `float` by bounds and steps and of `object`
+  by bounds on a number -- JSON
   Schema's `integer` and `number` -- is specialized to each exact builtin type once a
   validator (`LeafPlan` in `check/index.rs`): a constant, or the test of the number left
   when each kind folds away. A list of one reads each element's type and, where the type
@@ -1048,8 +1049,10 @@ program that builds validators per request, and to no validation call.
   `str` are one range of code points read once for the list, and an exact `str`'s length
   is compared with it (`length_range_list`): a thousand strings under a minimum and a
   maximum length read 77% fewer instructions on the profiled CPython 3.15 wheel. Any other
-  element is its own check. A meet of `str` and its length refinements is the same one
-  range (`text_meet_list`), whatever else the validator holds. A list of records reads
+  element is its own check. A meet of `int`, `float` or `str` and refinements by such
+  bounds, of the kind or of `object` beside it, is one range too (`bounded_meet_list`),
+  whatever else the validator holds, so `intersection(int, Annotated[object, Ge(0)])`
+  and `Annotated[int, Ge(0)]` cost an element of a list alike. A list of records reads
   each element by its record's check, inlined into the reader, with that level held the
   same way (`record_list_matches`): two hundred three-field `TypedDict`s cost 7.5% fewer
   instructions on 3.12 and 3.14. What its node says of every element, its plan and what
@@ -1343,8 +1346,8 @@ program that builds validators per request, and to no validation call.
   read the same way, each element its reading and a refused one its own check
   (`refined_list_explained`): `validate` on sixty-four bounded integers that
   belong costs 83% fewer instructions (`--binding-refined-explain`). A list of
-  a meet of `str` and its length refinements is read so by its one range
-  (`text_meet_list`): `validate` on sixty-four words that belong costs 92% fewer
+  a meet of one kind and such bounds is read so by its one range
+  (`bounded_meet_list`): `validate` on sixty-four words that belong costs 92% fewer
   instructions (`--binding-text-meet-explain`). A list of records names an
   element at its index only where the record's deciding pass refuses it, since
   that pass writes no location and reads none (`check_keyed_map`):
