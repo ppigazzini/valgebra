@@ -40,7 +40,9 @@ answer of its own, or a repair to a change not yet released.
   written at the validator's first refusal and copied at each one after: a word refused by eight
   patterns takes 79% fewer, by a `Literal` of 64 words 78% fewer, and a value refused by
   `int | str` 8% fewer. Every message reads as it did, but that a function or a class renamed
-  after a union's first refusal is named in it as it was.
+  after a union's first refusal is named in it as it was. A predicate in a branch the union's
+  error names, as in `Annotated[str, Predicate(f)] | None`, runs once a refusal where two such
+  branches ran each twice, and twice where it raises.
 
 ### Fixed
 

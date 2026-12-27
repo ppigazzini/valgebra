@@ -1415,6 +1415,11 @@ program that builds validators per request, and to no validation call.
   eight patterns, 30,516 for a `Literal` of 64 words where naming each takes 143,318, and
   9,337 for `int | str` where it takes 10,124. A name or a `repr` the caller's code answers is
   asked again each time (`union_text` in `crates/valgebra-py/src/check/walk.rs`).
+- **A predicate in a branch the union names is asked once.** Such a branch fails where the
+  union does, so it is decided and explained only where the predicate raised: a word refused
+  by two predicates costs `validate` 10,083 instructions, and 14,427 with each branch
+  explained and its report dropped, and by a pattern met with a predicate or `None`, 9,641
+  against 13,625 (`is_told_by_the_union`).
 - **A name is written by its runs.** The text of a pattern in a message is copied a run of
   plain characters at a time (`write_escaped` in `violation.rs`), four instructions a
   character: a word refused by a pattern of 2,560 characters costs `validate` 19,408

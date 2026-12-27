@@ -1552,6 +1552,11 @@ fn refused_naming(expected: String, value: &Value<'_, '_>, frame: &mut Frame<'_,
 /// recursive branch, `int | list[T]`, would walk the levels below it twice for
 /// every level it explained, so a refused chain would cost the square of its
 /// depth.
+///
+/// A branch the union's own error tells of ([`is_told_by_the_union`]) is explained only
+/// where its walk stopped: a predicate that refuses is called once and one that raises
+/// twice, the second time for what it raised. No level lies below such a branch, so the
+/// only one is decided first as well.
 fn refused_branches<'s>(
     members: &'s [Schema],
     value: &Value<'_, '_>,
@@ -1594,6 +1599,7 @@ fn refused_branches<'s>(
     if walked.is_power_of_two()
         && probed.len() == members.len()
         && let Some(alone) = probed.get(first)
+        && !is_told_by_the_union(alone, value)
     {
         return Some(vec![(first, Refused::Pending(alone))]);
     }
@@ -1646,12 +1652,21 @@ fn refused_branches<'s>(
             continue;
         }
         // So was the branch it named where a rule or a meet narrows its record.
-        if named.take_if(|(at, _)| *at == position).is_none()
-            && again(node, entered, ctx, || {
+        if named.take_if(|(at, _)| *at == position).is_none() {
+            // The cell keeps any earlier stop, for a complement above to read.
+            let stopped = &ctx.state.signals.stopped;
+            let earlier = stopped.take();
+            let admits = again(node, entered, ctx, || {
                 member(branch_schema, value, &mut Unwritten::default().frame(ctx))
-            })
-        {
-            return None;
+            });
+            let met = stopped.get();
+            stopped.set(earlier.or(met));
+            if admits {
+                return None;
+            }
+            if met.is_none() && is_told_by_the_union(branch_schema, value) {
+                continue;
+            }
         }
         refused.push((position, Refused::Pending(branch_schema)));
     }
@@ -1891,6 +1906,37 @@ fn is_one_test(schema: &Schema) -> bool {
         Schema::Literal(_) => true,
         Schema::Refine { base, .. } => scalar_of(base).is_some() && !tested.asks_a_predicate(),
         _ => scalar_of(tested).is_some(),
+    }
+}
+
+/// Whether `branch`'s refusal of `value`, where its walk did not stop, is one the union's own
+/// error tells whole: the branch fails where the union does, and names itself there.
+///
+/// Not of a dict: a report reads which branches may hold its tags off the refusals kept
+/// ([`read_the_tags`]), and `~{"v": str}` may.
+fn is_told_by_the_union(branch: &Schema, value: &Value<'_, '_>) -> bool {
+    let is_a_dict = matches!(value, Value::Py(object) if object.is_instance_of::<PyDict>());
+    !is_a_dict && fails_where_it_stands(branch, &mut { CLOSEST_BRANCH_PROBE_LIMIT })
+}
+
+/// Whether every failure of `schema`'s walk lies where the walk began: a scalar kind, a
+/// literal, a class, a refinement of one of them by any constraint, a complement, which says
+/// nothing of its inner walk, and the unions and meets of these.
+///
+/// Read of `left` parts at most, and past them the answer is no, which costs the branch the
+/// second walk a report makes and changes no report.
+fn fails_where_it_stands(schema: &Schema, left: &mut usize) -> bool {
+    if *left == 0 {
+        return false;
+    }
+    *left -= 1;
+    match schema {
+        Schema::Literal(_) | Schema::Instance(_) | Schema::Complement(_) => true,
+        Schema::Refine { base, .. } => fails_where_it_stands(base, left),
+        Schema::Union(members) | Schema::Intersection(members) => members
+            .iter()
+            .all(|member| fails_where_it_stands(member, left)),
+        _ => scalar_of(schema).is_some(),
     }
 }
 

@@ -303,13 +303,24 @@ A bound fails at the union's own location as well, so a refinement of a scalar
 kind by order bounds, lengths, steps and patterns is such a branch, and so are
 the complement and the meet of tests of this kind (`is_one_test`): a value eight
 patterns refuse is summarized once, for the union, where each branch explained
-would summarize it and name its pattern a second time. A predicate is not, since
-one that raises is reported by name, and neither is a refinement of any other
-base, whose walk asks the base again. A meet holding any other member is decided
+would summarize it and name its pattern a second time. A predicate is not decided
+so, since it would be called before a record that admits the value, and neither is a
+refinement of any other base, whose walk asks the base again. A meet holding any other member is decided
 by its first class alone, as below, so no member that runs a caller's code is
 asked twice. `a_branch_decided_quietly_fails_where_its_union_does` holds each
 answer to the branch's own walk, and each refusal to the value itself and to a
 mismatch.
+
+**A branch that is walked to be decided is explained only where the union does not
+tell of it.** A branch built of tests of the value itself (`fails_where_it_stands`) --
+scalar kinds, literals, classes, their refinements by any constraint, complements,
+and unions and meets of these -- fails where the union stands, so what its report
+would hold is the union's label, unless its walk stopped: a predicate that raised, a
+depth bound. The stop cell tells the two apart, cleared before the deciding walk and
+read after it, so a predicate that refuses is called once, no violation is built and
+dropped for it, and one that raises is explained and named. A dict's branches are
+all kept, since the report reads off them which may hold its tags. The branch is read
+to `CLOSEST_BRANCH_PROBE_LIMIT` parts, and past them it is explained as any other.
 
 A class is such a branch: its walk is one `isinstance`, which `decided_quietly`
 asks in its place. So is a class met with the attributes it declares -- a

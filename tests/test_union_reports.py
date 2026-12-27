@@ -154,6 +154,46 @@ def test_a_report_of_one_walks_no_branch_past_its_first_failure() -> None:
     assert len(calls) == 1_000
 
 
+def test_a_predicate_a_union_names_runs_once_and_twice_where_it_raises() -> None:
+    """A refused union calls each branch's predicate once, and again where it raised.
+
+    Beside `null`, beside another predicate, and inside a meet: the union's own error
+    names the branch, so no walk explains it. A predicate on an element runs again,
+    since the report says which element refused.
+    """
+    calls: list[object] = []
+
+    def refuses(value: object) -> bool:
+        calls.append(value)
+        return False
+
+    def raises(value: object) -> bool:
+        calls.append(value)
+        raise KeyError(value)
+
+    refused = Annotated[str, at.Predicate(refuses)]
+    raised = Annotated[str, at.Predicate(raises)]
+    for spec, value, count, code in (
+        (union(refused, None), "x", 1, "union_error"),
+        (
+            union(refused, Annotated[Any, at.Predicate(refuses)]),
+            "x",
+            2,
+            "union_error",
+        ),
+        (union(intersection(refused, complement(int)), None), "x", 1, "union_error"),
+        (union(raised, None), "x", 2, "predicate_error"),
+        # Both lists refuse at the first element, and the earlier is reported.
+        (union([refused], [int]), ["x"], 2, "int_type"),
+    ):
+        validator = Validator(spec)
+        for _ in range(2):
+            told = _errors(validator, value)
+            assert [item["code"] for item in told] == [code]
+            assert len(calls) == count, code
+            calls.clear()
+
+
 def test_a_meet_branch_is_named_by_what_its_members_admit() -> None:
     """A branch names the set it expects; the word `intersection` names none."""
     errors = _errors(union(str, intersection(int, complement(bool))), 1.5)

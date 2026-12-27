@@ -11526,6 +11526,12 @@ fn a_branch_decided_quietly_fails_where_its_union_does() {
                     let mut frame = Frame::new(&mut path, &mut out, ctx);
                     let admits = member(schema, &Value::Py(value), &mut frame);
                     let case = format!("{schema:?} of {value} from {depth}");
+                    // Each is told by the union, wherever its walk did not stop.
+                    assert!(fails_where_it_stands(schema, &mut 64), "{case}");
+                    let stopped = state.signals.stopped.get().is_some();
+                    let declined = out.iter().any(|v| walk_declined(v.code));
+                    assert!(out.iter().all(|v| v.path.is_empty()), "{case}");
+                    assert!(stopped || !declined, "{case}");
                     if depth == 0 {
                         let base_refuses = place == settled && !value.is_instance_of::<PyInt>();
                         assert_eq!(quiet.is_some(), place < settled || base_refuses, "{case}");
@@ -11582,6 +11588,102 @@ fn a_union_explains_a_lone_walked_branch_once() {
             assert_eq!(calls(&module) - before, 1, "{mode:?}");
         }
     });
+}
+
+/// A branch the union's own error tells of is decided and not explained, so a predicate in it
+/// that refuses is called once, however the branch holds it and whether or not it is the only
+/// one. One that raises is called again for what it raised, which is reported. A dict's
+/// branches are explained, since its report reads the tags off them, and so is a list.
+#[test]
+fn a_branch_its_union_tells_of_is_asked_once() {
+    Python::attach(|py| {
+        let module = helpers(
+            py,
+            "calls = 0\n\
+             def refuse(x):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   return False\n\
+             def raises(x):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   raise KeyError(x)\n\
+             def admit(x):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   return True\n",
+            "told_by_the_union",
+        );
+        let pool: Vec<Py<PyAny>> = ["refuse", "raises", "admit"]
+            .map(|name| module.getattr(name).expect("a predicate").unbind())
+            .into();
+        let of = |base: Schema, at: usize| {
+            refined_by(base, vec![Constraint::Predicate(PredIx::new(at))])
+        };
+        let asks = |at| of(Schema::Str, at);
+        let any = |at| of(Schema::ANYTHING, at);
+        let letters = refined_by(Schema::Str, vec![Constraint::Regex("[a-z]+".into())]);
+        let digits = refined_by(Schema::Str, vec![Constraint::Regex("[0-9]+".into())]);
+        let union = |members: Vec<Schema>| Schema::Union(members.into());
+        let meet = |members: Vec<Schema>| Schema::Intersection(members.into());
+        let list = |element| Schema::list(SeqShape::homogeneous(element));
+        let (told, raised) = ("union_error", "predicate_error");
+        for (branches, value, asked, code) in [
+            (vec![asks(0)], c"'z'", 1, told),
+            (vec![asks(0), any(0)], c"'z'", 2, told),
+            (vec![asks(1)], c"'z'", 2, raised),
+            (vec![asks(0), any(1)], c"'z'", 3, raised),
+            (
+                vec![meet(vec![letters, union(vec![digits, asks(0)])])],
+                c"'z'",
+                1,
+                told,
+            ),
+            (vec![asks(2).complement()], c"'z'", 1, told),
+            (vec![asks(1).complement()], c"'z'", 2, raised),
+            (vec![any(0)], c"{}", 1, told),
+            (vec![any(0), any(0)], c"{}", 4, told),
+            (vec![list(asks(0))], c"['z']", 1, "predicate_failed"),
+        ] {
+            let mut members = vec![Schema::Int];
+            members.extend(branches);
+            let schema = union(members);
+            let value = py.eval(value, None, None).expect("the value");
+            for mode in [WalkMode::Explain, WalkMode::ExplainFailFast] {
+                let before = calls(&module);
+                let (admitted, report) = explain_in(py, &schema, &value, &pool, &[], mode);
+                assert!(!admitted, "{schema:?}");
+                assert_eq!(report.len(), 1, "{schema:?}");
+                assert_eq!(report.first().map(|v| v.code), Some(code), "{schema:?}");
+                assert_eq!(calls(&module) - before, asked, "{schema:?} in {mode:?}");
+            }
+        }
+    });
+}
+
+/// Whether a union tells of a branch is read of sixty-four parts of it at most, and of no
+/// part a value holds: an element, a field, an attribute or what a definition names.
+#[test]
+fn a_branch_told_by_its_union_is_read_to_a_bound() {
+    let told = |schema: &Schema| fails_where_it_stands(schema, &mut { CLOSEST_BRANCH_PROBE_LIMIT });
+    let of = |parts: usize| {
+        let at = |place| Schema::Literal(ConstIx::new(place));
+        Schema::Union((0..parts).map(at).collect::<Vec<_>>().into())
+    };
+    // The union is a part, and each of its members.
+    assert!(told(&of(CLOSEST_BRANCH_PROBE_LIMIT - 1)));
+    assert!(!told(&of(CLOSEST_BRANCH_PROBE_LIMIT)));
+    let list = Schema::list(SeqShape::homogeneous(Schema::Int));
+    let within = |schema: &Schema| Schema::Intersection(vec![Schema::Int, schema.clone()].into());
+    for part in [list, Schema::Ref(DefIx::new(0))] {
+        assert!(!told(&part) && !told(&within(&part)), "{part:?}");
+        assert!(!told(&refined_by(
+            part.clone(),
+            vec![Constraint::MinLen(1)]
+        )));
+        assert!(told(&Schema::Complement(Arc::new(part))));
+    }
+    assert!(told(&within(&Schema::Instance(ClassIx::new(0)))));
 }
 
 /// A value a union admits builds no report whatever its earlier branches are:
