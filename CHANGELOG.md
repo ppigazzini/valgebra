@@ -33,16 +33,16 @@ answer of its own, or a repair to a change not yet released.
   them: an integer under one bound takes 68% fewer in an array and 55% fewer in an object, and a
   string under two length bounds 67% and 57% fewer. A string's pattern beside its lengths is read
   so in a list as well: a string met with both takes 55% fewer. No answer moves.
-- **A refusal costs less where its message is long.** The text of a pattern is copied in runs, so
-  a word refused by a pattern of 2,560 characters takes 85% fewer instructions than on 0.0.44, and
-  by one of 640 characters 72% fewer. A union whose branches are bounds, or meets and complements of
-  them, summarizes the value once and names each branch once. The text a union refuses by is
-  written at the validator's first refusal and copied at each one after: a word refused by eight
-  patterns takes 79% fewer, by a `Literal` of 64 words 78% fewer, and a value refused by
-  `int | str` 8% fewer. Every message reads as it did, but that a function or a class renamed
-  after a union's first refusal is named in it as it was. A predicate in a branch the union's
-  error names, as in `Annotated[str, Predicate(f)] | None`, runs once a refusal where two such
-  branches ran each twice, and twice where it raises.
+- **A refusal costs less where its message is long.** The text of a pattern is written once a
+  validator, in runs, and copied at each refusal after the first, so a word refused by a pattern of
+  2,560 characters takes 89% fewer instructions than on 0.0.44, and by one of 640 characters 76%
+  fewer. A union whose branches are bounds, or meets and complements of them, summarizes the value
+  once and names each branch once. The text a union refuses by is written at the validator's first
+  refusal and copied at each one after: a word refused by eight patterns takes 79% fewer, by a
+  `Literal` of 64 words 78% fewer, and a value refused by `int | str` 8% fewer. Every message reads
+  as it did, but that a function or a class renamed after a union's first refusal is named in it as
+  it was. A predicate in a branch the union's error names, as in `Annotated[str, Predicate(f)] |
+  None`, runs once a refusal where two such branches ran each twice, and twice where it raises.
 
 ### Fixed
 

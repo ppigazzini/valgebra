@@ -1425,7 +1425,12 @@ program that builds validators per request, and to no validation call.
   character: a word refused by a pattern of 2,560 characters costs `validate` 19,408
   instructions, by one of 640 characters 10,827 and by one of four 8,693, where writing
   each character by itself takes 126,781, 38,144 and 8,966 (CPython 3.15, the `profiling`
-  build). The text is written whole, so its length is still read.
+  build).
+- **A pattern's text is written once a validator.** It says nothing of the value, so it is
+  copied at each refusal after the first: 13,535 instructions for a pattern of 2,560
+  characters, where writing its runs each time takes 18,797, and 9,052 against 10,690 for one
+  of 640 (`pattern_text` in `crates/valgebra-py/src/check/walk/scalar.rs`). The copy still
+  reads its length.
 - **How far a branch went is counted only between two.** A union reports the branch
   whose first failure lies deepest. A branch that stopped at the union's own location is
   told by its path's length, so levels are counted only where two branches both went

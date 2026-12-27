@@ -523,8 +523,9 @@ its table:
   [below](#a-leaf-is-decided-by-a-values-type-and-number)), beside a mark on
   each list of a tagged union (`ListPlan`).
 
-Beside them stands one table the walk fills as it refuses, the text each union
-refuses by (`UnionTexts`, [the errors page](errors.md)). No answer reads it.
+Beside them stands one table the walk fills as it refuses, the text each union and
+each pattern refuses by (`RefusalTexts`, [the errors page](errors.md)). No answer
+reads it.
 
 **A pattern's program answers one question**, whether a whole text is in its
 language (`check/pattern.rs`). It is built from the parsed pattern for that

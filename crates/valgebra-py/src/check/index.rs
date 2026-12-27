@@ -1202,21 +1202,22 @@ pub(crate) fn unindexed_held() -> usize {
 /// within an address space of 1 GiB.
 pub(crate) const PATTERNS_HELD: usize = 256 << 20;
 
-/// The bytes of unions' texts a validator keeps together ([`UnionTexts`]): 1 MiB.
+/// The bytes of the texts a validator keeps to refuse by ([`RefusalTexts`]), together: 1 MiB.
 ///
 /// A text repeats what the schema holds, a pattern whole among it, and a union inside another
 /// is named in both, so the texts together may be longer than the schema. Past the figure a
-/// union is named afresh at each refusal, as one the caller's code names is.
-pub(crate) const UNION_TEXTS_HELD: usize = 1 << 20;
+/// text is written at each refusal, as one the caller's code names is.
+pub(crate) const REFUSAL_TEXTS_HELD: usize = 1 << 20;
 
-/// The text each union that refused a value is named by, keyed by the address of its members'
-/// buffer as [`ValidatorIndex::unions`] is.
+/// The text each union and each pattern that refused a value is named by, keyed by the address
+/// of the union's members, as [`ValidatorIndex::unions`] is, or of the pattern's text, as
+/// [`ValidatorIndex::regexes`] is.
 ///
-/// Filled as the validator refuses, since most unions refuse nothing and a text no one reads
+/// Filled as the validator refuses, since most schemas refuse little and a text no one reads
 /// costs its build. The lock is held for a lookup and a copy, and nothing of the caller's runs
 /// under it: the text is written before it is taken.
 #[derive(Default)]
-pub(crate) struct UnionTexts(Mutex<KeptTexts>);
+pub(crate) struct RefusalTexts(Mutex<KeptTexts>);
 
 #[derive(Default)]
 struct KeptTexts {
@@ -1225,23 +1226,23 @@ struct KeptTexts {
     held: usize,
 }
 
-impl UnionTexts {
-    /// The text the union whose members' buffer is at `node` is named by, where one is kept.
+impl RefusalTexts {
+    /// The text the union or the pattern whose buffer is at `node` is named by, where one is
+    /// kept.
     pub(crate) fn held(&self, node: usize, py: Python<'_>) -> Option<String> {
         let kept = self.0.lock_py_attached(py).ok()?;
         kept.texts.get(&node).map(|text| String::from(&**text))
     }
 
-    /// Keep `text` for the union at `node`, unless the texts together would pass
-    /// [`UNION_TEXTS_HELD`]. Two threads may write one union's text at once, and the first is
-    /// kept.
+    /// Keep `text` for the buffer at `node`, unless the texts together would pass
+    /// [`REFUSAL_TEXTS_HELD`]. Two threads may write one text at once, and the first is kept.
     pub(crate) fn keep(&self, node: usize, text: &str, py: Python<'_>) {
         let Ok(mut kept) = self.0.lock_py_attached(py) else {
             return;
         };
         let KeptTexts { texts, held } = &mut *kept;
         let together = *held + text.len();
-        if together <= UNION_TEXTS_HELD
+        if together <= REFUSAL_TEXTS_HELD
             && let Entry::Vacant(free) = texts.entry(node)
         {
             free.insert(Box::from(text));
@@ -1285,8 +1286,8 @@ pub(crate) struct ValidatorIndex {
     /// text in the schema; the refinement walk reads it for a `Regex(...)`
     /// constraint instead of recompiling.
     pub(crate) regexes: RegexIndex,
-    /// What each union that refused a value is named by ([`UnionTexts`]).
-    pub(crate) texts: UnionTexts,
+    /// What each union and each pattern that refused a value is named by ([`RefusalTexts`]).
+    pub(crate) texts: RefusalTexts,
     /// Which definitions a walk may remember at a value, and which nodes arm
     /// the memo ([`MemoPlan`]). Empty for a schema with no definitions.
     pub(crate) memo: MemoPlan,

@@ -24,7 +24,7 @@ use super::tree::TO_AN_ELEMENT;
 use super::*;
 use crate::check::ctx::{MAX_RECURSION_DEPTH, MAX_WALK_DEPTH};
 use crate::check::index::float_operand;
-use crate::check::index::{BoundOperand, Exact, UNION_TEXTS_HELD, UnionTexts, ValidatorIndex};
+use crate::check::index::{BoundOperand, Exact, REFUSAL_TEXTS_HELD, RefusalTexts, ValidatorIndex};
 use crate::check::{WalkMode, WalkState, build_index};
 
 /// Decide membership of a Python value against a schema, through the real
@@ -455,14 +455,54 @@ def rule(value): return False
     });
 }
 
-/// A validator keeps the texts of its unions to [`UNION_TEXTS_HELD`] bytes together, the last
+/// A pattern's refusal is told by the text its first one wrote, under the address its program is
+/// held by, and one no table holds is written.
+#[test]
+fn a_patterns_refusal_reads_the_text_its_first_one_wrote() {
+    Python::attach(|py| {
+        let schema = refined_by(Schema::Str, vec![Constraint::Regex("a+".into())]);
+        let Schema::Refine { constraints, .. } = &schema else {
+            unreachable!("built as a refinement");
+        };
+        let Some(Constraint::Regex(pattern)) = constraints.first() else {
+            unreachable!("built with a pattern");
+        };
+        let node = pattern.as_ptr() as usize;
+        let index = build_index(py, &schema, &[], &[]);
+        assert!(index.regexes.contains_key(&node));
+        let state = WalkState::new();
+        let ctx = Ctx {
+            pool: &[],
+            defs: &[],
+            index: &index,
+            state: &state,
+            mode: WalkMode::Explain,
+        };
+        let refused = |index| {
+            let value = eval(py, "'b'");
+            let (mut path, mut out) = (Vec::new(), Vec::new());
+            let mut frame = Frame::new(&mut path, &mut out, Ctx { index, ..ctx });
+            assert!(!member(&schema, &Value::Py(&value), &mut frame));
+            out.pop().map(|v| v.expected)
+        };
+        let written = Some("a string matching 'a+'".to_owned());
+        assert_eq!(index.texts.held(node, py), None);
+        assert_eq!(refused(&index), written);
+        assert_eq!(index.texts.held(node, py), written);
+        let kept = build_index(py, &schema, &[], &[]);
+        kept.texts.keep(node, "the first text", py);
+        assert_eq!(refused(&kept).as_deref(), Some("the first text"));
+    });
+}
+
+/// A validator keeps the texts of its unions to [`REFUSAL_TEXTS_HELD`] bytes together, the last
 /// among them, and the first text written for a union. One past the bound is kept nowhere, so
 /// its union is named at each refusal, and a shorter one after it still is kept.
 #[test]
-fn a_validator_keeps_its_unions_texts_within_a_bound() {
+fn a_validator_keeps_its_refusal_texts_within_a_bound() {
     Python::attach(|py| {
-        let texts = UnionTexts::default();
-        let half = "a".repeat(UNION_TEXTS_HELD / 2);
+        let texts = RefusalTexts::default();
+        let half = "a".repeat(REFUSAL_TEXTS_HELD / 2);
         assert_eq!(texts.held(1, py), None);
         texts.keep(1, &half, py);
         texts.keep(1, "another", py);

@@ -45,14 +45,15 @@ characters over drawn text.
 **A union's text is written once a validator.** What a union's one error expects
 says what the schema holds and nothing of the value, so `union_text` writes it at
 the first refusal and copies it at each one after, from a table of the validator's
-index keyed by the union (`UnionTexts`). It is kept only where no part of it is the
+index keyed by the union (`RefusalTexts`). It is kept only where no part of it is the
 caller's code to answer: a kind, a pattern, a length, a builtin scalar, and the name
 a function or a class `type` made stores. A constant's own `repr`, a name a metaclass
 or a callable object answers, and an integer past a machine word, whose digits
 `sys.set_int_max_str_digits` may refuse, are asked at every refusal (`Naming`). So a
 function or a class renamed after a union's first refusal is still named in it as it
-was. A validator keeps `UNION_TEXTS_HELD` bytes of texts together, and past them a
-union is named at each refusal. `a_unions_text_is_kept_where_no_part_of_it_is_the_callers`
+was. A pattern alone is told by its text the same way, under the address its program
+is held by (`pattern_text`). A validator keeps `REFUSAL_TEXTS_HELD` bytes of texts
+together, and past them a text is written at each refusal. `a_unions_text_is_kept_where_no_part_of_it_is_the_callers`
 holds the rule a part at a time.
 
 **The code, the exception type and the path format are part of the documented

@@ -1488,7 +1488,7 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
 /// What a refusal by the union of `members`, a node of the validator's schema, names it by.
 ///
 /// The text says what the schema holds and nothing of the value, so it is written at the
-/// first refusal and copied at each one after ([`UnionTexts`](crate::check::index::UnionTexts)),
+/// first refusal and copied at each one after ([`RefusalTexts`](crate::check::index::RefusalTexts)),
 /// where no part of it is the caller's code to answer: a refusal by a union of eight patterns
 /// writes their texts once a validator and not once a value. A constant's own `repr`, and the
 /// name a metaclass or a callable object gives, are asked at every refusal ([`Naming`]).

@@ -1221,7 +1221,13 @@ fn length_holds(
         _ => return true,
     };
     if !ok && ctx.mode.explains() {
-        record_failure(code, &expected, summarize_value(value, ctx), frame);
+        record_failure(
+            code,
+            &expected,
+            summarize_value(value, ctx),
+            value.py(),
+            frame,
+        );
     }
     ok
 }
@@ -1369,12 +1375,12 @@ enum Expected<'py> {
 
 impl Expected<'_> {
     /// Render the message. Called once per recorded violation, never per check.
-    fn render(&self, ctx: Ctx<'_>) -> String {
+    fn render(&self, ctx: Ctx<'_>, py: Python<'_>) -> String {
         match self {
             Self::Order(symbol, operand) => format!("{symbol} {}", summarize_in(operand, ctx)),
             Self::Length(symbol, n) => format!("length {symbol} {n}"),
             Self::Multiple(operand) => format!("a multiple of {}", summarize_in(operand, ctx)),
-            Self::Pattern(pattern) => ["a string matching ", &quoted(pattern)].concat(),
+            Self::Pattern(pattern) => pattern_text(pattern, ctx, py),
             Self::Passing(predicate) => format!("a passing {}", predicate_name(predicate, ctx)),
             Self::Raised(predicate, error) => {
                 format!(
@@ -1385,6 +1391,20 @@ impl Expected<'_> {
             }
         }
     }
+}
+
+/// What a text `pattern` refuses is told to match, written at the pattern's first refusal and
+/// copied at each one after ([`RefusalTexts`](crate::check::index::RefusalTexts)).
+///
+/// The address of the pattern's text is the key its program is held by, and it is no union's:
+/// each is a live buffer of the schema's own, the one or the other.
+fn pattern_text(pattern: &str, ctx: Ctx<'_>, py: Python<'_>) -> String {
+    let node = pattern.as_ptr() as usize;
+    ctx.index.texts.held(node, py).unwrap_or_else(|| {
+        let text = ["a string matching ", &quoted(pattern)].concat();
+        ctx.index.texts.keep(node, &text, py);
+        text
+    })
 }
 
 /// Check one order bound (`Ge`/`Gt`/`Le`/`Lt`) against `value`: resolve the pool
@@ -1736,7 +1756,10 @@ pub(super) fn constraint_label(constraint: &Constraint, naming: &Naming<'_, '_>)
             .inspect(|predicate| naming.calls(predicate))
             .map(Expected::Passing),
     };
-    expected.map_or_else(|| "a predicate".to_owned(), |expected| expected.render(ctx))
+    expected.map_or_else(
+        || "a predicate".to_owned(),
+        |expected| expected.render(ctx, py),
+    )
 }
 
 /// `ok`, with the failure it is recorded where the walk explains one. What
@@ -1750,7 +1773,13 @@ fn explained<'e>(
     frame: &mut Frame<'_, '_>,
 ) -> bool {
     if !ok && frame.ctx.mode.explains() {
-        record_failure(code, &expected(), summarize_in(value, frame.ctx), frame);
+        record_failure(
+            code,
+            &expected(),
+            summarize_in(value, frame.ctx),
+            value.py(),
+            frame,
+        );
     }
     ok
 }
@@ -1898,12 +1927,13 @@ fn record_failure(
     code: Code,
     expected: &Expected<'_>,
     value_summary: String,
+    py: Python<'_>,
     frame: &mut Frame<'_, '_>,
 ) {
     frame.out.push(Violation {
         code: code.as_str(),
         path: frame.path.clone(),
-        expected: expected.render(frame.ctx),
+        expected: expected.render(frame.ctx, py),
         value_summary,
     });
 }
