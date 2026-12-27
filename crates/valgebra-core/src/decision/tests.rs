@@ -4,7 +4,10 @@ use super::constraints::Multiples;
 use super::copies::{Of, holds_copies, reads_storage};
 use super::emptiness::UNIONS_BRANCHED;
 use super::held::{HELD_AFTER, goal_held_by};
-use super::records::{keyed_map_meet_verdict, maps_meeting_in_nothing_beside_a_member};
+use super::records::{
+    a_name_may_be_left_out, keyed_map_meet_verdict, maps_apart_at_a_name,
+    maps_meeting_in_nothing_beside_a_member,
+};
 use super::*;
 use crate::descr::classes::{Class, Reach};
 use crate::descr::lower::{BUDGET, Operand, lower_widened};
@@ -10964,6 +10967,98 @@ fn maps_that_meet_in_nothing_are_empty_beside_a_member() {
     let beside = [&closed_maps[..], &[class]].concat();
     assert_eq!(verdict(&beside), (Verdict::Unknown, steps));
     assert_eq!(beside_a_member(&beside), (false, false));
+}
+
+// THEORY: a-record-splits-across-a-union
+/// A map holding no key of a name another requires shares no dict with it, whatever the
+/// values are: the label is absent from every dict of the one and present in every dict of
+/// the other [Cas23, (11), (12)]. Told of clauses keyed by a pattern, by constants and by
+/// another kind, each of which leaves the name out, with a field's type one the sets do not
+/// lower, a predicate's, which is where no other reading answers.
+#[test]
+fn a_name_one_map_requires_and_another_leaves_out_empties_their_meet() {
+    let words =
+        |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.into())]);
+    let ruled = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let clause = |key: Schema| MapClause {
+        key,
+        value: ruled.clone(),
+    };
+    let map =
+        |keys: &[Schema]| Schema::keyed_map(Vec::new(), keys.iter().cloned().map(clause).collect());
+    let needs = |name: &str, required| {
+        Schema::keyed_map(
+            vec![field(name, ruled.clone(), required)],
+            vec![clause(Schema::Str)],
+        )
+    };
+    let read = |members: &[Schema]| {
+        let budget = Budget::new(DECISION_BUDGET);
+        maps_apart_at_a_name(members, &Cx::new(&Words, &[], &budget))
+    };
+    let ab = words("[ab]");
+    let table = Schema::Literal(ConstIx::new(1));
+    for (keys, name, left_out) in [
+        (vec![ab.clone()], "c", true),
+        (vec![ab.clone()], "a", false),
+        (vec![ab.clone(), words("d+")], "c", true),
+        (vec![ab.clone(), words("c+")], "c", false),
+        (vec![words("c+"), ab.clone()], "c", false),
+        (vec![Schema::Int], "c", true),
+        (vec![Schema::Str], "c", false),
+        (vec![table.clone()], "a", true),
+        (vec![table.clone()], "b", false),
+        (
+            vec![Schema::Union(vec![table.clone(), Schema::Str].into())],
+            "a",
+            false,
+        ),
+        (vec![Schema::Complement(Arc::new(ab.clone()))], "a", true),
+        // A key a predicate narrows may hold the name or not.
+        (
+            vec![Schema::refine(
+                Schema::Str,
+                vec![Constraint::Predicate(PredIx::new(0))],
+            )],
+            "c",
+            false,
+        ),
+    ] {
+        let (over, needs) = (map(&keys), needs(name, true));
+        let case = format!("{keys:?} beside {name}");
+        assert_eq!(read(&[over.clone(), needs.clone()]), left_out, "{case}");
+        assert_eq!(read(&[needs.clone(), over.clone()]), left_out, "{case}");
+        let sized = Schema::refine(over.clone(), vec![Constraint::MinLen(1)]);
+        assert_eq!(read(&[sized, needs.clone()]), left_out, "{case}, sized");
+        assert!(!read(&[needs.clone(), Schema::Int]), "{case}, alone");
+        let meet = Schema::Intersection(vec![over, needs].into());
+        assert_eq!(meet.is_empty_with(&Words, &[]), left_out, "{case}, asked");
+        let below = meet.subtype_relation_under(&Schema::Nothing, &Words, &[]);
+        assert_eq!(below == Relation::Holds, left_out, "{case}, below nothing");
+    }
+    // An optional name is absent from a dict of both, and a field gives its name a value.
+    assert!(!read(&[map(std::slice::from_ref(&ab)), needs("c", false)]));
+    let named = Schema::keyed_map(
+        vec![field("c", ruled.clone(), false)],
+        vec![clause(ab.clone())],
+    );
+    assert!(!read(&[named.clone(), needs("c", true)]));
+    // The sets are asked only of maps that may leave a name out: one required, declared by
+    // no field of a map no clause of which holds every string.
+    for (maps, may) in [
+        ([map(std::slice::from_ref(&ab)), needs("c", true)], true),
+        ([map(std::slice::from_ref(&ab)), needs("a", true)], true),
+        ([map(std::slice::from_ref(&ab)), needs("c", false)], false),
+        ([map(&[ab, Schema::Str]), needs("c", true)], false),
+        ([named, needs("c", true)], false),
+        ([needs("d", false), needs("c", true)], false),
+    ] {
+        let entries = maps.each_ref().map(|map| match map {
+            Schema::KeyedMap { fields, defaults } => (&fields[..], &defaults[..]),
+            _ => (&[][..], &[][..]),
+        });
+        assert_eq!(a_name_may_be_left_out(&entries, &Words), may, "{maps:?}");
+    }
 }
 
 // THEORY: a-record-splits-across-a-union
@@ -23605,6 +23700,7 @@ fn a_union_holding_a_scalar_atom_reads_its_other_members_for_their_regions_alone
 mod the_asking_by_leaves {
     use super::super::readings::{
         a_meet_as_one_container, a_meet_of_containers_as_one, two_of_one_container,
+        two_of_one_container_met,
     };
     use super::super::{
         Cx, DISTRIBUTING, a_meet_below_what_it_leaves_out, a_meet_without_what_a_member_implies,
@@ -23979,6 +24075,9 @@ mod the_asking_by_leaves {
         ];
         let two =
             |one: &Schema, other: &Schema| two_of_one_container(&[one, other].into_iter(), &defs);
+        let two_met = |one: &Schema, other: &Schema| {
+            two_of_one_container_met(&[one, other].into_iter(), &defs)
+        };
         for (at, one) in containers.iter().enumerate() {
             for (beside, other) in containers.iter().enumerate() {
                 assert_eq!(two(one, other), at == beside, "{one:?} beside {other:?}");
@@ -23986,7 +24085,16 @@ mod the_asking_by_leaves {
                 assert_eq!(two(one, &some), at == beside, "{one:?} beside {some:?}");
                 let either = Schema::Union(vec![Schema::Str, some].into());
                 assert_eq!(two(&either, one), at == beside, "{either:?} beside {one:?}");
+                // A meet holds those of a member, and none for the name in it.
+                for held in [other, &either] {
+                    let met = Schema::Intersection(vec![held.clone(), value.clone()].into());
+                    assert_eq!(two_met(&met, one), at == beside, "{met:?} beside {one:?}");
+                    assert_eq!(two_met(held, one), at == beside, "{held:?} beside {one:?}");
+                    assert!(!two(&met, one), "{met:?} beside {one:?}, unread");
+                }
             }
+            let unread = Schema::Intersection(vec![Schema::Str, value.clone()].into());
+            assert!(!two_met(&unread, one), "{unread:?} beside {one:?}");
             assert!(
                 !two_of_one_container(&core::iter::once(one), &defs),
                 "{one:?} alone"
@@ -24040,6 +24148,54 @@ mod the_asking_by_leaves {
         assert_eq!(below, Relation::Fails);
         let below = left(&[&one]).subtype_relation_under(&other, &NoLeafRelations, &[]);
         assert_eq!(below, Relation::Holds);
+    }
+
+    // THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+    /// The complement of a record met with the JSON values is one of a record: the objects
+    /// without an `a`, less those whose `a` is an integer where they have one, are none,
+    /// each set an object keyword's, `(R | ~dict) ∩ J`. Less those whose `b` is an integer
+    /// they hold the object of a text at `b`, and are left open.
+    #[test]
+    fn an_object_less_two_keywords_over_the_json_values_is_read_by_its_leaves() {
+        let (value, defs) = json();
+        let clause = || MapClause {
+            key: Schema::Str,
+            value: value.clone(),
+        };
+        let any_dict = MapClause {
+            key: Schema::ANYTHING,
+            value: Schema::ANYTHING,
+        };
+        let no_object = Schema::keyed_map(Vec::new(), vec![any_dict]).complement();
+        let keyword = |name: &str, schema: &Schema, required| {
+            let record =
+                Schema::keyed_map(vec![field(name, schema.clone(), required)], vec![clause()]);
+            let guarded = Schema::Union(vec![record, no_object.clone()].into());
+            Schema::Intersection(vec![guarded, value.clone()].into())
+        };
+        let objects = Schema::keyed_map(Vec::new(), vec![clause()]);
+        let less = |sets: [&Schema; 2]| {
+            let less = sets.map(|set| set.clone().complement());
+            Schema::Intersection([objects.clone()].into_iter().chain(less).collect())
+        };
+        let has_a = keyword("a", &value, true);
+        for (name, covered) in [("a", true), ("b", false)] {
+            let counts = keyword(name, &Schema::Int, false);
+            let left = less([&has_a, &counts]);
+            assert_eq!(
+                left.is_empty_with(&NoLeafRelations, &defs),
+                covered,
+                "{name}"
+            );
+            let ask = |sub: &Schema, sup: &Schema| {
+                sub.subtype_relation_under(sup, &NoLeafRelations, &defs)
+            };
+            let none = ask(&left, &Schema::Nothing);
+            assert_eq!(none == Relation::Holds, covered, "{name} below nothing");
+            let either = Schema::union([has_a.clone(), counts]);
+            let below = ask(&objects, &either);
+            assert_eq!(below == Relation::Holds, covered, "{name} below both");
+        }
     }
 
     // THEORY: recursive-subtyping

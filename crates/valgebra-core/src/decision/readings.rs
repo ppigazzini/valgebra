@@ -748,7 +748,7 @@ impl Schema {
     }
 
     /// Whether this is a meet holding the complements of two sets of one container
-    /// ([`two_of_one_container`]), which the asking by leaves reads as its other members
+    /// ([`two_of_one_container_met`]), which the asking by leaves reads as its other members
     /// below the union of the two (`a_meet_below_what_it_leaves_out`). A complement of what
     /// runs a callback is no set's and stays beside the other members there, so it is not
     /// counted: with fewer than two that move, that asking reads what the ones before it read.
@@ -769,7 +769,7 @@ impl Schema {
                 _ => None,
             })
             .collect();
-        two_of_one_container(&left_out.iter().copied(), defs)
+        two_of_one_container_met(&left_out.iter().copied(), defs)
     }
 
     /// Whether `guard` is the complement of a container of anything
@@ -1440,6 +1440,50 @@ pub(super) fn two_of_one_container<'s>(
     sets: &(impl Iterator<Item = &'s Schema> + Clone),
     defs: &'s [Schema],
 ) -> bool {
+    two_hold_one_container(sets, |set, kind| {
+        branches(set, defs).map_or_else(
+            || named(set, defs).type_tag() == Some(kind),
+            |branches| holds_a_branch_of(branches, kind),
+        )
+    })
+}
+
+/// [`two_of_one_container`] where a meet holds the containers of a member, a union's
+/// branches among them: `(R | ~dict) ∩ J`, the records JSON Schema means by an object
+/// keyword over the JSON values `J`, is a set of dicts by its first member. A reference in
+/// a meet is not followed: it is `J` there, which holds a container of each kind and says
+/// nothing of the set.
+///
+/// Read of the sets a meet leaves out where the question is whether it is empty, so that
+/// `D ∩ ¬((R | ~dict) ∩ J) ∩ ¬((S | ~dict) ∩ J)` is asked as `D` below the two. Read of
+/// every goal below another set too, it lost a proof standing near the end of a question's
+/// steps.
+pub(super) fn two_of_one_container_met<'s>(
+    sets: &(impl Iterator<Item = &'s Schema> + Clone),
+    defs: &'s [Schema],
+) -> bool {
+    two_hold_one_container(sets, |set, kind| match named(set, defs) {
+        Schema::Union(branches) => holds_a_branch_of(branches, kind),
+        Schema::Intersection(members) => members.iter().any(|member| match member {
+            Schema::Union(branches) => holds_a_branch_of(branches, kind),
+            member => member.type_tag() == Some(kind),
+        }),
+        set => set.type_tag() == Some(kind),
+    })
+}
+
+/// Whether one of `branches` is of `kind`.
+fn holds_a_branch_of(branches: &[Schema], kind: Kind) -> bool {
+    branches
+        .iter()
+        .any(|branch| branch.type_tag() == Some(kind))
+}
+
+/// Whether two of `sets` hold values of one container kind, as `holds` tells of a set.
+fn two_hold_one_container<'s>(
+    sets: &(impl Iterator<Item = &'s Schema> + Clone),
+    holds: impl Fn(&'s Schema, Kind) -> bool,
+) -> bool {
     let containers = [
         Kind::List,
         Kind::Tuple,
@@ -1447,16 +1491,9 @@ pub(super) fn two_of_one_container<'s>(
         Kind::FrozenSet,
         Kind::Dict,
     ];
-    containers.into_iter().any(|kind| {
-        let of_the_kind = |schema: &Schema| schema.type_tag() == Some(kind);
-        let holds_one = |set: &&Schema| {
-            branches(set, defs).map_or_else(
-                || of_the_kind(named(set, defs)),
-                |branches| branches.iter().any(of_the_kind),
-            )
-        };
-        sets.clone().filter(holds_one).nth(1).is_some()
-    })
+    containers
+        .into_iter()
+        .any(|kind| sets.clone().filter(|set| holds(set, kind)).nth(1).is_some())
 }
 
 /// The members of a union with each that names a union read as its branches, the same set

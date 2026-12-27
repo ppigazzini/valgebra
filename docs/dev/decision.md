@@ -1500,7 +1500,14 @@ a time, each member's emptiness the rules' or the descriptor's, and a product a
 component at a time (`a_part_read_empty`), a product being empty where a
 component is [FCB08, Lem. 6.5] and a record where a required field is
 [Cas23, (11)], which a reading of the whole misses where another component is
-past the build's bounds. The relation reads a product so last of what follows
+past the build's bounds. A meet of maps is empty where one requires a name another
+holds by no field and no clause's key, whatever their values are
+[Cas23, (11), (12)]. The sets read that of the maps with each value widened to every
+object (`maps_apart_at_a_name`), which `dict[P, X]` for the pattern `P` of `a` and `b`
+met with a record requiring `c` needs where a field of the record is a predicate's, a
+set they do not lower. It is one reading a meet, held for the query and charged no
+step.
+The relation reads a product so last of what follows
 the pair's own reading, and below every supertype, an empty subject being below
 each: its components' readings spend the query's steps, and asked among the
 parts they starved a refutation the respellings reach. So
@@ -1538,8 +1545,13 @@ settle. The union `b | c` the same meet is below is a term no member wrote, so i
 asked last, once a question and under steps of its own, where `b` and `c` are of one
 container (`emptiness_asked_further`): `a & ~b & ~c` is empty where `a <= b | c`,
 which a product or a record proves by its parts and neither reading of one complement
-does. `a_meet_less_two_lists_is_read_by_its_leaves` holds it. Only a `b` and a `c`
-that run no callback are counted (`leaves_out_two_of_one_container`): the complement
+does. `a_meet_less_two_lists_is_read_by_its_leaves` holds it. A meet is of the
+containers of its members, a union's branches among them, so the objects of JSON less
+`(R | ~dict) & J` and `(S | ~dict) & J`, two object keywords over the JSON values `J`,
+are asked so too (`two_of_one_container_met`). It is read of a set's emptiness alone:
+read of every goal below another set, it cost one pair of 3,500 drawn its proof. Only
+a `b` and a `c` that run no callback are counted
+(`leaves_out_two_of_one_container`): the complement
 of one that does is no set's and never moves across, so asked for it that reading
 repeats the ones before it and answers nothing they do not. A value the further
 asking finds refutes the pair below `nothing` as it leaves `is_empty` `False`

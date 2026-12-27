@@ -42,7 +42,7 @@ use super::held::{Hypotheses, Keyed};
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
 use super::records::{
     empty_without_the_maps_unread, keyed_map_meet_verdict, keyed_map_minus_keyed_maps,
-    maps_meeting_in_nothing_beside_a_member,
+    maps_apart_at_a_name, maps_meeting_in_nothing_beside_a_member,
 };
 use super::{
     Budget, Cx, DECISION_BUDGET, DISTRIBUTING, LEAF_READING, LeafRelations, NARROWING,
@@ -676,7 +676,8 @@ impl Schema {
     /// two answer one set alike.
     ///
     /// A meet is read here for the part its keyed maps are, empty where they meet in
-    /// nothing ([`maps_meeting_in_nothing_beside_a_member`]).
+    /// nothing ([`maps_meeting_in_nothing_beside_a_member`]) or one requires a name
+    /// another leaves out ([`maps_apart_at_a_name`]).
     pub(super) fn a_part_read_empty(&self, cx: &mut Cx<'_>) -> bool {
         if !matches!(
             self,
@@ -697,7 +698,10 @@ impl Schema {
             Schema::AttrRecord { fields } => {
                 fields.iter().any(|field| field.schema.empty_under(cx))
             }
-            Schema::Intersection(members) => maps_meeting_in_nothing_beside_a_member(members, cx),
+            Schema::Intersection(members) => {
+                maps_meeting_in_nothing_beside_a_member(members, cx)
+                    || maps_apart_at_a_name(members, cx)
+            }
             _ => false,
         })
     }

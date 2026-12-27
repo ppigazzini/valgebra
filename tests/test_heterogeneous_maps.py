@@ -15,6 +15,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from valgebra import (
+    Regex,
     ValidationError,
     Validator,
     anything,
@@ -508,3 +509,47 @@ def test_a_map_the_partition_cannot_read_is_left_out_of_the_meet() -> None:
         Validator({1: complement(str), complement(Literal[1]): anything}),
     )
     assert intersection(pair, either).relation_to(nothing) == "subset"
+
+
+# THEORY: a-record-splits-across-a-union
+def test_a_map_leaving_out_a_name_shares_no_dict_with_a_record_requiring_it() -> None:
+    """A dict of the keys `a` and `b` alone holds no `c`, whatever its values are.
+
+    So it lies outside every record requiring `c`, one with a field under a
+    predicate among them, and shares `{"b": 1}` with one requiring `b`.
+    """
+    ruled = Annotated[int, at.Predicate(lambda value: value > 1)]
+    words = Validator({Annotated[str, Regex("[ab]")]: anything})
+    for name, apart in (("c", True), ("b", False)):
+        record = Validator({"a?": ruled, name: anything, str: anything})
+        meet = intersection(words, record)
+        assert meet.is_empty() is apart
+        assert (meet.relation_to(nothing) == "subset") is apart
+        assert (words.relation_to(complement(record)) == "subset") is apart
+        assert meet.is_valid({name: 1}) is not apart
+
+
+# THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+def test_the_objects_less_two_keywords_over_the_json_values_are_related() -> None:
+    """An object without an `a` is one whose `a`, where it has one, is an integer.
+
+    Each keyword is a record or any value that is no dict, met with the JSON
+    values, and the objects less both sets are none. Less the one of a `b`, they
+    hold `{"b": "x"}`.
+    """
+    json = recursive(
+        lambda value: union(
+            None, bool, int, float, str, [value], Validator({str: value})
+        )
+    )
+    no_dict = complement(Validator({anything: anything}))
+    objects = Validator({str: json})
+    needs_a = intersection(union({"a": json, str: json}, no_dict), json)
+    for name, covered in (("a", True), ("b", False)):
+        record = {f"{name}?": int, str: json}
+        counts = intersection(union(record, no_dict), json)
+        left = intersection(objects, complement(needs_a), complement(counts))
+        assert left.is_empty() is covered
+        assert (left.relation_to(nothing) == "subset") is covered
+        assert (objects.relation_to(union(needs_a, counts)) == "subset") is covered
+        assert left.is_valid({name: "x"}) is not covered

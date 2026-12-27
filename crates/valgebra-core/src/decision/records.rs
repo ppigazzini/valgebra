@@ -15,7 +15,7 @@
 
 use std::cell::Cell;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::descr::lower::key_cover;
 use crate::descr::maps::{KEY_KINDS, Label, PARTS, key_slot};
@@ -160,6 +160,79 @@ pub(super) fn maps_meeting_in_nothing_beside_a_member(members: &[Schema], cx: &m
         }
     }
     maps > 1 && maps < members.len() && clauses && record_of_maps_verdict(members, cx).is_empty()
+}
+
+/// Whether a keyed map of a meet requires a name another leaves out, declaring no such field
+/// and holding it in no clause's key. The label is present in every dict of the one and
+/// absent from every dict of the other, so its type in their meet is empty, and the meet
+/// with it [Cas23, (11), (12)]. `dict[P, X]` for a pattern `P` that "c" does not match
+/// shares no dict with `{"c": Y, str: Z}`, whatever `X`, `Y` and `Z` are.
+///
+/// Told by the sets of the maps with each value widened to every object, whose meet holds
+/// theirs [FCB08, Def. 4.1]. They read a pattern's words, and refuse the maps as they stand
+/// where a field's type is one they do not lower, a predicate's say. [`record_of_maps`] reads
+/// the same of a closed map and of clauses over whole kinds.
+///
+/// Asked with [`maps_meeting_in_nothing_beside_a_member`], where every other reading declined,
+/// and only of maps one of which may leave a name out ([`a_name_may_be_left_out`]). It is one
+/// reading of the sets a meet, held for the query and charged no step, so it takes none from
+/// the readings after it.
+#[inline(never)]
+pub(super) fn maps_apart_at_a_name(members: &[Schema], cx: &Cx<'_>) -> bool {
+    let maps: Vec<Entries<'_>> = members
+        .iter()
+        .filter_map(|member| {
+            let map = match member {
+                Schema::Refine { base, .. } => base,
+                member => member,
+            };
+            match map {
+                Schema::KeyedMap { fields, defaults } => Some((&fields[..], &defaults[..])),
+                _ => None,
+            }
+        })
+        .collect();
+    if !a_name_may_be_left_out(&maps, cx.oracle) {
+        return false;
+    }
+    let widened = maps.iter().map(|(fields, clauses)| {
+        let field = |field: &Field| Field {
+            schema: Schema::ANYTHING,
+            ..field.clone()
+        };
+        let clause = |clause: &MapClause| MapClause {
+            key: clause.key.clone(),
+            value: Schema::ANYTHING,
+        };
+        Schema::keyed_map(
+            fields.iter().map(field).collect(),
+            clauses.iter().map(clause).collect(),
+        )
+    });
+    cx.denotes_no_value(&Schema::meet_within(widened, cx.defs))
+}
+
+/// A keyed map by its fields and its clauses.
+type Entries<'m> = (&'m [Field], &'m [MapClause]);
+
+/// Whether one of `maps` requires a name another neither declares nor holds by a clause over
+/// every string, read off the maps alone.
+pub(super) fn a_name_may_be_left_out(
+    maps: &[Entries<'_>],
+    oracle: &dyn super::LeafRelations,
+) -> bool {
+    maps.iter()
+        .filter(|(_, clauses)| {
+            !clauses
+                .iter()
+                .any(|clause| clause.key.holds_every_value_of(Kind::Str, oracle))
+        })
+        .any(|(fields, _)| {
+            let declared: FxHashSet<&str> = fields.iter().map(|field| &*field.name).collect();
+            maps.iter()
+                .flat_map(|(fields, _)| *fields)
+                .any(|field| field.required && !declared.contains(&*field.name))
+        })
 }
 
 /// A meet of keyed maps, one of them with clauses, read as R◦, their pointwise

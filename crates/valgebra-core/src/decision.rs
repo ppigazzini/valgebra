@@ -1195,7 +1195,12 @@ fn a_meet_below_what_it_leaves_out(
         .iter()
         .any(|inner| readings::branches(inner, cx.defs).is_some());
     left_out.push(other.clone());
-    if !a_union && !readings::two_of_one_container(&left_out.iter(), cx.defs) {
+    let two_of_one = if matches!(other, Schema::Nothing) {
+        readings::two_of_one_container_met(&left_out.iter(), cx.defs)
+    } else {
+        readings::two_of_one_container(&left_out.iter(), cx.defs)
+    };
+    if !a_union && !two_of_one {
         return Relation::Unknown;
     }
     let wider = Schema::union_within(left_out, cx.defs);

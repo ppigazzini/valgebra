@@ -13,6 +13,7 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- fix: read a map apart at a name and an object less two keywords
 
 -->
 
@@ -36,6 +37,18 @@ answer of its own, or a repair to a change not yet released.
   by one of 640 characters 72% fewer. A union whose branches are bounds, or meets and complements of
   them, summarizes the value once and names each branch once: a word refused by eight patterns
   takes 47% fewer. Every message reads as it did.
+
+### Fixed
+
+- **A mapping that leaves out a name lies outside every record requiring it.** For `P` the texts of
+  `Regex("[ab]")` and `V` an `int` under a predicate, `dict[P, X]` met with `{"a?": V, "c": Y, str:
+  Z}` is empty whatever `X`, `Y` and `Z` are, and `is_empty()` is `True`, where 0.0.44 answers
+  `False` and `relation_to(nothing)` is `"undecided"`.
+- **The objects less two keywords over the JSON values are asked as the objects below the two.** For
+  `J` the recursive JSON values and `N` the complement of `dict[anything, anything]`, `dict[str, J]`
+  less `union({"a": J, str: J}, N)` met with `J`, and less `union({"a?": int, str: J}, N)` met with
+  `J`, is empty. `is_empty()` is `True` where 0.0.44 answers `False`, though it reads the objects
+  below the union of the two as `"subset"`.
 
 ## [0.0.44] - 2026-12-25
 
