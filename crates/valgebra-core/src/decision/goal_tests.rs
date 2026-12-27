@@ -543,13 +543,15 @@ fn product_subject() -> Schema {
     ]))
 }
 
-/// The union of pairs that covers [`product_subject`] only taken together.
+/// The union of pairs that covers [`product_subject`] only taken together, no two of them
+/// alike at a position, so none joins another.
 fn product_split() -> Schema {
     let pair = |a: Schema, b: Schema| Schema::tuple(SeqShape::fixed([a, b]));
+    let or = |other: Schema| Schema::union([Schema::Int, other]);
     Schema::union([
-        pair(Schema::Int, Schema::Int),
-        pair(Schema::Str, Schema::Int),
-        pair(Schema::Bytes, Schema::Int),
+        pair(Schema::Int, or(Schema::NoneType)),
+        pair(Schema::Str, or(Schema::Bytes)),
+        pair(Schema::Bytes, or(Schema::Float)),
         pair(
             Schema::union([Schema::Int, Schema::Str, Schema::Bytes]),
             Schema::Str,
@@ -675,15 +677,16 @@ fn distinct_against_subterm_pairs(sub: &Schema, sup: &Schema, defs: &[Schema]) -
 /// refinement of it ([`one_refinement_among`]). A meet's complements moved to its
 /// supertype make a union of subterms. The branches of a union that agree in every part but
 /// one are asked as one branch holding the union of what they hold there
-/// ([`joined_at_a_part`](super::joined_at_a_part)). A meet read against its complements
+/// ([`joined_at_a_part`](super::joined_at_a_part)), and what a split leaves of a part there
+/// is the part less that union. A meet read against its complements
 /// keeps of each what its other members do not settle, the complement of a meet of some of
 /// a meet's members. A container cut by length is asked at one length, a set or a mapping
 /// under both bounds there, for each length to a constant
 /// ([`counted::LONGEST_ASKED`](super::counted::LONGEST_ASKED)).
 /// And a complement or a meet folds to a bound, the top or the bottom.
 /// Each of the twelve is a subset, a sign or a meet of the subterms, the sign of such a
-/// meet, a union of those at one part, or one of them at one of those lengths, so the
-/// closure is finite because they are.
+/// meet, a union of those at one part or its sign, or one of them at one of those lengths,
+/// so the closure is finite because they are.
 fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
     let signed = |t: &Schema| {
         subterms.contains(t) || matches!(t, Schema::Complement(inner) if subterms.contains(inner))
@@ -708,6 +711,10 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
         matches!(t, Schema::Complement(inner)
             if matches!(&**inner, Schema::Intersection(members) if members.iter().all(signed)))
     };
+    let less_a_union = |t: &Schema| {
+        matches!(t, Schema::Complement(inner)
+            if matches!(&**inner, Schema::Union(members) if members.iter().all(signed)))
+    };
     match term {
         _ if signed(term) || one_refinement_among(term, subterms) => true,
         Schema::Nothing | Schema::Anything(_) => true,
@@ -715,6 +722,7 @@ fn in_closure(term: &Schema, subterms: &[Schema]) -> bool {
             signed(m)
                 || built(m)
                 || less_a_meet(m)
+                || less_a_union(m)
                 || matches!(m, Schema::Union(theirs)
                     if of_a_union(theirs) || theirs.iter().all(signed))
         }),
@@ -1019,8 +1027,9 @@ fn every_goal_a_query_asks_is_drawn_from_the_closure_of_its_subterms() {
     let by_kind_but_one = Schema::union(kinds.iter().skip(1).map(member));
     assert_eq!(ask(&split, &by_kind, &[]).0, Relation::Holds);
     assert_eq!(ask(&split, &by_kind_but_one, &[]).0, Relation::Fails);
+    // The products of every two kinds join into the product, which is the subject.
+    assert_eq!(outside_the_closure(&product, &all, &[]).0, []);
     let built = [
-        (product.clone(), all),
         (product, all_but_one),
         (product_subject(), product_split()),
         (words, split_by_kind),

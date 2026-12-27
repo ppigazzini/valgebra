@@ -284,18 +284,37 @@ def _check(operation: str, left: object, right: object) -> None:
         raise AssertionError(msg)
 
 
-def _split(width: int) -> tuple[object, object]:
+def _corners(width: int, own: int) -> list[tuple[object, ...]]:
+    """Build each choice of `int` or `str` at `width` parts.
+
+    A choice takes a constant of its own beside the type at each of its first `own`
+    parts. With one at two parts, no two choices agree in every part but one, so no
+    two join.
+    """
+    return [
+        tuple(
+            union(kind, Literal[bytes([at % 256])])  # ty: ignore[invalid-type-form]
+            if part < own
+            else kind
+            for part, kind in enumerate(choice)
+        )
+        for at, choice in enumerate(itertools.product((int, str), repeat=width))
+    ]
+
+
+def _split(width: int, own: int = 0) -> tuple[object, object]:
     """Build a tuple of `width` components each `int | str`, and its corners.
 
     The union of the `2 ** width` tuples fixing every component *is* the tuple,
-    and no single one contains it, so the product rule splits the subject across
-    them -- one choice per component, multiplied.
+    and no single one contains it. The corners join into the tuple two at a time
+    where they agree in every component but one, and where none do the product rule
+    splits the subject across them -- one choice per component, multiplied.
     """
     subject = tuple[tuple([union(int, str)] * width)]  # ty: ignore[invalid-type-form]
     corners = union(
         *[
             tuple[choice]  # ty: ignore[invalid-type-form]
-            for choice in itertools.product((int, str), repeat=width)
+            for choice in _corners(width, own)
         ]
     )
     return subject, corners
@@ -315,20 +334,17 @@ def _literal_keyed(leaf: object, depth: int) -> object:
     return leaf
 
 
-def _record_split(width: int) -> tuple[object, object]:
+def _record_split(width: int, own: int = 0) -> tuple[object, object]:
     """Build a record of `width` fields each `int | str`, and its corners.
 
     The record's reading of `_split`: the `2 ** width` records fixing every
-    field *are* the record, no one of them contains it, and the record rule
-    splits it across them a field at a time.
+    field *are* the record, and no one of them contains it. They join into it, or
+    the record rule splits it across them a field at a time.
     """
     names = [f"f{i}" for i in range(width)]
     subject = dict.fromkeys(names, union(int, str))
     corners = union(
-        *[
-            dict(zip(names, choice, strict=True))
-            for choice in itertools.product((int, str), repeat=width)
-        ]
+        *[dict(zip(names, choice, strict=True)) for choice in _corners(width, own)]
     )
     return subject, corners
 
@@ -441,9 +457,13 @@ _DECIDED = [
         [_SMALL, str, ...],
         id="[int,int,...]!<=[Q,str,...]",
     ),
-    # The product rule's width: six components against their sixty-four
-    # corners is decided, which is the number the decidability page gives.
-    pytest.param("subtype", *_split(6), id="tuple:six-components<=its-corners"),
+    # The corners of ten components join into the tuple. Where no two join, the
+    # product rule's width: six components against their sixty-four corners is
+    # decided. Both are the numbers the decidability page gives.
+    pytest.param("subtype", *_split(10), id="tuple:ten-components<=its-corners"),
+    pytest.param(
+        "subtype", *_split(6, own=2), id="tuple:six-components<=corners-apart-in-two"
+    ),
     pytest.param("subtype", 1, int, id="Literal[1]<=int"),
     pytest.param("subtype", int, union(int, str), id="int<=int|str"),
     pytest.param("subtype", list[bool], list[int], id="list[bool]<=list[int]"),
@@ -1223,10 +1243,15 @@ _DECIDED = [
         nothing,
         id="map:record-minus-three-shapes!<=nothing",
     ),
-    # The record rule's width, where the product rule's is: six fields against
-    # their sixty-four corners decide, as six tuple components do, which is the
-    # number the decidability page gives.
-    pytest.param("subtype", *_record_split(6), id="map:six-field-record<=its-corners"),
+    # The record's corners join as the tuple's do, and the record rule's width is the
+    # product rule's: six fields against sixty-four corners no two of which join
+    # decide. Both are the numbers the decidability page gives.
+    pytest.param("subtype", *_record_split(10), id="map:ten-field-record<=its-corners"),
+    pytest.param(
+        "subtype",
+        *_record_split(6, own=2),
+        id="map:six-field-record<=corners-apart-in-two",
+    ),
     # Six flags, each read as its type and not as its two constants: the rules
     # spend `FURTHER_ASKING` on the split, and the record's sixty-four values,
     # asked one at a time, prove the pair.
@@ -2057,23 +2082,25 @@ _LEDGERED: list[object] = [
         None,
         id="empty:str>=U+E000&~(str>=U+D800)",
     ),
-    # The record rule's width from the other side: seven fields against their
-    # 128 corners spend the decision budget before the split finishes, as seven
-    # tuple components do, and the difference is past every bound a lowering
-    # has. True, and the decline is sound; the number is what this row carries.
+    # The record rule's width from the other side: seven fields against 128
+    # corners no two of which join spend the decision budget before the split
+    # finishes, as seven tuple components do, and the difference is past every
+    # bound a lowering has. True, and the decline is sound; the number is what
+    # this row carries.
     pytest.param(
         "subtype",
-        *_record_split(7),
-        id="map:seven-field-record<=its-corners",
+        *_record_split(7, own=2),
+        id="map:seven-field-record<=corners-apart-in-two",
         marks=_missed("the split multiplies past the work a decision may spend"),
     ),
-    # The product rule's width from the other side: seven components against
-    # their 128 corners spends the decision budget before the split finishes.
-    # True, and the decline is sound; the number is what this row carries.
+    # The product rule's width from the other side: seven components against 128
+    # corners no two of which join spends the decision budget before the split
+    # finishes. True, and the decline is sound; the number is what this row
+    # carries.
     pytest.param(
         "subtype",
-        *_split(7),
-        id="tuple:seven-components<=its-corners",
+        *_split(7, own=2),
+        id="tuple:seven-components<=corners-apart-in-two",
         marks=_missed("the split multiplies past the work a decision may spend"),
     ),
     # Past the nesting a lowering descends (`DEPTH`, `descr/lower.rs`), which

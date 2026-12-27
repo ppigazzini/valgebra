@@ -1541,7 +1541,14 @@ alike. A meet holding several is asked a complement at a time, the others kept b
 the rest: `a & ~b & ~c` is `a & ~b <= c` and `a & ~c <= b` [FCB08, §4.1], so
 `list[J] & ~list[int] & ~J`, `J` the JSON values, is empty because the rules prove
 `list[J] & ~list[int]` below `J`, a fixpoint's relation its emptiness alone does not
-settle. The union `b | c` the same meet is below is a term no member wrote, so it is
+settle. A meet of `COMPLEMENTS_READ_DEARLY` complements or more is first asked whole, `a`
+below the union of what they leave out, by the rules under one respelling's steps and then
+by the sets (`below_the_sets_left_out`): one relation, where a complement at a time is as
+many, each of a rest holding the others. And the products the complements leave out are
+joined before either is asked, where they agree in every part but one
+(`with_its_complements_joined`): `~{"a": s, "b": t} & ~{"a": u, "b": t}` is
+`~{"a": s | u, "b": t}`, so a record less 400 ranges of one field is that record less one.
+The union `b | c` the same meet is below is a term no member wrote, so it is
 asked last, once a question and under steps of its own, where `b` and `c` are of one
 container (`emptiness_asked_further`): `a & ~b & ~c` is empty where `a <= b | c`,
 which a product or a record proves by its parts and neither reading of one complement
@@ -1565,10 +1572,8 @@ sixteen times the steps a complement. An undecided meet holding a union is read 
 by the further asking too. No count bounds the complements read, the allowance
 bounding their cost instead: a meet of sixty complements of integer cells, each bound
 spelled per kind as JSON Schema means it, is past the nodes one lowering reads, and
-is read empty by the one complement whose cell holds its bounds
-(`a_meet_past_the_node_budget_is_read_empty_by_one_complement`), which a reading
-passing over a meet of more complements than a count, or reading only its first few,
-leaves undecided. So a meet that reading would read dearly -- one holding
+is read empty by that one relation, whose union holds the cell its bounds are in
+(`a_meet_past_the_node_budget_is_read_empty_by_one_relation`). So a meet that reading would read dearly -- one holding
 `COMPLEMENTS_READ_DEARLY` complements or more, or a complement beside a union
 (`decision/emptiness.rs`) -- is first asked of the set representation as the relation
 below `nothing` asks its subject (`Schema::the_sets_find_a_value`), and a value found
@@ -2751,9 +2756,17 @@ their count: `the_product_rule_decides_its_corners_in_a_bounded_number_of_steps`
 holds five kinds under a fixed bound. Three positions over five kinds against
 their hundred and twenty-five corners multiply that again and reach the
 ceiling, and the pair is declined, which is the conservative answer. The
-record rule is the same family over labels, with the same drop: six fields
-of `int | str` against their sixty-four corners decide and seven against
-their hundred and twenty-eight reach the ceiling, which
+record rule is the same family over labels, with the same drop.
+
+Two things keep a split below that. Its branches are joined first where they agree in
+every part but one (`products_joined`), so the 1,024 corners of ten fields of `int | str`
+are the record itself, and all of them but one are ten records. And the branches left are
+read in the order of the parts they are apart from the subject in (`nearest_first`): `Φ`
+narrows the subject by one branch after another in any order, and asks what is left once a
+part the branch is apart in, so the ten records are ten narrowings where the farthest first
+is asked of each part of each (`a_record_lies_below_its_corners_joined`). Corners no two of
+which agree in all but one part are split as written: with six fields their sixty-four
+decide, and with seven their hundred and twenty-eight reach the ceiling, which
 `a_record_split_stops_where_the_decision_budget_does` holds.
 
 **A popped trail pays for every path, and what is held pays for one.** The trail
@@ -2812,9 +2825,25 @@ position, an attribute, a member of a meet or a refinement's base (`joined_at_a_
 are what a report names and what a tag is read from. Where two branches are apart from
 the subject at one and the same part, as the halves of a split are, the joined union is
 asked first, one comparison of the part where the split asks it of each branch: a refusal
-nested eight records deep is one descent. Elsewhere it is asked last, so a wide union of
-records no branch of which is near the subject builds none, and past `BRANCHES_JOINED`
-branches it is not read, the pairs compared growing with the square of the width. A part
+nested eight records deep is one descent. Where the rules leave that union open and each
+branch denotes a set, the branches are not walked as written after it, since the walk asks
+the same set a branch at a time and reads each below what the ones before it leave: twice
+the ranges of one field take twice the steps, and four times with the walk
+(`a_record_cut_into_ranges_is_walked_once`). A branch holding a function denotes no one set,
+and beside it the walk proves what the joined union leaves open
+(`a_part_is_split_by_a_set_and_by_no_callback`). A split of a sequence or a record is of the
+products joined, as the corners above are, and the sets are handed a union with its products
+joined. Elsewhere the join is asked last, so a wide union of
+records no branch of which is near the subject builds none.
+
+No branch is compared with every other. Two branches that agree in every part but one are
+one thing with that part left out, so each branch is looked up once a part under a hash of
+the rest of it (`AllBut`), and a round joins every branch that finds another: the reading
+grows with the width and not with its square. A join may make a branch agree with another
+in all but one part, so the rounds run until none joins, or `ROUNDS_JOINED` of them.
+Products alone are joined for the sets and for a split. A meet or a refinement joined at a
+conjunct holds a union, which the rules distribute again and the sets read as they read the
+branches: joined there, a meet past the nodes one lowering reads lost its answer. A part
 holding a function joins as any does: `Annotated[int | None, f]` is below `Annotated[int,
 f] | Annotated[None, f]`, and no complement of `f` is read for it.
 

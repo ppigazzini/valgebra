@@ -61,8 +61,13 @@ const NODES_HASHED: u32 = 7;
 
 impl Hash for Keyed {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        hash_the_head(&self.0, &mut NODES_HASHED.clone(), state);
+        hash_by_the_head(&self.0, state);
     }
+}
+
+/// Hash `schema` as a key of a memo is ([`Keyed`]), by its first nodes.
+pub(super) fn hash_by_the_head<H: Hasher>(schema: &Schema, state: &mut H) {
+    hash_the_head(schema, &mut NODES_HASHED.clone(), state);
 }
 
 /// Hash the nodes of `schema` in the order they are written while `left` are left, each by

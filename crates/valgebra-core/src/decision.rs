@@ -24,9 +24,11 @@ pub(crate) use readings::a_meet_of_sequences_as_one;
 mod records;
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::hash_map::Entry;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::descr::lower::{
     BUDGET, Constants, UNFOLDS, WORK, an_empty_reading_stands, lower, lower_unfolded,
@@ -688,32 +690,253 @@ fn beside_what_it_holds(mine: &Schema, theirs: &Schema) -> Schema {
 /// [FCB08, Def. 4.1], so the joined union is the same set. No complement is read, so a part
 /// holding a caller's predicate joins too.
 pub(crate) fn joined_at_a_part(members: &[Schema], defs: &[Schema]) -> Option<Vec<Schema>> {
-    if members.len() > BRANCHES_JOINED {
-        return None;
-    }
     // No branch is copied before two join: most unions hold none that do.
     let mut joined: Option<Vec<Schema>> = None;
-    for at in 0..members.len() {
-        // Each join leaves a branch fewer, so a branch joins finitely many.
-        while let Some((place, both)) = joined_past(joined.as_deref().unwrap_or(members), at, defs)
-        {
-            let branches = joined.get_or_insert_with(|| members.to_vec());
-            branches.remove(place);
-            if let Some(held) = branches.get_mut(at) {
-                *held = both;
-            }
+    for _ in 0..ROUNDS_JOINED {
+        match joined_once(joined.as_deref().unwrap_or(members), defs) {
+            Some(fewer) => joined = Some(fewer),
+            None => break,
         }
     }
     joined
 }
 
-/// The first branch past the one at `at` that joins it, by its place, and the branch the
-/// two are. `None` where none does.
-fn joined_past(branches: &[Schema], at: usize, defs: &[Schema]) -> Option<(usize, Schema)> {
-    let (one, rest) = branches.get(at..)?.split_first()?;
-    rest.iter().zip(at + 1..).find_map(|(other, place)| {
-        let part = the_part_apart(one, other)?;
-        Some((place, joined_there(one, other, part, defs)?))
+/// [`joined_at_a_part`] of the products among `members`, records, sequences and attribute
+/// records, each other member as it stands, or `None` where no two products join.
+///
+/// The set of the members, read in their place: a union of products with a same projection is
+/// one product [Cas24, §3.1, p. 12], asked once where each of them is asked level by level. A
+/// meet or a refinement is left as it is written: joined at a conjunct it holds a union the
+/// rules distribute again, and the sets read a scalar's bounds as they stand.
+fn products_joined(members: &[Schema], defs: &[Schema]) -> Option<Vec<Schema>> {
+    let is_product = |member: &&Schema| {
+        matches!(
+            member,
+            Schema::KeyedMap { .. } | Schema::Seq { .. } | Schema::AttrRecord { .. }
+        )
+    };
+    members.iter().filter(is_product).nth(1)?;
+    let (products, others): (Vec<&Schema>, Vec<&Schema>) = members.iter().partition(is_product);
+    let products: Vec<Schema> = products.into_iter().cloned().collect();
+    let mut joined = joined_at_a_part(&products, defs)?;
+    joined.extend(others.into_iter().cloned());
+    Some(joined)
+}
+
+/// `members` with those written apart from `subject` in the fewest parts first, or `None`
+/// where they stand so already.
+///
+/// `Φ` narrows its record by one branch after another, in any order [Cas23, (19)], and asks
+/// the rest once for each label the branch is apart in. A branch apart in one label leaves
+/// one narrowed record, so the order is what a split costs: ten records that cover all but
+/// one corner of ten fields are asked of each label of each where the farthest is first.
+fn nearest_first(subject: &Schema, members: &[Schema]) -> Option<Vec<Schema>> {
+    let apart = |member: &Schema| {
+        (0..)
+            .map_while(|at| part_at(subject, at).zip(part_at(member, at)))
+            .filter(|(ours, theirs)| ours != theirs)
+            .count()
+    };
+    if members.is_sorted_by_key(apart) {
+        return None;
+    }
+    let mut nearest = members.to_vec();
+    nearest.sort_by_cached_key(apart);
+    Some(nearest)
+}
+
+/// The branches with each run of them that agree in all but one part joined there, or `None`
+/// where no two do. A branch joins at one part in a round, so what a join makes is read in
+/// the next.
+///
+/// Two branches that agree in all but one part are one thing with that part left out of
+/// each, so each branch is looked up once a part and none is compared with every other:
+/// the reading grows with the width of the union and not with its square.
+fn joined_once(branches: &[Schema], defs: &[Schema]) -> Option<Vec<Schema>> {
+    let mut seen: FxHashMap<AllBut<'_>, usize> = FxHashMap::default();
+    let mut places: Vec<Joined> = branches.iter().map(|_| Joined::Alone).collect();
+    let mut any = false;
+    for (at, branch) in branches.iter().enumerate() {
+        for rest in AllBut::one_a_part(branch) {
+            let there = rest.part;
+            let entry = match seen.entry(rest) {
+                Entry::Vacant(free) => {
+                    free.insert(at);
+                    continue;
+                }
+                Entry::Occupied(held) => held,
+            };
+            let part = entry.key().part;
+            let Some((first, held)) = places.get_mut(*entry.get()).zip(part_at(branch, there))
+            else {
+                continue;
+            };
+            match first {
+                Joined::Alone => *first = Joined::Holding(part, vec![held.clone()]),
+                Joined::Holding(at_part, others) if *at_part == part => others.push(held.clone()),
+                Joined::Holding(..) | Joined::Away => continue,
+            }
+            if let Some(place) = places.get_mut(at) {
+                *place = Joined::Away;
+            }
+            any = true;
+            break;
+        }
+    }
+    any.then(|| {
+        branches
+            .iter()
+            .zip(places)
+            .filter_map(|(branch, place)| match place {
+                Joined::Alone => Some(branch.clone()),
+                Joined::Holding(part, others) => holding_there(branch, part, others, defs),
+                Joined::Away => None,
+            })
+            .collect()
+    })
+}
+
+/// Where one round leaves a branch: as it stands, holding at a part what others hold there,
+/// or joined to the branch that holds it.
+enum Joined {
+    Alone,
+    Holding(usize, Vec<Schema>),
+    Away,
+}
+
+/// A branch with the part at `part` left out: equal to another where the two are apart in
+/// that part alone ([`the_part_apart`]), and hashed by the rest.
+struct AllBut<'s> {
+    branch: &'s Schema,
+    part: usize,
+    rest: u64,
+}
+
+impl<'s> AllBut<'s> {
+    /// The branch without each of its parts in turn; none for one that holds none.
+    fn one_a_part(branch: &'s Schema) -> impl Iterator<Item = Self> {
+        let parts = || (0..).map_while(|at| Some((at, part_hashed(branch, at)?)));
+        let whole = parts().fold(frame_hashed(branch), |whole, (_, part)| {
+            whole.wrapping_add(part)
+        });
+        parts().map(move |(part, hashed)| Self {
+            branch,
+            part,
+            rest: whole.wrapping_sub(hashed),
+        })
+    }
+}
+
+impl Hash for AllBut<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.rest.hash(state);
+    }
+}
+
+impl PartialEq for AllBut<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        the_part_apart(self.branch, other.branch) == Some(self.part)
+            && the_part_apart(other.branch, self.branch) == Some(other.part)
+    }
+}
+
+impl Eq for AllBut<'_> {}
+
+/// What `branch` holds at the part numbered `at`, of the kinds [`the_part_apart`] reads.
+fn part_at(branch: &Schema, at: usize) -> Option<&Schema> {
+    match branch {
+        Schema::KeyedMap { fields, .. } => fields.get(at).map(|field| &field.schema),
+        Schema::Seq { shape, .. } => shape.prefix.get(at),
+        Schema::AttrRecord { fields } => fields.get(at).map(|field| &field.schema),
+        Schema::Refine { base, .. } => (at == 0).then_some(&**base),
+        Schema::Intersection(members) => members.get(at),
+        _ => None,
+    }
+}
+
+/// The part of `branch` at `at` hashed with its place, which a member of a meet has none of.
+fn part_hashed(branch: &Schema, at: usize) -> Option<u64> {
+    let place = if matches!(branch, Schema::Intersection(_)) {
+        0
+    } else {
+        at
+    };
+    let mut state = FxHasher::default();
+    place.hash(&mut state);
+    held::hash_by_the_head(part_at(branch, at)?, &mut state);
+    Some(state.finish())
+}
+
+/// What `branch` is beside its parts, hashed: the names of its fields and what its other
+/// keys hold, its container and tail, or its constraints.
+fn frame_hashed(branch: &Schema) -> u64 {
+    let mut state = FxHasher::default();
+    match branch {
+        Schema::KeyedMap { fields, defaults } => {
+            for field in fields.iter() {
+                field.name.hash(&mut state);
+            }
+            for clause in defaults.iter() {
+                held::hash_by_the_head(&clause.value, &mut state);
+            }
+        }
+        Schema::Seq { container, shape } => {
+            container.hash(&mut state);
+            if let Some(items) = shape.tail.as_deref() {
+                held::hash_by_the_head(items, &mut state);
+            }
+        }
+        Schema::AttrRecord { fields } => {
+            for field in fields.iter() {
+                field.name.hash(&mut state);
+            }
+        }
+        Schema::Refine { constraints, .. } => constraints.hash(&mut state),
+        _ => {}
+    }
+    state.finish()
+}
+
+/// `branch` holding at `part` the union of what it holds there and of `others`.
+fn holding_there(
+    branch: &Schema,
+    part: usize,
+    others: Vec<Schema>,
+    defs: &[Schema],
+) -> Option<Schema> {
+    let mut held = others;
+    held.push(part_at(branch, part)?.clone());
+    let both = Schema::union_within(held, defs);
+    Some(match branch {
+        Schema::KeyedMap { fields, defaults } => {
+            let mut fields = fields.to_vec();
+            fields.get_mut(part)?.schema = both;
+            Schema::keyed_map(fields, defaults.to_vec())
+        }
+        Schema::Seq { container, shape } => {
+            let mut prefix = shape.prefix.to_vec();
+            *prefix.get_mut(part)? = both;
+            Schema::Seq {
+                container: *container,
+                shape: crate::ir::SeqShape {
+                    prefix: prefix.into(),
+                    tail: shape.tail.clone(),
+                },
+            }
+        }
+        Schema::AttrRecord { fields } => {
+            let mut fields = fields.to_vec();
+            fields.get_mut(part)?.schema = both;
+            Schema::AttrRecord {
+                fields: fields.into(),
+            }
+        }
+        Schema::Refine { constraints, .. } => Schema::refine(both, constraints.to_vec()),
+        Schema::Intersection(members) => {
+            let shared = members.iter().enumerate().filter(|(at, _)| *at != part);
+            Schema::meet_within(shared.map(|(_, member)| member.clone()).chain([both]), defs)
+        }
+        _ => return None,
     })
 }
 
@@ -771,50 +994,6 @@ fn the_part_apart(one: &Schema, other: &Schema) -> Option<usize> {
         }
         _ => None,
     }
-}
-
-/// The one branch `one` and `other` are, joined at the part they are apart in
-/// ([`the_part_apart`]).
-fn joined_there(one: &Schema, other: &Schema, at: usize, defs: &[Schema]) -> Option<Schema> {
-    let both = |a: &Schema, b: &Schema| Schema::union_within([a.clone(), b.clone()], defs);
-    Some(match (one, other) {
-        (Schema::KeyedMap { fields, defaults }, Schema::KeyedMap { fields: others, .. }) => {
-            let mut fields = fields.to_vec();
-            let field = fields.get_mut(at)?;
-            field.schema = both(&field.schema, &others.get(at)?.schema);
-            Schema::keyed_map(fields, defaults.to_vec())
-        }
-        (Schema::Seq { container, shape }, Schema::Seq { shape: beside, .. }) => {
-            let mut prefix = shape.prefix.to_vec();
-            let position = prefix.get_mut(at)?;
-            *position = both(position, beside.prefix.get(at)?);
-            Schema::Seq {
-                container: *container,
-                shape: crate::ir::SeqShape {
-                    prefix: prefix.into(),
-                    tail: shape.tail.clone(),
-                },
-            }
-        }
-        (Schema::AttrRecord { fields }, Schema::AttrRecord { fields: others }) => {
-            let mut fields = fields.to_vec();
-            let attribute = fields.get_mut(at)?;
-            attribute.schema = both(&attribute.schema, &others.get(at)?.schema);
-            Schema::AttrRecord {
-                fields: fields.into(),
-            }
-        }
-        (Schema::Refine { base, constraints }, Schema::Refine { base: beside, .. }) => {
-            Schema::refine(both(base, beside), constraints.to_vec())
-        }
-        (Schema::Intersection(members), Schema::Intersection(others)) => {
-            let own = members.get(at)?;
-            let theirs = others.iter().find(|member| !members.contains(member))?;
-            let shared = others.iter().filter(|member| *member != theirs).cloned();
-            Schema::meet_within(shared.chain([both(own, theirs)]), defs)
-        }
-        _ => return None,
-    })
 }
 
 /// Whether the rules find a value outside a union some branches of which are complements:
@@ -1837,6 +2016,11 @@ impl Schema {
         let settled = |schema: &Schema| cx.denotes_a_set(schema);
         let ours = self.complements_canceled(&settled);
         let theirs = other.complements_canceled(&settled);
+        let theirs = theirs
+            .as_ref()
+            .unwrap_or(other)
+            .with_its_products_joined(cx.defs)
+            .or(theirs);
         if ours.is_none() && theirs.is_none() {
             return self.read_past_the_rules_as_spelled(other, cx);
         }
@@ -1844,6 +2028,17 @@ impl Schema {
         let theirs = theirs.as_ref().unwrap_or(other);
         ours.is_subtype_rec(theirs, cx)
             .or_else(|| ours.read_past_the_rules_as_spelled(theirs, cx))
+    }
+
+    /// This union with its products that agree in every part but one joined
+    /// ([`products_joined`]), or `None` where it is no union or no two do.
+    fn with_its_products_joined(&self, defs: &[Schema]) -> Option<Schema> {
+        match self {
+            Schema::Union(branches) => {
+                Some(Schema::union_within(products_joined(branches, defs)?, defs))
+            }
+            _ => None,
+        }
     }
 
     /// A root question every asking left undecided, asked once more with every complement
@@ -3363,8 +3558,14 @@ impl Schema {
         if let Some(Some(answer @ (Relation::Holds | Relation::Fails))) = joined {
             return (answer, false);
         }
-        if matches!(self, Schema::Seq { .. } | Schema::KeyedMap { .. }) {
-            let split = self.splits_across_union(members, cx);
+        // The walk over the branches as written asks the joined union again, a branch at a
+        // time. A branch holding a caller's predicate denotes no one set, and beside it the
+        // walk proves what the joined union leaves undecided.
+        if matches!(self, Schema::Seq { .. } | Schema::KeyedMap { .. })
+            && !(joined.flatten().is_some()
+                && members.iter().all(|member| cx.denotes_a_set(member)))
+        {
+            let split = self.splits_across_union(members, joined == Some(None), cx);
             if split != Relation::Unknown {
                 return (split, false);
             }
@@ -3608,10 +3809,19 @@ impl Schema {
     /// whose `t` may be absent splits across the one requiring `t` and the objects of the
     /// JSON values, which stand in a definition.
     #[inline(never)]
-    fn splits_across_union(&self, members: &[Schema], cx: &mut Cx<'_>) -> Relation {
+    fn splits_across_union(&self, members: &[Schema], joins: bool, cx: &mut Cx<'_>) -> Relation {
         let read = |members| readings::with_the_branches_named(members, cx.defs);
         let branches = cx.is_asked_by_leaves().then(|| read(members)).flatten();
-        self.split_across(branches.as_deref().unwrap_or(members), cx)
+        let members = branches.as_deref().unwrap_or(members);
+        let joined = joins.then(|| products_joined(members, cx.defs)).flatten();
+        if let Some(joined) = joined {
+            let answer = self.is_subtype_rec(&Schema::union_within(joined, cx.defs), cx);
+            if answer != Relation::Unknown {
+                return answer;
+            }
+        }
+        let nearest = nearest_first(self, members);
+        self.split_across(nearest.as_deref().unwrap_or(members), cx)
     }
 
     /// The split of this sequence or map across `members`, as each is written.
@@ -4639,9 +4849,12 @@ type Held = (u64, Schema, Members, u64, u64);
 /// bit a member: past it the parts reading asks the rules again.
 const MEMBERS_HELD: usize = u64::BITS as usize;
 
-/// The widest union whose branches are read two at a time for a part they join at
-/// ([`joined_at_a_part`]): the pairs compared grow with the square of the width.
-const BRANCHES_JOINED: usize = 64;
+/// The rounds a union's branches are joined in ([`joined_at_a_part`]): a join may make a
+/// branch agree with another in all but one part, so each is read again with what it is.
+///
+/// **This bound is cost.** A split of a record at each of its fields takes a round a field,
+/// and a union written so that each join makes the next takes one a branch.
+const ROUNDS_JOINED: usize = 64;
 
 /// The answers the set representation gave the query running on this thread,
 /// by the schemas asked and by the oracle and definitions they were read under.

@@ -393,10 +393,10 @@ ROWS: dict[str, Row] = {
         beside=(dict[Literal[1], int], dict[int, int], "subset"),
     ),
     "Recursion, past one unfolding.": Declines(
-        # A chain is of some length modulo thirty-three, and of none by its body.
+        # A chain is of some length modulo forty-eight, and of none by its body.
         _CHAIN,
-        union(*(_chains(start, 33) for start in range(33))),
-        "a union of over sixty-four branches read as one at the part they differ in",
+        union(*(_chains(start, 48) for start in range(48))),
+        "the steps a union of chains by their length takes at each link",
         # What one unfolding does reach: the kinds a fixpoint admits. A value of
         # another kind shares nothing with it, so it is below its complement.
         beside=(bytes, complement(_CHAIN), "subset"),
@@ -521,10 +521,14 @@ ROWS: dict[str, Row] = {
     ),
     "A schema too large to build.": Declines(
         {f"f{i}": union(int, str) for i in range(7)},
+        # Each corner holds a constant of its own at two fields, so no two join.
         union(
             *[
-                {f"f{i}": kind for i, kind in enumerate(choice)}
-                for choice in itertools.product((int, str), repeat=7)
+                {
+                    f"f{i}": union(kind, Literal[bytes([at])]) if i < 2 else kind  # ty: ignore[invalid-type-form]
+                    for i, kind in enumerate(choice)
+                }
+                for at, choice in enumerate(itertools.product((int, str), repeat=7))
             ]
         ),
         "a larger allowance, which bounds the cost of asking and not the schema",

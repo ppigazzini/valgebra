@@ -14,6 +14,7 @@ a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
 - fix: read a map apart at a name and an object less two keywords
+- fix: join the products of a wide union before it is split
 
 -->
 
@@ -49,6 +50,15 @@ answer of its own, or a repair to a change not yet released.
   less `union({"a": J, str: J}, N)` met with `J`, and less `union({"a?": int, str: J}, N)` met with
   `J`, is empty. `is_empty()` is `True` where 0.0.44 answers `False`, though it reads the objects
   below the union of the two as `"subset"`.
+- **A record is related to a wide union of records that share its other fields.** Records and tuples
+  that agree in every part but one are read as the one they are, in a union of any width, where
+  0.0.44 joins them two at a time in a union of up to 64. A record of ten fields each `int | str` is
+  `"subset"` of its 1,024 corners, where 0.0.44 answers `"undecided"` from seven fields, and a
+  record whose tag takes 1,000 constants of the 1,000 records that each fix one, in 7 ms.
+  `{"n": Annotated[int, Ge(0), Lt(4000)]}` less the 400 records that each hold ten of its integers
+  is read empty in 35 ms, where 0.0.44 takes seconds from 120 of them, and is `"subset"` of the
+  union of the 400 in 40 ms, where 0.0.44 answers `"undecided"` after 0.9 s. Less a thousand such
+  records it stays `"undecided"`.
 
 ## [0.0.44] - 2026-12-25
 

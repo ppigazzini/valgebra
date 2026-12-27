@@ -138,11 +138,11 @@ EXPECTED: tuple[Expected, ...] = (
         "ty",
         "docs/explanation/decidability.md",
         "invalid-type-form",
-        17,
+        18,
         "float and `Decimal` `Literal`s and validators inside `list[...]` and "
         "`dict[...]`, the two extensions of the spelling the page decides over, "
-        "and a `Literal` of a computed tag, which a union of tagged records is "
-        "built from",
+        "and a `Literal` of a computed constant, which a union of records that "
+        "each fix one is built from",
     ),
     Expected("ty", "docs/reference/api.md", "invalid-argument-type", 1, _WRONG_JSON),
     Expected(

@@ -3001,7 +3001,8 @@ fn a_fixed_sequence_splits_across_the_branches_that_share_its_shape() {
     let Schema::Union(branches) = &with_a_tail else {
         unreachable!("two branches");
     };
-    assert_eq!(subject.splits_across_union(branches, cx), Relation::Unknown);
+    let split = subject.splits_across_union(branches, false, cx);
+    assert_eq!(split, Relation::Unknown);
     assert!(by_the_rules(&subject, &with_a_tail));
 
     // The empty prefix is the nullary product, and it is covered by itself.
@@ -9279,30 +9280,98 @@ fn a_record_below_a_union_of_records_is_the_rules_answer() {
 }
 
 // THEORY: a-record-splits-across-a-union
-/// The width the split reaches is the decision budget's, as the product rule's
-/// is.
+/// The corners of a record join two at a time into the record, a field a round, and a corner
+/// left out leaves one record a field, each asked in the order of the fields it is apart in:
+/// eight fields against their 256 corners are asked within [`RESPELLING`] steps, and so is the
+/// emptiness of what the corners leave of the record.
+#[test]
+fn a_record_lies_below_its_corners_joined() {
+    for width in [6, 7, 8] {
+        let (subject, corners) = record_and_its_corners(width);
+        for (corners, answer, left_over) in [
+            (
+                without_the_first(&corners),
+                Relation::Fails,
+                Verdict::Inhabited,
+            ),
+            (corners, Relation::Holds, Verdict::Empty),
+        ] {
+            let budget = Budget::new(RESPELLING);
+            let relation = subject.subtype_relation(&corners, &NoLeafRelations, &[], &budget);
+            assert_eq!(relation, answer, "{width} fields");
+            let Schema::Union(corners) = &corners else {
+                unreachable!("a union of corners");
+            };
+            let left_out = corners.iter().cloned().map(Schema::complement);
+            let left: Vec<Schema> = [subject.clone()].into_iter().chain(left_out).collect();
+            let budget = Budget::new(RESPELLING);
+            let cx = &mut Cx::new(&NoLeafRelations, &[], &budget);
+            let emptiness = super::records::keyed_map_minus_keyed_maps(&left, cx);
+            assert_eq!(emptiness, left_over, "{width} fields");
+        }
+    }
+}
+
+// THEORY: a-record-splits-across-a-union
+/// The width the split reaches where no two corners join is the decision budget's, as the
+/// product rule's is.
 ///
-/// Every corner the split cannot set aside is a level it narrows by, and each
-/// level asks a goal per field, so the work grows with the corners: six
+/// Each corner holds tuples of a length of its own at the first two fields, so no two agree
+/// in every part but one. Every corner the split cannot set aside is a level it narrows by,
+/// and each level asks a goal per field, so the work grows with the corners: six
 /// fields against their sixty-four decide, seven against their hundred and
 /// twenty-eight spend the budget, which is where six tuple components decide
 /// and seven decline (`docs/explanation/decidability.md`). A decline is sound, so the
 /// number is what this holds.
 #[test]
 fn a_record_split_stops_where_the_decision_budget_does() {
-    let (narrow, its_corners) = record_and_its_corners(6);
-    let budget = Budget::new(DECISION_BUDGET);
-    assert_eq!(
-        narrow.subtype_relation(&its_corners, &NoLeafRelations, &[], &budget),
-        Relation::Holds
-    );
-    let (wide, its_corners) = record_and_its_corners(7);
-    let budget = Budget::new(DECISION_BUDGET);
-    assert_eq!(
-        wide.subtype_relation(&its_corners, &NoLeafRelations, &[], &budget),
-        Relation::Unknown,
-        "seven fields decided, so the recorded width has moved"
-    );
+    for (width, answer) in [(6, Relation::Holds), (7, Relation::Unknown)] {
+        let (subject, corners) = record_and_its_corners(width);
+        let Schema::Union(corners) = &corners else {
+            unreachable!("a union of corners");
+        };
+        let apart = corners.iter().enumerate().map(|(at, corner)| {
+            let Schema::KeyedMap { fields, .. } = corner else {
+                unreachable!("a corner is a record");
+            };
+            let mut fields = fields.to_vec();
+            for field in fields.iter_mut().take(2) {
+                let own = Schema::tuple(SeqShape::fixed(vec![Schema::Int; at]));
+                field.schema = Schema::union([field.schema.clone(), own]);
+            }
+            closed(fields)
+        });
+        let apart = apart.collect::<Vec<_>>();
+        assert_eq!(products_joined(&apart, &[]), None);
+        let budget = Budget::new(DECISION_BUDGET);
+        let relation =
+            subject.subtype_relation(&Schema::union(apart), &NoLeafRelations, &[], &budget);
+        assert_eq!(relation, answer, "{width} fields");
+    }
+}
+
+// THEORY: a-record-splits-across-a-union
+/// The branches a split is read across stand by the parts they are apart from the subject
+/// in, the fewest first, and in the order written where they are as many.
+#[test]
+fn the_branches_of_a_split_are_read_the_nearest_first() {
+    let either = || Schema::union([Schema::Int, Schema::Str]);
+    let record =
+        |one: Schema, two: Schema| closed(vec![field("a", one, true), field("b", two, true)]);
+    let pair = |one: Schema, two: Schema| Schema::tuple(SeqShape::fixed([one, two]));
+    let holders: [&dyn Fn(Schema, Schema) -> Schema; 2] = [&record, &pair];
+    for held in holders {
+        let subject = held(either(), either());
+        let far = held(Schema::Int, Schema::Str);
+        let near = held(either(), Schema::Str);
+        let beside = held(Schema::Int, either());
+        let same = held(either(), either());
+        let written = [far.clone(), near.clone(), same.clone(), beside.clone()];
+        let nearest = [same, near.clone(), beside, far.clone()];
+        assert_eq!(nearest_first(&subject, &written), Some(nearest.to_vec()));
+        assert_eq!(nearest_first(&subject, &nearest), None);
+        assert_eq!(nearest_first(&subject, &[near, far]), None);
+    }
 }
 
 /// A record whose tag takes three kinds, and records that each fix the tag.
@@ -16573,9 +16642,209 @@ fn a_meet_is_asked_below_the_meets_apart_in_one_member_joined() {
     assert_eq!(answer, Relation::Holds);
 }
 
-/// The union past [`BRANCHES_JOINED`] branches is read as written.
+// THEORY: a-sequence-splits-across-a-union
+/// A branch joins another at one part in a round, so what two of them are is read again: a
+/// third, apart from the first at another part, joins neither, and four corners join into one.
 #[test]
-fn a_union_past_the_widest_kept_is_not_joined() {
+fn a_branch_joins_at_one_part_a_round() {
+    let pair = |one: Schema, two: Schema| Schema::tuple(SeqShape::fixed([one, two]));
+    let either = || Schema::union([Schema::Int, Schema::Str]);
+    let corners = [
+        pair(Schema::Int, Schema::Int),
+        pair(Schema::Str, Schema::Int),
+        pair(Schema::Int, Schema::Str),
+        pair(Schema::Str, Schema::Str),
+    ];
+    let [_, _, third, fourth] = &corners;
+    let first_two = pair(either(), Schema::Int);
+    let round = joined_once(&corners[..3], &[]);
+    assert_eq!(round, Some(vec![first_two.clone(), third.clone()]));
+    assert_eq!(joined_once(&[first_two.clone(), third.clone()], &[]), None);
+    let last_two = pair(either(), Schema::Str);
+    let round = joined_once(&corners, &[]);
+    assert_eq!(round, Some(vec![first_two.clone(), last_two.clone()]));
+    assert_eq!(
+        joined_at_a_part(&corners, &[]),
+        Some(vec![pair(either(), either())])
+    );
+    // Beside a scalar the products join, and it stands after them.
+    let beside = [Schema::Int, third.clone(), Schema::Str, fourth.clone()];
+    let joined = Some(vec![last_two, Schema::Int, Schema::Str]);
+    assert_eq!(products_joined(&beside, &[]), joined);
+    let union = Schema::Union(beside.to_vec().into());
+    let one_product = joined.map(Schema::union);
+    assert!(one_product.is_some());
+    assert_eq!(union.with_its_products_joined(&[]), one_product);
+    assert_eq!(third.with_its_products_joined(&[]), None);
+    // A meet joins in a union alone.
+    let class = Schema::Instance(ClassIx::new(0));
+    let meets = [Schema::Bytes, Schema::NoneType].map(|part| Schema::meet([class.clone(), part]));
+    assert!(joined_at_a_part(&meets, &[]).is_some());
+    assert_eq!(products_joined(&meets, &[]), None);
+}
+
+// THEORY: a-sequence-splits-across-a-union
+/// Pairs of constants written so that each join makes the next, a branch holding at one part
+/// all that those before it hold there: one joins a round, for [`ROUNDS_JOINED`] of them, and
+/// past them the union is read as joined so far, which is the same set.
+#[test]
+fn a_union_each_join_of_which_makes_the_next_takes_a_round_a_branch() {
+    let constants =
+        |upto: usize| Schema::union((0..=upto).map(|at| Schema::Literal(ConstIx::new(at))));
+    let last = |at: usize| Schema::Literal(ConstIx::new(at));
+    let pair = |one: Schema, two: Schema| Schema::tuple(SeqShape::fixed([one, two]));
+    // The first is `0` beside `0`; then each takes a constant more at one part, in turn.
+    let stairs = |width: usize| {
+        let steps = (1..width).map(|step| {
+            let at = step / 2;
+            if step % 2 == 1 {
+                pair(last(at + 1), constants(at))
+            } else {
+                pair(constants(at), last(at))
+            }
+        });
+        [pair(last(0), last(0))]
+            .into_iter()
+            .chain(steps)
+            .collect::<Vec<_>>()
+    };
+    let left = |width| joined_at_a_part(&stairs(width), &[]).map(|joined| joined.len());
+    assert_eq!(left(ROUNDS_JOINED + 1), Some(1));
+    assert_eq!(left(ROUNDS_JOINED + 2), Some(2));
+}
+
+// THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+/// The products a meet leaves out are joined as the branches of a union are, each set of them
+/// that agrees in every part but one one complement, and a meet they fold with the members
+/// beside them is empty with no relation asked. A complement of what runs a callback is no
+/// set's, so it joins none.
+#[test]
+fn the_products_a_meet_leaves_out_are_joined() {
+    let either = || Schema::union([Schema::Int, Schema::Str]);
+    let attributes = |one: Schema, two: Schema| {
+        let held = [("a", one), ("b", two)].map(|(name, schema)| Attribute {
+            name: name.into(),
+            schema,
+        });
+        Schema::attr_record(held.to_vec())
+    };
+    let less = |whole: &Schema, parts: Vec<Schema>| {
+        let left_out = parts.into_iter().map(Schema::complement);
+        Schema::meet([whole.clone()].into_iter().chain(left_out))
+    };
+    let budget = Budget::new(DECISION_BUDGET);
+    let cx = &mut Cx::new(&NoLeafRelations, &[], &budget);
+    let whole = attributes(either(), Schema::Int);
+    let halves = || {
+        [Schema::Int, Schema::Str]
+            .map(|part| attributes(part, Schema::Int))
+            .to_vec()
+    };
+    let cut = less(&whole, halves());
+    assert_eq!(cut.with_its_complements_joined(cx), Some(Schema::Nothing));
+    assert_eq!(cut.emptiness_as_spelled(cx), Verdict::Empty);
+    // What the halves are is one complement beside a member they do not fold with.
+    let wider = Schema::union([either(), Schema::Bytes]);
+    let beside = less(&attributes(wider.clone(), Schema::Int), halves());
+    let joined = less(&attributes(wider, Schema::Int), vec![whole.clone()]);
+    assert_eq!(beside.with_its_complements_joined(cx), Some(joined));
+    assert_ne!(beside.emptiness_as_spelled(cx), Verdict::Empty);
+    // Two apart in two parts join nowhere, and neither do two holding a function.
+    let apart = [Schema::Int, Schema::Str].map(|part| attributes(part.clone(), part));
+    assert_eq!(
+        less(&whole, apart.to_vec()).with_its_complements_joined(cx),
+        None
+    );
+    let rule = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let ruled = [Schema::Int, Schema::Str].map(|part| attributes(part, rule.clone()));
+    assert_eq!(
+        less(&whole, ruled.to_vec()).with_its_complements_joined(cx),
+        None
+    );
+    assert_eq!(whole.with_its_complements_joined(cx), None);
+}
+
+/// A branch without one of its parts is known by a hash of the rest of it: two apart in that
+/// part alone share the hash and are equal, and two apart in what frames their parts, or in
+/// another part, are looked up under two.
+#[test]
+fn a_branch_less_a_part_is_known_by_the_rest_of_it() {
+    fn hashed(less: &AllBut<'_>) -> u64 {
+        let mut state = FxHasher::default();
+        less.hash(&mut state);
+        state.finish()
+    }
+    let shared = |one: &Schema, other: &Schema| {
+        AllBut::one_a_part(one)
+            .flat_map(|mine| AllBut::one_a_part(other).map(move |theirs| (hashed(&mine), theirs)))
+            .filter(|(mine, theirs)| *mine == hashed(theirs))
+            .count()
+    };
+    for (name, held) in shapes_holding_a_part() {
+        let [one, other] = [Schema::Int, Schema::Str].map(held);
+        assert_eq!(shared(&one, &other), 1, "{name}");
+        let equal = AllBut::one_a_part(&one)
+            .flat_map(|mine| AllBut::one_a_part(&other).filter(move |theirs| mine == *theirs));
+        assert_eq!(equal.count(), 1, "{name}");
+    }
+    let (int, text) = (|| Schema::Int, || Schema::Str);
+    let record = |name: &str, value: Schema, rest: Schema| {
+        let clause = MapClause {
+            key: Schema::Str,
+            value: rest,
+        };
+        Schema::keyed_map(
+            vec![field("a", value, true), field(name, int(), true)],
+            vec![clause],
+        )
+    };
+    let items = |tail: Option<Schema>| SeqShape {
+        prefix: vec![int(), text()].into(),
+        tail: tail.map(Into::into),
+    };
+    let attributes = |name: &str, schema: Schema| {
+        let held = [("a", schema), (name, int())].map(|(name, schema)| Attribute {
+            name: name.into(),
+            schema,
+        });
+        Schema::attr_record(held.to_vec())
+    };
+    let ruled = |rule| Schema::refine(text(), vec![Constraint::MinLen(rule)]);
+    let pair = |one: Schema, two: Schema| Schema::tuple(SeqShape::fixed([one, two]));
+    for (one, other) in [
+        (record("b", int(), int()), record("c", int(), int())),
+        (record("b", int(), int()), record("b", int(), text())),
+        (Schema::list(items(None)), Schema::tuple(items(None))),
+        (
+            Schema::list(items(Some(int()))),
+            Schema::list(items(Some(text()))),
+        ),
+        (attributes("b", int()), attributes("c", int())),
+        (ruled(1), ruled(2)),
+        (pair(int(), text()), pair(text(), int())),
+        (pair(int(), int()), pair(text(), text())),
+    ] {
+        assert_eq!(shared(&one, &other), 0, "{one:?} and {other:?}");
+    }
+    // The members of a meet stand in no place, so two apart in one may hold it at two.
+    let class = |at| Schema::Instance(ClassIx::new(at));
+    let written = |members: [Schema; 2]| Schema::Intersection(members.to_vec().into());
+    let (one, other) = (written([class(0), int()]), written([text(), class(0)]));
+    let less = |branch, part| AllBut {
+        branch,
+        part,
+        rest: 0,
+    };
+    assert!(less(&one, 1) == less(&other, 0));
+    assert!(less(&one, 1) != less(&other, 1));
+    assert!(less(&one, 0) != less(&other, 0));
+    assert_eq!(shared(&one, &other), 1);
+}
+
+// THEORY: a-sequence-splits-across-a-union
+/// A union whose branches agree but at one field is one record at any width.
+#[test]
+fn a_wide_union_apart_at_one_part_is_joined_whole() {
     let field_of = |at: usize| {
         Schema::record(
             vec![field("a", Schema::Literal(ConstIx::new(at)), true)],
@@ -16584,8 +16853,7 @@ fn a_union_past_the_widest_kept_is_not_joined() {
     };
     let wide = |width: usize| (0..width).map(field_of).collect::<Vec<_>>();
     let joined = |width| joined_at_a_part(&wide(width), &[]).map(|joined| joined.len());
-    assert_eq!(joined(BRANCHES_JOINED), Some(1));
-    assert_eq!(joined(BRANCHES_JOINED + 1), None);
+    assert_eq!([2, 64, 65, 1000].map(joined), [Some(1); 4]);
 }
 
 /// A container or a combinator, given the one part it holds.
@@ -20299,6 +20567,30 @@ mod a_meet_holding_complements {
         }
     }
 
+    // THEORY: a-record-splits-across-a-union
+    /// A record cut at one field into ranges is asked once with the ranges joined there, and
+    /// its branches are not walked again as they are written: they are the same set, and the
+    /// walk reads each branch below what the ones before it leave.
+    #[test]
+    fn a_record_cut_into_ranges_is_walked_once() {
+        let ranged = |low: usize, high: usize| {
+            closed(vec![field("a", bounded(Schema::Int, low, high), true)])
+        };
+        let spent = |width: usize| {
+            let budget = Budget::new(DECISION_BUDGET);
+            let cut = Schema::union((0..width).map(|at| ranged(at * 10, at * 10 + 9)));
+            ranged(0, width * 10 - 1).subtype_relation(&cut, &Indexed, &[], &budget);
+            DECISION_BUDGET - budget.left()
+        };
+        // Twice the ranges take under three times the steps, and near four times where each
+        // is read below the ones before it.
+        let (narrow, wide) = (spent(64), spent(128));
+        assert!(
+            narrow > 0 && wide < 3 * narrow,
+            "{narrow} steps, then {wide}"
+        );
+    }
+
     fn bounded(base: Schema, low: usize, high: usize) -> Schema {
         Schema::refine(
             base,
@@ -20441,13 +20733,12 @@ mod a_meet_holding_complements {
 
     // THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
     /// A meet of sixty complements past the nodes one lowering reads is read
-    /// empty by the one complement whose inner set holds its bounds, the fourth.
-    /// The sets do not lower it, so no reading of the whole meet settles it, and
-    /// the complements around that one read as its rest: a reading that passed
-    /// over a meet of more complements than a count names would leave it
-    /// undecided.
+    /// empty by one relation, of its bounds below the union of what the
+    /// complements leave out, whose fourth set holds them. The sets do not lower
+    /// the meet, so no reading of it whole settles it, and no complement is read
+    /// with the others for its rest.
     #[test]
-    fn a_meet_past_the_node_budget_is_read_empty_by_one_complement() {
+    fn a_meet_past_the_node_budget_is_read_empty_by_one_relation() {
         let mut members = integers_within(
             &[500, 497, 494, 491, 488, 485, 482],
             &[1000, 1003, 1006, 1009, 1012, 1015, 1018],
@@ -20464,7 +20755,7 @@ mod a_meet_holding_complements {
         assert!(crate::descr::lower::lower(&meet, &Indexed).is_none());
         let before = goal_tests::goals::complements_read();
         assert!(meet.is_empty_with(&Indexed, &[]));
-        assert!(goal_tests::goals::complements_read() > before);
+        assert_eq!(goal_tests::goals::complements_read(), before);
     }
 
     // THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
@@ -20567,7 +20858,8 @@ mod a_meet_holding_complements {
     /// asked first: `list[J] & ~list[int] & ~J` is proved empty by the rest below
     /// `J`, a fixpoint's relation the set representation does not settle, and
     /// `int & ~bool & ~[3, 3]` declines, each read through its complements. From
-    /// the bound up, a meet the sets find no value in is read so too.
+    /// the bound up, a meet the sets find no value in is read by the one relation
+    /// of its other members below the union of what the complements leave out.
     #[test]
     fn a_meet_of_two_complements_is_read_a_complement_at_a_time() {
         let (json, defs) = json();
@@ -20587,9 +20879,8 @@ mod a_meet_holding_complements {
         let before = goal_tests::goals::complements_read();
         assert!(!two.is_empty_with(&Indexed, &[]));
         assert!(goal_tests::goals::complements_read() > before);
-        // From the bound up, a meet the sets find no value in is read a
-        // complement at a time as before: three complements, the set
-        // representation unable to settle the fixpoint, empty below `J`.
+        // Three complements, the set representation unable to settle the
+        // fixpoint: `list[J]` is below `list[int] | J | str`, asked once.
         let three = met(vec![
             list_of(json.clone()),
             list_of(Schema::Int).complement(),
@@ -20598,7 +20889,10 @@ mod a_meet_holding_complements {
         ]);
         let before = goal_tests::goals::complements_read();
         assert!(three.is_empty_with(&Indexed, &defs));
-        assert!(goal_tests::goals::complements_read() > before);
+        assert_eq!(goal_tests::goals::complements_read(), before);
+        let budget = Budget::new(DECISION_BUDGET);
+        let cx = &mut Cx::new(&Indexed, &defs, &budget);
+        assert_eq!(three.below_the_set_it_complements(cx), Relation::Holds);
     }
 }
 
@@ -24671,15 +24965,16 @@ mod the_asking_by_leaves {
     // THEORY: recursive-subtyping
     /// The chains of each length modulo `n` hold every chain between them, each written in a
     /// definition of its own: a link is asked once, for the union of what follows it in each.
-    /// Two branches a definition, thirty-two of them are the widest union read so.
+    /// The lengths modulo forty are proved so, and those modulo forty-eight spend the steps a
+    /// further asking has, the links and what follows each growing together.
     #[test]
     fn a_chain_lies_below_the_chains_by_their_length() {
         let next = |schema: Schema| closed(vec![field("next", schema, true)]);
         let links = |count, end: Schema| (0..count).fold(end, |end, _| next(end));
         for (step, answer) in [
             (5, Relation::Holds),
-            (32, Relation::Holds),
-            (33, Relation::Unknown),
+            (40, Relation::Holds),
+            (48, Relation::Unknown),
         ] {
             let chain = Schema::Ref(DefIx::new(0));
             let mut defs = vec![Schema::union([Schema::NoneType, next(chain.clone())])];

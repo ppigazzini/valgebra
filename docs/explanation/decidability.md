@@ -339,12 +339,15 @@ answers `"undecided"`.
   fixed-length ones it splits across, where no single branch contains it:
   `tuple[int | str, int]` is below `tuple[int, int] | tuple[str, int]`. The rule
   needs a fixed component count, so a homogeneous or variadic sequence — a star,
-  matching every length — is not decomposed. The split narrows the product by
-  one branch a level, so it runs under the work budget and the relation's depth
-  bound both, and its reach grows with components and branches together: six
-  components each `int | str` are decided below their sixty-four corners, seven
-  decline against their 128, and a two-component tuple declines against a few
-  dozen branches that each fix its first position.
+  matching every length — is not decomposed. Branches that agree in every
+  component but one are read as one, so a tuple of ten components each `int | str`
+  is decided below its 1,024 corners, and a tuple whose first component takes a
+  thousand constants below the thousand that each fix one. The split narrows the
+  product by one of the branches left a level, so it runs under the work budget
+  and the relation's depth bound both, and its reach grows with components and
+  branches together: where no two corners agree in all but one component, six
+  components are decided below their sixty-four corners and seven decline against
+  their 128.
 - **Sets and frozensets.** By element inclusion.
 - **Records and mappings.** Closed-record width, depth, and required-ness; pure
   mappings with several key-pattern clauses, each subtype clause subsumed by a
@@ -384,8 +387,9 @@ answers `"undecided"`.
     member asking for a key the subject leaves free refutes: `{"kind": "a" |
     "b" | "c", "order": int}` is decided not below three records fixing the
     tag where one of them also requires an `amount`. Its reach is the
-    sequence's -- six fields against their sixty-four corners, seven declining
-    against their 128 ([where that bites](#sound-but-conservative)). A member
+    sequence's -- ten fields against their 1,024 corners, and seven declining
+    against 128 no two of which agree in all but one field
+    ([where that bites](#sound-but-conservative)). A member
     whose clauses the rule cannot place in the key partition -- a literal key,
     a key holding part of a kind, two clauses reading one kind -- leaves the
     pair to the set representation. So does a member the subject's clause for
@@ -1290,9 +1294,9 @@ the shape. What is left below is what the descriptor cannot hold.
   to contain it, and the search for one finds it, through twenty-four containers.
   An inclusion that holds in a union of fixpoints and in no branch of it is proved a
   link at a time -- a chain is of an even length or an odd one. The branches that
-  differ in what follows the link are read as one, and they are compared two at a time
-  for it, in a union of up to sixty-four. Each length modulo `n` is two branches, so
-  modulo thirty-two the chains are proved to hold every chain, and modulo thirty-three
+  differ in what follows the link are read as one. Modulo `n` each length is a chain of
+  up to `n` links, asked at each of them, so the steps grow with `n`: modulo forty the
+  chains are proved to hold every chain, and modulo forty-eight the steps run out and
   they are left open:
 
     ```python
@@ -1321,10 +1325,10 @@ the shape. What is left below is what the descriptor cannot hold.
     even, odd = of_length(0, 2), of_length(1, 2)
     assert chain.relation_to(even) == "not_subset"  # {"next": None}
     assert chain.relation_to(union(even, odd)) == "subset"
-    narrow = [of_length(start, 32) for start in range(32)]
+    narrow = [of_length(start, 40) for start in range(40)]
     assert chain.relation_to(union(*narrow)) == "subset"
-    assert chain.relation_to(union(*narrow[:31])) == "not_subset"  # 31 links
-    wide = [of_length(start, 33) for start in range(33)]
+    assert chain.relation_to(union(*narrow[:39])) == "not_subset"  # 39 links
+    wide = [of_length(start, 48) for start in range(48)]
     assert chain.relation_to(union(*wide)) == "undecided"
     ```
 
@@ -1561,31 +1565,39 @@ the shape. What is left below is what the descriptor cannot hold.
   measures it beside it.
 
   **Where that bites is width.** A record whose fields each take two types is
-  the union of the records that fix every field, and the record rule splits it
-  across them as the product rule splits a tuple, so the two reach as far:
-  six fields against their sixty-four corners are decided, and seven against
-  their 128 spend the decision budget before the split finishes, with the
-  difference past every bound a lowering has. The shape is the first an
-  ordinary annotation reaches, so it is the number to know:
+  the union of the records that fix every field, and those records are read as
+  the one they join into, two that agree in every field but one at a time. Where
+  no two agree so, the record rule splits the record across them as the product
+  rule splits a tuple, so the two reach as far: six fields against sixty-four
+  corners are decided, and seven against 128 spend the decision budget before the
+  split finishes, with the difference past every bound a lowering has. Here each
+  corner takes a constant of its own at its first two fields beside the type it
+  fixes there:
 
   ```python
+  from typing import Literal
+
   from valgebra import Validator, union
 
 
-  def with_corners(width):
+  def with_corners(width, own=0):
+      """Return a record and its corners, each with a constant at `own` fields."""
       names = [f"f{i}" for i in range(width)]
-      corners = union(
-          *[
-              {name: (int, str)[mask >> i & 1] for i, name in enumerate(names)}
-              for mask in range(1 << width)
-          ]
-      )
+
+      def corner(mask):
+          fixed = {name: (int, str)[mask >> i & 1] for i, name in enumerate(names)}
+          constant = Literal[bytes([mask % 256])]
+          return fixed | {name: fixed[name] | constant for name in names[:own]}
+
+      corners = union(*[corner(mask) for mask in range(1 << width)])
       return Validator(dict.fromkeys(names, int | str)), corners
 
 
-  six, corners = with_corners(6)
+  ten, corners = with_corners(10)
+  assert ten.relation_to(corners) == "subset"
+  six, corners = with_corners(6, own=2)
   assert six.relation_to(corners) == "subset"
-  seven, corners = with_corners(7)
+  seven, corners = with_corners(7, own=2)
   assert seven.relation_to(corners) == "undecided"
   ```
 
@@ -1684,8 +1696,8 @@ directions, so a relation that regresses to conservatism fails there and one
 that becomes decided is added there. It also carries a strict expected-failure
 mark for a relation that holds and is not decided, so the row fails on the day
 it decides. Those rows are the bound-limited relations above — the seven-field
-record and the seven-component tuple against their corners, each carrying the
-width at which the budget stops it — and the two sets whose members are one
+record and the seven-component tuple against corners no two of which join, each
+carrying the width at which the budget stops it — and the two sets whose members are one
 number in two kinds; the ledger's `_LEDGERED` list owns them.
 
 ```python

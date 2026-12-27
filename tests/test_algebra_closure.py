@@ -8,9 +8,11 @@ that fails the day it becomes decided; this file holds what does not need one.
 """
 
 import enum
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 import annotated_types as at
+import pytest
 
 from valgebra import Validator, anything, complement, intersection, nothing, union
 
@@ -90,6 +92,45 @@ def test_a_product_does_not_split_across_both_components() -> None:
     assert not Validator(tuple[int | str, int | bytes]).is_subtype_of(
         union(tuple[int, int], tuple[str, bytes])
     )
+
+
+#: A container of a part and of one beside it that every branch holds alike.
+_HOLDING_A_PART: list[Any] = [
+    pytest.param(lambda part: {"a": part, "b": str}, id="record"),
+    pytest.param(lambda part: {"a": part, "b": str, str: object}, id="open-record"),
+    pytest.param(lambda part: {"a": part, "b?": str}, id="optional-field-beside"),
+    pytest.param(lambda part: tuple[part, str], id="tuple"),
+]
+
+
+# THEORY: a-sequence-splits-across-a-union, a-record-splits-across-a-union
+@pytest.mark.parametrize("holding", _HOLDING_A_PART)
+def test_a_container_is_the_branches_one_part_is_cut_into(
+    holding: Callable[[object], object],
+) -> None:
+    # A thousand branches agree in every part but one, so they are one branch.
+    constants = [Literal[f"kind-{at}"] for at in range(1000)]  # ty: ignore[invalid-type-form]
+    whole = Validator(holding(union(*constants)))
+    branches = [holding(constant) for constant in constants]
+    assert whole.relation_to(union(*branches)) == "subset"
+    assert whole.relation_to(union(*branches[:-1])) == "not_subset"
+
+
+# THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+@pytest.mark.parametrize("holding", _HOLDING_A_PART)
+def test_a_container_less_the_branches_one_range_is_cut_into_is_empty(
+    holding: Callable[[object], object],
+) -> None:
+    cells = [Annotated[int, at.Ge(10 * i), at.Lt(10 * i + 10)] for i in range(400)]
+    whole = holding(Annotated[int, at.Ge(0), at.Lt(4000)])
+    left_out = [complement(holding(cell)) for cell in cells]
+    assert intersection(whole, *left_out).is_empty()
+    assert Validator(whole).relation_to(union(*map(holding, cells))) == "subset"
+    # Without the last cell the integers from 3990 are left.
+    left_over = intersection(whole, *left_out[:-1])
+    assert not left_over.is_empty()
+    assert left_over.relation_to(nothing) == "not_subset"
+    assert left_over.relation_to(holding(cells[-1])) == "subset"
 
 
 def test_a_product_is_not_below_branches_that_miss_it() -> None:

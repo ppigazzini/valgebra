@@ -1326,14 +1326,25 @@ pub(super) fn keyed_map_minus_keyed_maps(members: &[Schema], cx: &mut Cx<'_>) ->
     }
     // The complement of a union is the meet of its members' complements
     // [FCB08, Lem. 6.2], so a removed union is its maps removed one by one.
-    let removed = members.iter().flat_map(|member| match member {
-        Schema::Complement(inner) => match &**inner {
-            Schema::Union(branches) => branches.iter(),
-            other => core::slice::from_ref(other).iter(),
-        },
-        _ => [].iter(),
-    });
-    let answer = split_the_maps(members, maps, removed, cx);
+    let removed: Vec<Schema> = members
+        .iter()
+        .flat_map(|member| match member {
+            Schema::Complement(inner) => match &**inner {
+                Schema::Union(branches) => branches.iter(),
+                other => core::slice::from_ref(other).iter(),
+            },
+            _ => [].iter(),
+        })
+        .cloned()
+        .collect();
+    // And the maps removed are the ones they join into, as in a union they are split across.
+    let removed = super::products_joined(&removed, cx.defs).unwrap_or(removed);
+    let nearest = members
+        .iter()
+        .find(|member| matches!(member, Schema::KeyedMap { .. }))
+        .and_then(|map| super::nearest_first(map, &removed));
+    let removed = nearest.as_deref().unwrap_or(&removed);
+    let answer = split_the_maps(members, maps, removed.iter(), cx);
     match answer {
         Relation::Holds => Verdict::Empty,
         Relation::Fails if !others => Verdict::Inhabited,

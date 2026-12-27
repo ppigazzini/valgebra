@@ -1773,7 +1773,14 @@ as a list against a length-bounded list of the same element.
   eight records deep is one descent. A branch that names a union is read as its branches
   first, so a chain below the seven sets of chains by their length modulo seven takes 0.4 ms,
   where the split of each set at every link takes 45. A join elsewhere in the union is asked
-  last. Two passes
+  last. Each branch is looked up once a part under a hash of its other parts, and none is
+  compared with every other, so a wide union costs its width: a record whose tag takes 400
+  constants is proved below the 400 records that each fix one in 1.7 ms, and a record of ten
+  fields of two types below its 1,024 corners in 4.7. A record less several others is the
+  record less the ones they join into: less 400 ranges of one field, `is_empty()` takes 35 ms.
+  A union the join leaves undecided is not split as written after it, where each branch denotes a
+  set, so the record is proved below the 400 in 40 ms, where the split takes 200 more
+  (`split_by_the_branches`). Two passes
   keep a union that joins nowhere cheap: the kinds of its branches are read before any two
   are compared, and two are found before a branch is copied, without which the relation
   matrix reads 3% more instructions (`joined_at_a_part` in `decision.rs`).
