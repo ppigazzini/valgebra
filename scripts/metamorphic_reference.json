@@ -95,7 +95,7 @@
   "~int&~str": true,
   "~~int": true
  },
- "commit": "f2f280b821a6694e15e3ef4ecf7cb0b2624d9bd6",
+ "commit": "3e305d57ecad87bbbbf322a0119a101551116e64",
  "decisions": {
   "(int|str)&(str|none) <= (int|str)&(str|none)": "s",
   "(int|str)&(str|none) <= (int|str)&~str": "n",
@@ -3433,7 +3433,7 @@
   "range-less-32 <= ~int&~str": "n",
   "range-less-32 <= ~~int": "n",
   "record-corners-6.left <= record-corners-6.right": "s",
-  "record-corners-8.left <= record-corners-8.right": "u",
+  "record-corners-8.left <= record-corners-8.right": "s",
   "record-x <= (int|str)&(str|none)": "n",
   "record-x <= (int|str)&~str": "n",
   "record-x <= anything": "s",
@@ -3819,7 +3819,7 @@
   "str-regex-a <= ~int": "s",
   "str-regex-a <= ~int&~str": "n",
   "str-regex-a <= ~~int": "n",
-  "tagged-2048.left <= tagged-2048.right": "u",
+  "tagged-2048.left <= tagged-2048.right": "s",
   "tagged-512-back.left <= tagged-512-back.right": "n",
   "tagged-512.left <= tagged-512.right": "s",
   "tree <= (int|str)&(str|none)": "n",
@@ -3887,7 +3887,7 @@
   "tree <= ~int&~str": "n",
   "tree <= ~~int": "n",
   "tuple-corners-6.left <= tuple-corners-6.right": "s",
-  "tuple-corners-8.left <= tuple-corners-8.right": "u",
+  "tuple-corners-8.left <= tuple-corners-8.right": "s",
   "tuple-empty <= (int|str)&(str|none)": "n",
   "tuple-empty <= (int|str)&~str": "n",
   "tuple-empty <= anything": "s",
@@ -8381,5 +8381,5 @@
   "~~int @ tuple-1-2": "n",
   "~~int @ tuple-1-a": "n"
  },
- "version": "0.0.44"
+ "version": "0.0.45"
 }
