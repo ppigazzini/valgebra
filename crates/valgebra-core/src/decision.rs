@@ -2143,6 +2143,9 @@ impl Schema {
     /// not an allowance of the query's, as a part of a pair is read by them
     /// ([`decided_by_its_leaves`](Schema::decided_by_its_leaves)), so this asking takes no
     /// step from the readings after it.
+    ///
+    /// A subject with a meet over a union in it is asked by the rules first
+    /// ([`asked_by_its_branches`](Self::asked_by_its_branches)).
     fn asked_by_its_leaves(
         &self,
         other: &Schema,
@@ -2152,11 +2155,65 @@ impl Schema {
         if !self.is_asked_by_its_leaves(other) {
             return Relation::Unknown;
         }
-        asked_distributed(|budget| {
-            let mut cx = Cx::asked_further(oracle, defs, budget);
-            cx.reads_leaves = true;
-            self.is_subtype_rec(other, &mut cx)
+        self.asked_by_its_branches(other, oracle, defs).or_else(|| {
+            asked_distributed(|budget| {
+                let mut cx = Cx::asked_further(oracle, defs, budget);
+                cx.reads_leaves = true;
+                self.is_subtype_rec(other, &mut cx)
+            })
         })
+    }
+
+    /// The asking by leaves with no leaf read, where a meet over a union stands in the
+    /// subject ([`holds_a_meet_over_a_union`](Self::holds_a_meet_over_a_union)): each such
+    /// meet distributed over its union and each clause asked of the rules alone.
+    ///
+    /// A clause is asked last of a meet, after each member whole, and a member that
+    /// declines is read by the sets there, which build both sides. For `F` the lists of one
+    /// item at most and `X` a set of longer ones, `F | (P & ~X)` is `(F | P) & ~X`. Met with
+    /// `list[str]` below its like, each clause of the first is proved by the rules in 14
+    /// microseconds, and the pair took 4,600 with the members read by the sets before them.
+    ///
+    /// The cheap check runs first, as [BBC+26, §6]'s fast-fail strategy orders it, under a
+    /// respelled pair's allowance ([`respelling`]). The asking by leaves that follows reads
+    /// all it reads with a whole budget, so no answer rests on a bound met here, and the
+    /// count is put back: left as met, it had a question asked again from the start
+    /// ([`asks_again`]).
+    #[inline(never)]
+    fn asked_by_its_branches(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Relation {
+        if !self.holds_a_meet_over_a_union(defs) {
+            return Relation::Unknown;
+        }
+        let met = bounds_met();
+        let answer = asked_distributed(|budget| {
+            budget.within(respelling(), || {
+                self.is_subtype_rec(other, &mut Cx::asked_further(oracle, defs, budget))
+            })
+        });
+        BOUNDS_MET.with(|count| count.set(met));
+        answer
+    }
+
+    /// Whether a meet holding a union ([`a_meet_holding_a_union`]) stands anywhere in this
+    /// set or, where it names a definition, in one of `defs`.
+    fn holds_a_meet_over_a_union(&self, defs: &[Schema]) -> bool {
+        let mut unread = Some(defs);
+        let mut pending = vec![self];
+        while let Some(node) = pending.pop() {
+            if a_meet_holding_a_union(node) {
+                return true;
+            }
+            if matches!(node, Schema::Ref(_)) {
+                pending.extend(unread.take().into_iter().flatten());
+            }
+            node.push_children(&mut pending);
+        }
+        false
     }
 
     /// A root question every asking left undecided, asked further

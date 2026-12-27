@@ -24265,6 +24265,101 @@ fn a_meet_holding_a_union_is_asked_as_its_clauses() {
     }
 }
 
+/// The lists of `items` that hold one item at most or pass a function, less those of two
+/// items and more that are all `left_out`, with the lists left out beside the function.
+fn passing_but(items: Schema, left_out: Schema) -> Schema {
+    let of = |item| Schema::list(SeqShape::homogeneous(item));
+    let any = || of(Schema::ANYTHING);
+    let passing = Schema::refine(any(), vec![Constraint::Predicate(PredIx::new(0))]);
+    let alike = Schema::refine(of(left_out), vec![Constraint::MinLen(2)]);
+    Schema::meet([
+        of(items),
+        Schema::union([
+            Schema::refine(any(), vec![Constraint::MaxLen(1)]),
+            Schema::meet([passing, alike.complement()]),
+        ]),
+    ])
+}
+
+/// A meet over a union is proved below its like by the rules, a clause at a time and with
+/// no pair read by the sets, wherever it stands in the subject: alone, in a field, in a
+/// list, in a branch, under a complement and in a definition.
+// THEORY: a-meet-is-distributed-four-clauses-wide
+#[test]
+fn a_meet_over_a_union_is_proved_by_its_clauses_and_no_set() {
+    let narrow = passing_but(Schema::Int, Schema::Bool);
+    let wide = passing_but(Schema::union([Schema::Int, Schema::Str]), Schema::NoneType);
+    let field_of = |set: Schema| Schema::keyed_map(vec![field("a", set, true)], Vec::new());
+    let list_of = |set: Schema| Schema::list(SeqShape::homogeneous(set));
+    let named = || Schema::Ref(DefIx::new(0));
+    let defs = [narrow.clone()];
+    for (sub, sup) in [
+        (narrow.clone(), wide.clone()),
+        (field_of(narrow.clone()), field_of(wide.clone())),
+        (list_of(narrow.clone()), list_of(wide.clone())),
+        (
+            Schema::union([field_of(narrow.clone()), narrow.clone()]),
+            Schema::union([field_of(wide.clone()), wide.clone(), Schema::Str]),
+        ),
+        (wide.clone().complement(), narrow.clone().complement()),
+        (field_of(named()), field_of(wide.clone())),
+    ] {
+        assert!(sub.holds_a_meet_over_a_union(&defs), "{sub:?}");
+        let before = goal_tests::goals::pairs_read_by_the_sets();
+        assert_eq!(
+            sub.subtype_relation_under(&sup, &NoLeafRelations, &defs),
+            Relation::Holds,
+            "{sub:?}"
+        );
+        assert_eq!(
+            goal_tests::goals::pairs_read_by_the_sets(),
+            before,
+            "{sub:?}"
+        );
+        assert!(!DISTRIBUTING.with(Cell::get));
+    }
+    for other in [
+        Schema::Int,
+        list_of(Schema::union([Schema::Int, Schema::Str])),
+        Schema::union([Schema::meet([list_of(Schema::Int), wide]), Schema::Int]).complement(),
+    ] {
+        let held = matches!(other, Schema::Complement(_));
+        assert_eq!(other.holds_a_meet_over_a_union(&defs), held, "{other:?}");
+    }
+}
+
+/// A first asking stopped at its allowance leaves the count of the bounds met as it was, so
+/// the question is not asked again for it: thirteen unions of two are 8,192 clauses, past
+/// the 4,096 steps.
+#[test]
+fn a_bound_the_clauses_meet_is_none_of_the_question_s() {
+    let list_past = |least| {
+        let any = Schema::list(SeqShape::homogeneous(Schema::ANYTHING));
+        Schema::refine(any, vec![Constraint::Predicate(PredIx::new(least))])
+    };
+    let subject = Schema::Intersection(
+        (0..13)
+            .map(|at| Schema::union([list_past(2 * at), list_past(2 * at + 1)]))
+            .collect::<Vec<_>>()
+            .into(),
+    );
+    let other = list_past(99);
+    let met = bounds_met();
+    assert_eq!(
+        subject.asked_by_its_branches(&other, &NoLeafRelations, &[]),
+        Relation::Unknown
+    );
+    assert_eq!(bounds_met(), met);
+    let answer = asked_distributed(|budget| {
+        budget.within(respelling(), || {
+            let mut cx = Cx::asked_further(&NoLeafRelations, &[], budget);
+            subject.is_subtype_rec(&other, &mut cx)
+        })
+    });
+    assert_eq!(answer, Relation::Unknown);
+    assert!(bounds_met() > met);
+}
+
 /// The boundary page's meet of unions: for `a = μt. None | list[t]`, `(a | str) & (a |
 /// bytes)` is `a | (str & bytes)` by distributivity, which is `a`, and each clause is
 /// below `a`, the one beside `a` by its member and the other empty.

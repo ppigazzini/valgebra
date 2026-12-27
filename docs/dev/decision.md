@@ -575,6 +575,17 @@ where its goals a pair of members spend the steps an answer is given with.
 A universe is asked none, as a scalar is, so `anything` below the complement of a set answers as the
 set's emptiness does.
 
+A subject with a meet over a union in it is asked first with no leaf read (`asked_by_its_branches`),
+under a respelled pair's allowance, the cheap check before the dear one as [BBC+26, §6] orders them.
+A meet's clauses are asked after each of its members whole, and a member that declines is read by the
+sets there, which build both sides of a pair no member decides. Let `F` be the lists of one item at
+most, `P` those a function passes and `X` a set of longer ones: `F | (P & ~X)` is `(F | P) & ~X`, and
+beside `list[str]` the rules prove each clause of the first, where the asking by leaves builds sets
+for each member before it reaches one. The meet may stand under a field, in a list, under a
+complement or in a definition. An allowance met there is no bound of the question's, whose asking by
+leaves follows with its own budget. `a_meet_over_a_union_is_proved_by_its_clauses_and_no_set` holds
+the pairs read by the sets to none.
+
 The fourth moves a complement across (`a_meet_below_what_it_leaves_out`). `oneOf` is written as
 a union of meets, each alternative beside the complements of the others, and an alternative with
 no `type` is a guard, so its complement is that of a union. The rules relate a record to a union

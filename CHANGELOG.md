@@ -46,6 +46,12 @@ answer of its own, or a repair to a change not yet released.
   as it did, but that a function or a class renamed after a union's first refusal is named in it as
   it was. A predicate in a branch the union's error names, as in `Annotated[str, Predicate(f)] |
   None`, runs once a refusal where two such branches ran each twice, and twice where it raises.
+- **A meet over a union is related a branch at a time before any set is built for it.** Let `F` be
+  `Annotated[list, MaxLen(1)]`, `P` the lists a function passes, and `X` the lists of two items and
+  more that are all `"0"`. A record whose field is `intersection(list[T], union(F, intersection(P,
+  complement(X))))`, for `T` the strings of one character or more, is related to its like over `str`
+  and `""` in 99.8% fewer instructions than on 0.0.44. The same set spelled `intersection(list[T],
+  union(F, P), complement(X))` takes 82% fewer. No answer moves.
 
 ### Fixed
 
