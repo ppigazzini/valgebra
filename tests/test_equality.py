@@ -257,10 +257,14 @@ def test_equal_validators_answer_alike(
     assert left[0].is_equivalent(left[1]) == right[0].is_equivalent(right[1]), names
 
 
-def _numbered(second: object) -> list[object]:
-    """Four hundred pairs, a number each and a `second`."""
+def _numbered(beside: object) -> list[object]:
+    """Four hundred pairs, a number each and that number or a `beside`.
+
+    No two agree in either place, so no two join into one product, and a pair
+    is asked of every other.
+    """
     return [
-        tuple[Literal[number], second]  # ty: ignore[invalid-type-form]
+        tuple[Literal[number], Literal[number] | beside]  # ty: ignore[invalid-type-form]
         for number in range(400)
     ]
 
@@ -278,9 +282,9 @@ def test_equal_validators_never_answer_contrary() -> None:
     other: the one that proves is right, and the one that declines says only
     that it did not prove.
     """
-    heavy = recursive(lambda s: union(*_numbered(int), [s]))
+    heavy = recursive(lambda s: union(*_numbered(bytes), [s]))
     light = recursive(lambda s: union([s], bytes))
-    target = union(*_numbered(int | str), [object])
+    target = union(*_numbered(bytes | str), [object])
     assert heavy.relation_to(target) == "undecided", (
         "the case needs a member that spends the budget"
     )

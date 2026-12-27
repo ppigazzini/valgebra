@@ -882,8 +882,9 @@ def test_a_relation_fits_the_documented_stack() -> None:
     a hundred and ten one-tuples deep asks its emptiness that deep. Each
     overflowed the main thread's 8 MiB before the decision bounded its own
     depth; past the bound each declines. A pair whose cycles meet under it is
-    decided. And a product split across six hundred branches takes a level for
-    each branch it narrows by, which the bound counts with the rest.
+    decided. And a product split across six hundred branches, no two of which
+    join into one, takes a level for each branch it narrows by, which the bound
+    counts with the rest.
     """
     result = _on_a_thread(
         """
@@ -920,7 +921,7 @@ def test_a_relation_fits_the_documented_stack() -> None:
             print(a.relation_to(b))
             ints, words = chain(int), chain(int | str)
             print(ints.relation_to(words), ints.is_empty())
-            branches = union(*[tuple[Literal[i], int] for i in range(600)])
+            branches = union(*[tuple[Literal[i], Literal[i]] for i in range(600)])
             print(Validator(tuple[int, int]).relation_to(branches))
         """
     )
