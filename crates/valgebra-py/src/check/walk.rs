@@ -80,7 +80,7 @@ use sequence::{check_frozenset, check_seq, check_set};
 use tags::read_the_tags;
 use tree::tree_member;
 
-pub(crate) use scalar::{is_the_constant, root_scalar};
+pub(crate) use scalar::root_scalar;
 
 /// Where a walk is, and what it has found there, beside the context it reads.
 ///

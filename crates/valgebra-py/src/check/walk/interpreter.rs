@@ -6517,7 +6517,7 @@ fn a_sequence_of_a_union_of_scalars_is_read_as_its_tests() {
 /// comparison does, alone and inside a union's table.
 #[test]
 fn the_constant_itself_is_its_literal() {
-    use super::scalar::is_the_constant;
+    use crate::check::index::is_the_constant;
     Python::attach(|py| {
         let module = PyModule::from_code(
             py,

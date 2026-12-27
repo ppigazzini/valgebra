@@ -6,7 +6,7 @@ use pyo3::basic::CompareOp;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::MutexExt;
-use pyo3::types::{PyBool, PyFloat, PyInt, PyString};
+use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt, PyString};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -16,7 +16,6 @@ use valgebra_core::{Constraint, DefIx, Field, MapClause, OperandIx, Schema, SeqK
 
 use super::memo::{self, MemoPlan, for_each_child};
 use super::pattern::{Regex, compile_pattern};
-use super::walk::is_the_constant;
 use crate::input::Value;
 use crate::oracle::{is_the_decimal_class, kind_beneath};
 
@@ -352,6 +351,27 @@ impl UnionPlan {
     fn is_a_compared_constant(&self, v: &Bound<'_, PyAny>) -> bool {
         self.compared.contains(&(v.as_ptr() as usize)) && v.eq(v).is_ok_and(|equal| equal)
     }
+}
+
+/// Whether `value` is the pooled `literal` object itself, of a builtin type
+/// whose equality holds of every object and runs no Python: an exact `str`,
+/// `int`, `bool` or `bytes`, or `None`.
+///
+/// Such a value has the literal's type and equals it, so `literal_matches`
+/// holds of it, and asking costs two type reads and a rich comparison that
+/// answer what the pointer already did. A literal a program spells in its own
+/// source is usually the very object it validates -- a string constant is
+/// interned, a small integer is cached -- so this is the common case, not a
+/// curiosity. A float is not among the types: the same `nan` is not equal to
+/// itself, so `Literal[nan]` refuses the object it names. Nor is any class with
+/// an `__eq__` of its own, whose answer is its own and whose running is a call.
+pub(crate) fn is_the_constant(value: &Bound<'_, PyAny>, literal: &Bound<'_, PyAny>) -> bool {
+    value.is(literal)
+        && (value.is_exact_instance_of::<PyString>()
+            || value.is_exact_instance_of::<PyInt>()
+            || value.is_exact_instance_of::<PyBool>()
+            || value.is_exact_instance_of::<PyBytes>()
+            || value.is_none())
 }
 
 /// Whether `==` between two objects of the class of `constant` runs no Python: the
