@@ -13,11 +13,15 @@ set.
 from __future__ import annotations
 
 import enum
-from typing import Literal
+import sys
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import pytest
+from annotated_types import Ge, Lt, MaxLen, MultipleOf, Predicate
 
 from valgebra import (
+    Regex,
     ValidationError,
     Validator,
     complement,
@@ -25,6 +29,9 @@ from valgebra import (
     recursive,
     union,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class _Backend(enum.Enum):
@@ -200,3 +207,157 @@ def test_a_union_label_follows_four_references_and_then_names_the_kind() -> None
     assert expected(wrapped(4)) == "one of: bytes, dict, dict, dict, dict, value"
     # And a longer chain reads the same, since nothing past the bound is read.
     assert expected(wrapped(9)) == expected(wrapped(4))
+
+
+def _is_short(text: str) -> bool:
+    return len(text) < 1
+
+
+def _told_twice(
+    spec: object, value: object, between: Callable[[], object]
+) -> list[str]:
+    """Return what one validator says of ``value``, before and after ``between``."""
+    validator = Validator(spec)
+    told = []
+    for step in (between, lambda: None):
+        with pytest.raises(ValidationError) as info:
+            validator.validate(value)
+        told.append(str(info.value.errors[0]["expected"]))
+        step()
+    return told
+
+
+@dataclass
+class _Point:
+    x: int
+
+
+#: What is no member of any branch below, of a kind none of them holds.
+_OUTSIDE = 1j
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [
+        int,
+        Literal["x"],
+        Literal[7],
+        Literal[True],
+        Literal[b"x"],
+        None,
+        Annotated[float, Lt(0.5)],
+        Annotated[int, Ge(3), MultipleOf(2)],
+        Annotated[str, Regex("a+"), MaxLen(3)],
+        complement(union(Annotated[str, Regex("b")], complex)),
+        list[int],
+        _Point,
+    ],
+    ids=str,
+)
+def test_a_union_of_the_schemas_own_parts_is_named_once(
+    beside: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The text a union refuses by is written once, at its first refusal.
+
+    A function's name is a string it stores, so one renamed between two refusals
+    shows which of them read it: the first did, and the second reads the text.
+    """
+    spec = union(beside, Annotated[str, Predicate(_is_short)])
+    told = _told_twice(
+        spec,
+        _OUTSIDE,
+        lambda: monkeypatch.setattr(_is_short, "__qualname__", "renamed"),
+    )
+    assert told[0] == told[1]
+    assert "a passing _is_short" in told[0]
+    assert _expected(spec, _OUTSIDE) == told[0].replace("_is_short", "renamed")
+
+
+class _Answering(type):
+    """A class whose own class answers for its name."""
+
+    says = "First"
+
+    @property
+    def __name__(cls) -> str:  # ty: ignore[incompatible-property-override]
+        return _Answering.says
+
+
+class _Named(metaclass=_Answering):
+    pass
+
+
+class _Rule:
+    """A callable that answers for its name, and a constant that does for its text."""
+
+    says = "First"
+
+    def __getattr__(self, name: str) -> str:
+        if name == "__qualname__":
+            return _Rule.says
+        raise AttributeError(name)
+
+    def __call__(self, _: object) -> bool:
+        return False
+
+
+class _Spelled(enum.Enum):
+    ONE = "one"
+
+    def __repr__(self) -> str:
+        return _Rule.says
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [
+        _Named,
+        Annotated[str, Predicate(_Rule())],
+        Literal[_Spelled.ONE],
+        complement(union(Annotated[str, Predicate(_Rule())], complex)),
+    ],
+    ids=["class", "callable", "constant", "inside a complement"],
+)
+def test_a_part_the_callers_code_names_is_asked_at_every_refusal(
+    beside: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A name or a `repr` the caller's code answers may be another the next time."""
+
+    def answer_another() -> None:
+        monkeypatch.setattr(_Answering, "says", "Second")
+        monkeypatch.setattr(_Rule, "says", "Second")
+
+    first, second = _told_twice(union(beside, int), _OUTSIDE, answer_another)
+    assert "First" in first
+    assert second == first.replace("First", "Second")
+
+
+def test_an_integer_past_a_word_is_written_at_every_refusal() -> None:
+    """How many digits an `int` is written in is a setting of the interpreter's."""
+    long = Literal[10**5000]  # ty: ignore[invalid-type-form]
+    limit = sys.get_int_max_str_digits()
+    try:
+        first, second = _told_twice(
+            union(long, str), 1.5, lambda: sys.set_int_max_str_digits(0)
+        )
+    finally:
+        sys.set_int_max_str_digits(limit)
+    assert first != second
+
+
+def test_a_text_written_as_a_signal_unwinds_is_not_kept() -> None:
+    """An interrupt cuts the naming short, and the next refusal names every branch."""
+    interrupted = [True]
+
+    def admits_none(value: object) -> bool:
+        if interrupted:
+            interrupted.pop()
+            raise KeyboardInterrupt
+        return False
+
+    validator = Validator(union(Literal["x"], Annotated[str, Predicate(admits_none)]))
+    with pytest.raises(KeyboardInterrupt):
+        validator.validate("y")
+    with pytest.raises(ValidationError) as info:
+        validator.validate("y")
+    assert "the literal 'x'" in str(info.value.errors[0]["expected"])

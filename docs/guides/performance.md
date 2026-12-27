@@ -1408,7 +1408,13 @@ program that builds validators per request, and to no validation call.
 - **A refused union writes its text once.** The branches the value's own test refuses are
   named in the union's one error, so the value is summarized once and each bound named
   once, whatever their number: a word refused by a union of eight patterns costs
-  `validate` 28,844 instructions, and 54,084 with each branch explained and then named.
+  `validate` 30,520 instructions the first time, and 58,484 with each branch explained and
+  then named.
+- **A union's text is written once a validator.** What a union expects says nothing of the
+  value, so its text is copied at each refusal after the first: 11,994 instructions for the
+  eight patterns, 30,516 for a `Literal` of 64 words where naming each takes 143,318, and
+  9,337 for `int | str` where it takes 10,124. A name or a `repr` the caller's code answers is
+  asked again each time (`union_text` in `crates/valgebra-py/src/check/walk.rs`).
 - **A name is written by its runs.** The text of a pattern in a message is copied a run of
   plain characters at a time (`write_escaped` in `violation.rs`), four instructions a
   character: a word refused by a pattern of 2,560 characters costs `validate` 19,408

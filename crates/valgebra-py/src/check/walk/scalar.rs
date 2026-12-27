@@ -29,8 +29,9 @@ use valgebra_core::{
 
 use super::record::distinct_keys;
 use super::{
-    Base, Frame, child_stops, const_at, fold, held_iter, held_len, is_fatal, member, operand_at,
-    predicate_at, reads_its_length, record_fatal, record_if_fatal, record_stop, stop, stopped,
+    Base, Frame, Naming, child_stops, const_at, fold, held_iter, held_len, is_fatal, member,
+    operand_at, predicate_at, reads_its_length, record_fatal, record_if_fatal, record_stop, stop,
+    stopped,
 };
 use crate::check::ctx::{Ctx, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkState};
 use crate::check::index::{BoundOperand, Exact, LeafPlan, Number, matches_unindexed, ordered};
@@ -1718,8 +1719,10 @@ fn check_constraint(
 /// refinement it stands in: `>= 10`, `length <= 2`, `a passing is_slug`, the
 /// operand or the callable read from the pool; `a predicate` where the pool holds
 /// nothing at the constraint's slot.
-pub(super) fn constraint_label(constraint: &Constraint, ctx: Ctx<'_>, py: Python<'_>) -> String {
-    let operand = |index: OperandIx| operand_at(ctx, index, py);
+pub(super) fn constraint_label(constraint: &Constraint, naming: &Naming<'_, '_>) -> String {
+    let (ctx, py) = (naming.ctx, naming.py);
+    let operand =
+        |index: OperandIx| operand_at(ctx, index, py).inspect(|bound| naming.reads(bound));
     let expected = match constraint {
         Constraint::Ge(i) => operand(*i).map(|bound| Expected::Order(">=", bound)),
         Constraint::Gt(i) => operand(*i).map(|bound| Expected::Order(">", bound)),
@@ -1729,7 +1732,9 @@ pub(super) fn constraint_label(constraint: &Constraint, ctx: Ctx<'_>, py: Python
         Constraint::MinLen(n) => Some(Expected::Length(">=", *n)),
         Constraint::MaxLen(n) => Some(Expected::Length("<=", *n)),
         Constraint::Regex(pattern) => Some(Expected::Pattern(pattern)),
-        Constraint::Predicate(i) => predicate_at(ctx, *i, py).map(Expected::Passing),
+        Constraint::Predicate(i) => predicate_at(ctx, *i, py)
+            .inspect(|predicate| naming.calls(predicate))
+            .map(Expected::Passing),
     };
     expected.map_or_else(|| "a predicate".to_owned(), |expected| expected.render(ctx))
 }

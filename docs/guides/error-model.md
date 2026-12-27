@@ -819,6 +819,10 @@ union wide enough to be a generated table reports a readable prefix. A branch
 that is itself a union contributes its own members, so the label count and the
 branch count are not the same number. See [resource limits](limits.md).
 
+A validator writes the text at its first refusal and reads it at each one after,
+so a function or a class renamed in between is named as it was. A constant's own
+`repr`, and a name a metaclass or a callable object answers, are read each time.
+
 **`expected` describes the schema as built, not a canonical name for the set.**
 `int | str` and `~(~int & ~str)` denote one set and read differently, `one
 of: int, str` and `not (not int and not str)`, in the same way `repr` renders

@@ -31,6 +31,7 @@
 //! [`member`] call returns at once) and the entry point re-raises it, so an
 //! interrupted check stops instead of being silently reported as a non-member.
 
+use std::cell::Cell;
 use std::cmp::{Ordering, Reverse};
 use std::collections::hash_map::Entry;
 use std::hash::BuildHasher;
@@ -41,14 +42,16 @@ use jiter::JsonValue;
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple, PyType};
+use pyo3::types::{
+    PyBytes, PyDict, PyFrozenSet, PyFunction, PyInt, PyList, PySet, PyString, PyTuple, PyType,
+};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 use valgebra_core::{
     ClassIx, CollKind, ConstIx, DefIx, Field, MapClause, OperandIx, PathSegment, PredIx, Schema,
     Violation,
 };
 
-use crate::build::declares_of_kind;
+use crate::build::{declares_of_kind, is_builtin_scalar};
 use crate::check::ctx::{Ctx, Entered, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkMode};
 use crate::check::index::{Tagged, TaggedPlan};
 use crate::check::memo::{Answer, Room};
@@ -797,6 +800,52 @@ impl BranchLabels {
     }
 }
 
+/// What names a union's branches: the walk's context, and whether a part of the text is one
+/// the caller's code answers, so the next refusal may read another.
+struct Naming<'a, 'py> {
+    ctx: Ctx<'a>,
+    py: Python<'py>,
+    asked_the_caller: Cell<bool>,
+}
+
+impl<'a, 'py> Naming<'a, 'py> {
+    fn new(ctx: Ctx<'a>, py: Python<'py>) -> Self {
+        Self {
+            ctx,
+            py,
+            asked_the_caller: Cell::new(false),
+        }
+    }
+
+    /// Note the `repr` of `object`, a constant or a bound: the interpreter's for a builtin
+    /// scalar, and any other's its class's. An integer past a machine word is read as the
+    /// caller's too, since its text turns on the interpreter's digit limit, which a caller sets.
+    fn reads(&self, object: &Bound<'_, PyAny>) {
+        let past_a_word =
+            object.is_exact_instance_of::<PyInt>() && object.extract::<i64>().is_err();
+        if past_a_word || !(object.is_none() || is_builtin_scalar(object)) {
+            self.asked_the_caller.set(true);
+        }
+    }
+
+    /// Note the name of `predicate`: a function's is stored in it, and any other callable's
+    /// class answers for it.
+    fn calls(&self, predicate: &Bound<'_, PyAny>) {
+        if !predicate.is_exact_instance_of::<PyFunction>() {
+            self.asked_the_caller.set(true);
+        }
+    }
+
+    /// The name of the class at `index`: stored in a class `type` made, and any other's
+    /// metaclass's to answer.
+    fn class(&self, index: ClassIx, schema: &Schema) -> String {
+        if !class_at(self.ctx, index, self.py).is_some_and(made_by_type) {
+            self.asked_the_caller.set(true);
+        }
+        class_name(index, schema, self.ctx, self.py)
+    }
+}
+
 /// Name `schema` the way it names itself when it is the only thing that failed.
 ///
 /// [`Schema::expected`] gives a node's *kind*, which is the least informative
@@ -813,8 +862,8 @@ impl BranchLabels {
 /// `unfolded` bounds the references followed, so a definition naming another
 /// names a depth of them rather than running forever. The bound is small
 /// because a label is prose: past it the node's own kind is the honest answer.
-fn push_branch_label(schema: &Schema, ctx: Ctx<'_>, py: Python<'_>, out: &mut BranchLabels) {
-    push_branch_label_within(schema, ctx, py, out, 0);
+fn push_branch_label(schema: &Schema, naming: &Naming<'_, '_>, out: &mut BranchLabels) {
+    push_branch_label_within(schema, naming, out, 0);
 }
 
 /// How many references a branch label follows before naming the node's kind.
@@ -822,58 +871,61 @@ const MAX_LABEL_UNFOLDS: u32 = 4;
 
 fn push_branch_label_within(
     schema: &Schema,
-    ctx: Ctx<'_>,
-    py: Python<'_>,
+    naming: &Naming<'_, '_>,
     out: &mut BranchLabels,
     unfolded: u32,
 ) {
+    let (ctx, py) = (naming.ctx, naming.py);
     if out.is_full() {
         return;
     }
     match schema {
         Schema::Union(members) => {
             for member in members.iter() {
-                push_branch_label_within(member, ctx, py, out, unfolded);
+                push_branch_label_within(member, naming, out, unfolded);
             }
         }
         // What a complement excludes, which is what it says when it is the only
         // thing that failed: `not str` rather than the word `complement`.
-        Schema::Complement(inner) => out.push(complement_label(inner, ctx, py, unfolded)),
+        Schema::Complement(inner) => out.push(complement_label(inner, naming, unfolded)),
         // The definition's own branches. A reference is the node `recursive`
         // builds, and its kind alone tells a reader nothing about what it admits.
         Schema::Ref(id) => match ctx.defs.get(id.get()) {
             Some(body) if unfolded < MAX_LABEL_UNFOLDS => {
-                push_branch_label_within(body, ctx, py, out, unfolded + 1);
+                push_branch_label_within(body, naming, out, unfolded + 1);
             }
             _ => out.push(schema.expected().to_owned()),
         },
         Schema::Literal(index) => {
             let label = const_at(ctx, *index, py).map_or_else(
                 || schema.expected().to_owned(),
-                |c| format!("the literal {}", summarize_in(c, ctx)),
+                |c| {
+                    naming.reads(c);
+                    format!("the literal {}", summarize_in(c, ctx))
+                },
             );
             out.push(label);
         }
-        Schema::Instance(index) => out.push(class_name(*index, schema, ctx, py)),
+        Schema::Instance(index) => out.push(naming.class(*index, schema)),
         // A class with declared attributes is a meet of an atom and a record, and
         // the branch names the class the user wrote rather than the algebra's
         // spelling of it. Any other meet names what each member admits.
         Schema::Intersection(members) => match schema.object_class() {
             Some((class, declaration)) if declares_its_kind(class, declaration, ctx, py) => {
-                out.push(class_name(class, schema, ctx, py));
+                out.push(naming.class(class, schema));
             }
             _ => {
-                out.push(meet_label(members, ctx, py, unfolded));
+                out.push(meet_label(members, naming, unfolded));
                 out.joined = true;
             }
         },
         // A refinement's set is its base and its bounds, as it names itself alone:
         // `int and >= 10`, where the base would call `5` no int.
         Schema::Refine { base, constraints } => {
-            let mut label = operand_label(base, ctx, py, unfolded);
+            let mut label = operand_label(base, naming, unfolded);
             for constraint in constraints.iter() {
                 label.push_str(" and ");
-                label.push_str(&scalar::constraint_label(constraint, ctx, py));
+                label.push_str(&scalar::constraint_label(constraint, naming));
             }
             out.push(label);
             out.joined = true;
@@ -886,10 +938,10 @@ fn push_branch_label_within(
 /// `int and not bool`, where the kind alone would say `intersection` and name no
 /// set. A member that is itself a union names its branches joined with `or`, in
 /// parentheses, so the meet stays one entry of the list it is a branch of.
-fn meet_label(members: &[Schema], ctx: Ctx<'_>, py: Python<'_>, unfolded: u32) -> String {
+fn meet_label(members: &[Schema], naming: &Naming<'_, '_>, unfolded: u32) -> String {
     members
         .iter()
-        .map(|member| operand_label(member, ctx, py, unfolded))
+        .map(|member| operand_label(member, naming, unfolded))
         .collect::<Vec<_>>()
         .join(" and ")
 }
@@ -897,20 +949,20 @@ fn meet_label(members: &[Schema], ctx: Ctx<'_>, py: Python<'_>, unfolded: u32) -
 /// Name what a complement excludes by what its inner schema admits: `not the
 /// literal 'admin'`, where the inner node's kind would say `not literal` and
 /// name no set.
-fn complement_label(inner: &Schema, ctx: Ctx<'_>, py: Python<'_>, unfolded: u32) -> String {
-    format!("not {}", operand_label(inner, ctx, py, unfolded))
+fn complement_label(inner: &Schema, naming: &Naming<'_, '_>, unfolded: u32) -> String {
+    format!("not {}", operand_label(inner, naming, unfolded))
 }
 
 /// Name `schema` as one operand of the `and` or the `not` around it: its branch
 /// labels joined with `or`, in parentheses where there are several or the one
 /// joins a meet's members, so `not (int or str)` and `not (int and not bool)`
 /// read over the whole of what they name.
-fn operand_label(schema: &Schema, ctx: Ctx<'_>, py: Python<'_>, unfolded: u32) -> String {
+fn operand_label(schema: &Schema, naming: &Naming<'_, '_>, unfolded: u32) -> String {
     if scalar_of(schema).is_some() {
         return schema.expected().to_owned();
     }
     let mut labels = BranchLabels::new();
-    push_branch_label_within(schema, ctx, py, &mut labels, unfolded);
+    push_branch_label_within(schema, naming, &mut labels, unfolded);
     let mut joined = labels.rendered.join(" or ");
     if labels.truncated {
         joined.push_str(" or ...");
@@ -1418,38 +1470,69 @@ fn explain_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_
             None => Some(branch),
         };
     }
-    match best.or(declined) {
+    if let Some(branch) = best.or(declined) {
         // A fail-fast walk recorded one violation, the one the full walk leads
         // with; a full walk recorded every one, and all are reported.
-        Some(branch) => {
-            let reported = if ctx.mode.stops_at_first() {
-                1
-            } else {
-                branch.len()
-            };
-            frame.out.extend(branch.into_iter().take(reported));
-        }
-        None => refused_as_a_union(members.iter(), value, frame),
+        let reported = if ctx.mode.stops_at_first() {
+            1
+        } else {
+            branch.len()
+        };
+        frame.out.extend(branch.into_iter().take(reported));
+    } else {
+        refused_naming(union_text(members, ctx, value.py()), value, frame);
     }
     false
 }
 
-/// `value`'s refusal by a union of `members`, naming each as it names itself.
+/// What a refusal by the union of `members`, a node of the validator's schema, names it by.
+///
+/// The text says what the schema holds and nothing of the value, so it is written at the
+/// first refusal and copied at each one after ([`UnionTexts`](crate::check::index::UnionTexts)),
+/// where no part of it is the caller's code to answer: a refusal by a union of eight patterns
+/// writes their texts once a validator and not once a value. A constant's own `repr`, and the
+/// name a metaclass or a callable object gives, are asked at every refusal ([`Naming`]).
+fn union_text(members: &[Schema], ctx: Ctx<'_>, py: Python<'_>) -> String {
+    let node = members.as_ptr() as usize;
+    if let Some(text) = ctx.index.texts.held(node, py) {
+        return text;
+    }
+    let naming = Naming::new(ctx, py);
+    let text = named_afresh(members.iter(), &naming);
+    // A signal the naming met unwinds the walk, and the text it left says so.
+    if !naming.asked_the_caller.get() && !ctx.state.signals.fatal_seen.get() {
+        ctx.index.texts.keep(node, &text, py);
+    }
+    text
+}
+
+/// The text naming each of `members` as it names itself.
+fn named_afresh<'s>(members: impl Iterator<Item = &'s Schema>, naming: &Naming<'_, '_>) -> String {
+    let mut labels = BranchLabels::new();
+    for member in members {
+        push_branch_label(member, naming, &mut labels);
+    }
+    labels.render()
+}
+
+/// `value`'s refusal by a union of `members` gathered from several nodes, naming each as it
+/// names itself.
 fn refused_as_a_union<'s>(
     members: impl Iterator<Item = &'s Schema>,
     value: &Value<'_, '_>,
     frame: &mut Frame<'_, '_>,
 ) {
-    let ctx = frame.ctx;
-    let mut labels = BranchLabels::new();
-    for member in members {
-        push_branch_label(member, ctx, value.py(), &mut labels);
-    }
+    let expected = named_afresh(members, &Naming::new(frame.ctx, value.py()));
+    refused_naming(expected, value, frame);
+}
+
+/// `value`'s refusal by the union `expected` names.
+fn refused_naming(expected: String, value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) {
     frame.out.push(Violation {
         code: UNION_ERROR.as_str(),
         path: frame.path.clone(),
-        expected: labels.render(),
-        value_summary: summarize_value(value, ctx),
+        expected,
+        value_summary: summarize_value(value, frame.ctx),
     });
 }
 
@@ -2053,7 +2136,7 @@ fn check_complement(inner: &Schema, value: &Value<'_, '_>, frame: &mut Frame<'_,
         frame.out.push(Violation {
             code: code.as_str(),
             path: frame.path.clone(),
-            expected: complement_label(inner, ctx, value.py(), 0),
+            expected: complement_label(inner, &Naming::new(ctx, value.py()), 0),
             value_summary: summarize_value(value, ctx),
         });
     }

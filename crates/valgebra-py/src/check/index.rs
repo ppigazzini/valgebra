@@ -4,6 +4,7 @@
 use jiter::JsonValue;
 use pyo3::basic::CompareOp;
 use pyo3::prelude::*;
+use pyo3::sync::MutexExt;
 use pyo3::types::{PyFloat, PyInt, PyString};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
@@ -1201,6 +1202,54 @@ pub(crate) fn unindexed_held() -> usize {
 /// within an address space of 1 GiB.
 pub(crate) const PATTERNS_HELD: usize = 256 << 20;
 
+/// The bytes of unions' texts a validator keeps together ([`UnionTexts`]): 1 MiB.
+///
+/// A text repeats what the schema holds, a pattern whole among it, and a union inside another
+/// is named in both, so the texts together may be longer than the schema. Past the figure a
+/// union is named afresh at each refusal, as one the caller's code names is.
+pub(crate) const UNION_TEXTS_HELD: usize = 1 << 20;
+
+/// The text each union that refused a value is named by, keyed by the address of its members'
+/// buffer as [`ValidatorIndex::unions`] is.
+///
+/// Filled as the validator refuses, since most unions refuse nothing and a text no one reads
+/// costs its build. The lock is held for a lookup and a copy, and nothing of the caller's runs
+/// under it: the text is written before it is taken.
+#[derive(Default)]
+pub(crate) struct UnionTexts(Mutex<KeptTexts>);
+
+#[derive(Default)]
+struct KeptTexts {
+    texts: FxHashMap<usize, Box<str>>,
+    /// The bytes of the texts together.
+    held: usize,
+}
+
+impl UnionTexts {
+    /// The text the union whose members' buffer is at `node` is named by, where one is kept.
+    pub(crate) fn held(&self, node: usize, py: Python<'_>) -> Option<String> {
+        let kept = self.0.lock_py_attached(py).ok()?;
+        kept.texts.get(&node).map(|text| String::from(&**text))
+    }
+
+    /// Keep `text` for the union at `node`, unless the texts together would pass
+    /// [`UNION_TEXTS_HELD`]. Two threads may write one union's text at once, and the first is
+    /// kept.
+    pub(crate) fn keep(&self, node: usize, text: &str, py: Python<'_>) {
+        let Ok(mut kept) = self.0.lock_py_attached(py) else {
+            return;
+        };
+        let KeptTexts { texts, held } = &mut *kept;
+        let together = *held + text.len();
+        if together <= UNION_TEXTS_HELD
+            && let Entry::Vacant(free) = texts.entry(node)
+        {
+            free.insert(Box::from(text));
+            *held = together;
+        }
+    }
+}
+
 /// The per-validator precompute: record-field lookups, literal-union decision
 /// tables, and compiled string patterns, all built once from the finished schema
 /// and reused across calls.
@@ -1236,6 +1285,8 @@ pub(crate) struct ValidatorIndex {
     /// text in the schema; the refinement walk reads it for a `Regex(...)`
     /// constraint instead of recompiling.
     pub(crate) regexes: RegexIndex,
+    /// What each union that refused a value is named by ([`UnionTexts`]).
+    pub(crate) texts: UnionTexts,
     /// Which definitions a walk may remember at a value, and which nodes arm
     /// the memo ([`MemoPlan`]). Empty for a schema with no definitions.
     pub(crate) memo: MemoPlan,

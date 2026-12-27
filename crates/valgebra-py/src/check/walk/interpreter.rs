@@ -24,7 +24,7 @@ use super::tree::TO_AN_ELEMENT;
 use super::*;
 use crate::check::ctx::{MAX_RECURSION_DEPTH, MAX_WALK_DEPTH};
 use crate::check::index::float_operand;
-use crate::check::index::{BoundOperand, Exact, ValidatorIndex};
+use crate::check::index::{BoundOperand, Exact, UNION_TEXTS_HELD, UnionTexts, ValidatorIndex};
 use crate::check::{WalkMode, WalkState, build_index};
 
 /// Decide membership of a Python value against a schema, through the real
@@ -361,12 +361,120 @@ fn a_union_names_its_branches_by_their_constants() {
             mode: WalkMode::Explain,
         };
         let mut labels = BranchLabels::new();
-        push_branch_label(&schema, ctx, py, &mut labels);
+        push_branch_label(&schema, &Naming::new(ctx, py), &mut labels);
         assert_eq!(
             labels.render(),
             "one of: the literal 'torch', the literal 'jax', int",
             "each branch names itself, and the nested union names its members"
         );
+    });
+}
+
+/// The text a union refuses by is kept where each part of it is one no caller's code answers:
+/// a kind, a pattern, a length, a builtin scalar of a word, and the name a function or a class
+/// `type` made stores. A `repr` of the caller's, a name a metaclass or a callable object
+/// answers, and an integer whose digits the interpreter's limit may refuse are read again.
+#[test]
+fn a_unions_text_is_kept_where_no_part_of_it_is_the_callers() {
+    Python::attach(|py| {
+        let names = PyDict::new(py);
+        py.run(
+            c"
+import enum
+class Plain: pass
+class Meta(type): pass
+class Made(metaclass=Meta): pass
+class Rule:
+    def __call__(self, value): return False
+class Spelled(enum.Enum):
+    ONE = 1
+class Sub(str): pass
+def rule(value): return False
+",
+            Some(&names),
+            None,
+        )
+        .expect("the module runs");
+        let literal = Schema::Literal(ConstIx::new(0));
+        let class = Schema::Instance(ClassIx::new(0));
+        let refined = |constraint| Schema::Refine {
+            base: Arc::new(Schema::Str),
+            constraints: vec![constraint].into(),
+        };
+        let bound = refined(Constraint::Ge(OperandIx::new(0)));
+        let asked = refined(Constraint::Predicate(PredIx::new(0)));
+        for (schema, object, kept) in [
+            (&literal, c"'x'", true),
+            (&literal, c"b'x'", true),
+            (&literal, c"True", true),
+            (&literal, c"None", true),
+            (&literal, c"1.5", true),
+            (&literal, c"2**63 - 1", true),
+            (&literal, c"2**63", false),
+            (&literal, c"Sub('x')", false),
+            (&literal, c"Spelled.ONE", false),
+            (&bound, c"'x'", true),
+            (&bound, c"Sub('x')", false),
+            (&class, c"Plain", true),
+            (&class, c"Made", false),
+            (&asked, c"rule", true),
+            (&asked, c"Rule()", false),
+        ] {
+            let object = py.eval(object, Some(&names), None).expect("an object");
+            let pool = [object.clone().unbind()];
+            for schema in [schema.clone(), schema.clone().complement()] {
+                let union = Schema::Union(vec![Schema::Int, schema].into());
+                let Schema::Union(members) = &union else {
+                    unreachable!("built as a union");
+                };
+                let index = build_index(py, &union, &[], &pool);
+                let state = WalkState::new();
+                let ctx = Ctx {
+                    pool: &pool,
+                    defs: &[],
+                    index: &index,
+                    state: &state,
+                    mode: WalkMode::Explain,
+                };
+                let node = members.as_ptr() as usize;
+                // Read while a signal unwinds the walk, no text is kept.
+                state.keep_fatal(pyo3::exceptions::PyKeyboardInterrupt::new_err(()));
+                union_text(members, ctx, py);
+                assert_eq!(index.texts.held(node, py), None, "{object:?}");
+                let state = WalkState::new();
+                let ctx = Ctx {
+                    state: &state,
+                    ..ctx
+                };
+                let text = union_text(members, ctx, py);
+                assert!(text.starts_with("one of: "), "{text}");
+                let held = index.texts.held(node, py);
+                assert_eq!(held, kept.then_some(text), "{object:?}");
+            }
+        }
+    });
+}
+
+/// A validator keeps the texts of its unions to [`UNION_TEXTS_HELD`] bytes together, the last
+/// among them, and the first text written for a union. One past the bound is kept nowhere, so
+/// its union is named at each refusal, and a shorter one after it still is kept.
+#[test]
+fn a_validator_keeps_its_unions_texts_within_a_bound() {
+    Python::attach(|py| {
+        let texts = UnionTexts::default();
+        let half = "a".repeat(UNION_TEXTS_HELD / 2);
+        assert_eq!(texts.held(1, py), None);
+        texts.keep(1, &half, py);
+        texts.keep(1, "another", py);
+        assert_eq!(texts.held(1, py).as_deref(), Some(&*half));
+        // Counted once, however often it was written.
+        texts.keep(1, &half, py);
+        texts.keep(2, &format!("{half}b"), py);
+        assert_eq!(texts.held(2, py), None, "a byte past the bound");
+        texts.keep(3, &half, py);
+        assert_eq!(texts.held(3, py).as_deref(), Some(&*half), "to the bound");
+        texts.keep(4, "c", py);
+        assert_eq!(texts.held(4, py), None);
     });
 }
 
@@ -887,7 +995,7 @@ fn a_union_names_a_class_branch_by_its_class() {
             mode: WalkMode::Explain,
         };
         let mut labels = BranchLabels::new();
-        push_branch_label(&schema, ctx, py, &mut labels);
+        push_branch_label(&schema, &Naming::new(ctx, py), &mut labels);
         assert_eq!(
             labels.render(),
             "one of: Point, Other, Pair, Other and object, list and Other, tuple and Row, \
@@ -924,7 +1032,7 @@ fn a_complement_names_the_set_it_excludes() {
             mode: WalkMode::Explain,
         };
         let mut labels = BranchLabels::new();
-        push_branch_label(&schema, ctx, py, &mut labels);
+        push_branch_label(&schema, &Naming::new(ctx, py), &mut labels);
         assert_eq!(
             labels.render(),
             "one of: str and not the literal 'admin', not (int or str), \
@@ -5971,7 +6079,7 @@ fn a_fatal_signal_from_a_branch_label_is_recorded() {
                 state: &state,
                 mode: WalkMode::Explain,
             };
-            push_branch_label(&schema, ctx, py, &mut BranchLabels::new());
+            push_branch_label(&schema, &Naming::new(ctx, py), &mut BranchLabels::new());
             assert!(state.take_fatal().is_some(), "{site} was not carried out");
         }
 
