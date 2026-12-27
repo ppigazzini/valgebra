@@ -13,13 +13,32 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
-- fix: read a map apart at a name and an object less two keywords
-- fix: join the products of a wide union before it is split
-- fix: read a meet of maps at the names it requires
-- fix: ask a meet less one set of its container as a relation
-- fix: relate a meet to what it leaves out at a function's bounds
 
 -->
+
+## [0.0.45] - 2026-12-27
+
+A release that answers more relations, and asks less work for a bound, an optional value and a
+refusal. A record is related to a union of any number of records that share its other fields, to a
+recursion over many patterned keys, and beside a meet of mappings split by patterns. A set of
+containers less another is empty wherever it lies inside that one, a mapping that leaves out a name
+lies outside every record requiring it, and a meet beside a function is related to what it leaves
+out. Each of these is `"undecided"`, or not seen empty, on 0.0.44.
+
+A value costs less where its type is a union or a bound. An instance of `T` in a list of `T | None`
+takes 90% fewer instructions in `is_valid` and 95% fewer in `validate`, a `Literal` beside `None` 75%
+and 87% fewer, and a set, a tuple of any length and a mapping read what admits their values once, as a
+list does. A bound is read where the value lies in a mapping and in a JSON document, for 55% to 69%
+fewer. A refusal's text is written once a validator, for up to 89% fewer, and a `Literal` or a tuple
+annotation compiles in about half.
+
+Read against 0.0.44 on CPython 3.15.2 by `scripts/perf_inspect.py count`, the profiled wheels count
+47 of the fifty-three shapes of `scripts/perf_shapes.py` level, within 0.1% or by the heap's layout
+alone. Five are cheaper: a JSON value holding texts 1.1%, a relation 0.5%, building a union and a
+scalar in a union 0.4%, a `Literal` 0.2%. One is dearer: a JSON array of records reads 0.7% more
+instructions, and no more cycles, since each array asks whether its items lie under a bound, which is
+what takes 67% to 69% off an array whose items do. A set of one value, a list of one date and a
+mapping of one or two entries cost more as well, by what the entry below says.
 
 ### Changed
 
@@ -52,7 +71,6 @@ answer of its own, or a repair to a change not yet released.
   complement(X))))`, for `T` the strings of one character or more, is related to its like over `str`
   and `""` in 99.8% fewer instructions than on 0.0.44. The same set spelled `intersection(list[T],
   union(F, P), complement(X))` takes 82% fewer. No answer moves.
-
 - **`Literal`, tuple and enumeration annotations compile in about half the instructions.** A
   `Literal[...]` is read off the object, and no part of a `Literal` or a `tuple[...]` calls
   `typing.get_origin` where the type of the part says it has no origin. On CPython 3.15 a `Literal` of
@@ -6614,7 +6632,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.44...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.45...HEAD
+[0.0.45]: https://github.com/ppigazzini/valgebra/compare/v0.0.44...v0.0.45
 [0.0.44]: https://github.com/ppigazzini/valgebra/compare/v0.0.43...v0.0.44
 [0.0.43]: https://github.com/ppigazzini/valgebra/compare/v0.0.42...v0.0.43
 [0.0.42]: https://github.com/ppigazzini/valgebra/compare/v0.0.41...v0.0.42
