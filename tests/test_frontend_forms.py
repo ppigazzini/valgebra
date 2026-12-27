@@ -32,6 +32,9 @@ import pytest
 
 from valgebra import Regex, Validator, instance_of, intersection, nothing
 
+if typing.TYPE_CHECKING:
+    import types
+
 #: PEP 814's frozen dict, which arrives in 3.15; `None` below it.
 FROZENDICT = getattr(builtins, "frozendict", None)
 
@@ -840,3 +843,55 @@ def test_a_constraint_a_literal_can_answer_still_builds() -> None:
     assert Validator(Annotated[Literal[4], at.Ge(0)]).is_valid(4)
     assert Validator(Annotated[Literal[4], at.MultipleOf(2)]).is_valid(4)
     assert Validator(Annotated[Literal["ab"], Regex("a.")]).is_valid("ab")
+
+
+class _Hue(enum.Enum):
+    RED = "red"
+    BLUE = "blue"
+
+
+@pytest.mark.skipif(
+    sys.implementation.name != "cpython", reason="the profile hook is CPython's"
+)
+@pytest.mark.parametrize(
+    "form",
+    [
+        list[int],
+        tuple[int, str],
+        tuple[int, ...],
+        int | str | None,
+        Literal["a", 1],
+        Literal[_Hue.RED, _Hue.BLUE],
+        {"kind": Literal["a"], "at": tuple[int, int]},
+    ],
+    ids=repr,
+)
+def test_a_common_form_is_read_without_a_call_into_typing(form: object) -> None:
+    # `typing.get_origin` and `get_args` are Python functions, and each costs more
+    # than the node it is asked about.
+    Validator(form)
+    called: list[str] = []
+
+    def hook(frame: types.FrameType, event: str, _: object) -> None:
+        if event == "call":
+            called.append(f"{frame.f_globals.get('__name__')}.{frame.f_code.co_name}")
+
+    sys.setprofile(hook)
+    try:
+        Validator(form)
+    finally:
+        sys.setprofile(None)
+    assert [name for name in called if name.startswith("typing.")] == []
+
+
+def test_a_form_showing_the_class_of_an_alias_is_read_as_typing_reads_it() -> None:
+    # `isinstance` believes the class an object shows, so `typing.get_origin` answers
+    # for this one, and it is no constant of a `Literal`.
+    class Shows:
+        __class__ = property(lambda _: type(typing.List[int]))
+        __origin__ = list
+
+    shown = Shows()
+    assert typing.get_origin(shown) is list
+    with pytest.raises(NotImplementedError):
+        Validator(Literal[shown])  # ty: ignore[invalid-type-form]

@@ -43,7 +43,7 @@ use crate::codes::{
 };
 use crate::errors::stored;
 use crate::input::Value;
-use crate::oracle::{is_stdlib_class, kind_beneath, writes};
+use crate::oracle::{is_the_decimal_class, kind_beneath, writes};
 
 /// A schema whose membership is decided by the value alone.
 ///
@@ -1480,7 +1480,7 @@ fn compared(
     let decimal = value.is_exact_instance_of::<PyFloat>()
         && match operand {
             Some(held) => held == BoundOperand::Decimal,
-            None => is_stdlib_class(&bound.get_type(), "decimal", "Decimal")?,
+            None => is_the_decimal_class(&bound.get_type())?,
         };
     if decimal {
         let exact = bound

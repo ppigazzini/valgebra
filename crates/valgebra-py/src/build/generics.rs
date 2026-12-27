@@ -373,7 +373,7 @@ pub(super) fn refuse_literal_form(arg: &Bound<'_, PyAny>) -> PyResult<()> {
             .type_alias_type
             .as_ref()
             .map_or(Ok(false), |alias| arg.is_instance(alias.bind(py)))?
-        || !forms.get_origin.bind(py).call1((arg,))?.is_none();
+        || !super::origin_of(arg, forms)?.is_none();
     if !form {
         return Ok(());
     }
@@ -492,7 +492,7 @@ fn refuse_a_presence_qualifier(key: &str, value: &Bound<'_, PyAny>) -> PyResult<
             value = value.getattr(intern!(py, "__origin__"))?;
             continue;
         }
-        let origin = forms.get_origin.bind(py).call1((&value,))?;
+        let origin = super::origin_of(&value, forms)?;
         match field_qualifier(&origin)? {
             Some(Qualifier::ReadOnly) => {
                 let args = forms.get_args.bind(py).call1((&value,))?;
@@ -581,11 +581,10 @@ pub(super) enum Unpacked<'py> {
 pub(super) fn unpacked_tuple<'py>(arg: &Bound<'py, PyAny>) -> PyResult<Option<Unpacked<'py>>> {
     let py = arg.py();
     let forms = forms(py)?;
-    let origin_of = |of: &Bound<'py, PyAny>| forms.get_origin.bind(py).call1((of,));
     let inner = if is_truthy_attr(arg, intern!(py, "__unpacked__"))? {
         arg.clone()
     } else {
-        if !is_unpack_origin(&origin_of(arg)?)? {
+        if !is_unpack_origin(&super::origin_of(arg, forms)?)? {
             return Ok(None);
         }
         let wrapped = forms.get_args.bind(py).call1((arg,))?;
@@ -604,7 +603,7 @@ pub(super) fn unpacked_tuple<'py>(arg: &Bound<'py, PyAny>) -> PyResult<Option<Un
         through.push(alias);
         inner = value;
     }
-    if !origin_of(&inner)?.is(py.get_type::<PyTuple>()) {
+    if !super::origin_of(&inner, forms)?.is(py.get_type::<PyTuple>()) {
         return Err(not_implemented(match through.first() {
             Some(alias) => format!(
                 "only a tuple can be unpacked into a tuple schema, and {} stands \

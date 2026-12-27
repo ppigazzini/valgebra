@@ -362,7 +362,37 @@ const STDLIB_VALUE_TYPES: &[(&str, &[&str])] = &[
 
 /// Whether `ty` is exactly `fractions.Fraction` or `decimal.Decimal`.
 pub(crate) fn is_exact_rational(ty: &Bound<'_, PyType>) -> PyResult<bool> {
-    Ok(is_stdlib_class(ty, "fractions", "Fraction")? || is_stdlib_class(ty, "decimal", "Decimal")?)
+    let py = ty.py();
+    let (module, class) = (intern!(py, "fractions"), intern!(py, "Fraction"));
+    Ok(is_stdlib_class(ty, "fractions", module, class)? || is_the_decimal_class(ty)?)
+}
+
+/// `operand` as the walk orders it beside `other`: the `Decimal` an exact float
+/// equals where `other` is the standard library's `Decimal`, and itself
+/// otherwise. `Decimal.from_float` is exact and reads no context, where a float
+/// compared with a `Decimal` reads the thread's, whose `FloatOperation` trap
+/// makes the comparison raise.
+fn as_the_walk_orders<'py>(
+    operand: &Bound<'py, PyAny>,
+    other: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    if operand.is_exact_instance_of::<PyFloat>() && is_the_decimal_class(&other.get_type())? {
+        return other
+            .get_type()
+            .call_method1(intern!(operand.py(), "from_float"), (operand,));
+    }
+    Ok(operand.clone())
+}
+
+/// Whether `ty` is exactly the standard library's `Decimal` ([`is_stdlib_class`]).
+pub(crate) fn is_the_decimal_class(ty: &Bound<'_, PyType>) -> PyResult<bool> {
+    let py = ty.py();
+    is_stdlib_class(
+        ty,
+        "decimal",
+        intern!(py, "decimal"),
+        intern!(py, "Decimal"),
+    )
 }
 
 /// Whether `ty` is exactly the class `name` the standard-library `module`
@@ -374,34 +404,20 @@ pub(crate) fn is_exact_rational(ty: &Bound<'_, PyType>) -> PyResult<bool> {
 /// where `module` is not imported. Asked of every bound a refinement over the
 /// integers compares, a `KeyError` made and dropped a bound was a third of
 /// the time an emptiness over the JSON value took.
-/// `operand` as the walk orders it beside `other`: the `Decimal` an exact float
-/// equals where `other` is the standard library's `Decimal`, and itself
-/// otherwise. `Decimal.from_float` is exact and reads no context, where a float
-/// compared with a `Decimal` reads the thread's, whose `FloatOperation` trap
-/// makes the comparison raise.
-fn as_the_walk_orders<'py>(
-    operand: &Bound<'py, PyAny>,
-    other: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
-    if operand.is_exact_instance_of::<PyFloat>()
-        && is_stdlib_class(&other.get_type(), "decimal", "Decimal")?
-    {
-        return other
-            .get_type()
-            .call_method1(intern!(operand.py(), "from_float"), (operand,));
-    }
-    Ok(operand.clone())
-}
-
-pub(crate) fn is_stdlib_class(
+///
+/// `key` is `module` as the string it is looked up by, and it and `name` are interned
+/// by the caller: every enumeration's member a build pools is asked here twice, and
+/// neither question makes a string.
+fn is_stdlib_class(
     ty: &Bound<'_, PyType>,
     module: &'static str,
-    name: &str,
+    key: &Bound<'_, PyString>,
+    name: &Bound<'_, PyString>,
 ) -> PyResult<bool> {
     let modules = SYS_MODULES
         .import(ty.py(), "sys", "modules")?
         .cast::<PyDict>()?;
-    let Some(bound) = modules.get_item(module)? else {
+    let Some(bound) = modules.get_item(key)? else {
         return Ok(false);
     };
     if !bound.getattr_opt(name)?.is_some_and(|class| class.is(ty)) {
@@ -533,7 +549,7 @@ const ROUNDED_DIGITS: i64 = 4300;
 /// [`ROUNDED_DIGITS`]: a `Decimal` whose leading digit sits that far up. An
 /// `int`, a `float` and a `Fraction` round in time linear in what they hold.
 fn rounds_past_its_digits(value: &Bound<'_, PyAny>) -> PyResult<bool> {
-    if !is_stdlib_class(&value.get_type(), "decimal", "Decimal")? {
+    if !is_the_decimal_class(&value.get_type())? {
         return Ok(false);
     }
     let leading: i64 = value

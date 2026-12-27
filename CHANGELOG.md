@@ -53,6 +53,12 @@ answer of its own, or a repair to a change not yet released.
   and `""` in 99.8% fewer instructions than on 0.0.44. The same set spelled `intersection(list[T],
   union(F, P), complement(X))` takes 82% fewer. No answer moves.
 
+- **`Literal`, tuple and enumeration annotations compile in about half the instructions.** A
+  `Literal[...]` is read off the object, and no part of a `Literal` or a `tuple[...]` calls
+  `typing.get_origin` where the type of the part says it has no origin. On CPython 3.15 a `Literal` of
+  four strings takes 52% fewer instructions to compile than on 0.0.44, `tuple[int, str]` 47% fewer,
+  a `Literal` of two members of an enumeration 59% fewer and `typing.Callable[[int], str]` 8% fewer.
+
 ### Fixed
 
 - **A mapping that leaves out a name lies outside every record requiring it.** For `P` the texts of

@@ -16,7 +16,7 @@ use valgebra_core::{Constraint, DefIx, Field, MapClause, OperandIx, Schema, SeqK
 use super::memo::{self, MemoPlan, for_each_child};
 use super::pattern::{Regex, compile_pattern};
 use crate::input::Value;
-use crate::oracle::{is_stdlib_class, kind_beneath};
+use crate::oracle::{is_the_decimal_class, kind_beneath};
 
 pub(crate) struct RecordPlan {
     pub(crate) by_name: FxHashMap<Arc<str>, usize>,
@@ -1449,9 +1449,7 @@ impl ValidatorIndex {
         let float = float_operand(operand);
         let held_as = if kind_beneath(operand).is_some() {
             BoundOperand::Derived
-        } else if float.is_none()
-            && is_stdlib_class(&operand.get_type(), "decimal", "Decimal").unwrap_or(false)
-        {
+        } else if float.is_none() && is_the_decimal_class(&operand.get_type()).unwrap_or(false) {
             BoundOperand::Decimal
         } else {
             BoundOperand::Plain

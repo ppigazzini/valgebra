@@ -17,9 +17,9 @@ fn a_builtin_alias_reads_as_the_typing_introspection_reads_it() {
               TAKEN = [list[int], list[list[int]], dict[str, int], tuple[int, str],\n\
               \x20        tuple[int, ...], tuple[()], set[int], frozenset[str],\n\
               \x20        int | str, int | None, list[int] | dict[str, int],\n\
-              \x20        *tuple[int, ...]]\n\
+              \x20        *tuple[int, ...], typing.Literal[1], typing.Literal['a', 'b']]\n\
               LEFT = [typing.List[int], typing.Dict[str, int],\n\
-              \x20       typing.Annotated[int, 1], typing.Literal[1], Mine[int],\n\
+              \x20       typing.Annotated[int, 1], Mine[int],\n\
               \x20       collections.abc.Callable[[int], str], type[int],\n\
               \x20       collections.abc.Sequence[int], typing.Any, int, 1, 'x', None]\n",
             c"builtin_aliases.py",
@@ -53,6 +53,56 @@ fn a_builtin_alias_reads_as_the_typing_introspection_reads_it() {
                     .is_none(),
                 "{form:?} is read as a builtin alias"
             );
+        }
+    });
+}
+
+/// The origin read off an object's type is the one `typing` answers, and the call is
+/// made only where the type does not tell: for `Annotated`'s alias, for `Generic`, for an
+/// object that shows an alias's class for its own, and for one that raises when it is
+/// asked its class.
+#[test]
+fn an_origin_read_off_the_type_is_the_one_typing_answers() {
+    Python::attach(|py| {
+        let forms = forms(py).expect("the forms resolve");
+        let module = PyModule::from_code(
+            py,
+            c"import collections.abc, enum, typing\n\
+              class Mine:\n\
+              \x20   __class_getitem__ = classmethod(__import__('types').GenericAlias)\n\
+              class Hue(enum.Enum):\n\
+              \x20   RED = 1\n\
+              class Shows:\n\
+              \x20   __class__ = property(lambda self: type(typing.List[int]))\n\
+              \x20   __origin__ = list\n\
+              class Raises:\n\
+              \x20   __class__ = property(lambda self: self.missing)\n\
+              class Below(type(typing.List[int]), _root=True):\n\
+              \x20   pass\n\
+              P = typing.ParamSpec('P')\n\
+              TOLD = [typing.List[int], typing.List, typing.Literal[1], list[int],\n\
+              \x20       int | str, typing.Optional[int], typing.Callable[[int], str],\n\
+              \x20       collections.abc.Callable[[int], str], Mine[int], P.args,\n\
+              \x20       P.kwargs, typing.Final[int], typing.Unpack[tuple[int]],\n\
+              \x20       Below(list, (int,)), int, Mine, Hue, Hue.RED, Mine(), P, 1, 'x',\n\
+              \x20       None, ..., len, typing.Any, typing.Final, typing.TypeVar('T'),\n\
+              \x20       [int], {'a': int}]\n\
+              ASKED = [typing.Annotated[int, 1], typing.Generic, Shows(), Raises()]\n",
+            c"origins.py",
+            c"origins",
+        )
+        .expect("the corpus compiles");
+        for (corpus, told) in [("ASKED", false), ("TOLD", true)] {
+            let corpus = module.getattr(corpus).expect("the corpus");
+            for form in corpus.try_iter().expect("a list") {
+                let form = form.expect("an element");
+                let shown = form.get_type();
+                let by_type = origin_by_type(&form, forms).expect("read");
+                assert_eq!(by_type.is_some(), told, "{shown:?}");
+                let read = origin_of(&form, forms).expect("read");
+                let asked = forms.get_origin.bind(py).call1((&form,)).expect("asked");
+                assert!(read.is(&asked), "{shown:?} has another origin");
+            }
         }
     });
 }

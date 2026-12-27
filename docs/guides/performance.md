@@ -609,13 +609,21 @@ program that builds validators per request, and to no validation call.
   `typing_extensions` builds on any release, asks it once per class for the
   sentinel that says no `extra_items` were given, and importing `sys` to ask
   is 12% of compiling a three-field one.
-- **An alias of a builtin container, and a union written with `|`, are read off the
-  object** (`builtin_alias` in `crates/valgebra-py/src/build.rs`). `typing.get_origin`
+- **An alias of a builtin container, a union written with `|` and a `Literal[...]` are
+  read off the object** (`builtin_alias` in `crates/valgebra-py/src/build.rs`). `typing.get_origin`
   and `typing.get_args` read the same two attributes for them through three Python
   calls, after an attribute no such form carries is asked and answered by an
   `AttributeError` raised, formatted and cleared: compiling
   `int | str | list[int] | dict[str, int] | None` reads 68% fewer instructions on the
   profiled CPython 3.15 wheel, and a test holds the two readings to one answer.
+- **An object is asked its typing origin by its type** (`origin_of` in `build.rs`).
+  `typing.get_origin` answers the `__origin__` of an instance of the few classes it
+  names, so the type tells which objects have one, and an object whose type descends from
+  none of them pays no Python call: each member of an enumeration in a `Literal`, and
+  each argument of a `tuple[...]`. On the wheel built without a profile, on CPython
+  3.15, a `Literal` of four strings compiles in 52% fewer instructions,
+  `tuple[int, str]` in 47% fewer, and a `Literal` of two members of an enumeration in
+  59% fewer.
 - **A class is asked whether it is a dataclass by its attribute**
   (`is_dataclass` in `build/classes.rs`). `dataclasses.is_dataclass` is
   `hasattr(cls, "__dataclass_fields__")` once its argument is a class, on every

@@ -545,7 +545,7 @@ fn refuse_a_growing_argument(
         else {
             continue;
         };
-        if forms.get_origin.bind(py).call1((&form,))?.is(alias) {
+        if origin_of(&form, forms)?.is(alias) {
             for argument in args.iter() {
                 let bare = parameters.iter().any(|parameter| parameter.is(&argument));
                 if !bare && names_a_parameter(&argument, parameters)? {
@@ -734,6 +734,8 @@ struct Forms {
     /// module of its own, so it is known by identity rather than by module.
     generic_alias: Py<PyAny>,
     literal: Py<PyAny>,
+    /// The class of a `Literal[...]` alias, `typing._LiteralGenericAlias`.
+    literal_alias: Py<PyType>,
     /// `typing.Annotated` itself, which is a class below 3.13: written bare it
     /// read as an `isinstance` test no value passes.
     annotated: Py<PyAny>,
@@ -749,6 +751,10 @@ struct Forms {
     /// `sys.modules` has held since the first one.
     get_origin: Py<PyAny>,
     get_args: Py<PyAny>,
+    /// The classes whose instances hold their origin ([`alias_classes`]), and `None`
+    /// where the release names one of them otherwise: every object is then asked through
+    /// the call.
+    aliases: Option<Vec<Py<PyType>>>,
     /// `typing.TypeVar`, the one kind of type parameter an alias's arguments
     /// substitute, asked by exact type, which is one comparison and is what
     /// every type variable either module builds is.
@@ -851,6 +857,7 @@ fn forms(py: Python<'_>) -> PyResult<&'static Forms> {
             union_type: py.import("types")?.getattr("UnionType")?.unbind(),
             generic_alias: py.import("types")?.getattr("GenericAlias")?.unbind(),
             literal: typing.getattr("Literal")?.unbind(),
+            literal_alias: typing.getattr("Literal")?.get_item(0)?.get_type().unbind(),
             annotated: typing.getattr("Annotated")?.unbind(),
             annotated_alias: typing
                 .getattr("Annotated")?
@@ -859,6 +866,7 @@ fn forms(py: Python<'_>) -> PyResult<&'static Forms> {
                 .unbind(),
             get_origin: typing.getattr("get_origin")?.unbind(),
             get_args: typing.getattr("get_args")?.unbind(),
+            aliases: alias_classes(&typing)?,
             type_var: typing.getattr("TypeVar")?.unbind(),
             forward_ref: optional_form(annotationlib.as_ref().unwrap_or(&typing), "ForwardRef")?,
             type_variables: ["TypeVar", "ParamSpec", "TypeVarTuple", "_SpecialForm"]
@@ -1124,22 +1132,88 @@ fn read_apart(obj: &Bound<'_, PyAny>, lits: &mut Pool, defs: &mut Vec<Schema>) -
     read_annotation(obj, lits, defs)
 }
 
-/// The origin and arguments of `obj`, an alias of a builtin container or a union
-/// written with `|`, and `None` for any other object.
+/// The classes whose instances hold in `__origin__` what `typing.get_origin` answers
+/// for them: the base of `typing`'s own aliases, the builtin alias and the two halves
+/// of a `ParamSpec`. `None` where `typing` names one of them otherwise.
+fn alias_classes(typing: &Bound<'_, PyModule>) -> PyResult<Option<Vec<Py<PyType>>>> {
+    let alias = typing.py().import("types")?.getattr("GenericAlias")?;
+    let mut classes = vec![alias.cast_into::<PyType>()?.unbind()];
+    for name in ["_BaseGenericAlias", "ParamSpecArgs", "ParamSpecKwargs"] {
+        let Some(Ok(class)) = typing.getattr_opt(name)?.map(Bound::cast_into::<PyType>) else {
+            return Ok(None);
+        };
+        classes.push(class.unbind());
+    }
+    Ok(Some(classes))
+}
+
+/// What `typing.get_origin` answers for `obj`, asked of it only where the type of `obj`
+/// does not tell ([`origin_by_type`]).
+fn origin_of<'py>(obj: &Bound<'py, PyAny>, forms: &Forms) -> PyResult<Bound<'py, PyAny>> {
+    match origin_by_type(obj, forms)? {
+        Some(origin) => Ok(origin),
+        None => forms.get_origin.bind(obj.py()).call1((obj,)),
+    }
+}
+
+/// What `typing.get_origin` answers for `obj`, Python's `None` for an object with no
+/// origin, where the type of `obj` tells, and `None` where the call does.
+///
+/// The function answers `Annotated` for an instance of its alias, the `__origin__` of an
+/// instance of the other classes it names ([`alias_classes`]), the union for one written
+/// with `|`, and `Generic` for itself. An object is an instance of a class where its type
+/// descends from it, or where the `__class__` it shows does, so one that shows its own
+/// type, which descends from none of them, has no origin; and a class is an instance of
+/// none. Each enum member of a `Literal` and each argument of a `tuple[...]` is such an
+/// object, and the call is a Python frame and an `isinstance` for each class.
+fn origin_by_type<'py>(
+    obj: &Bound<'py, PyAny>,
+    forms: &Forms,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = obj.py();
+    let kind = obj.get_type();
+    if kind.is(forms.union_type.bind(py)) {
+        return Ok(Some(forms.union_type.bind(py).clone()));
+    }
+    let Some(aliases) = &forms.aliases else {
+        return Ok(None);
+    };
+    for base in kind.mro().iter() {
+        // Its alias descends from the base of `typing`'s own, so it is met first.
+        if base.is(forms.annotated_alias.bind(py)) {
+            return Ok(None);
+        }
+        if aliases.iter().any(|alias| base.is(alias.bind(py))) {
+            return obj.getattr(intern!(py, "__origin__")).map(Some);
+        }
+    }
+    let has_none = if obj.is_instance_of::<PyType>() {
+        !obj.is(forms.generic.bind(py))
+    } else {
+        // An error on the way is no answer, and the call meets it again.
+        obj.getattr(intern!(py, "__class__"))
+            .is_ok_and(|shown| shown.is(&kind))
+    };
+    Ok(has_none.then(|| py.None().into_bound(py)))
+}
+
+/// The origin and arguments of `obj`, an alias of a builtin container, a union
+/// written with `|` or a `Literal[...]`, and `None` for any other object.
 ///
 /// What `typing.get_origin` and `typing.get_args` answer for such an object, read
-/// off the object: exact `types.GenericAlias` and exact `types.UnionType` have no
-/// branch of either function but these two attributes, and `get_args` rewrites
-/// the arguments only of an alias of `collections.abc.Callable`, which is no
-/// builtin container. Neither form carries `__metadata__`: an alias hands that
-/// name on to its origin, a static type no assignment reaches, and a union to its
-/// own static type. So the attribute read that would answer it, which raises an
-/// `AttributeError` with its message formatted and clears it, is not made, nor
-/// are the two calls and the one `get_args` makes. An alias of any other origin
-/// may hand the name to a class of the program's, and takes the general reading.
-/// A build of `int | str | list[int] | dict[str, int] | None` reads 68% fewer
-/// instructions on the profiled `CPython` 3.15 wheel, and a test holds the two
-/// readings to one answer over a corpus of forms.
+/// off the object: exact `types.GenericAlias`, exact `types.UnionType` and the
+/// class of a `Literal[...]` have no branch of either function but these two
+/// attributes, and `get_args` rewrites the arguments only of an alias of
+/// `collections.abc.Callable`, which is no builtin container. None of the forms
+/// carries `__metadata__`: an alias hands that name on to its origin, a static type
+/// no assignment reaches, a union to its own static type, and a `Literal[...]`
+/// hands on no name written between double underscores. So the attribute read that
+/// would answer it, which raises an `AttributeError` with its message formatted and
+/// clears it, is not made, nor are the two calls and the one `get_args` makes. An
+/// alias of any other origin may hand the name to a class of the program's, and
+/// takes the general reading. A build of `int | str | list[int] | dict[str, int] |
+/// None` reads 68% fewer instructions on the profiled `CPython` 3.15 wheel, and a
+/// test holds the two readings to one answer over a corpus of forms.
 fn builtin_alias<'py>(
     obj: &Bound<'py, PyAny>,
     forms: &Forms,
@@ -1157,6 +1231,8 @@ fn builtin_alias<'py>(
             return Ok(None);
         }
         origin
+    } else if kind.is(forms.literal_alias.bind(py)) {
+        obj.getattr(intern!(py, "__origin__"))?
     } else if kind.is(forms.union_type.bind(py)) {
         forms.union_type.bind(py).clone()
     } else {
@@ -1256,8 +1332,8 @@ fn read_annotation(
         return build_dict(dict, lits, defs);
     }
 
-    // `list[int]` and `int | str`, which the typing introspection below answers
-    // after an exception built and cleared and three Python calls.
+    // `list[int]`, `int | str` and `Literal["a"]`, which the typing introspection
+    // below answers after an exception built and cleared and three Python calls.
     if let Some((origin, args)) = builtin_alias(obj, forms)? {
         return build_parametrized(obj, &origin, &args, lits, defs);
     }
@@ -1281,7 +1357,7 @@ fn read_annotation(
     // ...) are read through the typing spec's own introspection, so the builtin
     // and legacy aliases share one path. A non-typing object has origin None and
     // falls through to the native handling below.
-    let origin = forms.get_origin.bind(py).call1((obj,))?;
+    let origin = origin_of(obj, forms)?;
     if !origin.is_none() {
         let args = forms.get_args.bind(py).call1((obj,))?;
         let args = args.cast::<PyTuple>()?;

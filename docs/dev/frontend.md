@@ -259,11 +259,12 @@ symmetry:
    the type branch, because a record's fields are types and a type
    is answered there for a flag test. Then **an exact `dict`**, the dict
    literal step 11 reads, read there by its type alone.
-8. **An alias of a builtin container, and a union written with `|`** — read off
-   the object's `__origin__` and `__args__` (`builtin_alias` in `build.rs`).
+8. **An alias of a builtin container, a union written with `|`, and a
+   `Literal[...]`** — read off the object's `__origin__` and `__args__`
+   (`builtin_alias` in `build.rs`).
 9. `Annotated[T, ...]` — the refinement metadata.
-10. Anything with a typing origin — `typing.List[int]`, `Literal`, an alias of a
-    class of the program's.
+10. Anything with a typing origin — `typing.List[int]`, an alias of a class of
+    the program's.
 11. PEP 695 aliases, `NewType`, native list and dict literals. An alias's value
     and a `NewType`'s supertype are type *arguments*, read as a parametrized
     form's are (`build_type_argument` in `build/generics.rs`): a string there
@@ -291,8 +292,9 @@ the arms between, which read it as the `Annotated` form it claims to be.
 `test_an_exact_dict_is_a_record_and_a_subclass_is_asked_what_it_is` in
 `tests/test_records.py` holds both readings. An exact
 `types.GenericAlias` hands `__metadata__` on to its origin, and a builtin container
-is a static type no assignment reaches, as `types.UnionType` is, so neither form
-carries that name; `typing.get_origin` and `typing.get_args` have no other branch
+is a static type no assignment reaches, as `types.UnionType` is, and a
+`Literal[...]` hands on no name written between double underscores, so none of the
+forms carries that name; `typing.get_origin` and `typing.get_args` have no other branch
 for them than the two attributes, and rewrite the arguments only of an alias of
 `collections.abc.Callable`, which is no builtin container. An alias of any other
 origin may hand `__metadata__` to a class of the program's, and takes the steps
@@ -301,6 +303,21 @@ cleared, and three Python calls, which measures at two thirds of compiling
 `int | str | list[int] | dict[str, int] | None`.
 `a_builtin_alias_reads_as_the_typing_introspection_reads_it` holds the two
 readings to one answer.
+
+Wherever the frontend asks an object its typing origin, it asks `origin_of` in
+`build.rs`, which calls `typing.get_origin` only where the object's type does not tell
+the answer (`origin_by_type`). The function answers `Annotated` for its alias, the
+`__origin__` of an instance of `typing`'s other alias classes, of the builtin alias and
+of the two halves of a `ParamSpec`, the union for one written with `|`, and `Generic`
+for itself. An object is an instance of a class where its type descends from it, or
+where the `__class__` it shows does, so an object that shows its own type, which
+descends from none of these, has no origin. So a member of an enumeration in a
+`Literal`, an argument of a `tuple[...]` and a field of a dict literal are read with no
+Python call. The call is made for `Annotated`'s alias, for `Generic`, for an object that
+shows another type than its own, and for every object on a release that names one of the
+classes otherwise
+(`an_origin_read_off_the_type_is_the_one_typing_answers`,
+`test_a_common_form_is_read_without_a_call_into_typing`).
 `an_exact_builtin_scalar_is_its_own_constant`
 holds the first reading to exactly the five types.
 

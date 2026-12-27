@@ -419,7 +419,7 @@ fn is_qualified_member(hint: &Bound<'_, PyAny>) -> PyResult<bool> {
     } else {
         hint
     };
-    let origin = forms.get_origin.bind(py).call1((hint,))?;
+    let origin = super::origin_of(hint, forms)?;
     Ok([&forms.class_var, &forms.final_qualifier]
         .iter()
         .any(|qualifier| hint.is(qualifier.bind(py)) || origin.is(qualifier.bind(py))))
@@ -686,7 +686,7 @@ fn no_qualifier_as(
         }
         held = held.getattr(intern!(py, "__origin__"))?;
     }
-    let origin = forms.get_origin.bind(py).call1((&held,))?;
+    let origin = super::origin_of(&held, forms)?;
     if is_field_qualifier(&origin)? {
         return Err(not_implemented(format!(
             "{} as {role} of {} is a TypedDict qualifier, which qualifies an \
