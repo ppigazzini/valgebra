@@ -11491,6 +11491,234 @@ fn a_set_of_other_kinds_is_read_as_the_empty_one() {
 }
 
 // THEORY: kinds-decompose-emptiness
+/// Each container a set's unions, meets and complements stand on is read as every value of
+/// its kind where the set is widened, a refinement as its base, and each is kept where the
+/// set is narrowed; under a complement the two change places. A scalar, a reference and a
+/// container of anything are read as they are.
+#[test]
+fn a_set_is_read_at_its_kinds_where_it_is_widened() {
+    let any = || SeqShape::homogeneous(Schema::ANYTHING);
+    let map = |key: Schema, value: Schema| Schema::mapping(MapClause { key, value });
+    let every_map = || map(Schema::ANYTHING, Schema::ANYTHING);
+    let long = |set: Schema| Schema::refine(set, vec![Constraint::MinLen(2)]);
+    let ints = || Schema::list(SeqShape::homogeneous(Schema::Int));
+    let pairs = [
+        (ints(), Schema::list(any())),
+        (long(ints()), Schema::list(any())),
+        (long(Schema::list(any())), Schema::list(any())),
+        (
+            Schema::tuple(SeqShape::fixed([Schema::Int])),
+            Schema::tuple(any()),
+        ),
+        (Schema::set(Schema::Int), Schema::set(Schema::ANYTHING)),
+        (
+            Schema::frozen_set(Schema::Int),
+            Schema::frozen_set(Schema::ANYTHING),
+        ),
+        (map(Schema::Str, Schema::Int), every_map()),
+        (closed(vec![field("a", Schema::Int, true)]), every_map()),
+        (long(Schema::Str), Schema::Str),
+        (long(Schema::ANYTHING), Schema::ANYTHING),
+        (
+            long(Schema::Union(vec![ints(), Schema::Bytes].into())),
+            Schema::union([Schema::list(any()), Schema::Bytes]),
+        ),
+    ];
+    for (held, whole) in pairs {
+        let widened = |set: &Schema| set.at_its_kinds(Polarity::Widen);
+        let narrowed = |set: &Schema| set.at_its_kinds(Polarity::Narrow);
+        let [less, less_whole] = [&held, &whole].map(|set| set.clone().complement());
+        assert_eq!(widened(&held), Some(whole.clone()));
+        assert_eq!(narrowed(&held), None);
+        assert_eq!(widened(&less), None);
+        assert_eq!(narrowed(&less), Some(less_whole.clone()));
+        let beside = |set: Schema| Schema::union([set, Schema::NoneType]);
+        assert_eq!(widened(&beside(held.clone())), Some(beside(whole.clone())));
+        let met = |set: Schema| Schema::meet([set, Schema::Instance(ClassIx::new(0))]);
+        assert_eq!(widened(&met(held)), Some(met(whole.clone())));
+        assert_eq!(widened(&whole), None);
+        assert_eq!(narrowed(&less_whole), None);
+    }
+    for kept in [Schema::Int, Schema::Ref(DefIx::new(0))] {
+        assert_eq!(kept.at_its_kinds(Polarity::Widen), None);
+    }
+}
+
+// THEORY: kinds-decompose-emptiness
+/// A pair is refuted by its kinds alone where a value of the subject is of no kind the
+/// supertype's containers have, and never proved so: a list that holds no value is below
+/// every set, and a list is in the lists whatever its items are. A subject that is one term
+/// of one kind is the rules' to read.
+#[test]
+fn a_pair_is_refuted_by_the_kinds_of_its_containers() {
+    let of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let some = |set: Schema| Schema::refine(set, vec![Constraint::MinLen(1)]);
+    let none = some(of(Schema::Nothing));
+    let ints = some(of(Schema::Int));
+    let either = Schema::union([ints.clone(), Schema::Str]);
+    let texts = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+    let ruled = Schema::union([ints.clone(), texts]);
+    let scalars = || Schema::union([Schema::Int, Schema::Bytes]);
+    let within = || Schema::union([Schema::Str, of(Schema::Str)]);
+    for (subject, supertype, answer) in [
+        (scalars(), &ints, Relation::Fails),
+        (scalars(), &either, Relation::Fails),
+        (ints.clone().complement(), &either, Relation::Fails),
+        (ints.clone().complement(), &Schema::Nothing, Relation::Fails),
+        (within(), &either, Relation::Unknown),
+        (scalars(), &ruled, Relation::Fails),
+        (within(), &ruled, Relation::Unknown),
+        (
+            Schema::meet([none, Schema::Str.complement()]),
+            &ints,
+            Relation::Unknown,
+        ),
+        // With no container to read, the pair is the one the rules read.
+        (scalars(), &Schema::Str, Relation::Unknown),
+        // And so is a subject that is one term of one kind.
+        (Schema::Int, &ints, Relation::Unknown),
+    ] {
+        let read = subject.outside_by_its_kinds(supertype, &Pure, &[]);
+        assert_eq!(read, answer, "{subject:?} below {supertype:?}");
+    }
+}
+
+// THEORY: subtyping-is-inclusion
+/// A meet below `nothing` is the relation of what it holds below the sets it leaves out
+/// together, proved and refuted by it. Where one runs a callback the relation refutes and
+/// does not prove, since the callback may answer its two calls apart: `P ⊆ P` holds, and
+/// `P ∧ ¬P` stays open. A set that leaves nothing out is no such relation.
+#[test]
+fn a_meet_below_nothing_is_asked_as_the_relation_it_is() {
+    let of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let ruled = |base: Schema| Schema::refine(base, vec![Constraint::Predicate(PredIx::new(0))]);
+    let less = |held: &Schema, left_out: &[&Schema]| {
+        let left_out = left_out.iter().map(|&set| set.clone().complement());
+        Schema::Intersection([held.clone()].into_iter().chain(left_out).collect())
+    };
+    let read = |meet: &Schema| meet.asked_as_the_relation_it_is(&Pure, &[]);
+    let [ints, bools, texts] = [Schema::Int, Schema::Bool, Schema::Str].map(of);
+    let numbers = ruled(Schema::Int);
+    let either = Schema::union([bools.clone(), numbers.clone()]);
+    for (held, left_out, answer) in [
+        (&bools, &[&ints][..], Relation::Holds),
+        (&bools, &[&texts, &ints], Relation::Holds),
+        (&ints, &[&texts, &bools], Relation::Fails),
+        (&texts, &[&of(numbers.clone())], Relation::Fails),
+        (&numbers, &[&numbers], Relation::Unknown),
+        (&numbers, &[&texts, &numbers], Relation::Unknown),
+        (&numbers, &[&either], Relation::Unknown),
+        (&numbers, &[&Schema::Int], Relation::Holds),
+    ] {
+        let meet = less(held, left_out);
+        assert_eq!(read(&meet), answer, "{meet:?}");
+    }
+    let both = Schema::Intersection(vec![bools, ruled(ints.clone())].into());
+    assert_eq!(read(&both), Relation::Unknown);
+    assert_eq!(read(&ints.complement()), Relation::Unknown);
+}
+
+// THEORY: kinds-decompose-emptiness
+/// A class is outside a set of containers whose parts recurse past what the sets hold, an
+/// instance of it being of none of their kinds, and the class less that set holds a value:
+/// a pair and its difference are one question, each asked at its kinds. So is one that a
+/// predicate stands in, where the difference is asked as the relation it is: a class or
+/// what `P` takes, less the integers, and the lists of a class less the lists of `P`.
+#[test]
+fn a_class_is_outside_what_the_sets_do_not_hold() {
+    struct Plain;
+    impl Constants for Plain {
+        fn class(&self, _index: ClassIx) -> Option<Class> {
+            Some(Class::plain(0))
+        }
+    }
+    impl LeafRelations for Plain {
+        fn leaf_subtype(&self, _sub: &Schema, _sup: &Schema) -> Option<bool> {
+            None
+        }
+        fn atom_denotes_a_set(&self, _atom: &Schema) -> Option<bool> {
+            Some(true)
+        }
+    }
+    let of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let node = Schema::Ref(DefIx::new(0));
+    let defs = [closed(vec![
+        field("v", Schema::Int, true),
+        field("k", of(node.clone()), false),
+    ])];
+    let some = Schema::refine(of(node.clone()), vec![Constraint::MinLen(1)]);
+    let maps = of(Schema::mapping(MapClause {
+        key: Schema::Str,
+        value: node,
+    }));
+    let few = Schema::refine(maps, vec![Constraint::MaxLen(2)]);
+    let class = || Schema::Instance(ClassIx::new(0));
+    let ruled = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let pair = |parts: [Schema; 2]| Schema::tuple(SeqShape::fixed(parts));
+    for (subject, supertype) in [
+        (class(), some.clone()),
+        (class(), pair([some.clone(), Schema::Int])),
+        (class(), pair([Schema::Int, few])),
+        (class(), Schema::union([some, Schema::Str])),
+        (Schema::union([class(), ruled.clone()]), Schema::Int),
+        (of(class()), of(ruled)),
+    ] {
+        let below = subject.subtype_relation_under(&supertype, &Plain, &defs);
+        assert_eq!(below, Relation::Fails, "{subject:?} below {supertype:?}");
+        let less = Schema::meet([subject.clone(), supertype.clone().complement()]);
+        let empty = less.subtype_relation_under(&Schema::Nothing, &Plain, &defs);
+        assert_eq!(empty, Relation::Fails, "{subject:?} less {supertype:?}");
+    }
+}
+
+// THEORY: kinds-decompose-emptiness
+/// A constant a pair names under a complement is one its subject's code is asked of, though
+/// a set of another kind stands beside it: `P` holds `0`, which no `tuple ∧ ¬0` does, and the
+/// set is empty of integers with no `0` to ask of. So the pair is refuted as its difference
+/// is, and one naming a constant `P` refuses, or none, is left open.
+#[test]
+fn a_constant_beside_a_set_of_another_kind_is_still_asked_of_the_code() {
+    struct HoldsZero;
+    impl Constants for HoldsZero {}
+    impl LeafRelations for HoldsZero {
+        fn leaf_subtype(&self, sub: &Schema, sup: &Schema) -> Option<bool> {
+            match (sub, sup) {
+                (Schema::Literal(at), Schema::Refine { .. }) => Some(at.get() == 0),
+                (Schema::Literal(_), sup) => Some(*sup == Schema::Int),
+                _ => None,
+            }
+        }
+        fn literal_kind(&self, _: ConstIx) -> Option<Kind> {
+            Some(Kind::Int)
+        }
+        fn literals_disjoint(&self, left: ConstIx, right: ConstIx) -> Option<bool> {
+            Some(left != right)
+        }
+        fn constant_is_alone(&self, _: ConstIx) -> bool {
+            true
+        }
+    }
+    let even = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+    let tuples = || Schema::tuple(SeqShape::homogeneous(Schema::ANYTHING));
+    let without = |at| Schema::meet([tuples(), Schema::Literal(ConstIx::new(at)).complement()]);
+    for (supertype, answer) in [
+        (without(0), Relation::Fails),
+        (Schema::union([Schema::Str, without(0)]), Relation::Fails),
+        (without(1), Relation::Unknown),
+        (tuples(), Relation::Unknown),
+    ] {
+        let read = even.asked_without_the_kinds_apart(&supertype, &HoldsZero, &[]);
+        let alone = matches!(supertype, Schema::Seq { .. });
+        assert_eq!(read, (!alone).then_some(answer), "below {supertype:?}");
+        let below = even.subtype_relation_under(&supertype, &HoldsZero, &[]);
+        assert_eq!(below, answer, "below {supertype:?}");
+        let less = Schema::meet([even.clone(), supertype.clone().complement()]);
+        let empty = less.subtype_relation_under(&Schema::Nothing, &HoldsZero, &[]);
+        assert_eq!(empty, answer, "less {supertype:?}");
+    }
+}
+
+// THEORY: kinds-decompose-emptiness
 /// Below a set it shares no kind with, a subject is asked whether it holds a value, and the
 /// answer is the one it has below the empty set: a dict of one entry or more whose values are
 /// no frozensets is outside both, and so is a list of such a dict that holds an item.
@@ -16773,6 +17001,68 @@ fn a_complement_of_a_callback_is_read_at_the_least_it_holds() {
     let either = either(Schema::Int, class());
     assert_eq!(relation(&of_two, &at_most(either)), Relation::Holds);
     assert_eq!(relation(&of_two, &at_most(class())), Relation::Unknown);
+}
+
+// THEORY: an-opaque-part-has-two-bounds
+/// A set below the least its supertype holds is below it. The complement of a constant under
+/// one predicate holds the constant's complement, whatever the predicate takes, so a
+/// predicate that refuses the constant is below it, alone and beside a set of another kind.
+/// One that takes the constant leaves the pair to the other's answer, and is open.
+#[test]
+fn a_set_below_the_least_its_supertype_holds_is_below_it() {
+    /// The predicate at `0` refuses the constant and the one at `1` takes it.
+    struct Asked;
+    impl Constants for Asked {}
+    impl LeafRelations for Asked {
+        fn leaf_subtype(&self, sub: &Schema, sup: &Schema) -> Option<bool> {
+            match (sub, sup) {
+                (_, Schema::Complement(inner)) => self.leaf_subtype(sub, inner).map(|held| !held),
+                (Schema::Literal(_), Schema::Refine { constraints, .. }) => match constraints[..] {
+                    [Constraint::Predicate(at)] if at.get() < 2 => Some(at.get() == 1),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        fn constant_is_alone(&self, _: ConstIx) -> bool {
+            true
+        }
+        fn literal_kind(&self, _: ConstIx) -> Option<Kind> {
+            Some(Kind::Str)
+        }
+    }
+    let ruled = |at, base| Schema::refine(base, vec![Constraint::Predicate(PredIx::new(at))]);
+    let left_out = ruled(2, Schema::Literal(ConstIx::new(0))).complement();
+    for (at, relation) in [(0, Relation::Holds), (1, Relation::Unknown)] {
+        let subject = ruled(at, Schema::Str);
+        for supertype in [
+            left_out.clone(),
+            Schema::union([Schema::Int, left_out.clone()]),
+        ] {
+            assert_eq!(
+                subject.subtype_relation_under(&supertype, &Asked, &[]),
+                relation,
+                "{subject:?} <= {supertype:?}"
+            );
+        }
+    }
+    // What lies outside the least may lie inside the set, so nothing is refuted there.
+    let no_ruled_integer = ruled(2, Schema::Int).complement();
+    assert_eq!(
+        Schema::Int.subtype_relation_under(&no_ruled_integer, &Asked, &[]),
+        Relation::Unknown
+    );
+    // One outside every complement, or under two, may take nothing, so it is not read as taking
+    // everything. Beside the complement of its base it would leave no value out.
+    let no_string = Schema::Str.complement();
+    let under_two = Schema::meet([ruled(2, Schema::Str).complement(), Schema::Str]).complement();
+    for supertype in [Schema::union([ruled(2, Schema::Str), no_string]), under_two] {
+        assert_eq!(
+            Schema::Str.subtype_relation_under(&supertype, &Asked, &[]),
+            Relation::Unknown,
+            "{supertype:?}"
+        );
+    }
 }
 
 // THEORY: a-sequence-splits-across-a-union

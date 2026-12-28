@@ -2173,6 +2173,63 @@ def test_a_branch_of_another_kind_changes_no_answer(
     assert Validator(subject).relation_to(supertype) == answer
 
 
+_NODE = recursive(lambda t: {"v": int, "k?": [t]})
+_SOME_NODES = Validator(Annotated[GenericAlias(list, (_NODE,)), at.MinLen(1)])  # ty: ignore[invalid-type-form]
+_MAPS = GenericAlias(list, (GenericAlias(dict, (str, _NODE)),))
+_FEW_MAPS = Validator(Annotated[_MAPS, at.MaxLen(2)])  # ty: ignore[invalid-type-form]
+_NO_ZERO = intersection(tuple, complement(Literal[0]))
+_KEYED = Validator(GenericAlias(dict, (_word("a.*"), Literal["a"])))
+_PAIRS = complement({"a": bool, str: tuple[float, list]})
+
+
+# THEORY: subtyping-is-inclusion
+# THEORY: emptiness-and-the-relation-below-nothing-are-two-procedures
+@pytest.mark.parametrize(
+    ("subject", "supertype", "value"),
+    [
+        (Plain, _SOME_NODES, Plain()),
+        (Plain, GenericAlias(tuple, (_SOME_NODES, int)), Plain()),
+        (Plain, union(_SOME_NODES, str), Plain()),
+        (Plain, GenericAlias(tuple, (int, _FEW_MAPS)), Plain()),
+        (Plain, union(GenericAlias(dict, (str, _SOME_NODES)), str), Plain()),
+        (intersection(Plain, complement(_SOME_NODES)), None, Plain()),
+        (complement(_SOME_NODES), complement(Plain), Plain()),
+        (_EVEN, _NO_ZERO, 0),
+        (_EVEN, union(str, _NO_ZERO), 0),
+        (Plain, union(_EVEN, _SOME_NODES), Plain()),
+        (union(Plain, _EVEN), int, Plain()),
+        (GenericAlias(list, (Plain,)), GenericAlias(list, (_EVEN,)), [Plain()]),
+        (_KEYED, intersection(union(_KEYED, _PAIRS), _PAIRS), None),
+    ],
+)
+def test_a_pair_and_its_difference_are_one_question(
+    subject: object, supertype: object, value: object
+) -> None:
+    """`a <= b` and `a & ~b <= nothing` are answered alike, by a value or by a proof.
+
+    A row's value is one the subject holds and the supertype refuses, `None` where the
+    subject lies inside. `is_empty` of the difference is the same answer in two values.
+    """
+    below, above = Validator(subject), Validator(supertype)
+    less = intersection(below, complement(above))
+    answer = "subset" if value is None else "not_subset"
+    assert (below.is_valid(value) and not above.is_valid(value)) is (value is not None)
+    assert below.relation_to(above) == answer
+    assert less.relation_to(nothing) == answer
+    assert less.is_empty() is (value is None)
+
+
+# THEORY: subtyping-is-inclusion
+def test_a_predicate_and_its_complement_stay_open() -> None:
+    """`P <= P` is proved and `P & ~P` is not, since `P` may answer two calls apart."""
+    even = Validator(_EVEN)
+    for held in (even, Validator(GenericAlias(list, (even,)))):
+        assert held.relation_to(held) == "subset"
+        less = intersection(held, complement(held))
+        assert less.relation_to(nothing) == "undecided"
+        assert less.is_empty() is False
+
+
 # THEORY: semantic-subtyping
 @pytest.mark.parametrize("least", [1, 2, 3])
 def test_a_container_is_refuted_at_the_least_it_holds(least: int) -> None:

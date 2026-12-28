@@ -3406,6 +3406,29 @@ proptest! {
         prop_assert_eq!(read.complements_pushed_to_atoms(), None);
     }
 
+    // THEORY: subtyping-is-inclusion
+    /// A schema read at its kinds holds the set it was widened and lies inside it narrowed,
+    /// which a refutation of the two so read stands on, and is at its kinds then, which ends
+    /// the asking.
+    #[test]
+    fn a_schema_at_its_kinds_bounds_the_set(drawn in scalar_or_set_schema()) {
+        let schema = built(&drawn);
+        for side in [Polarity::Widen, Polarity::Narrow] {
+            let Some(read) = schema.at_its_kinds(side) else {
+                continue;
+            };
+            for value in &samples_v() {
+                let [written, read_whole] = [&schema, &read].map(|set| member_v(set, value));
+                let [inner, outer] = match side {
+                    Polarity::Widen => [written, read_whole],
+                    Polarity::Narrow => [read_whole, written],
+                };
+                prop_assert!(!inner || outer, "{schema:?} as {read:?}");
+            }
+            prop_assert_eq!(read.at_its_kinds(side), None);
+        }
+    }
+
     /// Construction preserves membership, not just structural shape. Over the
     /// scalar-and-set fragment the `member_v` oracle decides exactly, so a
     /// built schema must admit each sample value exactly when the term as

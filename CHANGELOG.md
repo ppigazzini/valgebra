@@ -171,6 +171,14 @@ All notable changes to valgebra are recorded here. The format follows
   be absent among them, and a dict held to a least length is refuted by a dict of that many keys.
   0.0.45 leaves each `"undecided"`, and `dict[str, ~frozenset]` of one entry or more too, below
   `nothing`.
+- **A difference is asked as the pair it comes from.** `intersection(list[C], complement(list[P]))`,
+  for a class `C` and the integers `P` a predicate takes, is `"not_subset"` of `nothing` as `list[C]`
+  is of `list[P]`, where 0.0.45 answers the pair and leaves its difference `"undecided"`. Of 450,000
+  drawn pairs that hold no predicate, 1,240 have an open difference in 0.0.45 where the pair is
+  decided, and 4 here. This one takes 86 us where 0.0.45 takes 33 to leave it open.
+- **A class is outside a container whatever the container holds.** For a recursive `T`, `C` is
+  `"not_subset"` of `tuple[int, Annotated[list[dict[str, T]], MaxLen(2)]]`, as no instance of `C` is a
+  tuple, where 0.0.45 answers `"undecided"`.
 - **A predicate over a container is asked once by a refused union.** Under `Annotated[dict[str, int],
   Predicate(f)] | Annotated[dict[str, int], Predicate(g)]`, `validate` calls `f` and `g` once each for
   a dict both refuse, and reads the dict once a branch, where 0.0.45 does each twice; so for a list, a
@@ -199,6 +207,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: compare two validators by the constants a pool keeps apart
 - feat: ask a pair without the sets of other kinds
 - feat: ask a pair that holds a predicate by its finite sets' constants
+- feat: ask a difference as its pair, and a pair left open at its kinds
 
 -->
 

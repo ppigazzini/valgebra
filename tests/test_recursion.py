@@ -580,6 +580,30 @@ def test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers(
 
 
 # THEORY: an-opaque-part-has-two-bounds
+@pytest.mark.parametrize(
+    "beside", [None, int, bool, tuple[None, str], list[Annotated[int, at.Ge(0)]]]
+)
+def test_a_set_that_leaves_a_constant_out_is_below_its_complement(
+    beside: object,
+) -> None:
+    """A rule that refuses `"a"` admits nothing `"a"` under a second rule holds.
+
+    So its set is below the complement of the second's, alone and beside a set of a
+    kind the first has no value of. Where the first takes `"a"`, the second's answer
+    settles the pair, and it is asked of no constant there: the pair is open.
+    """
+    second = Annotated[Literal["a"], at.Predicate(lambda value: isinstance(value, str))]
+    supertype = complement(second)
+    if beside is not None:
+        supertype = union(beside, supertype)
+    refusing = Validator(Annotated[str, at.Predicate(lambda value: value == "b")])
+    taking = Validator(Annotated[str, at.Predicate(lambda value: value == "a")])
+    assert refusing.relation_to(supertype) == "subset"
+    assert taking.relation_to(supertype) != "subset"
+    assert not Validator(supertype).is_valid("a")
+
+
+# THEORY: an-opaque-part-has-two-bounds
 @pytest.mark.parametrize("answer", [True, False])
 def test_a_set_inside_what_a_schema_holds_at_the_least_is_below_it(
     answer: bool,  # noqa: FBT001

@@ -78,6 +78,19 @@ answers `"undecided"`.
   subject is below `T | Literal[0, 1, 2]` exactly where it is below `T`, and the pair is
   read without the branch. So 400 integers beside a record leave its answer as it is, and
   cost the time to read them once.
+- **A value of no kind the other schema's containers have.** An instance of a class `C` is
+  no list and no tuple, so `C` is outside `list[T]`, `tuple[int, T]` and a union of them
+  whatever `T` holds, a recursive schema or a predicate among it. The pair is read with
+  each container as every value of its kind and each refinement as its base, and what is
+  outside that is outside the schema as it is written. The reading proves no inclusion.
+- **A difference.** `a ∧ ¬b` holds no value exactly where `a` is below `b`, so
+  `intersection(a, complement(b))` related to `nothing` is put to the readings of the pair
+  too, and `list[C]` less `list[P]` is `"not_subset"` as `list[C]` below `list[P]` is, for
+  a class `C` and a predicate's `P`. The two are not one search: a value outside may be
+  found for one and leave the other `"undecided"`, as it does for 10 of 450,000 drawn pairs
+  that hold no predicate. A schema that runs a caller's code is proved only as the pair:
+  `P` lies below `P`, and `P ∧ ¬P` is `"undecided"`, since the code may answer its two
+  calls apart.
 - **A value found outside the other schema.** Where the rules do not decide a pair, the
   relation searches for a value the subject admits and the other schema refuses, before
   it reads the two as sets, reading the two spellings together: a part that stands alike
@@ -1956,7 +1969,8 @@ exhausting it returns the conservative answer (`False`, "not proven") rather
 than running unbounded. A question that ends undecided at a smaller allowance
 inside that budget, with steps of its own left, is asked once more under a
 budget of its own, and the first answer stands wherever it decides, so the
-second asking adds answers and takes none away. The budget counts steps, not
+second asking adds answers and takes none away. The readings a pair still open is
+put to after it have steps of their own too. The budget counts steps, not
 time: a step linear in a leaf it reads is one step, so a relation over a large
 leaf takes time in proportion to it
 ([limits](../guides/limits.md#what-the-bounds-do-not-bound)). This preserves soundness:

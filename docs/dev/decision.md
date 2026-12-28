@@ -185,6 +185,45 @@ where the integers read beside it take 0.6 s.
 `a_branch_of_another_kind_changes_no_answer` in `laws.rs` holds the two askings to one
 answer, and a set below one it shares no kind with to its answer below the empty set.
 
+A set read as empty takes the sets it is met with along: no integer is in `tuple ∧ ¬0`, and
+the `0` it names is gone from the pair. Code answers for one value at a time, and the values
+it is asked of are the ones a pair names, so for the integers `P` that a predicate takes
+that `0` may be what refutes `P ⊆ tuple ∧ ¬0`. A subject that runs code, left open without
+the other kinds, is split on the sets the pair negates as it is written
+(`asked_without_the_kinds_apart`,
+`a_constant_beside_a_set_of_another_kind_is_still_asked_of_the_code`).
+
+**A pair still open is read at its kinds** (`outside_by_its_kinds`, `at_its_kinds`). Each
+container a side's unions, meets and complements stand on is read as every value of its
+kind and each refinement as its base, on the side where that widens the supertype or
+narrows the subject. A value of the narrowed subject outside the widened supertype refutes
+the pair, and the reading proves none. The sets read a term a kind at a time
+[FCB08, §6.2, (4)], and here no kind has a component left to read, so what they do not hold
+of the pair as it is written is gone from it: a container whose parts recurse, a predicate.
+A class `C` is outside `tuple[int, T]` whatever `T` is, an instance of `C` being no tuple.
+Of 450,000 drawn pairs 4,502 are open without the reading and 4,293 with it. The sets alone
+are asked, once: with every reading of a pair in their place, the pairs that stay open take
+a quarter more time, for 3 answers in 480. And they are asked of a union, a meet, a
+complement and a class alone: a subject that is one term of one kind has its kind read by
+the rules, no drawn pair of one is decided here, and asked of one the relation matrix takes
+31.6% more instructions. `a_schema_at_its_kinds_bounds_the_set` in `laws.rs` holds each
+side to the set it bounds.
+
+**A meet below `nothing` still open is asked as the relation it is**
+(`asked_as_the_relation_it_is`): `R ∧ ¬I ∧ ¬J` is empty exactly where `R ⊆ I ∪ J`
+[FCB08, §4.1]. A pair has readings a meet has not, since a split, a leaf and a clause read
+two sides, so without it the difference of a pair stays open where the pair is refuted: the
+lists of a class less the lists of `P`. Every set the meet leaves out goes across in one
+question, whatever their number, and it is put to the readings that may refute a pair
+(`relation_past_the_rules`). The ones that only prove read the difference of a pair, which
+is this meet, so neither question asks the other without end. Where a set left out runs a
+callback the relation refutes and does not prove, since `P ⊆ P` holds and `P ∧ ¬P` is not
+empty for a `P` that answers two calls apart. Over the same pairs 1,209 differences are
+open where the relation decides without the last two readings, and 4 with them, each a
+refutation; 6 pairs are open where their difference is refuted, since a pair takes a proof
+from its difference and no refutation.
+`a_class_is_outside_what_the_sets_do_not_hold` holds both.
+
 **A pair the rules decline is asked with its complements read against each other**,
 where any can be (`complements_canceled`): `¬(¬a ∧ ¬b)` as `a ∨ b`, and a member of a
 meet or a union where the others hold or fail, as `a ∧ ¬(a ∧ b)` is `a ∧ ¬b`. It is the
@@ -261,6 +300,16 @@ class, an attribute record or a definition, a union with one among its members, 
 meet or a refinement made of them
 (`only_a_set_reaching_past_the_kinds_may_be_the_universe`). A pair of refinements left
 open asks no emptiness query of its own, which would ask its members again.
+
+**A pair still undecided holds where the rules put it below the least its supertype holds**
+(`below_the_least_it_holds`): the least a set holds whatever its predicates answer lies inside
+it [CD24, §2.2]. The rules ask a predicate of the constants a schema names, and a refinement
+under a complement names its constant only once its predicate is gone: the strings `P` takes
+are below `~Annotated[Literal["a"], R]` where `P` refuses `"a"`, as they are below
+`~Literal["a"]`, whatever `R` takes. The rules alone are asked, for a proof alone, where a
+predicate stands under a complement. They are asked past the difference, so a pair that
+holds no callback and no meet is not walked to find one, which is 1.1% of the relation
+matrix.
 
 **A subject that holds a value is outside a set it shares none with**
 (`outside_what_it_shares_nothing_with`), every value of it being in the difference
@@ -1685,7 +1734,8 @@ prove that this one does not ask: it asks the rules, the leaves, the branches of
 inner set the rest meets, and last the split on a set the inner one negates
 (`split_on_a_set_it_negates`), so `list[J]` below the excluded middle
 `(~list[int] & J) | list[int]` is read empty as the relation proves it, and a pair
-only the respellings or the parts prove stays apart.
+only the respellings or the parts prove stays apart. A caller sees none of that, since
+below `nothing` the relation asks a meet both ways (`asked_as_the_relation_it_is`).
 
 `tests/test_completeness_probe.py` measures the gap over the survey corpus and
 holds it to the count recorded there, which is none. That is a ratchet rather

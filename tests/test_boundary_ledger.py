@@ -156,6 +156,10 @@ Row = Decides | Declines | Refuses | Opaque
 _T = TypeVar("_T")
 
 
+class _Plain:
+    """A class of no builtin's kind."""
+
+
 class _Color(enum.Enum):
     """An enumeration whose members compare by identity, which is the default."""
 
@@ -165,6 +169,10 @@ class _Color(enum.Enum):
 
 _JSON = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
 _CHAIN = recursive(lambda t: union(None, {"next": t}))
+_NODE = recursive(lambda t: {"v": int, "k?": [t]})
+_NODES = GenericAlias(list, (_NODE,))
+_SOME_NODES = Validator(Annotated[_NODES, at.MinLen(1)])  # ty: ignore[invalid-type-form]
+_EVEN = Annotated[int, at.Predicate(lambda value: value % 2 == 0)]
 _LISTS = recursive(lambda t: union(None, [t]))
 
 
@@ -211,6 +219,23 @@ ROWS: dict[str, Row] = {
         GenericAlias(dict, (Annotated[str, Regex(".*e.{16}")], int)),
         union(Literal[0, 1, 2], complement({"code": object, str: object})),
         "subset",
+    ),
+    "A value of no kind the other schema's containers have.": Decides(
+        _Plain,
+        GenericAlias(tuple, (int, _SOME_NODES)),
+        "not_subset",
+        spellings=(
+            (_Plain, GenericAlias(list, (_EVEN,))),
+            (_Plain, union(_NODES, GenericAlias(list, (_EVEN,)))),
+        ),
+    ),
+    "A difference.": Decides(
+        intersection(
+            GenericAlias(list, (_Plain,)), complement(GenericAlias(list, (_EVEN,)))
+        ),
+        nothing,
+        "not_subset",
+        spellings=((GenericAlias(list, (_Plain,)), GenericAlias(list, (_EVEN,))),),
     ),
     "The scalar Boolean algebra.": Decides(
         intersection(int, complement(int)), nothing, "subset"

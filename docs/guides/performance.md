@@ -1997,6 +1997,11 @@ as a list against a length-bounded list of the same element.
   has a class for each byte some word holds, and a mark in 256 places finds them in order
   (`Dfa::of_words` in `descr/regular.rs`). With every byte of the list sorted to find
   them, that relation over 1,000 words reads 8% more instructions.
+- **A last reading is asked by the one procedure that can answer it.** A pair the rules
+  leave open is read once more at its kinds, each container as every value of its kind
+  (`outside_by_its_kinds` in `decision.rs`), and with no component left to read, the sets
+  hold all there is of it. Put to every reading of a pair in their place, the pairs that
+  stay open take a quarter more time, for 3 answers in 480.
 - **An enumeration's table is kept under its words.** A relation reads one pair several
   ways, and each lowers the pair's `Literal` again: that one lowers it nine times. A thread
   keeps the table under the sorted words it was built of (`RegularSet::of_words`), and

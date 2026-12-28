@@ -230,7 +230,9 @@ decision steps. None caps time, and five costs grow inside them:
 - **A relation's budget counts steps, not their size.** A query spends at most
   a million decision steps an asking, and one that ends undecided at a smaller
   allowance inside that budget, with steps of its own left, is asked once more
-  under a million of its own, so at most two million in all. A step whose work
+  under a million of its own. One still undecided is put to further readings, each
+  under steps of its own and most under a quarter of a million, so a pair no
+  reading decides is the dearest to ask. A step whose work
   is linear in a leaf it reads is one step whatever the leaf holds. So a
   relation over a large leaf costs time in proportion to it inside the budget:
   `Annotated[int, Ge(0)]` against a union of thousands of literals grows with the
