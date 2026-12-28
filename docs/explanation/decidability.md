@@ -72,6 +72,11 @@ answers `"undecided"`.
   `tuple[None]` holds the instances of every `tuple` subclass: the readings below answer
   such a pair, `"not_subset"` of the complement of one. It is the shape JSON Schema means by
   `const` and `enum`.
+- **A pair beside a set of another kind.** A dict is in no set of integers, so a branch of
+  them, on either side or under a `complement`, is no part of what is asked of dicts: a
+  subject is below `T | Literal[0, 1, 2]` exactly where it is below `T`, and the pair is
+  read without the branch. So 400 integers beside a record leave its answer as it is, and
+  cost the time to read them once.
 - **A value found outside the other schema.** Where the rules do not decide a pair, the
   relation searches for a value the subject admits and the other schema refuses, before
   it reads the two as sets, reading the two spellings together: a part that stands alike
@@ -79,7 +84,8 @@ answers `"undecided"`.
   of records told apart by a constant are read down to the records they share. It builds
   a scalar at or beside the constants, bounds, steps, lengths and patterns the schemas
   name, a sequence or a set with one part outside or of a size the other refuses, and a
-  dict that leaves out a key the other requires or holds an entry it refuses, through
+  dict that leaves out a key the other requires or holds an entry it refuses, a set and a
+  dict filled to the least their lengths ask with other elements and keys, through
   twenty-four containers, one inside another, and within a bound on its steps. The value
   is walked through both schemas, and where the subject admits it and the other refuses
   it, both walks finishing without a stop, the pair is `"not_subset"`. The search proves
@@ -369,7 +375,9 @@ answers `"undecided"`.
   way, whatever the field's types decide of each other: `{"a?": int}` is decided
   not below `{"a": Y}` on `{}`. A **meet** of two of them is empty when some key
   one side requires cannot hold: because the types the two give it share no value,
-  or because the other side is closed and does not declare it. Only a required key
+  or because the other side neither declares it nor holds it by the key of a clause, as
+  a closed record does and `dict[P, int]` for a pattern `P` that does not match it, the
+  pattern asked of that one word whatever its size. Only a required key
   can do this — a meet of two mappings, or of two optional fields, always contains
   the empty dict. Two unions of records told apart that way share no value at
   any width, each record of one read against each of the other by the key both
@@ -1537,9 +1545,11 @@ the shape. What is left below is what the descriptor cannot hold.
     ```
 
 - **A pattern too large to build.** A counted Unicode class under a
-  repetition, `(?:\w{3,4})+`, is past the size an automaton is built to, and
-  the set representation does not hold it. A pattern of at most 64 texts on the
-  other side is read a text at a time, each put to the validator's own matcher
+  repetition, `(?:\w{3,4})+`, is past the size a table of its states is built to,
+  and the set representation does not hold it. It is still asked of one word, so a
+  pattern that lists its words is decided below it, and a mapping keyed by it shares no
+  dict with a record that requires a name it does not match. A pattern of at most 64
+  texts on the other side is read a text at a time, each put to the validator's own matcher
   as a literal is, and a pattern of more by a guess at one text of it -- each
   repetition its fewest times, each class its first character -- which names a
   value where the matcher admits it and nothing where it refuses, which is why
@@ -1550,9 +1560,11 @@ the shape. What is left below is what the descriptor cannot hold.
     ```python
     from typing import Annotated
 
-    from valgebra import Regex, Validator, nothing
+    from valgebra import Regex, Validator, complement, nothing
 
     wide = Annotated[str, Regex(r"(?:\w{3,4})+")]
+    keyed, needs = Validator(dict[wide, int]), Validator({"ab": object, str: object})
+    assert keyed.relation_to(complement(needs)) == "subset"
     assert Validator(Annotated[str, Regex("a")]).relation_to(wide) == "not_subset"
     assert Validator(Annotated[str, Regex("abc|abcd")]).relation_to(wide) == "subset"
     assert Validator(wide).relation_to(nothing) == "not_subset"

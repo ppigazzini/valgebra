@@ -535,6 +535,26 @@ impl Schema {
         .map(|read| Schema::meet(read.iter().cloned()))
     }
 
+    /// The schema with each set its unions, meets and complements stand on read as the empty
+    /// one where `outside` says it is, or `None` where it says so of none.
+    ///
+    /// No set inside a container is asked: the entries of a map are no part of the Boolean
+    /// combination the map stands in.
+    pub(crate) fn without_its_atoms(&self, outside: &impl Fn(&Schema) -> bool) -> Option<Schema> {
+        let read = |member: &Schema| member.without_its_atoms(outside);
+        match self {
+            Schema::Nothing => None,
+            Schema::Union(members) => {
+                mapped_members(members, &read).map(|read| Schema::union(read.iter().cloned()))
+            }
+            Schema::Intersection(members) => {
+                mapped_members(members, &read).map(|read| Schema::meet(read.iter().cloned()))
+            }
+            Schema::Complement(inner) => read(inner).map(Schema::complement),
+            atom => outside(atom).then_some(Schema::Nothing),
+        }
+    }
+
     /// The set this schema denotes at the most, or at the least, where `known` declines some
     /// of its atoms, whatever set each of those is: the maximal and the minimal
     /// materialization of a type whose unknown parts are its `?` [CD24, §2.2]. `None` where

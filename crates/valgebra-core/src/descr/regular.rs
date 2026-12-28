@@ -34,7 +34,7 @@
 //! preference among its members.
 
 use regex_automata::dfa::{Automaton, dense};
-use regex_automata::nfa::thompson;
+use regex_automata::nfa::thompson::{self, pikevm};
 use regex_automata::util::syntax;
 use regex_automata::{Anchored, Input};
 use regex_syntax::hir::{self, Hir, HirKind, Look};
@@ -229,9 +229,10 @@ impl Hash for ReadOnce {
     fn hash<H: Hasher>(&self, _: &mut H) {}
 }
 
-/// The transitions a search for a word of a length reads before it declines
-/// ([`Dfa::a_word_in`]): the states one length reaches repeat, but only after the least
-/// common multiple of the cycles they stand in, which no size of the table bounds well.
+/// The transitions a reading of a word takes before it declines. A [`Matcher`] reads at most
+/// its states at each letter. A search for a word of a length ([`Dfa::a_word_in`]) reads the
+/// states each length reaches, which repeat, but only after the least common multiple of the
+/// cycles they stand in, which no size of the table bounds well.
 pub(crate) const LENGTH_STEPS: usize = 1 << 18;
 
 /// The states the words of one length lead to, read a length at a time
@@ -1699,19 +1700,71 @@ static EVERY_WORD: OnceLock<Arc<Dfa>> = OnceLock::new();
 /// the bound. A language heavier than the bound alone is built and not kept.
 pub(crate) const COMPILED_BYTES: usize = 4 * MAX_STATES * 256 * 4;
 
+/// The automaton of a pattern before its states are determinized, with no capture groups,
+/// which nothing here has a use for, or `None` past [`BUILD_SIZE_LIMIT`].
+fn nondeterministic(pattern: &Hir) -> Option<thompson::NFA> {
+    let config = thompson::Config::new()
+        .which_captures(thompson::WhichCaptures::None)
+        .nfa_size_limit(Some(BUILD_SIZE_LIMIT));
+    thompson::Compiler::new()
+        .configure(config)
+        .build_from_hir(pattern)
+        .ok()
+}
+
+/// A pattern read a word at a time by its nondeterministic automaton.
+///
+/// A word of `n` bytes passes `n + 1` sets of states, of the exponentially many a table may
+/// have to list, so whether `.*e.{12}` matches `code` is read with no table of it.
+pub(crate) struct Matcher {
+    automaton: pikevm::PikeVM,
+    states: RefCell<pikevm::Cache>,
+}
+
+impl Matcher {
+    /// The matcher of the words `pattern` matches whole.
+    fn of(pattern: Hir) -> Option<Matcher> {
+        let whole = Hir::concat(vec![pattern, Hir::look(Look::End)]);
+        let automaton = pikevm::PikeVM::new_from_nfa(nondeterministic(&whole)?).ok()?;
+        let states = RefCell::new(automaton.create_cache());
+        Some(Matcher { automaton, states })
+    }
+
+    /// Whether the pattern matches `word` whole, or `None` where the states over its length
+    /// pass [`LENGTH_STEPS`].
+    pub(crate) fn holds(&self, word: &[u8]) -> Option<bool> {
+        let states = self.automaton.get_nfa().states().len();
+        if states.saturating_mul(word.len() + 1) > LENGTH_STEPS {
+            return None;
+        }
+        let whole = Input::new(word).anchored(Anchored::Yes);
+        Some(
+            self.automaton
+                .is_match(&mut self.states.borrow_mut(), whole),
+        )
+    }
+
+    /// The bytes the automaton and its scratch space keep.
+    fn bytes(&self) -> usize {
+        self.automaton.get_nfa().memory_usage() + self.states.borrow().memory_usage()
+    }
+}
+
 /// The words a pattern lists, in order, as the memo of them hands them out.
 pub(crate) type WordList = Rc<[Vec<u8>]>;
 
 /// The languages this thread built, by the text built from: one map for text
 /// read as UTF-8 and one for text read as bytes, beside the word each pattern
-/// writes ([`RegularSet::word_written`]) and the words each lists
-/// ([`RegularSet::listed`]), and the bytes they hold together.
+/// writes ([`RegularSet::word_written`]), the words each lists
+/// ([`RegularSet::listed`]) and the matcher of each ([`RegularSet::matcher`]), and the
+/// bytes they hold together.
 #[derive(Default)]
 struct Compiled {
     utf8: FxHashMap<Box<str>, Option<RegularSet>>,
     raw: FxHashMap<Box<str>, Option<RegularSet>>,
     written: FxHashMap<Box<str>, Option<Rc<str>>>,
     listed: FxHashMap<Box<str>, Option<WordList>>,
+    matchers: FxHashMap<Box<str>, Option<Rc<Matcher>>>,
     held: usize,
 }
 
@@ -1752,6 +1805,15 @@ impl Compiled {
         }
     }
 
+    /// Keep the `matcher` of `pattern`, weighed by its automaton and bounded as
+    /// [`keep`](Self::keep) keeps a language.
+    fn keep_matcher(&mut self, pattern: &str, matcher: Option<Rc<Matcher>>) {
+        let weight = matcher.as_ref().map_or(0, |matcher| matcher.bytes());
+        if self.makes_room_for(pattern.len() + weight) {
+            self.matchers.insert(pattern.into(), matcher);
+        }
+    }
+
     /// Whether an entry of `weight` bytes is to be kept, its bytes counted: the
     /// memo starts over where it would pass [`COMPILED_BYTES`], and one heavier
     /// than the bound alone is not.
@@ -1764,6 +1826,7 @@ impl Compiled {
             self.raw.clear();
             self.written.clear();
             self.listed.clear();
+            self.matchers.clear();
             self.held = 0;
         }
         self.held += weight;
@@ -2271,6 +2334,30 @@ impl RegularSet {
         words
     }
 
+    /// The table of `pattern` over text where this thread has built it, `None` where it has
+    /// not or was refused one: a caller with a few words to read has no use for a build.
+    #[must_use]
+    pub(crate) fn held(pattern: &str) -> Option<RegularSet> {
+        let text = format!("(?:{pattern})");
+        COMPILED.with_borrow(|memo| memo.utf8.get(&*text).cloned().flatten())
+    }
+
+    /// What reads one word of `pattern` whatever its table takes ([`Matcher`]), or `None`
+    /// where the pattern does not parse alone or its automaton passes
+    /// [`BUILD_SIZE_LIMIT`]. Kept by the pattern, as its table is.
+    #[must_use]
+    pub(crate) fn matcher(pattern: &str) -> Option<Rc<Matcher>> {
+        if let Some(held) = COMPILED.with_borrow(|memo| memo.matchers.get(pattern).cloned()) {
+            return held;
+        }
+        let matcher = syntax::parse_with(pattern, &syntax::Config::new())
+            .ok()
+            .and_then(Matcher::of)
+            .map(Rc::new);
+        COMPILED.with_borrow_mut(|memo| memo.keep_matcher(pattern, matcher.clone()));
+        matcher
+    }
+
     /// A text `pattern` may match, read off its parsed tree where its table is
     /// past the build's limit: the first character of each class, each
     /// repetition its least number of times, the shortest branch of each
@@ -2347,14 +2434,7 @@ impl RegularSet {
     /// use for, then determinized -- with the parse left to the caller, which
     /// holds the tree already or rewrites it first.
     fn determinize(pattern: &Hir) -> Option<RegularSet> {
-        let nfa = thompson::Compiler::new()
-            .configure(
-                thompson::Config::new()
-                    .which_captures(thompson::WhichCaptures::None)
-                    .nfa_size_limit(Some(BUILD_SIZE_LIMIT)),
-            )
-            .build_from_hir(pattern)
-            .ok()?;
+        let nfa = nondeterministic(pattern)?;
         // Every match, which is the classical construction. The builder's
         // default is leftmost-first, a search semantics: once the thread a
         // backtracking engine prefers has matched, the threads ranked below it

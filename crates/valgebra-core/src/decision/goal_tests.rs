@@ -1900,8 +1900,8 @@ fn a_product_joined_beside_another_member_is_asked_inside_the_closure() {
 // THEORY: regularity-bounds-the-goals
 /// The products a union and its definition hold are joined, so a goal may hold the complement
 /// of a joined product, and a part of the subject is asked beside the complement of the union
-/// at the joined part: `list[float]` and `tuple[bool, Literal[0]]` below `tuple[int, float]`
-/// and `R`, for `R` the union of a constant and `tuple[int, R]`.
+/// at the joined part: `tuple[float, ...]` and `tuple[bool, Literal[0]]` below
+/// `tuple[int, float]` and `R`, for `R` the union of a constant and `tuple[int, R]`.
 #[test]
 fn what_is_left_of_a_joined_product_is_asked_inside_the_closure() {
     let literal = |at| Schema::Literal(crate::ir::ConstIx::new(at));
@@ -1912,7 +1912,7 @@ fn what_is_left_of_a_joined_product_is_asked_inside_the_closure() {
     let at_the_part = Schema::union([Schema::Float, this]);
     let rows = [
         (
-            list_of(Schema::Float),
+            Schema::tuple(SeqShape::homogeneous(Schema::Float)),
             pair(Schema::Int, at_the_part.clone()),
         ),
         (pair(Schema::Bool, literal(0)), at_the_part),

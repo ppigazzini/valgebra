@@ -56,8 +56,8 @@ the release made slower or lost an answer on: a tuple and a record against the
 corners that cover them, two discriminated unions, a list against a union of
 length bounds, a guarded record against the complement of a record, a word table
 beneath lists, sets of one literal, a dict of literal keys, a step table beneath
-a bound, a recursion holding no value. Two schemas are meets of integer
-ranges with many taken out, a cell of a box less the cells beside
+a bound, a recursion holding no value, a dict beside 400 integers. Two schemas are
+meets of integer ranges with many taken out, a cell of a box less the cells beside
 it, whose emptiness the two procedures read at the widest apart
 cost. Eight hold a predicate refining a validator -- a record, a list of
 integers, a pattern -- spelled every way the frontend reads one: the validator
@@ -498,6 +498,13 @@ def _pairs(
             )
         )
 
+    # A dict whose keys keep to a pattern of 512 states, below the dicts with no `code`
+    # or 400 integers: each integer was once a branch every reading took in turn.
+    dict_of_long_keys = GenericAlias(dict, (Annotated[str, Regex(".*e.{8}")], int))
+    no_code_or_numbers = union(
+        Literal.__getitem__(tuple(range(400))),
+        complement(Validator({"code": anything, str: anything})),
+    )
     no_value = carrying(
         x=carrying(
             x=recursive(lambda t: carrying(x=carrying(x=t, y=t), y=carrying(x=t, y=t)))
@@ -513,6 +520,7 @@ def _pairs(
         "a-step-table-beneath-a-bound": (stepped(50000, 128), stepped(40000, 127)),
         "below-a-recursion-of-no-value": (str, no_value),
         "complement-of-no-value": (complement(no_value), nothing),
+        "a-branch-of-integers-beside-a-name": (dict_of_long_keys, no_code_or_numbers),
         "tuple-corners-6": tuple_corners(6),
         "tuple-corners-8": tuple_corners(8),
         "record-corners-6": record_corners(6),

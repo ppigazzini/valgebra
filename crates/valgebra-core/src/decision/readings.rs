@@ -732,6 +732,90 @@ impl Schema {
         possibly(self, &mut KindWalk::new(oracle, defs, false))
     }
 
+    /// This pair with each set neither side needs read as the empty one: a set in either
+    /// side's Boolean combination that holds no value of a kind the subject may hold. `None`
+    /// where every set may hold one, and of two sets that stand alone, beside which there is
+    /// nothing to drop.
+    ///
+    /// `s ⊆ t` asks only of the values of `s`, and a set of other kinds has none of them. A
+    /// clause is empty exactly where it is with the atoms of its own kind alone
+    /// [FCB08, (5)], so a `dict` is below `t | int` exactly where it is below `t`. Each of
+    /// these sets is one more for a reading past the rules to take in turn, beside all the
+    /// others, and may turn its answer from the one the pair without it has.
+    ///
+    /// An object of no kind is in a set of one kind no more than a value of another is, so
+    /// it is in no set read as empty here. The kinds are read off the sets' shapes, so a
+    /// callback in one is asked nothing.
+    pub(super) fn without_the_kinds_apart(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Option<(Schema, Schema)> {
+        if !self.is_a_combination() && !other.is_a_combination() {
+            return None;
+        }
+        let held = self.kinds_possibly_held(oracle, defs);
+        if held == EVERY_KIND {
+            return None;
+        }
+        let ours = self.within_its_kinds(held, oracle, defs);
+        let theirs = other.of_kinds(held, oracle, defs);
+        if ours.is_none() && theirs.is_none() {
+            return None;
+        }
+        let read = |nearer: Option<Schema>, side: &Schema| nearer.unwrap_or_else(|| side.clone());
+        Some((read(ours, self), read(theirs, other)))
+    }
+
+    /// [`without_the_kinds_apart`](Self::without_the_kinds_apart) of a set asked empty, the
+    /// pair of it below `nothing`: a `dict` that is no `1` is a `dict`.
+    pub(super) fn without_the_kinds_it_misses(
+        &self,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Option<Schema> {
+        let held = self.kinds_possibly_held(oracle, defs);
+        if held == EVERY_KIND {
+            return None;
+        }
+        self.within_its_kinds(held, oracle, defs)
+    }
+
+    /// Whether this is a union, a meet or a complement, whose members are sets beside each
+    /// other.
+    fn is_a_combination(&self) -> bool {
+        matches!(
+            self,
+            Schema::Union(_) | Schema::Intersection(_) | Schema::Complement(_)
+        )
+    }
+
+    /// This set, which holds no kind outside `held`, with each set of other kinds in it read
+    /// as empty. `None` where there is none, as for a set that is no union, meet or complement
+    /// and so holds a kind of `held` itself, and where what is left may hold a kind outside
+    /// `held`: `~int` holds no integer, and is everything without the `int` it leaves out.
+    fn within_its_kinds(
+        &self,
+        held: Kinds,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Option<Schema> {
+        if !self.is_a_combination() {
+            return None;
+        }
+        self.of_kinds(held, oracle, defs)
+            .filter(|nearer| nearer.kinds_possibly_held(oracle, defs) & !held == 0)
+    }
+
+    /// This set with each set in its Boolean combination that holds no kind of `held` read as
+    /// the empty one, which is the same set of values of those kinds [FCB08, §6.2, (4)]. `None`
+    /// where each may hold one.
+    #[inline(never)]
+    fn of_kinds(&self, held: Kinds, oracle: &dyn LeafRelations, defs: &[Schema]) -> Option<Schema> {
+        self.without_its_atoms(&|atom| atom.kinds_possibly_held(oracle, defs) & held == 0)
+    }
+
     /// The kinds this schema may hold where it is a guard, the complement of a
     /// container of anything: every kind but the container's, since `list[Any]`,
     /// `set[Any]` and `dict[Any, Any]` hold every list, set and dict, subclasses

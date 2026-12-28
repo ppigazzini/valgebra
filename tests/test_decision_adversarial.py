@@ -2119,3 +2119,82 @@ def test_a_container_below_a_union_of_two_is_decided_over_the_grid(
             union(wrap(spelled(b)), wrap(spelled(c)))
         )
         assert answer == ("subset" if a <= b or a <= c else "not_subset"), (a, b, c)
+
+
+class Plain:
+    """A class of no value the search builds."""
+
+
+def _word(pattern: str) -> object:
+    return Annotated[str, Regex(pattern)]
+
+
+_LONG = Validator(Annotated[object, at.MaxLen(1)])
+_PAIRED = GenericAlias(tuple, (Plain, int))
+_EVEN = Annotated[int, at.Predicate(lambda value: value % 2 == 0)]
+
+
+# THEORY: kinds-decompose-emptiness
+@pytest.mark.parametrize(
+    ("subject", "supertype", "answer"),
+    [
+        ({"a": int}, {"a": int, "b?": str}, "subset"),
+        ({"a": _PAIRED}, {"a": _LONG}, "not_subset"),
+        (GenericAlias(list, (_PAIRED,)), GenericAlias(list, (_LONG,)), "not_subset"),
+        ({"a": _EVEN, "b": str}, complement({"a": str}), "subset"),
+        ({"a": _EVEN}, {"a": Annotated[int, at.Ge(0)]}, "undecided"),
+        (
+            GenericAlias(dict, (_word(".*e.{16}"), int)),
+            complement({"code": anything, str: anything}),
+            "subset",
+        ),
+        (
+            GenericAlias(dict, (_word("code|.*e.{16}"), int)),
+            complement({"code": anything, str: anything}),
+            "not_subset",
+        ),
+    ],
+)
+def test_a_branch_of_another_kind_changes_no_answer(
+    subject: object, supertype: object, answer: str
+) -> None:
+    """A dict is below `t` or 400 integers exactly where it is below `t`.
+
+    An integer is no dict and no list, so a branch of them is no part of the
+    question, beside the supertype or under a complement of the subject. The pairs
+    are ones a reading past the rules answers, each with a part the sets do not
+    hold: a class, a predicate, a key whose pattern has no table.
+    """
+    numbers = Literal.__getitem__(tuple(range(400)))
+    for beside in (None, numbers, union(bytes, None)):
+        assert Validator(subject).relation_to(union(supertype, beside)) == answer
+        less = intersection(subject, complement(beside))
+        assert less.relation_to(supertype) == answer
+    assert Validator(subject).relation_to(supertype) == answer
+
+
+# THEORY: semantic-subtyping
+@pytest.mark.parametrize("least", [1, 2, 3])
+def test_a_container_is_refuted_at_the_least_it_holds(least: int) -> None:
+    """A dict of two-letter keys holds a value under any least length it reaches.
+
+    Written alone, met with the length, and as a part of a record, a tuple, a list and a
+    dict, where a value of the whole is built of that part's.
+    """
+    keyed = GenericAlias(dict, (_word("[a-z]{2}"), int))
+    met = intersection(keyed, Annotated[dict[str, Any], at.MinLen(least)])
+    refined = Validator(Annotated[Validator(keyed), at.MinLen(least)])  # ty: ignore[invalid-type-form]
+    for held in (met, refined):
+        for shape in (
+            held,
+            {"m": held},
+            {"m": held, "n": held},
+            GenericAlias(tuple, (held,)),
+            Annotated[GenericAlias(list, (held,)), at.MinLen(least)],  # ty: ignore[invalid-type-form]
+            Annotated[GenericAlias(dict, (str, held)), at.MinLen(least)],  # ty: ignore[invalid-type-form]
+        ):
+            assert Validator(shape).relation_to(nothing) == "not_subset", shape
+            assert not Validator(shape).is_empty()
+    two = GenericAlias(dict, (Literal["a", "b"], int))
+    held = Validator({"m": Annotated[two, at.MinLen(least)]})  # ty: ignore[invalid-type-form]
+    assert held.relation_to(nothing) == ("subset" if least > 2 else "not_subset")

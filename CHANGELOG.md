@@ -144,6 +144,20 @@ All notable changes to valgebra are recorded here. The format follows
   pairs above, a third under a least length, a relation below the complement of the other takes 3 us
   on average where 0.0.45 takes 32, and `is_empty()` of the meet 3 where it takes 21. Another 54 of
   those meets are related to `nothing` that 0.0.45 leaves `"undecided"`.
+- **A pair is related without the sets of other kinds beside it.** An integer is no dict, so a record
+  lies below `T | Literal[0, 1, 2]` exactly where it lies below `T`, and is asked so, as is a set met
+  with the complement of one. A record of a predicate that no reading relates to another is left
+  `"undecided"` beside 400 integers in 0.15 ms and beside 800 in 0.26, where 0.0.45 takes 0.6 s and
+  7 s to leave it so.
+- **A key is put to a pattern too large for a table.** `dict[K, int]` for the strings `K` of
+  `.*e.{16}` holds no `"code"`, so it lies below the complement of the records requiring that key, and
+  is answered in 0.04 ms where 0.0.45 gives `"undecided"` in 93.
+- **A container outside another is refuted where their parts share nothing.** The lists of
+  `tuple[C, int]`, for a class `C`, are outside the lists of values of length one at most, a pair is
+  outside such a value and the list holds one. So for a tuple, a dict's value and a field, one that may
+  be absent among them, and a dict held to a least length is refuted by a dict of that many keys.
+  0.0.45 leaves each `"undecided"`, and `dict[str, ~frozenset]` of one entry or more too, below
+  `nothing`.
 - **A predicate over a container is asked once by a refused union.** Under `Annotated[dict[str, int],
   Predicate(f)] | Annotated[dict[str, int], Predicate(g)]`, `validate` calls `f` and `g` once each for
   a dict both refuse, and reads the dict once a branch, where 0.0.45 does each twice; so for a list, a
@@ -170,6 +184,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: tell a refused key from its value in a report
 - fix: compare two bounds only where every value orders them alike
 - fix: compare two validators by the constants a pool keeps apart
+- feat: ask a pair without the sets of other kinds
 
 -->
 

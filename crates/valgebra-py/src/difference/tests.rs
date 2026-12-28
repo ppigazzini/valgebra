@@ -315,7 +315,7 @@ fn a_text_is_grown_at_each_end_once() {
             let oracle = PoolRelations::new(py, &literals, &[]);
             let search = Search::new(py, &oracle, &literals, &[], left);
             let goals = [search.inside(&schemas[0])];
-            let found = search.grown(&goals, &[String::new(), text.to_owned()]);
+            let found = search.grown(&goals, &[], &[String::new(), text.to_owned()]);
             let found = found.map(|value| value.extract::<String>().unwrap());
             (found, left - search.left.get())
         };
@@ -404,13 +404,15 @@ fn a_collection_is_found_by_one_part_or_by_its_size() {
         ("set[int | str]", "set[int]", Some("{''}")),
         ("frozenset[int]", "set[int]", Some("frozenset()")),
         ("of(set[int], min_length=1)", "set[str]", Some("{0}")),
-        ("of(set[int], min_length=2)", "set[str]", None),
+        ("of(set[int], min_length=2)", "set[str]", Some("{0, 1}")),
         (
             "of(set[int | str], max_length=1)",
             "set[int] | set[str]",
             None,
         ),
         ("set[int]", "set[int]", None),
+        // The element outside is a list, which no set holds.
+        ("set[list[int]]", "set[list[str]]", None),
     ]);
 }
 
@@ -497,6 +499,8 @@ fn a_dict_is_found_by_a_key_or_an_entry() {
                 Some("{'a': 0, 'b': 0}"),
             ),
             ("of({'a': int}, min_length=2)", "dict[str, str]", None),
+            // A list is no key of a dict.
+            ("of(dict[list[int], int], min_length=1)", "None", None),
             (
                 "of({'a': int, 'b': int}, max_length=1)",
                 "dict[str, str]",
@@ -509,6 +513,119 @@ fn a_dict_is_found_by_a_key_or_an_entry() {
             ),
         ]);
     }
+}
+
+// THEORY: semantic-subtyping
+/// A dict and a set are filled to the least they hold with others of the keys and the
+/// elements they take, each found apart from the ones held: words of a pattern, numbers,
+/// and the words a pattern lists until none is left. A tuple is built once, so a second one
+/// is not found, and `1` and `1.0` are one element.
+#[test]
+fn a_container_is_filled_with_parts_of_its_own() {
+    let word = "typing.Annotated[str, re.compile('^[a-z]{2}$')]";
+    let either = "typing.Annotated[str, re.compile('^(?:x|y)$')]";
+    let filled = |shape: &str, least: usize, value: Option<&str>| {
+        let subject = format!("of({shape}, min_length={least})");
+        holds(&[(&subject, "None", value)]);
+    };
+    for (key, least, value) in [
+        (word, 1, Some("{'aa': 0}")),
+        (word, 3, Some("{'aa': 0, 'ab': 0, 'ac': 0}")),
+        (either, 2, Some("{'x': 0, 'y': 0}")),
+        (either, 3, None),
+        ("int", 3, Some("{0: 0, 1: 0, -1: 0}")),
+        ("float", 2, Some("{0.5: 0, 0.0: 0}")),
+        // Past the numbers beside zero, the ones beside a number held.
+        ("int", 6, Some("{0: 0, 1: 0, -1: 0, 2: 0, -2: 0, 3: 0}")),
+        (
+            "float",
+            7,
+            Some("{0.5: 0, 0.0: 0, 1.0: 0, -1.0: 0, 5e-324: 0, -5e-324: 0, 0.5000000000000001: 0}"),
+        ),
+        ("bytes", 3, Some("{b'': 0, b'a': 0, b'aa': 0}")),
+        ("bool | None", 3, Some("{None: 0, False: 0, True: 0}")),
+        ("bool", 3, None),
+        ("tuple[int]", 1, Some("{(0,): 0}")),
+        ("tuple[int]", 2, None),
+    ] {
+        filled(&format!("dict[{key}, int]"), least, value);
+    }
+    for (element, least, value) in [
+        ("int", 3, Some("{0, 1, -1}")),
+        ("Literal[1, 2, 3]", 1, Some("{1}")),
+        ("Literal[1] | Literal[1.0]", 2, None),
+        ("tuple[int]", 2, None),
+    ] {
+        filled(&format!("set[{element}]"), least, value);
+    }
+    // One element outside each set missed, and others beside them; one element outside
+    // both is one of the two a set of two holds.
+    holds(&[
+        (
+            "of(set[int | str], min_length=3)",
+            "set[int] | set[str]",
+            Some("{0, '', 1}"),
+        ),
+        (
+            "of(set[Literal[1, 2, 3]], min_length=2)",
+            "set[Literal[2]] | set[Literal[3]]",
+            Some("{1, 2}"),
+        ),
+    ]);
+}
+
+// THEORY: semantic-subtyping
+/// A container is filled within the steps. A value found apart from the ones held costs a
+/// step for each of them, so a set of a few hundred words ends the search. One that comes
+/// back equal to a value held, as a tuple does, ends the filling, and so does a key with no
+/// value.
+#[test]
+fn a_container_is_filled_within_the_steps() {
+    Python::attach(|py| {
+        let spent = |shapes: &[&str]| {
+            let (schemas, literals) = built(py, shapes);
+            let subject = Schema::Intersection(schemas.into());
+            let found = read(py, &subject, &Schema::NoneType, &literals, &[]);
+            let spent = steps(py, &subject, &Schema::NoneType, &literals, &[]);
+            (found.is_some(), spent)
+        };
+        let of_a_length = |length| spent(&[&format!("of(set[str], min_length={length})")]);
+        let (few, many) = (of_a_length(64), of_a_length(256));
+        assert!(few.0 && !many.0, "{few:?} {many:?}");
+        assert_eq!(many.1, DIFFERENCE_STEPS);
+        for (shapes, most) in [
+            (&["of(dict[tuple[int], int], min_length=2)"][..], 15),
+            (&["of(set[tuple[int]], min_length=2)"], 14),
+            (&["of(dict[int, int], min_length=1)", "dict[int, str]"], 12),
+        ] {
+            let (found, spent) = spent(shapes);
+            assert!(!found && spent <= most, "{shapes:?} spends {spent}");
+        }
+    });
+}
+
+// THEORY: semantic-subtyping
+/// A key a dict is filled with is one every map held takes, under a value all of them hold
+/// there, and none of the names the record leaves out.
+#[test]
+fn a_dict_is_filled_with_keys_every_map_takes() {
+    Python::attach(|py| {
+        let expressions = [
+            "dict[typing.Annotated[str, re.compile('^[ab]{1,2}$')], int | str]",
+            "{'a?': bytes, str: int}",
+            "of(dict, min_length=2)",
+            "None",
+        ];
+        let (schemas, literals) = built(py, &expressions);
+        let both = Schema::Intersection(schemas[..3].to_vec().into());
+        assert_eq!(
+            read(py, &both, &schemas[3], &literals, &[]).as_deref(),
+            Some("{'aa': 0, 'ab': 0}")
+        );
+    });
+    let letters = "typing.Annotated[str, re.compile('^[abc]$')]";
+    let subject = format!("of(dict[{letters}, int], min_length=2)");
+    holds(&[(&subject, "{'a': int, str: int}", Some("{'b': 0, 'c': 0}"))]);
 }
 
 // THEORY: semantic-subtyping
@@ -1128,7 +1245,7 @@ fn a_search_pays_a_step_for_each_part_it_reads() {
                 "of(str, min_length=5)".into(),
                 4,
             ),
-            ("of(set[int], min_length=1)".into(), "None".into(), 7),
+            ("of(set[int], min_length=1)".into(), "None".into(), 6),
             (
                 "int | str | None | bytes".into(),
                 "int | str | None".into(),
@@ -1139,7 +1256,7 @@ fn a_search_pays_a_step_for_each_part_it_reads() {
             (
                 "typing.Annotated[str, re.compile('[a-c]+'), re.compile('[a-z]{2}')]".into(),
                 "typing.Annotated[str, re.compile('a[a-z]|[a-z]a')] or Literal['bb']".into(),
-                17,
+                18,
             ),
         ];
         let mut figures = Vec::new();

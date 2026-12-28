@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use super::{
-    Alphabet, COMPILED, COMPILED_BYTES, Compiled, Dfa, Handles, MAX_STATES, Product, Products,
-    RegularSet, WITNESS_BYTES, WORDS_COUNTED,
+    Alphabet, COMPILED, COMPILED_BYTES, Compiled, Dfa, Handles, LENGTH_STEPS, MAX_STATES, Product,
+    Products, RegularSet, WITNESS_BYTES, WORDS_COUNTED,
 };
 use crate::descr::lattice_tests::Algebra;
 use crate::verdict::Verdict;
@@ -394,6 +394,28 @@ proptest! {
             prop_assert_eq!(
                 set.holds(word.as_bytes()),
                 whole.is_match(&word),
+                "{} against {:?}",
+                pattern,
+                word
+            );
+        }
+    }
+
+    /// A pattern read a word at a time by its automaton holds the words the walk's matcher
+    /// admits whole, a boundary inside it among them, which no table holds.
+    #[test]
+    fn a_matcher_holds_the_words_the_walk_admits(
+        left in bounded_pattern(),
+        right in bounded_pattern(),
+        boundary in prop::sample::select(vec!["", r"\b", r"\B", r"(?-u:\b)", r"(?-u:\B)"]),
+    ) {
+        let pattern = format!("(?:{left}){boundary}(?:{right})");
+        let read = RegularSet::matcher(&pattern).expect("a small pattern compiles");
+        let whole = matcher(&pattern);
+        for word in bounded_words() {
+            prop_assert_eq!(
+                read.holds(word.as_bytes()),
+                Some(whole.is_match(&word)),
                 "{} against {:?}",
                 pattern,
                 word
@@ -1090,16 +1112,29 @@ fn the_memo_starts_over_at_its_bound() {
     memo.keep_listed("[a-z]", None);
     let listed = 4 + (1 + 2) + 2 * size_of::<Vec<u8>>() + 5;
     assert_eq!((memo.held, memo.listed.len()), (9 + listed, 2));
+    let matcher = RegularSet::matcher("x+");
+    let weight = matcher.as_ref().map_or(0, |matcher| {
+        matcher.automaton.get_nfa().memory_usage() + matcher.states.borrow().memory_usage()
+    });
+    memo.keep_matcher("x+", matcher);
+    memo.keep_matcher("(", None);
+    assert!(weight > size_of::<u32>(), "an automaton weighs its states");
+    assert_eq!(
+        (memo.held, memo.matchers.len()),
+        (9 + listed + 2 + weight + 1, 2)
+    );
     memo.keep(false, &"d".repeat(COMPILED_BYTES), None);
     assert_eq!(
         memo.held, COMPILED_BYTES,
         "a language as heavy as the bound is kept alone"
     );
     assert!(memo.written.is_empty() && memo.listed.is_empty() && memo.utf8.is_empty());
+    assert!(memo.matchers.is_empty());
     memo.keep_written(&"e".repeat(COMPILED_BYTES + 1), None);
     memo.keep_listed(&"e".repeat(COMPILED_BYTES + 1), None);
+    memo.keep_matcher(&"e".repeat(COMPILED_BYTES + 1), None);
     assert!(
-        memo.written.is_empty() && memo.listed.is_empty(),
+        memo.written.is_empty() && memo.listed.is_empty() && memo.matchers.is_empty(),
         "a heavier one is not kept"
     );
     memo.keep(false, &"e".repeat(COMPILED_BYTES + 1), None);
@@ -1180,6 +1215,34 @@ fn a_guess_reads_each_part_at_its_least() {
     );
     assert_eq!(counted(WITNESS_BYTES + 1), None);
     assert_eq!(RegularSet::a_text_of("a)|(b"), None);
+}
+
+/// One word is read of a pattern whose table is refused, and none by a pattern that does not
+/// parse alone. A word declines where the states over its length pass [`LENGTH_STEPS`], and
+/// no table of the pattern is built by reading it.
+#[test]
+fn a_matcher_reads_one_word_of_a_pattern_past_its_table() {
+    let past = "x.*e.{16}";
+    let read = RegularSet::matcher(past).expect("its automaton is small");
+    assert_eq!(read.holds(b"code"), Some(false));
+    assert_eq!(read.holds(b"xxe0123456789abcdef"), Some(true));
+    assert_eq!(read.holds(b"xxe0123456789abcde"), Some(false));
+    assert!(RegularSet::held(past).is_none());
+    assert!(RegularSet::pattern(past, Alphabet::Text).is_none());
+    assert!(RegularSet::held(past).is_none(), "a refusal is no table");
+    assert!(RegularSet::matcher("a)|(b").is_none());
+
+    // Eight states, so a word of 32,767 letters passes the bound exactly.
+    let few = "yyy*";
+    let small = RegularSet::matcher(few).expect("three letters compile");
+    let states = small.automaton.get_nfa().states().len();
+    let most = LENGTH_STEPS / states - 1;
+    assert_eq!(states * (most + 1), LENGTH_STEPS);
+    assert_eq!(small.holds(&vec![b'y'; most]), Some(true));
+    assert_eq!(small.holds(&vec![b'y'; most + 1]), None);
+    assert!(RegularSet::held(few).is_none());
+    let table = RegularSet::pattern(few, Alphabet::Text);
+    assert!(table.is_some() && RegularSet::held(few) == table);
 }
 
 /// The words `pattern` lists, in the order it writes them.

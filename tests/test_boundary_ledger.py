@@ -49,6 +49,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
+from types import GenericAlias
 from typing import (
     Annotated,
     Any,
@@ -203,6 +204,13 @@ ROWS: dict[str, Row] = {
         {complement(Literal["a"]): int},
         {str: str, complement(str): int},
         "not_subset",
+    ),
+    "A pair beside a set of another kind.": Decides(
+        # A dict keyed by a pattern of too many states holds no "code", and is in no
+        # set of integers.
+        GenericAlias(dict, (Annotated[str, Regex(".*e.{16}")], int)),
+        union(Literal[0, 1, 2], complement({"code": object, str: object})),
+        "subset",
     ),
     "The scalar Boolean algebra.": Decides(
         intersection(int, complement(int)), nothing, "subset"

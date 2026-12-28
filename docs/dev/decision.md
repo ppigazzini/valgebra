@@ -173,6 +173,18 @@ of a literal reading 512 lowerings of 513 nodes for no answer.
 `a_branch_the_rules_refute_is_not_lowered` the union supertype's record, and
 `a_spent_query_asks_no_part` the step the parts need.
 
+**A pair the rules decline is asked without the sets of other kinds**
+(`without_the_kinds_apart`). A clause is empty exactly where it is with the atoms of its
+own kind alone [FCB08, (5)], so a union, a meet or a complement on either side is asked
+with each set that holds no kind of the subject's read as the empty one, and a set asked
+empty is read so too (`without_the_kinds_it_misses`). Two sets that stand alone have
+nothing beside them, and are asked as they are. Over 47,109 drawn pairs of containers,
+each asked alone and beside sets of other kinds, 21 answer apart without the reading and
+none with it, and a pair no reading decides, beside 400 integers, is left open in 0.15 ms
+where the integers read beside it take 0.6 s.
+`a_branch_of_another_kind_changes_no_answer` in `laws.rs` holds the two askings to one
+answer, and a set below one it shares no kind with to its answer below the empty set.
+
 **A pair the rules decline is asked with its complements read against each other**,
 where any can be (`complements_canceled`): `¬(¬a ∧ ¬b)` as `a ∨ b`, and a member of a
 meet or a union where the others hold or fail, as `a ∧ ¬(a ∧ b)` is `a ∧ ¬b`. It is the
@@ -249,6 +261,16 @@ class, an attribute record or a definition, a union with one among its members, 
 meet or a refinement made of them
 (`only_a_set_reaching_past_the_kinds_may_be_the_universe`). A pair of refinements left
 open asks no emptiness query of its own, which would ask its members again.
+
+**A subject that holds a value is outside a set it shares none with**
+(`outside_what_it_shares_nothing_with`), every value of it being in the difference
+[FCB08, §4.1]. The rule for a union reads its branches so, and here each goal the pair
+reaches is read so, under a constructor too: two lists share the empty one whatever their
+items are, so `list[tuple[C, int]]`, for a class `C`, is outside the lists of values of one
+item at most by the goal of the items and not by the pair's own meet. It is asked last,
+and the goals of that meet's emptiness are not read so in turn. Below the empty set there
+is nothing to share, and the subject is asked by its leaves whether it holds a value
+(`holds_a_value_by_its_leaves`).
 
 **The respellings** are reached last, for the query's own pair, where every decider
 declined it (`decided_as_respelled`). `a ⊆ b` is `a ∧ ¬b = ∅`, and the rules are written
@@ -1541,11 +1563,15 @@ component is [FCB08, Lem. 6.5] and a record where a required field is
 [Cas23, (11)], which a reading of the whole misses where another component is
 past the build's bounds. A meet of maps is empty where one requires a name another
 holds by no field and no clause's key, whatever their values are
-[Cas23, (11), (12)]. The sets read that of the maps with each value widened to every
-object (`maps_apart_at_a_name`), which `dict[P, X]` for the pattern `P` of `a` and `b`
-met with a record requiring `c` needs where a field of the record is a predicate's, a
-set they do not lower. It is one reading a meet, held for the query and charged no
-step.
+[Cas23, (11), (12)]. Each key is asked of the one name (`leaves_the_name_out`), so
+`dict[P, X]` for the pattern `P` of `a` and `b` shares no dict with a record requiring
+`c` where a field of the record is a predicate's, a set the descriptor does not lower,
+and where `P` has no table within the build's bound. A word of `n` letters passes `n + 1`
+sets of the states of the pattern's automaton (`Matcher`), so `.*e.{16}` answers for
+`code` in 0.1 ms where its table is refused after 85. A meet is
+empty too where the types its maps give a required name share no value, a map that does
+not declare the name giving it at most the types of its clauses together
+(`maps_apart_at_a_type`).
 The relation reads a product so last of what follows
 the pair's own reading, and below every supertype, an empty subject being below
 each: its components' readings spend the query's steps, and asked among the

@@ -1889,6 +1889,25 @@ as a list against a length-bounded list of the same element.
   every key it may hold. `dict[str, int]` of one entry or more is told from the complement
   of `{"id": int, str: Any}` in 4 µs, and a pair of mappings with a clause over `str` and
   one over every key in 3 µs, where the sets of the two take 200.
+- **A pair is asked of the subject's kinds alone.** A set that holds no value of a kind the
+  subject may hold is no part of the question, so it is read as empty before any reading
+  past the rules, each of which takes it in turn beside all the others
+  (`without_the_kinds_apart` in `decision/readings.rs`). A record of a predicate, below
+  another or 400 integers, is left open in 0.15 ms, and in 0.6 s with the integers read
+  beside it. The kinds are read off the shapes, once a pair the rules decline, and never of
+  two sets that stand alone, beside which there is nothing to drop.
+- **A word is put to a pattern's automaton, and a table is built last.** Whether one word is
+  in a pattern takes its states times the word's length, read off the automaton the
+  pattern compiles to, where its table may be exponential in the pattern: `.*e.{16}` has a
+  state for each choice of its last seventeen characters. So the words a constraint names
+  are asked first of a table the thread already holds, then of the words the pattern
+  lists, then of the automaton (`Reader` in `decision/constraints.rs`), and the name
+  `"code"` is told from the keys of that pattern in 0.1 ms, where building the table until
+  it is refused takes 85.
+- **A small function in every goal's path is declared inline.** The compiler places a
+  function of one caller inside it, and stops when a second caller appears. `witnessed` in
+  `decision.rs` reads every answer the rules give, and as a call of its own it adds 8% to
+  the relations the rules decide, whichever caller was added. The gate's rules mode shows it.
 - **A choice is narrowed by what is known before a way of it is tried.** The search
   for a value outside drops what every value of the kinds left meets, and holds a
   record's tag to the constants every record leaves it. Two unions of 1,500 tagged

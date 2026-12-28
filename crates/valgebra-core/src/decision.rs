@@ -1967,6 +1967,9 @@ impl Schema {
         if let Some(answer) = beside() {
             return answer;
         }
+        if let Some((ours, theirs)) = self.without_the_kinds_apart(other, oracle, defs) {
+            return ours.asked_nearer(&theirs, oracle, defs);
+        }
         // A bound a question of `beside` met is none of this one's.
         met += bounds_met() - by_the_rules;
         first = self.read_past_the_rules(other, &mut cx);
@@ -1992,6 +1995,19 @@ impl Schema {
         answer
     }
 
+    /// The pair a question was read as, asked as a question of its own. Out of line, so the
+    /// relation's entry, inlined in each caller, does not hold a second of itself.
+    #[cold]
+    #[inline(never)]
+    fn asked_nearer(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Relation {
+        self.subtype_relation_under(other, oracle, defs)
+    }
+
     /// The answer of a pair the rules leave open, by the readings past them and then by its
     /// clauses, for a caller that wants a refutation the most.
     ///
@@ -2005,6 +2021,9 @@ impl Schema {
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> Relation {
+        if let Some((ours, theirs)) = self.without_the_kinds_apart(other, oracle, defs) {
+            return ours.asked_nearer(&theirs, oracle, defs);
+        }
         let budget = Budget::new(DECISION_BUDGET);
         self.read_past_the_rules(other, &mut Cx::new(oracle, defs, &budget))
             .or_else(|| self.asked_by_its_clauses(other, oracle, defs))
@@ -2241,11 +2260,39 @@ impl Schema {
         self.asked_by_its_clauses(other, oracle, defs)
             .or_else(|| self.asked_with_its_complements_pushed(other, oracle, defs))
             .or_else(|| {
-                Relation::proven(
-                    !matches!(other, Schema::Nothing)
-                        && self.below_by_its_difference(other, oracle, defs),
-                )
+                if matches!(other, Schema::Nothing) {
+                    return Relation::Unknown;
+                }
+                Relation::proven(self.below_by_its_difference(other, oracle, defs))
+                    .or_else(|| self.outside_what_it_shares_nothing_with(other, oracle, defs))
             })
+    }
+
+    /// The pair asked with each goal it reaches read last for a subject that holds a value
+    /// and shares none with its supertype, no union: every value of it is outside
+    /// [FCB08, §4.1]. The rule for a union reads its branches so
+    /// ([`below_the_branches_it_can_meet`](Self::below_the_branches_it_can_meet)), and no
+    /// rule for one set does: `tuple[C, int]`, for a class `C` of which no value is built,
+    /// below `Annotated[object, MaxLen(1)]`. Two lists of the two share the empty list, so
+    /// it is the goal of their items that is read so and not the pair alone.
+    ///
+    /// Asked last, so a pair another reading decides pays for no meet of the two.
+    #[inline(never)]
+    fn outside_what_it_shares_nothing_with(
+        &self,
+        other: &Schema,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Relation {
+        if !self.is_made_of_parts() {
+            return Relation::Unknown;
+        }
+        asked_distributed(|budget| {
+            let cx = &mut Cx::asked_further(oracle, defs, budget);
+            cx.reads_leaves = true;
+            cx.reads_apart = true;
+            self.is_subtype_rec(other, cx)
+        })
     }
 
     /// The pair asked a clause at a time: below `nothing`, the subject's emptiness
@@ -2263,7 +2310,8 @@ impl Schema {
         defs: &[Schema],
     ) -> Relation {
         if matches!(other, Schema::Nothing) {
-            return Relation::of_difference(self.emptiness_asked_further(oracle, defs));
+            return Relation::of_difference(self.emptiness_asked_further(oracle, defs))
+                .or_else(|| self.holds_a_value_by_its_leaves(oracle, defs));
         }
         let holds_a_union = a_meet_holding_a_union(self)
             || matches!(other, Schema::Complement(inner) if a_meet_holding_a_union(inner));
@@ -2272,6 +2320,23 @@ impl Schema {
         }
         asked_distributed(|budget| {
             self.is_subtype_rec(other, &mut Cx::asked_further(oracle, defs, budget))
+        })
+    }
+
+    /// `Fails` where this set, made of parts, holds a value as its leaves are read, the
+    /// answer of it below `nothing`. A pair is asked by its leaves
+    /// ([`asked_by_its_leaves`](Self::asked_by_its_leaves)) and refuted on the value the
+    /// subject holds, so without this asking `dict[str, ~frozenset]` of one entry or more is
+    /// outside `int`, of which it holds nothing, and left open below the empty set.
+    #[inline(never)]
+    fn holds_a_value_by_its_leaves(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> Relation {
+        if !self.is_made_of_parts() {
+            return Relation::Unknown;
+        }
+        asked_distributed(|budget| {
+            let cx = &mut Cx::asked_further(oracle, defs, budget);
+            cx.reads_leaves = true;
+            Relation::of_difference(self.emptiness_on(cx))
         })
     }
 
@@ -2495,6 +2560,27 @@ impl Schema {
         }
     }
 
+    /// A goal the rules leave open, read by the sets
+    /// ([`a_goal_declined`](Self::a_goal_declined)) and then, where the query asks it, for a
+    /// subject apart from its supertype
+    /// ([`outside_what_it_shares_nothing_with`](Self::outside_what_it_shares_nothing_with)).
+    #[inline(never)]
+    fn a_goal_left_open(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
+        let read = self.a_goal_declined(other, cx);
+        // A union's refutation is taken as read against the member it came from
+        // ([`witnessed`](Self::witnessed)), and this one comes from none. A set of no parts
+        // is the sets' to read, which have read it.
+        let is_read = matches!(self, Schema::Union(_)) || !self.is_made_of_parts();
+        if read != Relation::Unknown || !cx.reads_apart || is_read {
+            return read;
+        }
+        // The goals of the meet's own emptiness are not read so in turn.
+        cx.reads_apart = false;
+        let answer = self.below_the_branches_it_can_meet(std::slice::from_ref(other), true, cx);
+        cx.reads_apart = true;
+        self.witnessed(answer, cx)
+    }
+
     /// A goal the rules declined: what the sets answer of it where the query reads
     /// its leaves, charged [`LEAF_READING`] steps, since no step counts a lowering.
     /// A difference the sets read inhabited holds the value a refutation stands
@@ -2519,7 +2605,6 @@ impl Schema {
     /// so the memo spares no step: a query relating two recursions over lists of patterns
     /// asked the sets of 8 pairs 346 times. A goal holding a reference draws on the query's
     /// pool, so what it leaves open is held for that query alone.
-    #[inline(never)]
     fn a_goal_declined(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
         let connective = |schema: &Schema| {
             matches!(
@@ -3155,9 +3240,13 @@ impl Schema {
     ///
     /// It costs the *proving* half of the decision surface 1.4%, measured by
     /// disabling it: sixteen instructions per query that never refutes, which
-    /// is the price of reading a refutation honestly on the queries that do. An
-    /// `#[inline]` recovers none of it -- the compiler is already free to,
-    /// within the crate -- so the reading stands as the cost.
+    /// is the price of reading a refutation honestly on the queries that do.
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: a call of its own reads 8% more instructions over the goals the \
+                  rules decide, and a second caller is enough for the compiler to make it one"
+    )]
+    #[inline(always)]
     fn witnessed(&self, answer: Relation, cx: &mut Cx<'_>) -> Relation {
         if answer == Relation::Fails {
             if self.holds_a_value_shallowly()
@@ -3268,7 +3357,7 @@ impl Schema {
         goal_tests::goals::record(self, other);
         let answer = self.subtype_by_rules(other, cx);
         if answer == Relation::Unknown {
-            return self.a_goal_declined(other, cx);
+            return self.a_goal_left_open(other, cx);
         }
         self.witnessed(answer, cx)
     }
@@ -4526,7 +4615,14 @@ impl Schema {
                     fields: fb,
                     defaults: db,
                 },
-            ) => keyed_map_subtype(fa, da, fb, db, cx),
+            ) => keyed_map_subtype(fa, da, fb, db, cx).or_else(|| {
+                // A record holds as many entries as its keys, which no key alone says.
+                if cx.is_asked_by_leaves() {
+                    self.read_by_length(other, cx)
+                } else {
+                    Relation::Unknown
+                }
+            }),
             // Record inclusion on attributes: width and depth, no class in it.
             // The nominal half of a dataclass is a separate conjunct, and the
             // lattice rules below relate the meet to the meet.
@@ -4896,6 +4992,9 @@ pub(super) struct Cx<'a> {
     /// Whether a goal the rules decline is read by the sets
     /// ([`Schema::decided_by_its_leaves`]).
     reads_leaves: bool,
+    /// Whether a goal those leave open too is read for a subject apart from its supertype
+    /// ([`Schema::outside_what_it_shares_nothing_with`]).
+    reads_apart: bool,
     /// The steps left below which the goals answered are held ([`held`]).
     holds_below: u32,
     /// Whether the goal asked next was looked up and is held nowhere, so it is answered.
@@ -5132,6 +5231,7 @@ impl<'a> Cx<'a> {
             open: None,
             query: Cell::new(0),
             reads_leaves: false,
+            reads_apart: false,
             holds_below: budget.left().saturating_sub(held::HELD_AFTER),
             was_looked_up: false,
             read_whole: (core::ptr::null(), core::ptr::null()),
@@ -5287,12 +5387,18 @@ impl<'a> Cx<'a> {
     /// the set and as the top under a complement. `None` where that is nothing, which
     /// bounds no set below it.
     fn at_the_least(&self, schema: &Schema) -> Option<Schema> {
-        schema
-            .materialized(Polarity::Narrow, &|atom| match atom {
-                Atom::Node(node) => self.denotes_a_set(node),
-                Atom::Constraint(constraint) => !matches!(constraint, Constraint::Predicate(_)),
-            })
+        self.at_its_bound(schema, Polarity::Narrow)
             .filter(|least| *least != Schema::Nothing)
+    }
+
+    /// The least or the most `schema` holds whatever its callbacks answer, its minimal or its
+    /// maximal materialization [CD24, §2.2]. `None` where it holds no callback, and is its
+    /// own bound.
+    fn at_its_bound(&self, schema: &Schema, side: Polarity) -> Option<Schema> {
+        schema.materialized(side, &|atom| match atom {
+            Atom::Node(node) => self.denotes_a_set(node),
+            Atom::Constraint(constraint) => !matches!(constraint, Constraint::Predicate(_)),
+        })
     }
 
     /// What a split of a part leaves of `mine` past the branch holding `theirs`, and whether

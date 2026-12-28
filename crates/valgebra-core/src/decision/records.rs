@@ -15,8 +15,9 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::collections::BTreeSet;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use crate::descr::lower::key_cover;
 use crate::descr::maps::{KEY_KINDS, Label, PARTS, key_slot};
@@ -80,29 +81,22 @@ use super::{Cx, NODES_A_STEP, a_bound_is_met, descending, spend, spend_at_once};
 /// resolved is read as the cycle it is, as the field of a single map reads it.
 /// A fresh list there unfolds the reference again: a recursive meet of two maps
 /// reaches this rule once per unfolding, with nothing to stop it but the stack.
+///
+/// Every meet asks whether it holds two maps, and few do, so the reading is out of line.
+#[inline]
 pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
-    #[cfg(test)]
-    let _crossing = super::goal_tests::goals::crossing();
-    let mut refined = false;
-    let maps: Vec<(&[Field], bool)> = members
-        .iter()
-        .filter_map(|member| {
-            let map = match member {
-                Schema::Refine { base, .. } => {
-                    refined = true;
-                    base
-                }
-                member => member,
-            };
-            match map {
-                Schema::KeyedMap { fields, defaults } => Some((&fields[..], defaults.is_empty())),
-                _ => None,
-            }
-        })
-        .collect();
-    if maps.len() < 2 {
+    if maps_of(members).nth(1).is_none() {
         return Verdict::Unknown;
     }
+    meet_of_maps_verdict(members, cx)
+}
+
+/// The reading of [`keyed_map_meet_verdict`] for a meet that holds two maps or more.
+#[inline(never)]
+fn meet_of_maps_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
+    #[cfg(test)]
+    let _crossing = super::goal_tests::goals::crossing();
+    let maps: Vec<Entries<'_>> = maps_of(members).collect();
     // Every type the maps give a key, and whether any of them requires it.
     let mut keys: FxHashMap<&str, (Vec<&Schema>, bool)> = FxHashMap::default();
     for (fields, _) in &maps {
@@ -130,8 +124,9 @@ pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Ver
             Verdict::Inhabited
         };
         if held.is_empty()
-            || maps.iter().any(|(fields, closed)| {
-                *closed && !fields.iter().any(|field| *field.name == **name)
+            || maps.iter().any(|(fields, clauses)| {
+                let leaves_out = |clause: &MapClause| leaves_the_name_out(&clause.key, name, cx);
+                clauses.iter().all(leaves_out) && !fields.iter().any(|field| *field.name == **name)
             })
         {
             return Verdict::Empty;
@@ -140,9 +135,12 @@ pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Ver
     }
     if maps.len() < members.len() {
         Verdict::Unknown
-    } else if refined {
+    } else if members
+        .iter()
+        .any(|member| matches!(member, Schema::Refine { .. }))
+    {
         refined_maps_verdict(members, cx)
-    } else if !requires || maps.iter().all(|(_, closed)| *closed) {
+    } else if !requires || maps.iter().all(|(_, clauses)| clauses.is_empty()) {
         required_hold
     } else {
         record_of_maps_verdict(members, cx)
@@ -248,77 +246,81 @@ pub(super) fn maps_meeting_in_nothing_beside_a_member(members: &[Schema], cx: &m
     maps > 1 && maps < members.len() && clauses && record_of_maps_verdict(members, cx).is_empty()
 }
 
-/// Whether a keyed map of a meet requires a name another leaves out, declaring no such field
-/// and holding it in no clause's key. The label is present in every dict of the one and
-/// absent from every dict of the other, so its type in their meet is empty, and the meet
-/// with it [Cas23, (11), (12)]. `dict[P, X]` for a pattern `P` that "c" does not match
-/// shares no dict with `{"c": Y, str: Z}`, whatever `X`, `Y` and `Z` are.
+/// Whether no key a clause of `key` reads is the name: a table that does not list it, a
+/// language that does not hold it ([`holds_a_word`]), and a set of no string. A union leaves
+/// it out where each member does, and any other key, a predicate's say, may hold it.
+fn leaves_the_name_out(key: &Schema, name: &str, cx: &Cx<'_>) -> bool {
+    if let Schema::Union(members) = key {
+        let mut members = members.iter();
+        return members.all(|member| leaves_the_name_out(member, name, cx));
+    }
+    if key.holds_no_value_of(Kind::Str, cx.oracle) {
+        return true;
+    }
+    if reads_a_word_by_its_text(key) {
+        return holds_a_word(key, name) == Some(false);
+    }
+    is_a_table_without(key, name, cx.oracle)
+}
+
+/// Whether `key` is a table of constants not naming `name`. A literal pins its constant's
+/// type and its text, so no key equal to the name is in the table, a `str` subclass's
+/// instance included.
+fn is_a_table_without(key: &Schema, name: &str, oracle: &dyn super::LeafRelations) -> bool {
+    key_cover(key, oracle)
+        .is_some_and(|(labels, parts)| parts.is_empty() && !labels.contains(&Label::str(name)))
+}
+
+/// Whether the keyed maps of a meet give a name one of them requires types no value is in
+/// all of: the label's type in their meet is the meet of what each map gives it, and a record
+/// is empty where a label it requires is [Cas23, (11), (12)].
 ///
-/// Told by the sets of the maps with each value widened to every object, whose meet holds
-/// theirs [FCB08, Def. 4.1]. They read a pattern's words, and refuse the maps as they stand
-/// where a field's type is one they do not lower, a predicate's say. [`record_of_maps`] reads
-/// the same of a closed map and of clauses over whole kinds.
+/// What a map gives a name it does not declare is at most the values of its clauses together,
+/// whichever of their keys hold the name. So no key is read, a pattern's or a constant's among
+/// them, where [`record_of_maps`] reads clauses over whole kinds alone and the sets of the maps
+/// are refused past the bound one pattern in them meets: `Annotated[dict[P, dict], MinLen(1)]`
+/// for a pattern `P` shares no dict with `{"b": list, str: object}`.
 ///
-/// Asked with [`maps_meeting_in_nothing_beside_a_member`], where every other reading declined,
-/// and only of maps one of which may leave a name out ([`a_name_may_be_left_out`]). It is one
-/// reading of the sets a meet, held for the query and charged no step, so it takes none from
-/// the readings after it.
+/// Asked with [`maps_meeting_in_nothing_beside_a_member`], where every other reading declined:
+/// a name's types are read, and no set of a map is built.
 #[inline(never)]
-pub(super) fn maps_apart_at_a_name(members: &[Schema], cx: &Cx<'_>) -> bool {
-    let maps: Vec<Entries<'_>> = members
-        .iter()
-        .filter_map(|member| {
-            let map = match member {
-                Schema::Refine { base, .. } => base,
-                member => member,
-            };
-            match map {
-                Schema::KeyedMap { fields, defaults } => Some((&fields[..], &defaults[..])),
-                _ => None,
-            }
-        })
-        .collect();
-    if !a_name_may_be_left_out(&maps, cx.oracle) {
+pub(super) fn maps_apart_at_a_type(members: &[Schema], cx: &mut Cx<'_>) -> bool {
+    let maps: Vec<Entries<'_>> = maps_of(members).collect();
+    if maps.len() < 2 || maps.iter().all(|(_, clauses)| clauses.is_empty()) {
         return false;
     }
-    let widened = maps.iter().map(|(fields, clauses)| {
-        let field = |field: &Field| Field {
-            schema: Schema::ANYTHING,
-            ..field.clone()
-        };
-        let clause = |clause: &MapClause| MapClause {
-            key: clause.key.clone(),
-            value: Schema::ANYTHING,
-        };
-        Schema::keyed_map(
-            fields.iter().map(field).collect(),
-            clauses.iter().map(clause).collect(),
-        )
-    });
-    cx.denotes_no_value(&Schema::meet_within(widened, cx.defs))
+    let required: BTreeSet<&str> = maps
+        .iter()
+        .flat_map(|(fields, _)| *fields)
+        .filter(|field| field.required)
+        .map(|field| &*field.name)
+        .collect();
+    required.into_iter().any(|name| {
+        let given = maps.iter().map(|(fields, clauses)| {
+            match fields.iter().find(|field| *field.name == *name) {
+                Some(field) => field.schema.clone(),
+                None => Schema::union(clauses.iter().map(|clause| clause.value.clone())),
+            }
+        });
+        Schema::meet_within(given, cx.defs).empty_under(cx)
+    })
 }
 
 /// A keyed map by its fields and its clauses.
 type Entries<'m> = (&'m [Field], &'m [MapClause]);
 
-/// Whether one of `maps` requires a name another neither declares nor holds by a clause over
-/// every string, read off the maps alone.
-pub(super) fn a_name_may_be_left_out(
-    maps: &[Entries<'_>],
-    oracle: &dyn super::LeafRelations,
-) -> bool {
-    maps.iter()
-        .filter(|(_, clauses)| {
-            !clauses
-                .iter()
-                .any(|clause| clause.key.holds_every_value_of(Kind::Str, oracle))
-        })
-        .any(|(fields, _)| {
-            let declared: FxHashSet<&str> = fields.iter().map(|field| &*field.name).collect();
-            maps.iter()
-                .flat_map(|(fields, _)| *fields)
-                .any(|field| field.required && !declared.contains(&*field.name))
-        })
+/// The keyed maps among `members`, a refined one by its base, which holds it.
+fn maps_of(members: &[Schema]) -> impl Iterator<Item = Entries<'_>> {
+    members.iter().filter_map(|member| {
+        let map = match member {
+            Schema::Refine { base, .. } => base,
+            member => member,
+        };
+        match map {
+            Schema::KeyedMap { fields, defaults } => Some((&fields[..], &defaults[..])),
+            _ => None,
+        }
+    })
 }
 
 /// A meet of keyed maps, one of them with clauses, read as R◦, their pointwise
@@ -1084,18 +1086,13 @@ fn clause_by_key<'b>(
 }
 
 /// Whether this key is the complement of a table not naming `name`, so it holds every
-/// key equal to the name: a literal pins its constant's type and its text, so none such
-/// is in the table, a `str` subclass's instance included.
+/// key equal to the name ([`is_a_table_without`]).
 pub(super) fn leaves_the_name_out_of_a_table(
     key: &Schema,
     name: &str,
     oracle: &dyn super::LeafRelations,
 ) -> bool {
-    let Schema::Complement(inner) = key else {
-        return false;
-    };
-    key_cover(inner, oracle)
-        .is_some_and(|(labels, parts)| parts.is_empty() && !labels.contains(&Label::str(name)))
+    matches!(key, Schema::Complement(table) if is_a_table_without(table, name, oracle))
 }
 
 /// Whether `name` is a word of this key ([`holds_a_word`]), in the asking by leaves: `Fails`

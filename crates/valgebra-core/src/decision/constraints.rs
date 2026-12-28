@@ -16,7 +16,7 @@
 use std::rc::Rc;
 
 use crate::descr::lower::{Operand, WholeBound, a_pattern_keeps_to, float_multiples, whole_bound};
-use crate::descr::regular::{Alphabet, RegularSet, WordList};
+use crate::descr::regular::{Alphabet, Matcher, RegularSet, WordList};
 use crate::ir::{Constraint, OperandIx, Schema};
 use crate::kind::Kind;
 use crate::verdict::{Relation, Verdict};
@@ -663,13 +663,15 @@ fn listed_words_keep_to(narrow: &[Constraint], wide: &[Constraint]) -> Relation 
         return Relation::Unknown;
     };
     let (narrow, wide) = (Reader::of_each(narrow), Reader::of_each(wide));
+    let admits =
+        |readers: &[Reader], word| each_admits(readers.iter().map(|reader| reader.admits(word)));
     let mut kept = Relation::Holds;
     for word in words.iter() {
-        let is_ours = Reader::admits(&narrow, word);
+        let is_ours = admits(&narrow, word);
         if is_ours == Some(false) {
             continue;
         }
-        match Reader::admits(&wide, word) {
+        match admits(&wide, word) {
             Some(true) => {}
             Some(false) if is_ours == Some(true) => return Relation::Fails,
             _ => kept = Relation::Unknown,
@@ -679,65 +681,87 @@ fn listed_words_keep_to(narrow: &[Constraint], wide: &[Constraint]) -> Relation 
 }
 
 /// What says whether a constraint admits one word.
-enum Reader {
-    /// The table of a pattern.
+///
+/// A table is built last. It is every word's answer at once, and is refused after 50 ms for
+/// `(?:\w{3,4})+`, whose automaton reads 2,900 words in 1.
+enum Reader<'a> {
+    /// The table of a pattern this thread has built.
     Table(RegularSet),
-    /// The words of a pattern no table holds, in order.
+    /// The words a pattern lists, in order.
     Listed(WordList),
+    /// The automaton of any other pattern, and the pattern.
+    Automaton(Rc<Matcher>, &'a str),
     /// The least and the most characters.
     Length(usize, usize),
-    /// Nothing here: another constraint, or a pattern no table holds that lists none.
+    /// Nothing here: another constraint, or a pattern past every bound.
     Unread,
 }
 
-impl Reader {
-    fn of_each(constraints: &[Constraint]) -> Vec<Reader> {
-        let read = |constraint: &Constraint| match constraint {
-            Constraint::MinLen(least) => Reader::Length(*least, usize::MAX),
-            Constraint::MaxLen(most) => Reader::Length(0, *most),
-            Constraint::Regex(pattern) => RegularSet::pattern(pattern, Alphabet::Text)
-                .map(Reader::Table)
-                .or_else(|| RegularSet::listed(pattern).map(Reader::Listed))
-                .unwrap_or(Reader::Unread),
-            _ => Reader::Unread,
-        };
-        constraints.iter().map(read).collect()
+impl<'a> Reader<'a> {
+    fn of_each(constraints: &'a [Constraint]) -> Vec<Reader<'a>> {
+        constraints.iter().map(Reader::of).collect()
     }
 
-    /// Whether every one of `readers` admits `word`, `None` where that is left open.
-    fn admits(readers: &[Reader], word: &[u8]) -> Option<bool> {
-        let mut admitted = Some(true);
-        for reader in readers {
-            let admits = match reader {
-                Reader::Table(table) => table.holds(word),
-                Reader::Listed(words) => words
+    fn of(constraint: &'a Constraint) -> Reader<'a> {
+        match constraint {
+            Constraint::MinLen(least) => Reader::Length(*least, usize::MAX),
+            Constraint::MaxLen(most) => Reader::Length(0, *most),
+            Constraint::Regex(pattern) => RegularSet::held(pattern)
+                .map(Reader::Table)
+                .or_else(|| RegularSet::listed(pattern).map(Reader::Listed))
+                .or_else(|| {
+                    RegularSet::matcher(pattern).map(|read| Reader::Automaton(read, pattern))
+                })
+                .unwrap_or(Reader::Unread),
+            _ => Reader::Unread,
+        }
+    }
+
+    /// Whether this reader admits `word`, `None` where that is left open.
+    fn admits(&self, word: &[u8]) -> Option<bool> {
+        match self {
+            Reader::Table(table) => Some(table.holds(word)),
+            Reader::Listed(words) => Some(
+                words
                     .binary_search_by(|held| held.as_slice().cmp(word))
                     .is_ok(),
-                Reader::Length(least, most) => {
-                    let characters = String::from_utf8_lossy(word).chars().count();
-                    (*least..=*most).contains(&characters)
-                }
-                Reader::Unread => {
-                    admitted = None;
-                    continue;
-                }
-            };
-            if !admits {
-                return Some(false);
+            ),
+            // A word long for its automaton is read by the table, where there is one.
+            Reader::Automaton(automaton, pattern) => automaton.holds(word).or_else(|| {
+                let table = RegularSet::pattern(pattern, Alphabet::Text)?;
+                Some(table.holds(word))
+            }),
+            Reader::Length(least, most) => {
+                let characters = String::from_utf8_lossy(word).chars().count();
+                Some((*least..=*most).contains(&characters))
             }
+            Reader::Unread => None,
         }
-        admitted
     }
+}
+
+/// Whether each of `answers` is a yes: no where one is a no, and open where one is open
+/// beside none that is.
+fn each_admits(answers: impl Iterator<Item = Option<bool>>) -> Option<bool> {
+    let mut admitted = Some(true);
+    for answer in answers {
+        match answer {
+            Some(true) => {}
+            Some(false) => return Some(false),
+            None => admitted = None,
+        }
+    }
+    admitted
 }
 
 /// Whether `key` holds the `str` `word`, for a key that reads a `str` by its text
 /// ([`reads_a_word_by_its_text`](super::records::reads_a_word_by_its_text)): a union, a meet
-/// and a complement as the sets they are [FCB08, Def. 4.1], and a refinement by the tables of
-/// its patterns and by its lengths ([`Reader`]). `None` where a pattern no table holds and
-/// that lists no words leaves it open, as does a node of no one kind.
+/// and a complement as the sets they are [FCB08, Def. 4.1], and a refinement by its patterns
+/// and by its lengths ([`Reader`]). `None` where a pattern past every bound leaves it open, as
+/// does a node of no one kind.
 ///
-/// One word is run through each table, so no language is met with another and no set is built
-/// of the key.
+/// One word is run through each pattern, so no language is met with another and no set is
+/// built of the key.
 pub(super) fn holds_a_word(key: &Schema, word: &str) -> Option<bool> {
     let settled = |members: &[Schema], by: bool| {
         let mut open = false;
@@ -757,7 +781,10 @@ pub(super) fn holds_a_word(key: &Schema, word: &str) -> Option<bool> {
         Schema::Intersection(members) => settled(members, false),
         Schema::Complement(inner) => holds_a_word(inner, word).map(|held| !held),
         Schema::Refine { base, constraints } => match holds_a_word(base, word) {
-            Some(true) => Reader::admits(&Reader::of_each(constraints), word.as_bytes()),
+            Some(true) => {
+                let admits = |constraint| Reader::of(constraint).admits(word.as_bytes());
+                each_admits(constraints.iter().map(admits))
+            }
             refused_or_open => refused_or_open,
         },
         node => node.type_tag().map(|kind| kind == Kind::Str),

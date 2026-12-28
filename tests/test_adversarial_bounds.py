@@ -1944,8 +1944,8 @@ def test_a_step_table_beneath_a_length_bound_keeps_to_the_memory_it_may_have(
     [
         (4096, "not_subset"),
         (4097, "not_subset"),
-        (10**4, "undecided"),
-        (10**5, "undecided"),
+        (10**4, "not_subset"),
+        (2**32, "not_subset"),
         (2**62, "undecided"),
         (3 * 10**17, "undecided"),
     ],
@@ -1959,10 +1959,11 @@ def test_a_relation_from_one_long_exact_length_builds_at_most_its_bound(
     reads it by building it where the rules decline -- here on a supertype whose
     first item is named apart from the others, over a bound past 120 bits that `1`
     is below. At the bound the value is built and refuted. Past it the search for a
-    value outside spends a step an item, so it builds one while its steps last, and
-    past those nothing is built, since the length is the caller's and its positions
-    would otherwise be allocated first: a panic past `isize::MAX` bytes, and an abort
-    below it. The Rust rows hold each bound's edge.
+    value outside spends a step an item, so it builds one while its steps last. Past
+    those nothing is built, since the length is the caller's and its positions would
+    otherwise be allocated first, a panic past `isize::MAX` bytes and an abort below
+    it: the pair is refuted by the two sets sharing no value, wherever the subject is
+    read as holding one. The Rust rows hold each bound's edge.
     """
     exactly = Annotated[
         tuple[Any, ...], annotated_types.MinLen(length), annotated_types.MaxLen(length)

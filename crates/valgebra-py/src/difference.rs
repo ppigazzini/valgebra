@@ -375,7 +375,7 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         let place = self.building.borrow().len();
         self.building.borrow_mut().push(key);
         let before = self.met_above.replace(usize::MAX);
-        let value = self.search(goals, depth)?;
+        let value = self.search(goals, &[], depth)?;
         let above = self.met_above.get();
         let is_settled = value.is_some() || above >= place;
         // Passed on whole: every caller was placed before this one, and reads a place from
@@ -391,10 +391,36 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         Ok(value)
     }
 
+    /// A value meeting every goal of `goals` and equal to none of `apart`, since a dict holds
+    /// each key once and a set each element. For words it is one more of the goals' language
+    /// without the ones held [ABC+22, §3.4.2]. `None` where there is none, or none the builders reach, which take a scalar
+    /// apart and no container.
+    fn another(
+        &self,
+        goals: Vec<Goal<'s>>,
+        apart: &[Bound<'py, PyAny>],
+        depth: usize,
+    ) -> Built<'py> {
+        if apart.is_empty() {
+            return self.met(goals, depth);
+        }
+        // A step for each value to differ from, so many of them end the search.
+        if !self.pays(apart.len()) {
+            return Ok(None);
+        }
+        let value = self.search(goals, apart, depth)?;
+        Ok(value.filter(|value| !apart.iter().any(|held| is_one_key(held, value))))
+    }
+
     /// Read `goals`, taking each way of a choice in turn and giving back the ones that fail.
     /// The choices taken are kept in a list rather than on the native stack, since their
-    /// number is the schema's.
-    fn search(&self, goals: Vec<Goal<'s>>, depth: usize) -> Built<'py> {
+    /// number is the schema's. A scalar equal to one of `apart` is no value of them.
+    fn search(
+        &self,
+        goals: Vec<Goal<'s>>,
+        apart: &[Bound<'py, PyAny>],
+        depth: usize,
+    ) -> Built<'py> {
         let mut taken: Vec<(Reading<'s>, Choice<'s>, usize)> = Vec::new();
         let mut reading = Reading {
             pending: goals,
@@ -407,7 +433,7 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
             match self.read(&mut reading) {
                 Read::Empty => {}
                 Read::Whole => {
-                    let value = self.built(&reading, depth)?;
+                    let value = self.built(&reading, apart, depth)?;
                     if value.is_some() {
                         return Ok(value);
                     }
@@ -731,14 +757,19 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     }
 
     /// A value of one of the kinds left, the cheapest first.
-    fn built(&self, reading: &Reading<'s>, depth: usize) -> Built<'py> {
+    fn built(
+        &self,
+        reading: &Reading<'s>,
+        apart: &[Bound<'py, PyAny>],
+        depth: usize,
+    ) -> Built<'py> {
         let goals = &reading.read;
         for kind in Kinds::EACH {
             if !reading.kinds.meets(kind) {
                 continue;
             }
             let value = match (kind.meets(Kinds::CONTAINERS), depth.checked_sub(1)) {
-                (false, _) => self.scalar(goals, kind)?,
+                (false, _) => self.scalar(goals, kind, apart)?,
                 (true, None) => None,
                 (true, Some(depth)) => match kind {
                     Kinds::LIST => self.sequence(goals, SeqKind::List, depth)?,
@@ -764,8 +795,9 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
 
     // -- Scalars ---------------------------------------------------------------------------
 
-    /// The first candidate of `kind` the walk puts on the side each goal asks.
-    fn scalar(&self, goals: &[Goal<'s>], kind: Kinds) -> Built<'py> {
+    /// The first candidate of `kind` equal to none of `apart` that the walk puts on the side
+    /// each goal asks.
+    fn scalar(&self, goals: &[Goal<'s>], kind: Kinds, apart: &[Bound<'py, PyAny>]) -> Built<'py> {
         let py = self.py;
         let held = goals.iter().find_map(|goal| match goal.side {
             Side::Inside => self.constant(goal.schema),
@@ -779,28 +811,38 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                 Kinds::BOOL => [false, true]
                     .map(|value| PyBool::new(py, value).to_owned().into_any())
                     .into(),
-                Kinds::BYTES => [&b""[..], b"a"]
-                    .map(|value| PyBytes::new(py, value).into_any())
-                    .into(),
-                Kinds::TEXT => return Ok(self.text(goals)),
+                Kinds::BYTES => (0..=apart.len().max(1))
+                    .map(|length| PyBytes::new(py, &b"a".repeat(length)).into_any())
+                    .collect(),
+                Kinds::TEXT => return Ok(self.text(goals, apart)),
                 Kinds::FLOAT => self
-                    .floats(goals)
+                    .floats(goals, apart)
                     .into_iter()
                     .map(|value| PyFloat::new(py, value).into_any())
                     .collect(),
                 _ => self
-                    .ints(goals)
+                    .ints(goals, apart)
                     .into_iter()
                     .map(|value| Ok(value.into_pyobject(py)?.into_any()))
                     .collect::<PyResult<_>>()?,
             }
         };
-        Ok(tried.into_iter().find(|value| self.meets(goals, value)))
+        Ok(tried
+            .into_iter()
+            .find(|value| self.meets(goals, apart, value)))
     }
 
-    /// Whether a scalar is on the side each goal asks, a step paid for asking.
-    fn meets(&self, goals: &[Goal<'s>], value: &Bound<'py, PyAny>) -> bool {
-        self.pays(1) && goals.iter().all(|goal| self.is_met(goal, value))
+    /// Whether a scalar is on the side each goal asks and equal to none of `apart`, a step
+    /// paid for asking.
+    fn meets(
+        &self,
+        goals: &[Goal<'s>],
+        apart: &[Bound<'py, PyAny>],
+        value: &Bound<'py, PyAny>,
+    ) -> bool {
+        self.pays(1)
+            && !apart.iter().any(|held| is_one_key(held, value))
+            && goals.iter().all(|goal| self.is_met(goal, value))
     }
 
     /// A string on the side each goal asks. Where a pattern it has to match lists its words
@@ -808,12 +850,12 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     /// written for the goals one at a time are tried first ([`texts`](Self::texts)), then
     /// those grown to a length ([`grown`](Self::grown)), and the text read of them all at
     /// once ([`text_apart`](Self::text_apart)) where none is.
-    fn text(&self, goals: &[Goal<'s>]) -> Option<Bound<'py, PyAny>> {
+    fn text(&self, goals: &[Goal<'s>], apart: &[Bound<'py, PyAny>]) -> Option<Bound<'py, PyAny>> {
         let first = |texts: &[String]| {
             let mut each = texts
                 .iter()
                 .map(|text| PyString::new(self.py, text).into_any());
-            each.find(|value| self.meets(goals, value))
+            each.find(|value| self.meets(goals, apart, value))
         };
         let listed = goals
             .iter()
@@ -825,10 +867,10 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         if let Some(words) = listed.min_by_key(Vec::len) {
             return first(&words);
         }
-        let texts = self.texts(goals);
+        let texts = self.texts(goals, apart);
         first(&texts)
-            .or_else(|| self.grown(goals, &texts))
-            .or_else(|| first(self.text_apart(goals).as_slice()))
+            .or_else(|| self.grown(goals, apart, &texts))
+            .or_else(|| first(self.text_apart(goals, apart).as_slice()))
     }
 
     /// The first of `texts` that is on the side each goal asks once grown to a length the
@@ -837,7 +879,12 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     /// A length past the steps left ends the growing and spends none of them, so the search
     /// has them for another part. An empty text is not grown, since it grows into what `a`
     /// does.
-    fn grown(&self, goals: &[Goal<'s>], texts: &[String]) -> Option<Bound<'py, PyAny>> {
+    fn grown(
+        &self,
+        goals: &[Goal<'s>],
+        apart: &[Bound<'py, PyAny>],
+        texts: &[String],
+    ) -> Option<Bound<'py, PyAny>> {
         for length in named_lengths(goals) {
             let steps = 1 + length / LETTERS_A_STEP;
             for text in texts {
@@ -863,7 +910,7 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                         format!("{text}{}", run(last))
                     };
                     let value = PyString::new(self.py, &grown).into_any();
-                    if self.meets(goals, &value) {
+                    if self.meets(goals, apart, &value) {
                         return Some(value);
                     }
                 }
@@ -875,10 +922,10 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     /// A shortest text every pattern and length of the goals leaves, read of the one
     /// language they come to ([`a_text_apart`]): a step for each constraint and constant
     /// read, and one for every unit of the tables it takes.
-    fn text_apart(&self, goals: &[Goal<'s>]) -> Option<String> {
+    fn text_apart(&self, goals: &[Goal<'s>], apart: &[Bound<'py, PyAny>]) -> Option<String> {
         let kept: Vec<&Constraint> = goals.iter().flat_map(Goal::kept).collect();
         let missed: Vec<&[Constraint]> = goals.iter().map(Goal::missed).collect();
-        let excluded = self.excluded_texts(goals);
+        let excluded = self.excluded_texts(goals, apart);
         let excluded: Vec<&str> = excluded.iter().map(String::as_str).collect();
         let read = kept.len() + missed.iter().map(|each| each.len()).sum::<usize>();
         if !self.pays(read + excluded.len()) {
@@ -890,10 +937,11 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         text
     }
 
-    /// The texts among the constants the goals name.
-    fn excluded_texts(&self, goals: &[Goal<'s>]) -> Vec<String> {
+    /// The texts among the constants the goals name and the values of `apart`.
+    fn excluded_texts(&self, goals: &[Goal<'s>], apart: &[Bound<'py, PyAny>]) -> Vec<String> {
         let constants = goals.iter().filter_map(|goal| self.constant(goal.schema));
         constants
+            .chain(apart)
             .filter_map(|constant| constant.extract::<String>().ok())
             .collect()
     }
@@ -942,9 +990,10 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         (marks, steps)
     }
 
-    /// The integers at and beside each mark that are multiples of every step.
-    fn ints(&self, goals: &[Goal<'s>]) -> Vec<i128> {
-        let (marks, steps) = self.marks(goals, |operand| {
+    /// The integers at and beside each mark that are multiples of every step, each of `apart`
+    /// a mark.
+    fn ints(&self, goals: &[Goal<'s>], apart: &[Bound<'py, PyAny>]) -> Vec<i128> {
+        let read = |operand: &Bound<'py, PyAny>| {
             if let Ok(whole) = operand.extract::<i128>() {
                 return Some(whole);
             }
@@ -954,7 +1003,9 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                 reason = "a float past the integers a candidate is written in saturates"
             )]
             number.is_finite().then_some(number as i128)
-        });
+        };
+        let (mut marks, steps) = self.marks(goals, read);
+        marks.extend(apart.iter().filter_map(read));
         let step = steps
             .into_iter()
             .filter(|step| *step != 0)
@@ -974,8 +1025,10 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     /// The floats at and beside each mark: half a step past it first, which with no step
     /// named is a key no integer equals, then multiples of the widest step, then the mark and
     /// the floats next to it, and the two infinities and not-a-number last.
-    fn floats(&self, goals: &[Goal<'s>]) -> Vec<f64> {
-        let (marks, steps) = self.marks(goals, |operand| operand.extract::<f64>().ok());
+    fn floats(&self, goals: &[Goal<'s>], apart: &[Bound<'py, PyAny>]) -> Vec<f64> {
+        let read = |operand: &Bound<'py, PyAny>| operand.extract::<f64>().ok();
+        let (mut marks, steps) = self.marks(goals, read);
+        marks.extend(apart.iter().filter_map(read));
         let step = steps.into_iter().map(f64::abs).fold(0.0, f64::max);
         let step = if step > 0.0 { step } else { 1.0 };
         let mut floats = Vec::new();
@@ -989,8 +1042,9 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     }
 
     /// The texts to try as they stand: one written for each pattern the value has to match
-    /// ([`a_text_of`]), four short ones, and one past each constant it has to miss.
-    fn texts(&self, goals: &[Goal<'s>]) -> Vec<String> {
+    /// ([`a_text_of`]), four short ones, and the longest constant it has to miss a letter
+    /// longer at either end.
+    fn texts(&self, goals: &[Goal<'s>], apart: &[Bound<'py, PyAny>]) -> Vec<String> {
         let kept = goals.iter().flat_map(Goal::kept);
         let mut texts: Vec<String> = kept
             .filter_map(|constraint| match constraint {
@@ -1000,11 +1054,11 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
             .collect();
         texts.extend(["", "a", "0", "\n"].map(str::to_owned));
         if let Some(longest) = self
-            .excluded_texts(goals)
+            .excluded_texts(goals, apart)
             .into_iter()
             .max_by_key(String::len)
         {
-            texts.push(longest + "a");
+            texts.extend([format!("{longest}a"), format!("a{longest}")]);
         }
         texts
     }
@@ -1097,7 +1151,7 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     }
 
     /// A set built of its elements' values [ABC+22, §6.2], one outside each set it has to
-    /// miss or one alone where it has to hold some.
+    /// miss, and others beside them up to the least it has to hold.
     ///
     /// A set a bound names is tried first. Sets order by inclusion, so of the sets holding
     /// `{1, 2}` the one outside those holding `b` is `{1, 2}` itself wherever one is, and it
@@ -1132,19 +1186,26 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
             of_kind.collect()
         };
         let held = elements(Side::Inside);
-        let mut wanted: Vec<Vec<Goal<'s>>> = elements(Side::Outside)
+        let wanted: Vec<Vec<Goal<'s>>> = elements(Side::Outside)
             .into_iter()
             .map(|missed| held.iter().copied().chain([missed]).collect())
             .collect();
-        if wanted.is_empty() && least > 0 {
-            wanted.push(held);
-        }
         if !self.pays(wanted.len().saturating_add(1)) {
             return Ok(None);
         }
-        let mut values = Vec::with_capacity(wanted.len());
+        let mut values: Vec<Bound<'py, PyAny>> = Vec::with_capacity(wanted.len());
         for goals in wanted {
             match self.met(goals, depth)? {
+                Some(value) if value.hash().is_ok() => {
+                    if !values.iter().any(|known| is_one_key(known, &value)) {
+                        values.push(value);
+                    }
+                }
+                _ => return Ok(None),
+            }
+        }
+        while values.len() < least {
+            match self.another(held.clone(), &values, depth)? {
                 Some(value) if value.hash().is_ok() => values.push(value),
                 _ => return Ok(None),
             }
@@ -1238,14 +1299,9 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         breaches
     }
 
-    /// An entry under each key found of the keys a clause of every held map takes: one
-    /// outside every clause of `map`, one outside each and one inside each.
-    fn clause_breaches(
-        &self,
-        map: &Map<'s>,
-        held: &[Map<'s>],
-        depth: usize,
-    ) -> PyResult<Vec<Breach<'s, 'py>>> {
+    /// The goals of a key every map of `held` takes by a clause, one set for each way it is
+    /// taken that some key has.
+    fn keys_taken(&self, held: &[Map<'s>], depth: usize) -> PyResult<Vec<Vec<Goal<'s>>>> {
         // The ways for a key to be taken are the product of the maps' clauses, and few of
         // them hold a key.
         let mut taken: Vec<Vec<Goal<'s>>> = vec![Vec::new()];
@@ -1270,6 +1326,18 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
             }
             taken = with_keys;
         }
+        Ok(taken)
+    }
+
+    /// An entry under each key found of the keys a clause of every held map takes: one
+    /// outside every clause of `map`, one outside each and one inside each.
+    fn clause_breaches(
+        &self,
+        map: &Map<'s>,
+        held: &[Map<'s>],
+        depth: usize,
+    ) -> PyResult<Vec<Breach<'s, 'py>>> {
+        let taken = self.keys_taken(held, depth)?;
         let mut keys: Vec<Bound<'py, PyAny>> = Vec::new();
         let sides = |side: Side| map.defaults.iter().map(move |clause| (&clause.key, side));
         for held_by in &taken {
@@ -1357,7 +1425,8 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     }
 
     /// The dict of `draft`, every key `held` requires filled in, and more where it has to
-    /// hold more: the keys `held` names, then ones it does not.
+    /// hold more: the keys `held` names, then ones it does not, and past those another key of
+    /// each way its clauses take one, as many as are missing [ABC+22, §6.3.4].
     fn filled(
         &self,
         draft: &Draft<'s, 'py>,
@@ -1409,9 +1478,46 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                 None => break,
             }
         }
+        if dict.len() < least {
+            for goals in self.keys_taken(held, depth)? {
+                self.fill(&dict, draft, held, &goals, least, depth)?;
+            }
+        }
         Ok((least..=most)
             .contains(&dict.len())
             .then(|| dict.into_any()))
+    }
+
+    /// Give `dict` keys that meet `goals`, each under a value `held` admits there, until it
+    /// holds `least` or no other key is found. A name a map declares is none of them: it is
+    /// in `dict` already, or has no value there, or is one `draft` leaves out.
+    fn fill(
+        &self,
+        dict: &Bound<'py, PyDict>,
+        draft: &Draft<'s, 'py>,
+        held: &[Map<'s>],
+        goals: &[Goal<'s>],
+        least: usize,
+        depth: usize,
+    ) -> PyResult<()> {
+        let declared = held.iter().flat_map(|map| map.fields);
+        let names = declared.map(|field| &*field.name);
+        let names = names.chain(draft.absent.iter().copied());
+        let mut tried: Vec<Bound<'py, PyAny>> = dict.keys().iter().collect();
+        tried.extend(names.map(|name| PyString::new(self.py, name).into_any()));
+        while dict.len() < least {
+            let Some(key) = self.another(goals.to_vec(), &tried, depth)? else {
+                break;
+            };
+            let value = match self.entry(held, &key, 0) {
+                Some(goals) if key.hash().is_ok() => self.met(goals, depth)?,
+                _ => None,
+            };
+            let Some(value) = value else { break };
+            dict.set_item(&key, value)?;
+            tried.push(key);
+        }
+        Ok(())
     }
 
     /// What `map` holds the value under `key` to, one schema a place it has for the key,

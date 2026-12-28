@@ -26,7 +26,8 @@ use crate::descr::lower::{
     Operand, an_empty_reading_stands, float_multiples, read_widened, words_narrowed_to,
 };
 use crate::ir::{
-    Attribute, ClassIx, ConstIx, Constraint, Constraints, DefIx, Field, MapClause, REACHED, Schema,
+    Attribute, ClassIx, ConstIx, Constraint, Constraints, DefIx, Field, MapClause, Polarity,
+    REACHED, Schema,
 };
 use crate::kind::{Kind, Region, Regions};
 use crate::oracle::denotes_a_set_within;
@@ -42,7 +43,7 @@ use super::held::{Hypotheses, Keyed};
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
 use super::records::{
     empty_without_the_maps_unread, keyed_map_meet_verdict, keyed_map_minus_keyed_maps,
-    maps_apart_at_a_name, maps_meeting_in_nothing_beside_a_member, the_required_names_verdict,
+    maps_apart_at_a_type, maps_meeting_in_nothing_beside_a_member, the_required_names_verdict,
 };
 use super::{
     Budget, Cx, DECISION_BUDGET, DISTRIBUTING, LEAF_READING, LeafRelations, NARROWING,
@@ -138,14 +139,32 @@ impl Schema {
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> Verdict {
-        match self.read_further(oracle, defs, None) {
+        let nearer = self.without_the_kinds_it_misses(oracle, defs);
+        let read = nearer.as_ref().unwrap_or(self);
+        match read.read_further(oracle, defs, None) {
             Verdict::Unknown
-                if asked_distributed(|budget| self.a_part_is_empty_alone(oracle, defs, budget)) =>
+                if asked_distributed(|budget| read.a_part_is_empty_alone(oracle, defs, budget))
+                    || read.is_empty_at_the_most(oracle, defs) =>
             {
                 Verdict::Empty
             }
             verdict => verdict,
         }
+    }
+
+    /// Whether this set is empty with each callback in it taking the most, every value where
+    /// it widens the set and none under a complement. A type is empty under every assignment
+    /// of sets to its variables only where it is under that one [LN26, §5.1], so no answer a
+    /// callback gives puts a value in it: `{"a": P, "b": str}` and `dict[Literal["a", "b"],
+    /// int]` share no dict, whatever `P` takes.
+    ///
+    /// The bound holds no callback, so the sets read it, where they decline the set itself.
+    pub(super) fn is_empty_at_the_most(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> bool {
+        asked_distributed(|budget| {
+            let cx = &mut Cx::asked_further(oracle, defs, budget);
+            cx.at_its_bound(self, Polarity::Widen)
+                .is_some_and(|most| most.emptiness_on(cx) == Verdict::Empty)
+        })
     }
 
     /// The readings of [`emptiness_asked_further`](Self::emptiness_asked_further) that read
@@ -297,8 +316,15 @@ impl Schema {
     /// complements read against each other ([`Schema::complements_canceled`]), and then
     /// pushed to its atoms ([`Schema::complements_pushed_to_atoms`]), as the relation
     /// below `nothing` reads its subject.
-    fn emptiness_on(&self, cx: &mut Cx<'_>) -> Verdict {
-        match self.emptiness_as_spelled(cx) {
+    pub(super) fn emptiness_on(&self, cx: &mut Cx<'_>) -> Verdict {
+        match self.emptiness_under(cx) {
+            Verdict::Unknown => {}
+            verdict => return verdict,
+        }
+        if let Some(nearer) = self.without_the_kinds_it_misses(cx.oracle, cx.defs) {
+            return nearer.emptiness_on(cx);
+        }
+        match self.emptiness_past_the_rules(cx) {
             Verdict::Unknown => {}
             verdict => return verdict,
         }
@@ -712,8 +738,8 @@ impl Schema {
     /// two answer one set alike.
     ///
     /// A meet is read here for the part its keyed maps are, empty where they meet in
-    /// nothing ([`maps_meeting_in_nothing_beside_a_member`]) or one requires a name
-    /// another leaves out ([`maps_apart_at_a_name`]).
+    /// nothing ([`maps_meeting_in_nothing_beside_a_member`]) or where one requires a name whose
+    /// types in the others hold no value ([`maps_apart_at_a_type`]).
     pub(super) fn a_part_read_empty(&self, cx: &mut Cx<'_>) -> bool {
         if !matches!(
             self,
@@ -736,7 +762,7 @@ impl Schema {
             }
             Schema::Intersection(members) => {
                 maps_meeting_in_nothing_beside_a_member(members, cx)
-                    || maps_apart_at_a_name(members, cx)
+                    || maps_apart_at_a_type(members, cx)
             }
             _ => false,
         })
