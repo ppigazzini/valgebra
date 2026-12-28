@@ -592,7 +592,11 @@ lists the same words, since what may be empty ahead of a `^` is empty there.
 `regex-syntax`'s own literal extractor would give them too, looking through its
 whole sequence again for each branch, so ten thousand words take it 155 ms
 against 0.6. `a_program_matches_the_language_its_pattern_is_written_as` holds
-every program to the anchored pattern `regex` compiles, over 6,859 patterns.
+every program to the anchored pattern `regex` compiles, over 9,261 patterns. A
+pattern open at both ends that may read no character, `(?-u:\B)|é`, is searched
+for its leftmost match (`Plain::Leftmost`): the engine asked only whether one
+exists stops at an empty match between two bytes of a character, drops it, and
+loses the one that begins before it.
 Every program reads a text in time linear in its length: `regex` guarantees it
 of the engine's every search, and the table reads a byte at most once. So a text
 a pattern refuses at its last character costs what one it admits does, where

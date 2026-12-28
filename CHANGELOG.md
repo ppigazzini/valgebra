@@ -64,6 +64,11 @@ All notable changes to valgebra are recorded here. The format follows
   holds a surrogate. Releases 0.0.1 to 0.0.45 admit both characters under it, so
   `Regex(r"[^\uD7FF\uE000]")` refuses nothing, and from 0.0.10 on `Literal["\ue000"]` is a subset of
   it. The walk and the relations read each class as `re` does.
+- **A pattern open at both ends finds the match around a byte boundary.** `(?s:.*)(?:(?-u:\B)|é)(?s:.*)`
+  holds every string with an `é`. Releases 0.0.42 to 0.0.45 refuse `"kés"` under it, so its complement
+  admits `"kés"`: `(?-u:\B)` holds between the two bytes of the `é`, where no character begins, and the
+  search drops that place together with the match around it. A pattern whose body reads a character is
+  searched as before.
 - **Two bounds are compared where every value orders them alike.** Python orders two datetimes of
   one zone by the clock and two of different zones by the instant. 01:30 in New York on 2026-11-01
   is 05:30 UTC and again 06:30, and releases 0.0.1 to 0.0.45 prove `Ge(05:45 UTC)` below
@@ -214,6 +219,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: ask a pair that holds a predicate by its finite sets' constants
 - feat: ask a difference as its pair, and a pair left open at its kinds
 - fix: read a negated class split at the surrogates as it is written
+- fix: find the match around a byte boundary inside a character
 
 -->
 

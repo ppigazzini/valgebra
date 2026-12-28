@@ -37,7 +37,7 @@ pub(crate) enum Regex {
     Plain(Plain),
 }
 
-/// A language told without an engine.
+/// A language told without an engine, or by a search for more than whether one matches.
 #[derive(Debug)]
 pub(crate) enum Plain {
     /// Every text is in the language, so none is read.
@@ -46,6 +46,9 @@ pub(crate) enum Plain {
     Class(Box<Repeated>),
     /// The language is these words, which the pattern lists ([`words_listed`]).
     Words(FxHashSet<Box<str>>),
+    /// The texts the engine finds a leftmost match in, of a pattern that may match between
+    /// the bytes of a character ([`Whole::may_match_inside_a_character`]).
+    Leftmost(meta::Regex),
 }
 
 impl Regex {
@@ -64,7 +67,7 @@ impl Regex {
     /// The bytes the program keeps while it lives, beside its own.
     pub(crate) fn memory_usage(&self) -> usize {
         match self {
-            Regex::Engine(engine) => engine.memory_usage(),
+            Regex::Engine(engine) | Regex::Plain(Plain::Leftmost(engine)) => engine.memory_usage(),
             Regex::Plain(Plain::Every) => 0,
             Regex::Plain(Plain::Class(class)) => {
                 size_of::<Repeated>() + class.beyond.as_ref().map_or(0, meta::Regex::memory_usage)
@@ -84,7 +87,7 @@ impl Regex {
             Regex::Plain(Plain::Class(class)) => {
                 (class.least, class.most) == (1, 1) && class.beyond.is_none()
             }
-            Regex::Engine(_) | Regex::Plain(Plain::Every) => false,
+            Regex::Engine(_) | Regex::Plain(Plain::Every | Plain::Leftmost(_)) => false,
         }
     }
 
@@ -114,11 +117,23 @@ impl Plain {
         self.lists(text)
     }
 
-    /// Whether `text` is one of the words listed, or the language is every text.
+    /// Whether `text` is one of the words listed, or in a language of another kind.
+    ///
+    /// The words are told in one test, and what is no list of them is read out of line, where
+    /// a search opens its frame: written in here, it costs each word 18 instructions more.
     #[inline(never)]
     fn lists(&self, text: &str) -> bool {
+        if let Plain::Words(words) = self {
+            return words.contains(text);
+        }
+        self.is_any_or_found(text)
+    }
+
+    /// Whether the engine finds a leftmost match in `text`, or the language is every text.
+    #[inline(never)]
+    fn is_any_or_found(&self, text: &str) -> bool {
         match self {
-            Plain::Words(words) => words.contains(text),
+            Plain::Leftmost(engine) => engine.find(text).is_some(),
             _ => true,
         }
     }
@@ -223,6 +238,18 @@ impl<'h> Whole<'h> {
         self.parts.is_empty() && (self.open_before || self.open_after)
     }
 
+    /// Whether a search may meet an empty match between two bytes of one character, where
+    /// `(?-u:\B)` holds: both ends are open, and no part reads a character.
+    ///
+    /// The engine drops such a match and searches on after it. Asked whether any text
+    /// matches, it stops at the first place one ends, so it drops with it a match that
+    /// began before and ends later, `é` in `"kés"` for `(?-u:\B)|é`. The leftmost match is
+    /// one inside a character only where none begins before it.
+    fn may_match_inside_a_character(&self) -> bool {
+        let reads_nothing = |part: &&Hir| part.properties().minimum_len() == Some(0);
+        self.open_before && self.open_after && self.parts.iter().all(reads_nothing)
+    }
+
     /// The class and the counts, where the whole text is one class repeated.
     fn repeated(&self) -> Option<(ClassUnicode, usize, usize)> {
         let [part] = *self.parts.as_slice() else {
@@ -295,7 +322,12 @@ pub(crate) fn compile_pattern(pattern: &str) -> Result<Regex, regex::Error> {
         return Ok(Regex::Plain(Plain::Words(words.into_iter().collect())));
     }
     let Some((class, least, most)) = repeated else {
-        return whole.engine().map(Regex::Engine);
+        let engine = whole.engine()?;
+        return Ok(if whole.may_match_inside_a_character() {
+            Regex::Plain(Plain::Leftmost(engine))
+        } else {
+            Regex::Engine(engine)
+        });
     };
     let mut holds = [false; 256];
     for (code, held) in (0..=0x7f_u8).zip(&mut holds) {

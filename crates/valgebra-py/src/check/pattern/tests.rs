@@ -2,7 +2,7 @@ use super::*;
 
 /// The parts every pattern below is three of: ends and what may stand beside them,
 /// a class each way it is spelled, and parts that look at the text around them.
-const PARTS: [&str; 19] = [
+const PARTS: [&str; 21] = [
     "",
     "(?s:.*)",
     "(?s:.)?",
@@ -22,13 +22,16 @@ const PARTS: [&str; 19] = [
     "(?:^a|b$)",
     "(?-u:[a-c]){1,2}",
     "é?",
+    r"(?-u:\B)",
+    r"(?:(?-u:\B)|é)",
 ];
 
 /// Texts that tell those patterns apart: each side of every class and count, a
-/// newline, a word's edge, and a character past ASCII at either end.
-const TEXTS: [&str; 22] = [
+/// newline, a word's edge, and a character past ASCII at either end and between two
+/// letters, where a byte boundary holds inside it and nowhere beside it.
+const TEXTS: [&str; 24] = [
     "", "a", "b", "c", "é", "ŵ", "\n", "\0", " ", "aa", "ab", "ba", "bb", "aé", "éa", "éé", "a\n",
-    "\na", "a b", "abc", "ab\nba", "baéab",
+    "\na", "a b", "abc", "ab\nba", "baéab", "aéa", "aéb1",
 ];
 
 /// A program matches a text where `regex` matches the whole of it: dropping the any
@@ -62,6 +65,7 @@ fn read(pattern: &str) -> &'static str {
         Regex::Plain(Plain::Class(class)) if class.beyond.is_some() => "table+engine",
         Regex::Plain(Plain::Class(_)) => "table",
         Regex::Plain(Plain::Words(_)) => "words",
+        Regex::Plain(Plain::Leftmost(_)) => "leftmost",
         Regex::Engine(_) => "engine",
     }
 }
@@ -90,6 +94,10 @@ fn a_pattern_is_read_by_the_cheapest_program_of_its_language() {
         ("^(?:red|green)$", "words"),
         ("(?s:.*)(?:^(red|green)$)(?s:.*)", "words"),
         ("(?s:.*)(?:red|green)(?s:.*)", "engine"),
+        (r"(?s:.*)(?:(?-u:\B)|é)(?s:.*)", "leftmost"),
+        (r"(?s:.*)(?-u:\B)é(?s:.*)", "engine"),
+        (r"(?s:.*)(?:(?-u:\B)|é)", "engine"),
+        (r"(?:(?-u:\B)|é)(?s:.*)", "engine"),
         ("https?", "words"),
         ("[éü]", "words"),
         ("[a-c]", "table"),
