@@ -1,7 +1,7 @@
 //! The walk's memo, driven through the real walk: it changes no answer and no
-//! report, it walks a shared definition once per level, it keeps nothing over
-//! a predicate, and a value nested past the bounds is refused by its stop, at
-//! a cost the bounds fix.
+//! report, it walks a shared definition once per level, one that calls a
+//! predicate too, it keeps no scalar its definition alone reads, and a value
+//! nested past the bounds is refused by its stop, at a cost the bounds fix.
 
 use std::sync::Arc;
 
@@ -739,78 +739,241 @@ fn an_answer_found_carries_its_stop_and_a_report_its_own_path() {
     });
 }
 
-/// A definition whose body reaches a predicate is not remembered, so the
-/// predicate runs at every occurrence the walk reaches, as the refinements
-/// page promises: as many calls with the plan as without it.
+/// A predicate that counts its calls, a class whose metaclass answers
+/// `isinstance` and counts them, and a predicate that raises, in one pool.
+fn user_code(py: Python<'_>) -> (Bound<'_, PyModule>, Vec<Py<PyAny>>) {
+    let module = PyModule::from_code(
+        py,
+        c"calls = 0
+def count(x):
+    global calls
+    calls += 1
+    return x >= 0
+class Meta(type):
+    def __instancecheck__(cls, x):
+        global calls
+        calls += 1
+        return type(x) is int
+class Hooked(metaclass=Meta):
+    pass
+def fails(x):
+    raise ValueError(x)
+",
+        c"memo_user_code.py",
+        c"memo_user_code",
+    )
+    .expect("the module compiles");
+    let pool = ["count", "Hooked", "fails"]
+        .map(|name| module.getattr(name).expect("bound").unbind())
+        .into();
+    (module, pool)
+}
+
+/// `T = leaf | list[str | T] | list[T]`.
+fn over_a_leaf(leaf: Schema) -> Vec<Schema> {
+    vec![union_of(vec![
+        leaf,
+        list_of(union_of(vec![Schema::Str, reference()])),
+        list_of(reference()),
+    ])]
+}
+
+/// The integers the predicate at `at` in [`user_code`]'s pool admits.
+fn asked(at: usize) -> Schema {
+    Schema::Refine {
+        base: Arc::new(Schema::Int),
+        constraints: vec![Constraint::Predicate(PredIx::new(at))].into(),
+    }
+}
+
+/// A definition reaching a predicate, or a class whose metaclass answers
+/// `isinstance`, is walked once at a value: the calls grow by the same number
+/// at each level of a refused value, where without the memo they double. Every
+/// mode answers and reports as the walk that keeps nothing does, a predicate
+/// that raises included.
 #[test]
-fn a_definition_reaching_a_predicate_is_walked_at_each_occurrence() {
+fn a_definition_that_calls_user_code_is_walked_once_at_a_value() {
     Python::attach(|py| {
         assert_linear_in_the_depth(py);
         assert_a_stop_is_found_again(py);
-        let module = PyModule::from_code(
-            py,
-            c"calls = 0\ndef count(x):\n    global calls\n    calls += 1\n    return True\n",
-            c"memo_counter.py",
-            c"memo_counter",
-        )
-        .expect("the module compiles");
-        let pool = vec![module.getattr("count").expect("count").unbind()];
-        let counted = Schema::Refine {
-            base: Arc::new(Schema::Int),
-            constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
-        };
-        // `T = U | tuple[T, int] | tuple[T, str]`, and `U` carries the
-        // predicate: `T` reaches it through `U`, which is what a definition
-        // reaching one means, and a value the second tuple admits walks the
-        // first element under both.
-        let defs = vec![
-            union_of(vec![
-                Schema::Ref(DefIx::new(1)),
-                Schema::tuple(SeqShape::fixed([reference(), Schema::Int])),
-                Schema::tuple(SeqShape::fixed([reference(), Schema::Str])),
-            ]),
-            counted,
-        ];
-        let index = build_index(py, &reference(), &defs, &pool);
-        assert!(!index.memo.remembers(DefIx::new(0)));
-        assert!(!index.memo.remembers(DefIx::new(1)));
-        let calls = || -> i64 {
+        let (module, pool) = user_code(py);
+        let calls = || -> usize {
             module
                 .getattr("calls")
                 .and_then(|calls| calls.extract())
                 .expect("calls")
         };
-        let value = nested(
-            0i64.into_pyobject(py).expect("an int").into_any(),
-            9,
-            beside_text,
-        );
-        let at = (&pool[..], &defs[..]);
-        assert!(walk(py, &reference(), &value, at, WalkMode::Fast, true).admitted);
-        let with_plan = calls();
-        walk(py, &reference(), &value, at, WalkMode::Fast, false);
-        assert_eq!(calls() - with_plan, with_plan);
-        assert!(with_plan >= 1 << 9, "{with_plan} calls");
+        let hooked = Schema::Instance(valgebra_core::ClassIx::new(1));
+        for (leaf, counts) in [(asked(0), true), (hooked, true), (asked(2), false)] {
+            let defs = over_a_leaf(leaf);
+            let at = (&pool[..], &defs[..]);
+            for inner in [1.5f64.into_pyobject(py).expect("a float").into_any(), {
+                let refused = -1i64;
+                refused.into_pyobject(py).expect("an int").into_any()
+            }] {
+                for mode in [
+                    WalkMode::Fast,
+                    WalkMode::Explain,
+                    WalkMode::ExplainFailFast,
+                    WalkMode::Settle,
+                ] {
+                    let mut spent = Vec::new();
+                    for depth in [6, 7, 8] {
+                        let value = nested(inner.clone(), depth, in_a_list);
+                        let before = calls();
+                        let kept = walk(py, &reference(), &value, at, mode, true);
+                        spent.push(calls() - before);
+                        let plain = walk(py, &reference(), &value, at, mode, false);
+                        assert_eq!(kept.admitted, plain.admitted, "{mode:?} {depth}");
+                        assert_eq!(kept.violations, plain.violations, "{mode:?} {depth}");
+                        assert_eq!(kept.stopped, plain.stopped, "{mode:?} {depth}");
+                    }
+                    let grown = |at: usize| spent.get(at).copied().unwrap_or(0);
+                    if counts {
+                        assert_eq!(
+                            grown(2) - grown(1),
+                            grown(1) - grown(0),
+                            "{mode:?}: {spent:?} calls"
+                        );
+                    }
+                }
+            }
+        }
     });
 }
 
-/// Every definition a validator can hold has a bit in the plan
-/// (`PLANNED_DEFINITIONS`): the last of a table at the validator's limit is
-/// remembered as the first is, each naming the next.
+/// The keys the memo keeps of a walk of `value`, refused in its last element so
+/// each list branch reads the rest.
+fn keys_kept(py: Python<'_>, defs: &[Schema], value: &Value<'_, '_>) -> Vec<(usize, usize)> {
+    let state = WalkState::new();
+    let index = build_index(py, &reference(), defs, &[]);
+    let ctx = Ctx {
+        pool: &[],
+        defs,
+        index: &index,
+        state: &state,
+        mode: WalkMode::Fast,
+    };
+    let (mut path, mut out) = (Vec::new(), Vec::new());
+    let mut frame = Frame::new(&mut path, &mut out, ctx);
+    assert!(!member(&reference(), value, &mut frame));
+    state
+        .recall(|kept| Some(kept.answers().into_keys().collect()))
+        .unwrap_or_default()
+}
+
+/// A scalar is not kept where its definition alone reads it, a list is, and so
+/// is a scalar one definition hands to another, whose chain of names a value
+/// with no part can still double along.
+#[test]
+fn a_scalar_is_kept_where_a_definition_hands_it_to_another() {
+    Python::attach(|py| {
+        let value = PyList::new(py, [1i64, 2]).expect("a list");
+        value
+            .append(PyList::new(py, [1.5f64]).expect("a list"))
+            .expect("appended");
+        let value = value.into_any();
+        let scalars: Vec<usize> = (0..2)
+            .map(|at| value.get_item(at).expect("an item").as_ptr() as usize)
+            .collect();
+        let lists = value.get_item(2).expect("an item").as_ptr() as usize;
+        let alone = keys_kept(py, &two_lists(), &Value::Py(&value));
+        assert!(alone.contains(&(lists, 0)), "{alone:?}");
+        assert!(
+            alone.iter().all(|(key, _)| !scalars.contains(key)),
+            "{alone:?}"
+        );
+        // `T = U | list[str | T] | list[T]`, for `U` the integers.
+        let mut handed = over_a_leaf(Schema::Ref(DefIx::new(1)));
+        handed.push(Schema::Int);
+        let named = keys_kept(py, &handed, &Value::Py(&value));
+        for scalar in scalars {
+            assert!(named.contains(&(scalar, 0)), "{named:?}");
+            assert!(!named.contains(&(scalar, 1)), "{named:?}");
+        }
+        // Parsed from a document, the same list keeps the one list inside it,
+        // and an object the one object.
+        let parsed = |text: &'static [u8]| JsonValue::parse(text, false).expect("JSON");
+        let list = parsed(b"[1, 2, [1.5]]");
+        let kept = keys_kept(py, &two_lists(), &Value::Json(py, &list));
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let under = |value: Schema| {
+            Schema::mapping(MapClause {
+                key: Schema::Str,
+                value,
+            })
+        };
+        let defs = vec![union_of(vec![
+            Schema::Int,
+            under(union_of(vec![Schema::Str, reference()])),
+            under(reference()),
+        ])];
+        let object = parsed(br#"{"a": 1, "b": {"c": 1.5}}"#);
+        let kept = keys_kept(py, &defs, &Value::Json(py, &object));
+        assert_eq!(kept.len(), 1, "{kept:?}");
+    });
+}
+
+/// A body names a definition at the value itself through a union, a meet, a
+/// complement, a refinement and an attribute, and not below a container.
+#[test]
+fn a_definition_is_alone_where_it_names_another_below_a_container() {
+    let attribute = || Schema::AttrRecord {
+        fields: vec![valgebra_core::Attribute {
+            name: "real".into(),
+            schema: reference(),
+        }]
+        .into(),
+    };
+    for (body, alone) in [
+        (Schema::Int, true),
+        (list_of(reference()), true),
+        (Schema::tuple(SeqShape::fixed([reference()])), true),
+        (
+            Schema::mapping(MapClause {
+                key: Schema::Str,
+                value: reference(),
+            }),
+            true,
+        ),
+        (union_of(vec![Schema::Int, list_of(reference())]), true),
+        (reference(), false),
+        (union_of(vec![Schema::Int, reference()]), false),
+        (
+            Schema::Intersection(vec![reference(), Schema::Int].into()),
+            false,
+        ),
+        (Schema::Complement(Arc::new(reference())), false),
+        (
+            Schema::Refine {
+                base: Arc::new(reference()),
+                constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
+            },
+            false,
+        ),
+        (attribute(), false),
+    ] {
+        let planned = plan(&reference(), std::slice::from_ref(&body));
+        assert_eq!(planned.alone(DefIx::new(0)), alone, "{body:?}");
+        assert!(!planned.alone(DefIx::new(1)));
+    }
+}
+
 /// A definition's body opens twice its height in walk levels and two more,
 /// counted from the body alone: `T = int | list[str | T] | list[T]` holds a
 /// union, a list, a union and a reference on its longest path, so ten. A
 /// definition past the table is read as opening any number.
 #[test]
 fn a_definition_opens_twice_its_height_and_two_levels() {
-    Python::attach(|py| {
-        let planned = plan(py, &reference(), &two_lists(), &[]);
-        assert!(planned.remembers(DefIx::new(0)));
-        assert_eq!(planned.levels(DefIx::new(0)), 2 * 4 + 2);
-        assert_eq!(planned.levels(DefIx::new(1)), usize::MAX);
-    });
+    let planned = plan(&reference(), &two_lists());
+    assert!(planned.remembers(DefIx::new(0)));
+    assert_eq!(planned.levels(DefIx::new(0)), 2 * 4 + 2);
+    assert_eq!(planned.levels(DefIx::new(1)), usize::MAX);
 }
 
+/// Every definition a validator can hold has a bit in the plan
+/// (`PLANNED_DEFINITIONS`): the last of a table at the validator's limit is
+/// remembered as the first is, each naming the next.
 #[test]
 fn the_last_definition_a_validator_can_hold_is_planned() {
     Python::attach(|py| {
@@ -830,75 +993,36 @@ fn the_last_definition_a_validator_can_hold_is_planned() {
         assert!(index.memo.remembers(DefIx::new(0)));
         assert!(index.memo.remembers(DefIx::new(count - 1)));
         assert!(!index.memo.remembers(DefIx::new(PLANNED_DEFINITIONS)));
+        // A table past the plan's is planned as holding nothing.
+        let past = vec![list_of(reference()); PLANNED_DEFINITIONS + 1];
+        assert!(!plan(&reference(), &past).remembers(DefIx::new(0)));
     });
 }
 
-/// What a definition reaches is closed under naming: one that names another
-/// that names a predicate's reaches the predicate two definitions away, and
-/// is not remembered; one that names none of them is. And a node whose members
-/// reach a definition in common only where it is not remembered arms nothing,
-/// since nothing a member walks there is kept.
+/// What a definition reaches is closed under naming: two members share the
+/// definition two names away from each, whichever of them names it.
 #[test]
-fn a_definition_is_planned_by_everything_it_reaches() {
-    Python::attach(|py| {
-        let module = PyModule::from_code(
-            py,
-            c"def holds(x):\n    return True\n",
-            c"memo_plan.py",
-            c"memo_plan",
-        )
-        .expect("the module compiles");
-        let pool = vec![module.getattr("holds").expect("holds").unbind()];
-        let at = |ix: usize| Schema::Ref(DefIx::new(ix));
-        // 0 names 1, 1 names 2, 2 carries the predicate; 3 names none of them.
-        let defs = vec![
-            union_of(vec![Schema::Int, list_of(at(1))]),
-            union_of(vec![Schema::Str, list_of(at(2))]),
-            Schema::Refine {
-                base: Arc::new(Schema::Int),
-                constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
-            },
-            union_of(vec![Schema::Int, list_of(at(3))]),
-        ];
-        // The root's two branches share 0 alone, which is not remembered.
-        let root = union_of(vec![
-            list_of(at(0)),
-            list_of(union_of(vec![at(0), Schema::Str])),
-        ]);
-        let index = build_index(py, &root, &defs, &pool);
-        for (def, remembered) in [(0, false), (1, false), (2, false), (3, true)] {
-            assert_eq!(index.memo.remembers(DefIx::new(def)), remembered, "{def}");
-        }
+fn a_node_shares_what_its_members_reach_by_any_names() {
+    let at = |ix: usize| Schema::Ref(DefIx::new(ix));
+    // 0 names 1, 1 names 2; 3 names itself alone.
+    let defs = vec![
+        union_of(vec![Schema::Int, list_of(at(1))]),
+        union_of(vec![Schema::Str, list_of(at(2))]),
+        Schema::Int,
+        union_of(vec![Schema::Int, list_of(at(3))]),
+    ];
+    for (one, other, shares) in [(0, 2, true), (0, 1, true), (0, 3, false), (3, 2, false)] {
+        let root = union_of(vec![list_of(at(one)), list_of(at(other))]);
+        let planned = plan(&root, &defs);
         let Schema::Union(members) = &root else {
             unreachable!("the root is a union");
         };
-        assert!(!index.memo.shares(members.as_ptr() as usize));
-    });
-}
-
-/// A class whose metaclass is not `type` may answer `isinstance` itself, so a
-/// definition reaching one is not remembered; one reaching a plain class is.
-#[test]
-fn a_definition_reaching_a_class_with_a_metaclass_of_its_own_is_not_remembered() {
-    Python::attach(|py| {
-        let module = PyModule::from_code(
-            py,
-            c"class Meta(type):\n    pass\nclass Hooked(metaclass=Meta):\n    pass\nclass Plain:\n    pass\n",
-            c"memo_classes.py",
-            c"memo_classes",
-        )
-        .expect("the module compiles");
-        for (class, remembered) in [("Hooked", false), ("Plain", true)] {
-            let pool = vec![module.getattr(class).expect("the class").unbind()];
-            let defs = vec![union_of(vec![
-                Schema::Instance(valgebra_core::ClassIx::new(0)),
-                list_of(reference()),
-                list_of(union_of(vec![reference(), Schema::Str])),
-            ])];
-            let index = build_index(py, &reference(), &defs, &pool);
-            assert_eq!(index.memo.remembers(DefIx::new(0)), remembered, "{class}");
-        }
-    });
+        assert_eq!(
+            planned.shares(members.as_ptr() as usize),
+            shares,
+            "{one} {other}"
+        );
+    }
 }
 
 /// A branch refused by its kind enters no definition, so the branch after it

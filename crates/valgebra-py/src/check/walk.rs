@@ -53,7 +53,7 @@ use valgebra_core::{
 
 use crate::build::declares_of_kind;
 use crate::check::ctx::{Ctx, Entered, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkMode};
-use crate::check::index::{Tagged, TaggedPlan};
+use crate::check::index::{Exact, Tagged, TaggedPlan};
 use crate::check::memo::{Answer, Room};
 use crate::check::violation::{class_label_in, summarize_in, summarize_value, type_mismatch};
 use crate::codes::{
@@ -74,8 +74,8 @@ use record::{
     Decided, check_attr_record, check_keyed_map_apart, keyed_map_explain, keyed_map_matches,
 };
 use scalar::{
-    admit, at_the_predicates, check_literal, check_refine, homogeneous_scalar, is_of_its_kind,
-    predicates_hold, refused_by_predicate, scalar_admits, scalar_member, scalar_of,
+    admit, at_the_predicates, check_literal, check_refine, exact_of, homogeneous_scalar,
+    is_of_its_kind, predicates_hold, refused_by_predicate, scalar_admits, scalar_member, scalar_of,
 };
 use sequence::{check_frozenset, check_seq, check_set};
 use tags::read_the_tags;
@@ -2495,20 +2495,28 @@ fn is_exactly_a(obj: &Bound<'_, PyAny>, class: &Bound<'_, PyAny>) -> bool {
 /// so their walks are answered from the memo only where nothing is, which is
 /// where every kept walk began: a report kept after some failures stopped at
 /// fewer than one begun before them needs.
+///
+/// A scalar whose definition alone reads it is walked where it is met: the walk
+/// enters no reference below its own, so it reaches what its reference does,
+/// and the walk of a container meets it as often as the body names one.
 #[cold]
 #[inline(never)]
 fn remembered_ref(id: DefIx, value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
     let ctx = frame.ctx;
     let memo = &ctx.state.memo;
+    let room = Room {
+        levels: ctx.state.depth.get(),
+        unfolded: ctx.state.guard.borrow().height(),
+    };
+    if is_a_scalar(value) && ctx.index.memo.alone(id) {
+        note_reach(ctx, own_reach(id, room, ctx));
+        return check_ref(id, value, frame);
+    }
     if ctx.mode.may_stop() && !frame.out.is_empty() {
         note_reach(ctx, BOUNDS);
         return check_ref(id, value, frame);
     }
     let key = (value.id(), id.get());
-    let room = Room {
-        levels: ctx.state.depth.get(),
-        unfolded: ctx.state.guard.borrow().height(),
-    };
     let found = if ctx.mode.explains() {
         let (path, out) = (&*frame.path, &mut *frame.out);
         ctx.state
@@ -2596,6 +2604,19 @@ fn remembered_ref(id: DefIx, value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -
     admitted
 }
 
+/// Whether a value is a scalar of an exact builtin type, or a parsed one: it
+/// has no part another walk could be asked of.
+fn is_a_scalar(value: &Value<'_, '_>) -> bool {
+    match value {
+        // A list and a dict are what the memo is for, so they are told first.
+        Value::Py(held) => {
+            !held.is_exact_instance_of::<PyList>()
+                && exact_of(held).is_some_and(|exact| exact != Exact::Dict)
+        }
+        Value::Json(_, node) => !matches!(node, JsonValue::Array(_) | JsonValue::Object(_)),
+    }
+}
+
 /// The definition walked at the value, with the stop cell cleared for it and
 /// put back after: its answer, the stop it met, and the reach of the walk
 /// around it, which the caller puts back once it reads this walk's own.
@@ -2641,9 +2662,8 @@ fn own_reach(id: DefIx, room: Room, ctx: Ctx<'_>) -> Room {
 /// trail: what [`remembered_ref`] notes where it walks the reference, since a
 /// scalar's walk enters no reference below it.
 ///
-/// A reading reads a tree of scalars, which reaches no code the walk calls,
-/// so wherever a memo arms -- a validator whose definitions the plan holds --
-/// the tree is remembered, and its reference is walked by [`remembered_ref`].
+/// Wherever a memo arms, in a validator whose definitions the plan holds, a
+/// reference no reading answers is walked by [`remembered_ref`].
 pub(super) fn note_scalar_reach(id: DefIx, (levels, unfolded): (usize, usize), ctx: Ctx<'_>) {
     note_reach(ctx, own_reach(id, Room { levels, unfolded }, ctx));
 }

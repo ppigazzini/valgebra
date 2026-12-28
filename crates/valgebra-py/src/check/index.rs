@@ -1595,7 +1595,7 @@ pub(crate) fn build_index_from(
         collect(py, def, pool, &mut index);
     }
     order_alternatives(schema, defs, &mut index);
-    index.memo = memo::plan(py, schema, defs, pool);
+    index.memo = memo::plan(schema, defs);
     if !cfg!(PyPy) {
         index.readings = readings(schema, defs, pool, py, &index.tagged);
     }

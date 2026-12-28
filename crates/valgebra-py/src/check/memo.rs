@@ -14,7 +14,7 @@
 //!
 //! The memo answers a definition at a value from the walk that answered it
 //! before, so each pair is walked once. It is kept where it can be read as the
-//! value's own answer, which is four conditions:
+//! value's own answer, which is three conditions:
 //!
 //! - **An answer holds for a walk that would not have stopped.** A walk that
 //!   decided used some of each bound, [`Room`]'s two counts past where it
@@ -31,10 +31,6 @@
 //!   past the bounds stops every walk of it, and a memo keeping decided walks
 //!   alone would keep nothing for it. A fatal signal unwinds the walk, and
 //!   nothing is kept.
-//! - **Only a definition that reaches no code the walk calls at each
-//!   occurrence**: no predicate, and no class whose metaclass answers
-//!   `isinstance` itself. Both are promised a call wherever the walk reaches
-//!   them, and a memo would choose which of an impure answer's readings counts.
 //! - **For the length of the call.** The memo lives in the call's
 //!   [`WalkState`](super::WalkState) and is dropped with it.
 //! - **Holding each Python value it keys.** A key is the value's address, and
@@ -45,6 +41,17 @@
 //!   while it is walked, and a string of it is keyed by its text, since an
 //!   object's key is read through a node built where it is asked
 //!   ([`Value::id`]).
+//!
+//! A definition that reaches a predicate, or a class whose metaclass answers
+//! `isinstance`, is kept as any other: the walk of one definition at one value
+//! reads its user code under one assignment of a set to each predicate, and
+//! asks it once.
+//!
+//! **A scalar is walked again, not kept, where its definition alone reads it**
+//! ([`MemoPlan::alone`]). A scalar has no part, so a body naming no definition
+//! at the value itself walks no reference there, and the walks of a container
+//! that meet the scalar are the ones its own pairs count. Keeping it would cost
+//! more than walking it, over every scalar of the value.
 //!
 //! Remembering costs a hash insert and a reference a walk, so it runs only
 //! where it can be found again: in the walk of a member after the first, of a
@@ -62,9 +69,8 @@
 use std::cell::Cell;
 
 use pyo3::prelude::*;
-use pyo3::types::PyType;
 use rustc_hash::{FxHashMap, FxHashSet};
-use valgebra_core::{Constraint, DefIx, PathSegment, Schema, Violation};
+use valgebra_core::{DefIx, PathSegment, Schema, Violation};
 
 use crate::codes::Code;
 use crate::input::Value;
@@ -84,52 +90,59 @@ const _: () = assert!(crate::validator::MAX_DEFINITIONS <= PLANNED_DEFINITIONS);
 /// does with room for a value dearer to read.
 pub(crate) const UNARMED_MEETS: usize = 3;
 
-/// Which definitions a walk may remember, and which nodes arm it: built once
-/// per validator, beside the other plans in its index.
+/// Which nodes arm the memo, and what each definition's body reads at a value:
+/// built once per validator, beside the other plans in its index.
 #[derive(Default)]
 pub(crate) struct MemoPlan {
-    /// One bit per definition whose walk may be kept: no predicate and no
-    /// hooked class in its body or in any definition it reaches.
-    remembered: u128,
     /// The member buffers, by address, of the unions and meets two of whose
-    /// members reach a remembered definition, and the clause buffers of the
-    /// maps two of whose clauses do.
+    /// members reach a definition in common, and the clause buffers of the maps
+    /// two of whose clauses do.
     shared: FxHashSet<usize>,
-    /// By definition, as many walk levels as its body can open before it names
-    /// another definition. Every level a walk opens is below some reference it
-    /// entered, so what a walk reached is read at the references alone, and the
-    /// walk's per-node path carries no count for it.
-    levels: Box<[usize]>,
+    /// What each definition's body reads, by definition.
+    bodies: Box<[Body]>,
+}
+
+/// What a definition's body reads before it names another definition.
+struct Body {
+    /// As many walk levels as it can open. Every level a walk opens is below
+    /// some reference it entered, so what a walk reached is read at the
+    /// references alone, and the walk's per-node path carries no count for it.
+    levels: usize,
+    /// Whether it names no definition at the value itself.
+    alone: bool,
 }
 
 impl MemoPlan {
     /// The walk levels a body of this definition can open by itself; past
     /// what the plan reads, any number.
     pub(crate) fn levels(&self, def: DefIx) -> usize {
-        self.levels.get(def.get()).copied().unwrap_or(usize::MAX)
+        self.bodies
+            .get(def.get())
+            .map_or(usize::MAX, |body| body.levels)
     }
 
-    /// Whether a walk of this definition may be kept.
+    /// Whether the plan holds this definition, so a walk of it may be kept.
     #[inline]
     pub(crate) fn remembers(&self, def: DefIx) -> bool {
-        def.get() < PLANNED_DEFINITIONS && (self.remembered >> def.get()) & 1 == 1
+        def.get() < self.bodies.len()
     }
 
-    /// Whether two members of the node owning this buffer reach a remembered
-    /// definition in common.
+    /// Whether this definition alone reads a value with no parts: its body
+    /// names no definition but below a list, a set, a tuple or a dict.
+    pub(crate) fn alone(&self, def: DefIx) -> bool {
+        self.bodies.get(def.get()).is_some_and(|body| body.alone)
+    }
+
+    /// Whether two members of the node owning this buffer reach a definition in
+    /// common.
     pub(crate) fn shares(&self, members: usize) -> bool {
         !self.shared.is_empty() && self.shared.contains(&members)
     }
 }
 
 /// Plan the memo for a finished schema and its definitions.
-pub(crate) fn plan(
-    py: Python<'_>,
-    schema: &Schema,
-    defs: &[Schema],
-    pool: &[Py<PyAny>],
-) -> MemoPlan {
-    if defs.len() > PLANNED_DEFINITIONS {
+pub(crate) fn plan(schema: &Schema, defs: &[Schema]) -> MemoPlan {
+    if !(1..=PLANNED_DEFINITIONS).contains(&defs.len()) {
         return MemoPlan::default();
     }
     // What each body names, closed under naming: a definition reaches what
@@ -145,38 +158,37 @@ pub(crate) fn plan(
         }
         reach = closed;
     }
-    let calling = definitions(
-        defs.iter()
-            .enumerate()
-            .filter(|(_, body)| calls_code(py, body, pool))
-            .map(|(at, _)| at),
-    );
-    let remembered = definitions(
-        reach
-            .iter()
-            .enumerate()
-            .filter(|(at, reached)| (calling >> at) & 1 == 0 && *reached & calling == 0)
-            .map(|(at, _)| at),
-    );
     let mut shared = FxHashSet::default();
-    if remembered != 0 {
-        for body in defs {
-            collect_shared(body, &reach, remembered, UNARMED_MEETS, &mut shared);
-        }
-        collect_shared(schema, &reach, remembered, 0, &mut shared);
+    for body in defs {
+        collect_shared(body, &reach, UNARMED_MEETS, &mut shared);
     }
-    // A node opens at most two levels, a meet and a record read at one element;
-    // the two levels past that are the reference's own. Read only where a walk
-    // can be kept, the one place they are asked.
-    let levels = if remembered == 0 {
-        Box::default()
-    } else {
-        defs.iter().map(|body| 2 * height(body) + 2).collect()
-    };
+    collect_shared(schema, &reach, 0, &mut shared);
     MemoPlan {
-        remembered,
         shared,
-        levels,
+        // A node opens at most two levels, a meet and a record read at one
+        // element; the two levels past that are the reference's own.
+        bodies: defs
+            .iter()
+            .map(|body| Body {
+                levels: 2 * height(body) + 2,
+                alone: !names_at_the_value(body),
+            })
+            .collect(),
+    }
+}
+
+/// Whether a schema names a definition at the value it reads, not below a part
+/// of it. An attribute is no part: a scalar has attributes, and each is read as
+/// a value of its own.
+fn names_at_the_value(schema: &Schema) -> bool {
+    match schema {
+        Schema::Ref(_) => true,
+        Schema::Seq { .. } | Schema::Coll { .. } | Schema::KeyedMap { .. } => false,
+        _ => {
+            let mut named = false;
+            for_each_child(schema, &mut |child| named |= names_at_the_value(child));
+            named
+        }
     }
 }
 
@@ -185,12 +197,6 @@ fn height(schema: &Schema) -> usize {
     let mut below = 0;
     for_each_child(schema, &mut |child| below = below.max(height(child)));
     below + 1
-}
-
-/// The definitions at these indices, one bit each, every index inside the
-/// plan's table: an index met twice is in the set once.
-fn definitions(indices: impl Iterator<Item = usize>) -> u128 {
-    indices.fold(0, |bits, at| bits | 1 << at)
 }
 
 /// `named` together with everything the definitions it names reach.
@@ -219,34 +225,8 @@ fn name_into(schema: &Schema, bits: &mut u128) {
     for_each_child(schema, &mut |child| name_into(child, bits));
 }
 
-/// Whether a schema, read without following its references -- a reference has
-/// no children to read -- carries code the walk calls at each occurrence: a
-/// predicate, or a class whose metaclass is not `type`. Such a metaclass may
-/// answer `isinstance` itself; telling one that does from one that does not
-/// would read its namespace, and an unreadable class is read as calling code.
-fn calls_code(py: Python<'_>, schema: &Schema, pool: &[Py<PyAny>]) -> bool {
-    match schema {
-        Schema::Refine { base, constraints } => {
-            constraints
-                .iter()
-                .any(|c| matches!(c, Constraint::Predicate(_)))
-                || calls_code(py, base, pool)
-        }
-        Schema::Instance(index) => !pool
-            .get(index.get())
-            .is_some_and(|class| class.bind(py).get_type().is(py.get_type::<PyType>())),
-        _ => {
-            let mut calls = false;
-            for_each_child(schema, &mut |child| {
-                calls = calls || calls_code(py, child, pool);
-            });
-            calls
-        }
-    }
-}
-
 /// Record every union, meet and clause list below `schema` two of whose members
-/// reach a remembered definition in common, and answer the most of them one
+/// reach a definition in common, and answer the most of them one
 /// path below `schema` holds. `around` is how many of them `schema` stands
 /// inside, and in a definition's body as many as leave none out.
 ///
@@ -263,11 +243,10 @@ fn calls_code(py: Python<'_>, schema: &Schema, pool: &[Py<PyAny>]) -> bool {
 fn collect_shared(
     schema: &Schema,
     reach: &[u128],
-    remembered: u128,
     around: usize,
     shared: &mut FxHashSet<usize>,
 ) -> usize {
-    let reached = |named: u128| through(reach, named) & remembered;
+    let reached = |named: u128| through(reach, named);
     let (node, sharing) = match schema {
         Schema::Union(members) | Schema::Intersection(members) => (
             members.as_ptr() as usize,
@@ -286,13 +265,7 @@ fn collect_shared(
     let through_here = around + usize::from(sharing > 0);
     let mut below = 0;
     for_each_child(schema, &mut |child| {
-        below = below.max(collect_shared(
-            child,
-            reach,
-            remembered,
-            through_here,
-            shared,
-        ));
+        below = below.max(collect_shared(child, reach, through_here, shared));
     });
     if sharing == 0 {
         return below;
@@ -722,7 +695,7 @@ impl Kept {
 mod tests {
     use valgebra_core::{DefIx, Schema};
 
-    use super::{Memo, PLANNED_DEFINITIONS, definitions, names};
+    use super::{Memo, PLANNED_DEFINITIONS, names};
 
     /// A reference names its own bit up to the last definition the plan's
     /// table holds, and a reference past it names none: a bit past a `u128`'s
@@ -735,14 +708,6 @@ mod tests {
         assert_eq!(names(&at(PLANNED_DEFINITIONS)), 0);
         let both = Schema::Union(vec![at(PLANNED_DEFINITIONS), at(3)].into());
         assert_eq!(names(&both), 1 << 3);
-    }
-
-    /// The set a plan folds its definitions into holds each index once, an
-    /// index met twice as one met once.
-    #[test]
-    fn a_definition_met_twice_is_in_the_set_once() {
-        assert_eq!(definitions([3, 0, 3].into_iter()), 0b1001);
-        assert_eq!(definitions(std::iter::empty()), 0);
     }
 
     /// Arming marks the memo used for the rest of the call and armed for the

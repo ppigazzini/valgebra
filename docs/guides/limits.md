@@ -207,20 +207,16 @@ decision steps. None caps time, and five costs grow inside them:
   the value at the bottom, and each level of sharing doubles the walk. A JSON document cannot share a
   sub-object; a value built in Python, unpickled or loaded from a YAML document
   with aliases can.
-- **A definition that runs your code is walked once per member that reaches
-  it.** Two branches of a union, two members of a meet or two clauses of a
+- **A value nested past the bounds is walked once for each room it is reached
+  with.** Two branches of a union, two members of a meet or two clauses of a
   map can read one value as one recursive definition: `recursive(lambda t:
   union(int, [t], [union(t, str)]))` reads a list's element as `t` under both
   list branches. The walk keeps what it answered for the definition at that
   value, for the call, and the next member finds it there, so the walk is
   linear in the value on every entry point, a JSON document and the walk a
-  `complement` reads included. A
-  definition that reaches a predicate, or a class whose metaclass is not
-  `type`, is not kept: the walk calls that code at each occurrence it reaches
-  ([refinements](refinements.md)), so each level of the value is walked once
-  per such member, and the time doubles with the depth. Keep the predicate
-  outside the definition, or write the branches so one value enters one of
-  them. A value nested past the bounds is reached by each path to it with its
+  `complement` reads included, and a predicate the definition holds is asked
+  once there ([refinements](refinements.md)). A value nested past the bounds is
+  reached by each path to it with its
   own room -- the walk levels open and the definitions unfolded -- and walked
   once for each, at most the product of the two bounds per definition and
   value, where a value inside them on every path is walked once. An answer

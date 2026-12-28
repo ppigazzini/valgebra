@@ -522,9 +522,9 @@ anywhere in a branch would need every branch walked whole in every mode, and a
 fail-fast report would then cost the size of the value.
 
 A predicate is asked again wherever the walk reads a value twice, and the walk
-keeps no memo over the answers: the memo the walk keeps over a definition
-([below](#a-definition-is-walked-once-at-a-value)) leaves out every definition
-that reaches one. An explaining walk reads each branch a refused
+keeps no memo over its answers: what it keeps is the answer of a definition at a
+value ([below](#a-definition-is-walked-once-at-a-value)), and the predicates the
+definition reaches are asked once with it. An explaining walk reads each branch a refused
 union has to walk twice -- once to decide whether any branch admits the value,
 once to explain it, unless the union's own error tells what the first found -- and a
 union left with one branch to walk once. It reads
@@ -536,9 +536,7 @@ a clause once more against an undeclared key it does not cover, to report it. A
 keyed map
 that is a union's branch takes the second read only where the union refuses the
 value, since its explaining pass waits for that. A predicate
-is user code, so each occurrence the walk reaches is a call, and a cache keyed
-on the value's identity would decide for an impure predicate which of its
-answers counts. The refinements page states the count a caller sees; a predicate
+is user code, so each occurrence the walk reads is a call. The refinements page states the count a caller sees; a predicate
 that must run once per value is memoized on the caller's side, where the key is
 the caller's to choose.
 
@@ -559,9 +557,9 @@ its table:
   the addresses of the pooled `str` constants (`TaggedPlan`; two records read in
   turn cost less than the tag read twice);
 - compiled patterns per pattern constraint;
-- the memo's plan: which definitions the walk may remember, and the unions,
-  meets and clause lists two of whose members reach one in common (`MemoPlan`
-  in `check/memo.rs`);
+- the memo's plan: the unions, meets and clause lists two of whose members reach
+  a definition in common, and which definitions hand a value to another
+  (`MemoPlan` in `check/memo.rs`);
 - what each leaf a list holds answers for each exact builtin type, and each
   definition read as a tree of scalars (`LeafPlan` and `TreePlan`,
   [below](#a-leaf-is-decided-by-a-values-type-and-number)), beside a mark on
@@ -1693,7 +1691,7 @@ beside the walk's fatal signal (`Rare` in `check/ctx.rs`), so a call that keeps
 nothing writes one word for them and tests one at its end. The deciding and the
 explaining walks keep apart, the second with the violations it reported and the
 path's length where it began, so a later walk at another path reports them at
-its own. Four conditions make a kept answer the value's:
+its own. Three conditions make a kept answer the value's:
 
 - **A walk that stopped answers only a walk with no more room.** A walk that
   decided answers any later one, one with less room included: its answer is
@@ -1715,24 +1713,41 @@ its own. Four conditions make a kept answer the value's:
   clauses read one key through two definitions, nested past the point the
   costliest of them stops, where a value inside the bounds on every path is
   walked once. A fatal signal keeps nothing.
-- **No definition reaching code the walk calls at each occurrence.** A
-  definition whose body, or any definition it reaches, holds a predicate or a
-  class whose metaclass is not `type` is never remembered
-  (`MemoPlan::remembers`): the refinements page promises a predicate a call at
-  each occurrence, and a class with a metaclass of its own may answer
-  `isinstance` by code, which `docs/explanation/boundaries.md` reads as two calls.
 - **For one call.** The memo is the call's and is dropped with it.
 - **A reference to each Python value it keys.** User code the walk runs -- an
   `__eq__` behind a literal, a key's `__hash__` -- can replace a list's element
   at the same length, which no size check sees; freed, the element's address
   could be a later value's. A parsed document frees nothing while it is walked.
 
+**A definition that runs a caller's code is kept as any other.** A predicate, or a
+class whose metaclass answers `isinstance`, stands for a set given from outside
+([the theory page](theory.md)), and the walk of a definition at a value reads it as
+one set: asked once there, it answers for every member that reaches the pair. Left
+out of the memo, a recursion holding one predicate would walk each level once per
+such member: under `{"do": P} | {"first": T, "then?": T} | {"first": T, "else?": T}`,
+a refused value 18 levels deep would take 44 ms, where kept it takes 4 us. A
+predicate that answers one value two ways has no set, and either answer is one of
+its own; the folds that would need one answer everywhere stay declined
+([the schema IR page](schema-ir.md)).
+
+**A scalar is walked again, not kept, where its definition alone reads it.** A
+scalar of an exact builtin type has no part, so a body naming no definition at the
+value itself (`MemoPlan::alone`) walks no reference there. Each list and dict is
+walked once for a definition, and that walk reads its scalars as often as the body
+names one, so the walk stays linear in the value with the containers alone kept.
+Keeping a scalar costs a hash insert and a reference, more than reading it: a list
+of three hundred lists of twenty integers under `int | list[T] | list[T | str]`,
+refused in its last, takes 2.8 times as long with each integer kept. A definition
+that hands its value to another by name, in a union, a meet, a complement, a
+refinement or an attribute, keeps its scalars, since a chain of such names doubles
+along itself at one value.
+
 **Remembering is armed where a member can be met again.** A hash insert and a
 reference a walk are dearer than the walk of `int | list[T]`, so nothing is kept
 until a node walks a value by a member after the first: `member_again` and
 `again` arm the memo for that member's walk where an earlier one entered a
 definition (`Memo::entered`, a count the reference arm advances) and the node's
-members reach a remembered definition in common (`MemoPlan::shares`). A member
+members reach a definition in common (`MemoPlan::shares`). A member
 refused by its kind enters none, so the branches of a JSON schema -- whose
 list and object branches share the element definition and never read one value
 twice -- arm nothing, and a schema whose union has one branch reaching the
@@ -1765,9 +1780,7 @@ deciding walk here (`stopped_again`); where that refuses and stops too, the kept
 report is said again, so `validate` refuses exactly where `is_valid` does, and
 what the report names is where the first explaining walk met the stop.
 
-**What it does not reach.** A definition reaching a predicate or a hooked class
-is walked at each occurrence, and [the limits
-page](../guides/limits.md#what-the-bounds-do-not-bound) says so. A meet's full
+**What it does not reach.** A meet's full
 report holds each member's failures, and where both members read one child the
 report itself doubles with each level: the memo shortens the walk, and the
 report is the size it is. `memo_tests.rs` beside the walk holds the memo to the

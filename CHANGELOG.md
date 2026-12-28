@@ -90,6 +90,14 @@ All notable changes to valgebra are recorded here. The format follows
   its two folds. An instance of a class of your own, a function, a list, a set and a `bytearray` are
   each one constant with themselves alone, so two validators over two equal instances are unequal,
   and `Ge(Decimal("2"))` and `Ge(Decimal("2.0"))` are two schemas of one set.
+- **A recursive type that holds a predicate is checked in time linear in the value.** For the integers
+  `P` a function admits, `T = {"do": P} | {"first": T, "then?": T} | {"first": T, "else?": T}` reads
+  the value under `"first"` by `T` in two records. Releases 0.0.1 to 0.0.45 ask `T` of it once for
+  each, so the time doubles with every level: a value 18 levels deep that `P` refuses, some 200 bytes
+  of JSON, takes 44 ms, and each two levels more take four times as long. Here it takes 4 us. So for a
+  class whose metaclass answers `isinstance`. A check keeps what a recursive type answers of a value
+  for the length of the call, so a predicate in one is asked once there, and one that does not answer
+  from the value alone gives one answer where it may have given two.
 
 ### Added
 
@@ -141,6 +149,9 @@ All notable changes to valgebra are recorded here. The format follows
 - **A `Literal` of enumeration members compiles in less.** One of three members reads 55% fewer
   instructions than in 0.0.45 and one of fifty 69% fewer; one of fifty strings reads 11% fewer, and
   a list literal of two scalars 19% fewer.
+- **A recursive type read by two of its parts is checked in less.** Under `T = int | list[T] |
+  list[T | str]`, refusing the last of 300 lists of twenty integers takes 0.27 ms where 0.0.45 takes
+  0.74, and admitting them under `T = int | str | (list[T] & list[T | bytes])` 0.50 where it takes 0.95.
 - **A bound of a date, a `Decimal` or a `Fraction` is related in less.** Asking whether one bound is
   below another reads 47% fewer instructions than 0.0.45 for a `date`, 40% fewer for a `datetime` in
   UTC, and 27% fewer for a `Decimal` or a `Fraction`. A bound of a date or a `datetime` compiles in
@@ -220,6 +231,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: ask a difference as its pair, and a pair left open at its kinds
 - fix: read a negated class split at the surrogates as it is written
 - fix: find the match around a byte boundary inside a character
+- fix: walk a definition that runs code once at a value
 
 -->
 

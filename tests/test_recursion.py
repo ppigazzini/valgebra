@@ -1610,6 +1610,125 @@ def test_a_document_past_the_bounds_answers_alike_on_each_json_path(depth: int) 
     assert {_TWO_LISTS.is_valid_json(doc), explained} == {loaded}
 
 
+def _twice_over(leaf: object) -> dict[str, Validator]:
+    """Return recursive sets two members of which read one value by the definition."""
+    return {
+        "lists": Validator(
+            recursive(lambda t: union(leaf, list[t], list[union(t, str)]))  # ty: ignore[invalid-type-form]
+        ),
+        "records": Validator(
+            recursive(
+                lambda t: union(
+                    leaf,
+                    {"in": t, "then?": t},
+                    {"in": t, "else?": t},
+                    {"in": t, "n": int},
+                )
+            )
+        ),
+        "a meet": Validator(
+            recursive(
+                lambda t: union(leaf, intersection(list[t], list[union(t, str)]))  # ty: ignore[invalid-type-form]
+            )
+        ),
+    }
+
+
+class _Asked(type):
+    """A metaclass answering `isinstance` by code, which counts what it is asked."""
+
+    calls = 0
+
+    def __instancecheck__(cls, value: object) -> bool:
+        """Admit the integers from zero up."""
+        _Asked.calls += 1
+        return type(value) is int and value >= 0
+
+
+class _Natural(metaclass=_Asked):
+    """The integers from zero up, by `_Asked`."""
+
+
+def _asked_natural(value: object) -> bool:
+    """Admit the integers from zero up, counted beside `_Asked`'s."""
+    _Asked.calls += 1
+    return type(value) is int and value >= 0
+
+
+#: The integers from zero up as a set, and as a function and a metaclass give them.
+_NATURAL = Annotated[int, at.Ge(0)]
+_BY_CODE: dict[str, object] = {
+    "predicate": Annotated[int, at.Predicate(_asked_natural)],
+    "metaclass": _Natural,
+}
+
+
+@pytest.mark.parametrize("code", list(_BY_CODE))
+@pytest.mark.parametrize("shape", ["lists", "records", "a meet"])
+@pytest.mark.parametrize("leaf", [1.5, -1])
+def test_a_definition_that_runs_code_is_asked_once_at_a_value(
+    shape: str, code: str, leaf: object
+) -> None:
+    """The calls a refused value costs grow by one number a level, on every path.
+
+    Two members of the definition read the level below by the definition, so a
+    walk asking each again would double them with each level.
+    """
+    asks = _twice_over(_BY_CODE[code])[shape]
+
+    def spent(call: Callable[[Any], object], value: object) -> int:
+        before = _Asked.calls
+        call(value)
+        return _Asked.calls - before
+
+    for call in (
+        asks.is_valid,
+        lambda v: _accepts(asks.validate, v),
+        lambda v: _accepts(lambda refused: asks.validate(refused, limit=1), v),
+        complement(asks).is_valid,
+        lambda v: asks.is_valid_json(json.dumps(v)),
+    ):
+        nine, ten, eleven = (
+            spent(call, _nested_in(shape, leaf, depth)) for depth in (9, 10, 11)
+        )
+        assert eleven - ten == ten - nine, (nine, ten, eleven)
+
+
+def _nested_in(shape: str, leaf: object, depth: int) -> object:
+    """Return `leaf` inside `depth` levels of a shape of `_twice_over`."""
+    value = leaf
+    for _ in range(depth):
+        value = {"in": value} if shape == "records" else [value]
+    return value
+
+
+_LEVELS = st.recursive(
+    st.integers(-1, 3) | st.sampled_from(["s", None, 1.5]),
+    lambda inner: (
+        st.lists(inner, max_size=3)
+        | st.fixed_dictionaries({"in": inner}, optional={"then": inner, "n": inner})
+    ),
+    max_leaves=12,
+)
+
+
+# THEORY: metamorphic-testing
+@given(value=_LEVELS)
+def test_a_definition_holding_a_function_is_the_one_holding_its_set(
+    value: object,
+) -> None:
+    """A function reads in a recursion as the bound that holds the same values."""
+    document = json.dumps(value)
+    for shape, plain in _twice_over(_NATURAL).items():
+        answers = _boundary_answers(plain, value)
+        assert len(answers) == 1
+        for code in _BY_CODE.values():
+            asks = _twice_over(code)[shape]
+            assert _boundary_answers(asks, value) == answers, shape
+            assert {asks.is_valid_json(document)} == answers, shape
+            assert {not complement(asks).is_valid(value)} == answers, shape
+
+
 # THEORY: a-cycle-is-caught-by-identity
 # TRUST: The values are the finite ones.
 def test_a_cycle_is_caught_by_identity_rather_than_by_equality() -> None:

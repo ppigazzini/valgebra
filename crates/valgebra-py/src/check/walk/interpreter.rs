@@ -13347,12 +13347,11 @@ fn an_armed_memo_reads_a_tree_of_scalars_as_the_walk_does() {
     });
 }
 
-/// In a walk a node armed, a reading leaves kept exactly what the walk keeps
-/// at every container, the reach of each scalar it read counted: for a list
-/// and a mapping tree, over values whose containers hold scalars at several
-/// depths, every answer kept by the walk over the readings is the general
-/// walk's own, its deepest room included, and the tree's answer at a scalar,
-/// which the walk keeps too, is read and kept nowhere.
+/// In a walk a node armed, a reading leaves kept exactly what the walk keeps,
+/// the reach of each scalar it read counted: for a list and a mapping tree,
+/// over values whose containers hold scalars at several depths, the two walks
+/// keep one answer for each pair, its deepest room included, and neither keeps
+/// the tree's answer at a scalar.
 #[test]
 fn an_armed_memo_keeps_what_the_walk_keeps_where_the_readers_read() {
     Python::attach(|py| {
@@ -13419,8 +13418,6 @@ fn an_armed_memo_keeps_what_the_walk_keeps_where_the_readers_read() {
             };
             let (by_type, by_walk) = (kept(&read), kept(&walked));
             assert!(!by_type.is_empty(), "{source}: the reading kept nothing");
-            // The walk keeps the tree's answer at each scalar too, which the
-            // reading reads and keeps nowhere.
             let scalars: Vec<usize> = py
                 .eval(
                     c"lambda v: [id(x) for x in (lambda f: f(f, v))(lambda f, x: \
@@ -13432,16 +13429,10 @@ fn an_armed_memo_keeps_what_the_walk_keeps_where_the_readers_read() {
                 .and_then(|scalars| scalars.call1((&value,)))
                 .and_then(|ids| ids.extract())
                 .expect("the scalars' ids");
-            assert!(
-                scalars.iter().any(|at| by_walk.contains_key(&(*at, 0))),
-                "{source}: the walk kept no scalar"
-            );
             for at in &scalars {
-                assert!(!by_type.contains_key(&(*at, 0)), "{source}: a scalar kept");
+                assert!(!by_walk.contains_key(&(*at, 0)), "{source}: a scalar kept");
             }
-            for (key, answer) in &by_type {
-                assert_eq!(by_walk.get(key), Some(answer), "{source}");
-            }
+            assert_eq!(by_type, by_walk, "{source}");
         }
     });
 }

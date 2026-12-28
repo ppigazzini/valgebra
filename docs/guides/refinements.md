@@ -832,13 +832,17 @@ that is a branch of a union is read the second time only where no branch admits
 the value. Without
 `limit=1`, `validate` also reads past the first failure, so a predicate on a
 later element or field runs on values `is_valid` never reached. A
-predicate is user code, and every occurrence the walk reaches is a call --
+predicate is user code, and every occurrence the walk reads is a call --
 two equal occurrences in one meet or union are one occurrence, deduplicated
 when the schema is built, so `Annotated[int, f, f]` calls `f` once a value. The
-walk keeps no cache over it, because a cache would change what a predicate that
-does not answer from its value alone observes, and the same reading is what
-keeps `A & ~A` from folding when `A` carries one. A predicate that must run once
-per value memoizes on its own side. Use it for checks the markers cannot
+walk keeps no answer of a predicate's, so a predicate that does not answer from
+its value alone may answer two occurrences apart, which is what keeps `A & ~A`
+from folding when `A` carries one. It keeps the answer of a recursive definition
+at a value, for the call, and the predicates the definition reaches are asked once
+with it, however many of a union's branches or a meet's members read the value by
+that definition. A predicate that must run once
+per value memoizes on its own side, and one that counts its calls counts no
+values. Use it for checks the markers cannot
 express:
 
 ```python

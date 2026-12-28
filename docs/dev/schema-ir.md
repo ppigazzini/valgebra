@@ -395,8 +395,10 @@ fails on the value a walk admits. **A cache of a predicate's answer for the
 length of one walk** would make the meet empty on every walk, so the fold would
 hold of each. It changes what a predicate that does not answer from its value
 alone observes, which [the refinements guide](../guides/refinements.md#predicates-the-slow-path)
-refuses for the walk as a whole, and the same test fails on its witness, which
-no walk would then admit.
+refuses, and the same test fails on its witness, which
+no walk would then admit. What a walk keeps is the answer of a definition at a
+value ([the walk page](walk.md#a-definition-is-walked-once-at-a-value)), a
+predicate's with it; no fold reads it.
 
 **A method that reduces a schema.** Refused. Construction settles the lattice
 laws -- see "Which laws construction settles" below -- so the schema a caller
