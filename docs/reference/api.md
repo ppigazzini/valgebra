@@ -236,12 +236,12 @@ instance, so they are written here rather than generated.
 
 | Attribute | Type | Meaning |
 | --- | --- | --- |
-| `errors` | `tuple[dict[str, object], ...]` | One item per independent failure, each a JSON-serializable dict with the keys `code`, `path`, `message`, `expected` and `value`. `json.dumps(err.errors)` is the JSON form of the whole report. One call reports every failure unless `limit=n` stops the walk at the `n`th, which reports the full report's first `n`. |
+| `errors` | `tuple[ErrorItem, ...]` | One item per independent failure, each a JSON-serializable dict with the keys `code`, `path`, `message`, `expected` and `value`, and `part` where the failure is of a key. `json.dumps(err.errors)` is the JSON form of the whole report. One call reports every failure unless `limit=n` stops the walk at the `n`th, which reports the full report's first `n`. |
 | `code` | `str` | The first item's stable failure code, such as `int_type`, `missing_key` or `literal_error`. |
 | `path` | `tuple[str \| int, ...]` | The first item's location from the root, string keys and integer indices, empty at the root. |
 | `message` | `str` | The first item's rendered one-line message. `str(err)` summarizes every failure rather than only this one. |
 | `expected` | `str` | A short label of the set the first item expected, such as `int`. |
-| `value` | `str` | A repr-style summary of the first item's offending value. |
+| `value` | `str` | The first eighty characters of the `repr` of the first item's offending value. |
 
 The [error model](../guides/error-model.md) guide gives the path format and the
 properties a code carries, and the files that declare the codes;
@@ -264,6 +264,18 @@ except ValidationError as err:
     assert json.dumps(err.errors)  # the whole report is JSON-serializable
 assert raised
 ```
+
+### `ErrorItem`
+
+The type of one item of `errors`: a `TypedDict` for a caller to annotate with. It is
+built when it is first imported, since `typing` is its cost and `import valgebra`
+brings in none.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `code`, `message`, `expected`, `value` | `str` | As the attributes of that name, for this failure. |
+| `path` | `tuple[str \| int, ...]` | This failure's location from the root. |
+| `part` | `Literal["key"]`, not required | Present where the failure is of the key the path ends at, or of a place inside it, and absent from every other item. |
 
 ## Construction limits
 

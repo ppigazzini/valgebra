@@ -46,6 +46,7 @@
         'code': 'extra_forbidden',
         'expected': 'no unexpected key',
         'message': "at b: expected no unexpected key, got 'b' [extra_forbidden]",
+        'part': 'key',
         'path': tuple(
           'b',
         ),

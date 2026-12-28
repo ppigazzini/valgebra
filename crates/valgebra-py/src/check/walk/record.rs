@@ -2641,17 +2641,16 @@ pub(super) fn refused_by_each(
     super::refused_as_a_union(schemas.iter().copied(), value, frame);
 }
 
-/// Mark the key at `at` as [`PathSegment::Entered`] in each failure from
-/// `reported` on that its walk found inside it: the path a caller walks ends
-/// at the key, since no subscript reaches into one, and the message names the
-/// place in it. A failure of the key as a whole is at the key, and stays as it
-/// is.
-fn entered_the_key(out: &mut [Violation], reported: usize, at: usize) {
-    for violation in out.iter_mut().skip(reported) {
-        if violation.path.len() > at + 1 {
-            violation.path.insert(at + 1, PathSegment::Entered);
-        }
-    }
+/// Walk the key the path ends at, its failures marked as the key's own.
+///
+/// A key and the value under it stand at one path, so a failure of the key, of
+/// the whole of it or at a place inside it, carries [`PathSegment::Entered`]
+/// after the key: the path a caller walks ends there, since no subscript reaches
+/// into a key, and the message says which of the two was refused.
+fn of_the_key(frame: &mut Frame<'_, '_>, walk: impl FnOnce(&mut Frame<'_, '_>)) {
+    frame.path.push(PathSegment::Entered);
+    walk(frame);
+    frame.path.pop();
 }
 
 /// Report each key a record does not declare and no clause of it covers: the
@@ -2699,11 +2698,10 @@ fn undeclared_explained(
             // violations against it (the homogeneous-mapping error). The two are
             // two failures, so a mode that stops at the first reports the key
             // alone.
-            let at = frame.path.len();
             frame.path.push(key_segment(key, ctx));
-            let reported = frame.out.len();
-            member(&clause.key, &Value::Py(key), frame);
-            entered_the_key(frame.out, reported, at);
+            of_the_key(frame, |frame| {
+                member(&clause.key, &Value::Py(key), frame);
+            });
             if !reported_enough(frame) {
                 member(&clause.value, &Value::Py(val), frame);
             }
@@ -2721,7 +2719,9 @@ fn undeclared_explained(
             frame.path.push(key_segment(key, ctx));
             if reading.is_empty() {
                 let keys: Vec<&Schema> = defaults.iter().map(|clause| &clause.key).collect();
-                refused_by_each(&keys, &Value::Py(key), frame);
+                of_the_key(frame, |frame| {
+                    refused_by_each(&keys, &Value::Py(key), frame);
+                });
             } else {
                 refused_by_each(&reading, &Value::Py(val), frame);
             }

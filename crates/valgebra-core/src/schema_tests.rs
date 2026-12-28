@@ -578,8 +578,8 @@ fn a_key_that_is_not_a_bare_name_is_quoted_in_the_location() {
     assert_eq!(at(vec![key("user-id"), key("é")]), "user-id.é");
 }
 
-/// A key past the summary's bound is written as its head, quoted, and `...` where
-/// the quote would close; one at the bound is written whole, bare or quoted.
+/// A key past the summary's bound is written as its head and `...`, a text's
+/// quoted and an integer's bare; one at the bound is written whole.
 #[test]
 fn a_key_past_the_summary_bound_is_cut_in_the_location() {
     use crate::SUMMARY_CHARS;
@@ -607,6 +607,15 @@ fn a_key_past_the_summary_bound_is_cut_in_the_location() {
     let wide = "é".repeat(SUMMARY_CHARS);
     assert_eq!(at(vec![key(&wide)]), wide);
     assert_eq!(at(vec![key(&format!("{wide}é"))]), format!("['{wide}...]"));
+    // An integer's digits are cut as a text is, its sign among them.
+    let digits = "7".repeat(SUMMARY_CHARS);
+    let big = |digits: &str| at(vec![PathSegment::BigIntKey(digits.into())]);
+    assert_eq!(big(&digits), format!("[{digits}]"));
+    assert_eq!(big(&format!("{digits}7")), format!("[{digits}...]"));
+    assert_eq!(
+        big(&format!("-{digits}")),
+        format!("[-{}...]", &digits[1..])
+    );
     // The quote is chosen over the head, and the head is escaped.
     let ks = "k".repeat(SUMMARY_CHARS);
     assert_eq!(

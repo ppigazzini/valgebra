@@ -89,15 +89,7 @@ LEAST_FILES = 5
 #:
 #: A path is relative to the repository root, as the report spells it.
 BELOW_THE_FLOOR: dict[str, dict[str, str]] = {
-    "core": {
-        "crates/valgebra-core/src/violation.rs": (
-            "the file is 56 regions, and 14 of them are the error arm of a "
-            "`write!` into a `String`, which `fmt::Write` cannot fail -- so the "
-            "count holds a branch no value reaches and each one costs 1.8 "
-            "points. The lines the arms sit on are covered; what is not is a "
-            "path that does not exist"
-        ),
-    },
+    "core": {},
     "binding": {},
 }
 

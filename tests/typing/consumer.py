@@ -36,6 +36,7 @@ from valgebra import (
     MAX_DEFINITIONS,
     MAX_SCHEMA_DEPTH,
     MAX_SCHEMA_NODES,
+    ErrorItem,
     Regex,
     ValidationError,
     Validator,
@@ -204,7 +205,7 @@ def report(schema: Validator, value: object) -> tuple[str, tuple[str | int, ...]
     try:
         schema.validate(value)
     except ValidationError as error:
-        assert_type(error.errors, tuple[dict[str, object], ...])
+        assert_type(error.errors, tuple[ErrorItem, ...])
         assert_type(error.code, str)
         assert_type(error.path, tuple[str | int, ...])
         assert_type(error.message, str)
@@ -212,6 +213,18 @@ def report(schema: Validator, value: object) -> tuple[str, tuple[str | int, ...]
         assert_type(error.value, str)
         return error.code, error.path
     return "", ()
+
+
+def refused_keys(items: tuple[ErrorItem, ...]) -> list[tuple[str | int, ...]]:
+    """Read an item by its fields, each of which has a type of its own."""
+    for item in items:
+        assert_type(item["code"], str)
+        assert_type(item["path"], tuple[str | int, ...])
+        assert_type(item["message"], str)
+        assert_type(item["expected"], str)
+        assert_type(item["value"], str)
+        assert_type(item.get("part"), Literal["key"] | None)
+    return [item["path"] for item in items if item.get("part") == "key"]
 
 
 def bounds() -> tuple[int, int, int]:

@@ -132,7 +132,15 @@ reason the path is usable on a dict:
 | `IntKey(i64)` | an integer key. Separate from `Key` because `d[2]` and `d["2"]` are different entries of one dict, and rendering the integer as its text would make them indistinguishable |
 | `BigIntKey(String)` | an integer key past `i64`. Python's integers are unbounded and a dict may be keyed by any of them; the core holds no Python object, so the digits travel and the binding rebuilds the `int`. Past the interpreter's digit limit the digits are hexadecimal, and the binding's tuple holds them as text: an `int` there is one `json.dumps` and `repr` refuse, and every item is JSON-serializable |
 | `Index(usize)` | a **position** in a sequence, which is not a key at all |
-| `Entered` | the key before it, entered by a failure **inside** it. The binding's tuple ends there, since no subscript reaches into a key, and the location writes the segments after it as the key's own, `('x',), key[0]`, apart from `('x',)[0]` in its value. It is no level of the value, so `PathSegment::steps` leaves it out where a union explains its deepest branch; and it holds nothing, since a variant holding a segment made the type recursive and its drop a call at every level an explaining walk pops (+2.07% on the record explain shape). `entered_the_key` in the record walk marks the key once its own walk has failed inside it |
+| `Entered` | the key before it, where the failure is of the **key**, whole or at a place inside it. The binding's tuple ends there, since no subscript reaches into a key, and the location writes the mark and the segments after it as the key's own, `a, key` and `('x',), key[0]`, apart from `a` and `('x',)[0]` in its value. It is no level of the value, so `PathSegment::steps` leaves it out where a union explains its deepest branch; and it holds nothing, since a variant holding a segment made the type recursive and its drop a call at every level an explaining walk pops (+2.07% on the record explain shape). `of_the_key` in the record walk marks a key while it walks it |
+
+**An item says which of a key and its value was refused.** The two stand at one
+path, and `{"a": "a"}` fails both ways against `dict[int, int]` with one code, one
+expected set and one value text. The message says `key`, and the item carries
+`part` (`is_of_a_key` in `errors.rs`), as it does for a key a closed record does
+not declare. No other item has the entry: a dict of five keys is the widest whose
+table has eight slots, so a sixth in every item would cost each failure 88 bytes
+to answer what nearly all of them answer alike.
 
 A consumer that flattens the path to strings loses the distinction the type
 exists to keep. `docs/guides/error-model.md` states the same split for a caller, in
@@ -245,6 +253,12 @@ failure, where today the failures stay in Rust until a caller reads one
 caller's handling turns on, a walk that stopped against a value refused, is
 in the code already: `docs/guides/error-model.md` names the five codes a stopped
 walk raises.
+
+**A segment of the path for the key.** pydantic ends the location of a key's
+failure with the string `'[key]'`. The path is what a caller walks back down to
+the value, and a string in it is a key: the path `("a", "[key]")` is where the
+value `{"a": {"[key]": 1}}` holds its `1`, so the segment names an entry the value
+can have. An item carries the answer beside the path instead.
 
 **A report that grows fallibly, raising `MemoryError` where the next slot will
 not fit.** Under a memory limit (`RLIMIT_AS`) the report of a value with ten

@@ -339,11 +339,12 @@ pub enum PathSegment {
     BigIntKey(String),
     /// A sequence, tuple, or set position.
     Index(usize),
-    /// The key before it, entered by a failure inside it: a position of a
-    /// tuple key, say. A path a caller walks back down ends at the key, since
-    /// no subscript reaches into one, and the message writes the segments after
-    /// it as the key's own location, `('x',), key[0]`, apart from `('x',)[0]`,
-    /// the same position of the key's value. It is no step of the walk, so
+    /// The key before it, where the failure is of the key and not of its value:
+    /// of the whole key, or of a place inside it, a position of a tuple key, say.
+    /// A path a caller walks back down ends at the key, since no subscript
+    /// reaches into one, and the message writes the segments after it as the
+    /// key's own location, `('x',), key[0]`, apart from `('x',)[0]`, the same
+    /// position of the key's value. It is no step of the walk, so
     /// [`PathSegment::steps`] leaves it out. It holds nothing, which keeps a
     /// segment's drop the inline one a walk pays at every level.
     Entered,

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import textwrap
 import traceback
-from typing import Annotated, Literal, NamedTuple, TypedDict, cast
+from typing import Annotated, Any, Literal, NamedTuple, TypedDict, cast
 
 import annotated_types as at
 import pytest
@@ -74,9 +74,8 @@ def test_an_integer_key_stays_an_integer_in_the_path() -> None:
     assert "at [2]" in str(error["message"])
 
     # And the value the path names is reachable by walking it, which is the
-    # whole claim: the items are typed `object` in the error model, so the walk
-    # is written the way a caller writes it.
-    walked: object = {1: 1, 2: "x"}
+    # whole claim.
+    walked: Any = {1: 1, 2: "x"}
     assert isinstance(path, tuple)
     for step in path:
         assert isinstance(walked, dict)
@@ -157,11 +156,59 @@ def test_a_failure_inside_a_key_ends_its_path_at_the_key() -> None:
     assert error["message"] == (
         "at m[\"('q', 2)\"], key[0]: expected int, got 'q' [int_type]"
     )
-    # A key failing as a whole is at the key, where it always was.
+
+
+def test_a_refused_key_is_told_from_the_value_under_it() -> None:
+    """A key and its value stand at one path, and may print the same text.
+
+    `{"a": "a"}` fails both ways against `dict[int, int]`: the message says
+    `key` for the key, and the item says it in `part`, which no other item has.
+    """
     with pytest.raises(ValidationError) as info:
-        Validator(dict[int, str]).validate({"a": "b"})
-    assert info.value.errors[0]["path"] == ("a",)
-    assert info.value.errors[0]["message"] == "at a: expected int, got 'a' [int_type]"
+        Validator(dict[int, int]).validate({"a": "a"})
+    of_the_key, of_the_value = info.value.errors
+    assert of_the_key == {
+        "code": "int_type",
+        "path": ("a",),
+        "message": "at a, key: expected int, got 'a' [int_type]",
+        "expected": "int",
+        "value": "'a'",
+        "part": "key",
+    }
+    assert of_the_value == {
+        "code": "int_type",
+        "path": ("a",),
+        "message": "at a: expected int, got 'a' [int_type]",
+        "expected": "int",
+        "value": "'a'",
+    }
+    # Inside the key, under several clauses, and a key no clause covers.
+    for schema, value, message in (
+        (
+            dict[tuple[int, ...], int],
+            {("x",): 1},
+            "at ('x',), key[0]: expected int, got 'x' [int_type]",
+        ),
+        (
+            {int: str, bytes: str},
+            {"a": "b"},
+            "at a, key: expected one of: int, bytes, got 'a' [union_error]",
+        ),
+        (
+            {"a": int},
+            {"a": 1, "b": 2},
+            "at b: expected no unexpected key, got 'b' [extra_forbidden]",
+        ),
+    ):
+        with pytest.raises(ValidationError) as info:
+            Validator(schema).validate(value)
+        (item,) = info.value.errors
+        assert item["message"] == message
+        assert item.get("part") == "key"
+    # A missing key is of the record, which has no such key to name.
+    with pytest.raises(ValidationError) as info:
+        Validator({"a": int}).validate({})
+    assert "part" not in info.value.errors[0]
 
 
 def test_a_union_reads_a_failure_inside_a_key_as_deep_as_one_in_its_value() -> None:
@@ -213,8 +260,8 @@ def test_an_integer_key_past_the_digit_limit_is_its_hexadecimal_text() -> None:
     JSON encoder, which writes an integer in decimal: a path holding the key
     made `json.dumps(err.errors)` and `repr(err.errors)` raise. Past the limit
     the key's digits are hexadecimal, which the limit does not bind, and the
-    path holds them as text, which the message writes too. It indexes nothing,
-    and no JSON document holds such a key.
+    path holds them as text, whose first eighty characters the message writes.
+    It indexes nothing, and no JSON document holds such a key.
     """
     key = 10**5000
     for signed in (key, -key):
@@ -223,7 +270,7 @@ def test_an_integer_key_past_the_digit_limit_is_its_hexadecimal_text() -> None:
         (error,) = info.value.errors
         digits = format(signed, "#x")
         assert error["path"] == (digits,)
-        assert str(error["message"]).startswith(f"at [{digits}]: ")
+        assert error["message"].startswith(f"at [{digits[:80]}...]: ")
         assert json.loads(json.dumps(info.value.errors))[0]["path"] == [digits]
         assert digits in repr(info.value.errors)
 

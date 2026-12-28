@@ -24,10 +24,28 @@ from ._valgebra import (
     union,
 )
 
+# A checker reads the name as true and the interpreter as written, which is what
+# `typing.TYPE_CHECKING` is, without the module it is imported from.
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from ._items import ErrorItem
+else:
+
+    def __getattr__(name: str) -> type:
+        """Load `ErrorItem` when it is first asked for: it needs `typing`."""
+        if name == "ErrorItem":
+            from ._items import ErrorItem  # noqa: PLC0415 - loaded when asked for
+
+            return globals().setdefault(name, ErrorItem)
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)
+
+
 __all__ = [
     "MAX_DEFINITIONS",
     "MAX_SCHEMA_DEPTH",
     "MAX_SCHEMA_NODES",
+    "ErrorItem",
     "Regex",
     "ValidationError",
     "Validator",

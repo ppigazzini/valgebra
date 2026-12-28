@@ -624,11 +624,11 @@ fn a_refusal_names_each_clause_reading_a_key() {
     });
 }
 
-/// A failure inside a key is marked as the key entered, right after it: the
-/// path a caller reads ends at the key and the message names the place in it.
-/// A failure of the key's value, and one of the key as a whole, carry no mark.
+/// A failure of a key is marked right after it, one of the whole key and one
+/// inside it alike: the path a caller reads ends at the key, and the message
+/// names the place in it. A failure of the key's value carries no mark.
 #[test]
-fn a_failure_inside_a_key_marks_the_key_entered() {
+fn a_failure_of_a_key_marks_the_key_entered() {
     Python::attach(|py| {
         let keyed_by = |key: Schema| {
             Schema::keyed_map(
@@ -654,13 +654,30 @@ fn a_failure_inside_a_key_marks_the_key_entered() {
                 vec![named],
             ]
         );
-        let ints = keyed_by(Schema::Int);
+        // One clause reads the key and the value, and of several none that refuses
+        // the key reads the value.
+        let several = Schema::keyed_map(
+            Vec::new(),
+            [Schema::Int, Schema::Bytes]
+                .map(|key| MapClause {
+                    key,
+                    value: Schema::Int,
+                })
+                .into(),
+        );
         let held = PyDict::new(py);
-        held.set_item("a", 1).expect("a str key");
-        let (valid, violations) = explain(py, &ints, held.as_any(), &[], &[]);
-        assert!(!valid);
-        let paths: Vec<Vec<PathSegment>> = violations.iter().map(|v| v.path.clone()).collect();
-        assert_eq!(paths, vec![vec![PathSegment::Key("a".into())]]);
+        held.set_item("a", "b").expect("a str key");
+        let named = PathSegment::Key("a".into());
+        let marked = vec![named.clone(), PathSegment::Entered];
+        for (schema, expected) in [
+            (&keyed_by(Schema::Int), vec![marked.clone(), vec![named]]),
+            (&several, vec![marked]),
+        ] {
+            let (valid, violations) = explain(py, schema, held.as_any(), &[], &[]);
+            assert!(!valid);
+            let paths: Vec<Vec<PathSegment>> = violations.iter().map(|v| v.path.clone()).collect();
+            assert_eq!(paths, expected);
+        }
     });
 }
 
@@ -11213,7 +11230,7 @@ fn a_meet_is_told_by_its_records_before_its_mappings() {
         ])
     };
     let (codes, _) = told(&[nowhere(0), nowhere(1)], "{'t': 0}");
-    assert_eq!(codes[0], at("int_type", "t"));
+    assert_eq!(codes[0], at("int_type", "t, key"));
 }
 
 /// A clause's value is asked by the kinds it is made of: a meet of them holds what each

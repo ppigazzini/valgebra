@@ -60,6 +60,16 @@ All notable changes to valgebra are recorded here. The format follows
   `[[:foo:]]`, whose name is no POSIX class, admits `"f"`. Two that `re` refuses are refused with
   it: a space between `(` and its `?`, and one inside `\x41`.
 
+### Added
+
+- **A report tells a refused key from the value under it.** Against `dict[int, int]`, `{"a": "a"}`
+  is refused `at a, key` and `at a`, where 0.0.45 writes one message twice. The item of a refused key,
+  and of a key a closed record does not declare, holds `"part": "key"`, and no other item has `part`.
+- **A report's items have a type.** `ErrorItem` is the `TypedDict` of one, so a checker reads
+  `error.errors[0]["path"]` as a `tuple[str | int, ...]` where 0.0.45 gives it an `object`, and
+  `Validator(tuple[ErrorItem, ...])` admits every report. It is built when it is first imported, so
+  `import valgebra` loads what it did.
+
 ### Fixed
 
 - **`extra_items` takes a parameter and a quoted name inside a form.** Of a `TypedDict` generic in
@@ -72,6 +82,10 @@ All notable changes to valgebra are recorded here. The format follows
   a `frozenset`. Written bare, one over a `list` or a `dict` reads in 0.0.45 as the literal of its
   items, which holds a plain list or dict its enumeration refuses, and one with a `__call__` is
   refused.
+
+- **A message writes at most eighty characters of an integer key.** In 0.0.45 a dict keyed by
+  `10**4000` writes 4,001 digits into the message of each failure under the key. The path holds the
+  key whole.
 
 ### Changed
 
@@ -123,6 +137,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: refuse every pattern re reads as another set
 - fix: refuse a marker where a schema goes, and read a member first
 - fix: show the beginning of a value in a report
+- feat: tell a refused key from its value in a report
 
 -->
 

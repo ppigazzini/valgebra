@@ -23,6 +23,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from valgebra import (
+    ErrorItem,
     Regex,
     ValidationError,
     Validator,
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _errors(schema: object, value: object) -> list[dict]:
+def _errors(schema: object, value: object) -> list[ErrorItem]:
     with pytest.raises(ValidationError) as caught:
         Validator(schema).validate(value)
     return list(caught.value.errors)
@@ -634,11 +635,17 @@ def test_a_union_inside_another_reports_as_the_one_they_are(
     assert whole.is_valid(value) == Validator(spelled).is_valid(value)
     if whole.is_valid(value):
         return
-    told = [_errors(schema, value) for schema in (whole, spelled)]
-    for errors in told:
-        for error in errors:
-            error["expected"] = sorted(error["expected"].split(", "))
-            error.pop("message", None)
+    told = [
+        [
+            {
+                **error,
+                "message": None,
+                "expected": sorted(error["expected"].split(", ")),
+            }
+            for error in _errors(schema, value)
+        ]
+        for schema in (whole, spelled)
+    ]
     assert told[0] == told[1]
 
 

@@ -13,7 +13,7 @@ meant to be read by tools and agents, not only humans.
 A `ValidationError` exposes:
 
 - `errors` — a tuple of structured items, one per failure. Each item is a plain
-  dict with these keys:
+  dict, of the type `ErrorItem` a caller annotates with, with these keys:
   - `code` — a stable, machine-readable code (e.g. `int_type`, `missing_key`,
     `too_short`).
   - `path` — the location of the offending value from the root, a tuple of
@@ -31,10 +31,9 @@ A `ValidationError` exposes:
     index back with. That entry is text, so it can equal a string key's:
     `{None: "x"}` and `{"None": "x"}` both fail at `("None",)`. A caller
     walking a path back down over keys of other types tells the two apart by
-    the container, where `"None"` is no key of the first. A failure inside a
-    key -- at a position of a tuple key -- has no place a path can name, since
-    no subscript reaches into a key: its path ends at the key, and the message
-    names the place in it.
+    the container, where `"None"` is no key of the first. A failure of a key,
+    and one at a place inside it, a position of a tuple key, end their path at
+    the key, since no subscript reaches into one.
   - `message` — the rendered one-line human message, `at <location>: expected
     <expected>, got <value> [<code>]`. The location writes a key as itself and
     an index or an integer key in brackets, `items[2].id`, an integer longer
@@ -45,38 +44,52 @@ A `ValidationError` exposes:
     no two string or integer keys read alike and the message stays on one
     line. A string key past eighty characters is written as a subscript of its
     first eighty, quoted, and `...` where the quote would close, as a value
-    summary is cut: `['kkk...]`. A document's key is written into the message
-    of every failure under it, so written whole the report would grow as the
-    key's length times the failures' count; the `path` keeps the key whole. A
-    key of any other type is written as its `repr`, and reads as the
-    string key with that text. A place inside a key follows the key and `,
-    key`: `('x',), key[0]` is position 0 of the key, and `('x',)[0]` position 0
-    of its value.
+    summary is cut: `['kkk...]`; an integer key of more digits is cut to its
+    first eighty characters the same way, `[1000...]`. A document's key is written
+    into the message of every failure under it, so written whole the report would
+    grow as the key's length times the failures' count; the `path` keeps the key
+    whole. A key of any other type is written as its `repr`, and reads as the
+    string key with that text. A refused key is followed by `, key`: `at a, key`
+    is the key `"a"` and `at a` the value under it, and `('x',), key[0]` is
+    position 0 of the key where `('x',)[0]` is position 0 of its value.
   - `expected` — a short label of the expected set (e.g. `int`).
-  - `value` — a repr-style summary of the offending value.
+  - `value` — the first eighty characters of the offending value's `repr`, and
+    `...` where it has more.
+  - `part` — `"key"` where the failure is of the key the path ends at, or of a
+    place inside it. No other item has it, so `item.get("part") == "key"` tells
+    a refused key from the value under it.
 - `message`, `code`, `path`, `expected`, `value` — scalar convenience
   attributes mirroring the first item. `str(exc)` is a summary of every failure.
 
-A key and its value can fail at the same position, and the two items are apart
-in the path and in the message:
+A key and the value under it stand at one path, and a value can print as its key
+does. The message and `part` say which was refused:
 
 ```python
-from valgebra import ValidationError, Validator
+from valgebra import ErrorItem, ValidationError, Validator
+
+
+def refused_keys(items: tuple[ErrorItem, ...]) -> list[tuple[str | int, ...]]:
+    return [item["path"] for item in items if item.get("part") == "key"]
+
 
 raised = False
 try:
-    Validator(dict[tuple[int, ...], list[int]]).validate({("x",): ["y"]})
+    Validator(dict[int, int]).validate({"a": "a", 1: "b"})
 except ValidationError as err:
     raised = True
-    in_the_key, in_the_value = err.errors
-    assert in_the_key["path"] == ("('x',)",)
-    assert in_the_key["message"] == (
-        "at ('x',), key[0]: expected int, got 'x' [int_type]"
-    )
-    assert in_the_value["path"] == ("('x',)", 0)
-    assert in_the_value["message"] == "at ('x',)[0]: expected int, got 'y' [int_type]"
+    assert [item["message"] for item in err.errors] == [
+        "at a, key: expected int, got 'a' [int_type]",
+        "at a: expected int, got 'a' [int_type]",
+        "at [1]: expected int, got 'b' [int_type]",
+    ]
+    assert refused_keys(err.errors) == [("a",)]
 assert raised
 ```
+
+`ErrorItem` is a `TypedDict`, so a type checker reads each key's type, and as a
+schema it is the set of the items: `Validator(tuple[ErrorItem, ...])` admits every
+report, in the process that made it or decoded from another's JSON with its paths
+as tuples.
 
 Every one of the six is present on every `ValidationError`, however it was made.
 The model describes *failures*, so an error you construct yourself reports none

@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyCode, PyCodeInput, PyCodeMethods, PyDict, PyString, PyTuple};
 use valgebra_core::{PathSegment, Violation};
 
-use crate::codes::{JSON_INVALID, VALIDATION_ERROR};
+use crate::codes::{EXTRA_FORBIDDEN, JSON_INVALID, VALIDATION_ERROR};
 use crate::exception::ValidationError;
 use crate::panics::a_refused_allocation;
 
@@ -322,8 +322,8 @@ pub(crate) fn validation_error_reduce<'py>(
 ///
 /// The raised instance carries the structured, machine-readable error model:
 /// `errors` is a tuple of per-failure items, each a JSON-serializable dict with
-/// `code`/`path`/`message`/`expected`/`value`, so `json.dumps(err.errors)` is
-/// the JSON output mode. The scalar `message`/`code`/`path`/`expected`/`value`
+/// `code`/`path`/`message`/`expected`/`value`, and `part` where the failure is of a
+/// key, so `json.dumps(err.errors)` is the JSON output mode. The scalar `message`/`code`/`path`/`expected`/`value`
 /// mirror the first item; `str(exc)` is a summary of every failure.
 ///
 /// `stopped_at` is the count the caller limited the report to, where the walk
@@ -373,7 +373,7 @@ fn raised(py: Python<'_>, message: String, violations: Vec<Violation>) -> PyResu
     Ok(PyErr::from_type(ty, instance.unbind()))
 }
 
-/// The five keys of an error item, and the six attributes of the exception.
+/// The keys of an error item, and the six attributes of the exception.
 ///
 /// Interned rather than passed as `&str`. A `set_item("code", ..)` builds a
 /// fresh Python string for the key on every call, and one failing `validate`
@@ -387,6 +387,7 @@ struct Keys<'py> {
     message: &'py Bound<'py, PyString>,
     expected: &'py Bound<'py, PyString>,
     value: &'py Bound<'py, PyString>,
+    part: &'py Bound<'py, PyString>,
 }
 
 impl<'py> Keys<'py> {
@@ -397,6 +398,7 @@ impl<'py> Keys<'py> {
             message: intern!(py, "message"),
             expected: intern!(py, "expected"),
             value: intern!(py, "value"),
+            part: intern!(py, "part"),
         }
     }
 }
@@ -454,9 +456,27 @@ fn error_items<'py>(
         }
         item.set_item(keys.expected, violation.expected.as_str())?;
         item.set_item(keys.value, violation.value_summary.as_str())?;
+        if is_of_a_key(violation) {
+            item.set_item(keys.part, intern!(py, "key"))?;
+        }
         items.push(item);
     }
     PyTuple::new(py, items)
+}
+
+/// Whether `violation` is of the key its path ends at, rather than of what the
+/// key holds: the walk marked the key as entered, or a closed record declares no
+/// such key.
+///
+/// An item says so in a field no other item has. A dict of five keys is the
+/// widest whose table has eight slots, so a sixth in every item would cost each
+/// failure of a report 88 bytes more, for the answer nearly all of them give.
+fn is_of_a_key(violation: &Violation) -> bool {
+    violation.code == EXTRA_FORBIDDEN.as_str()
+        || violation
+            .path
+            .iter()
+            .any(|segment| matches!(segment, PathSegment::Entered))
 }
 
 /// The `str` of the last key a path named at each depth, for the next path.

@@ -75,6 +75,11 @@ ACCEPTED: dict[str, str] = {
         "ValidationError as error` types `error` by the class itself; the rows on "
         "`error` assert every attribute the stub declares on it"
     ),
+    "ErrorItem": (
+        "a caller writes the class in an annotation and never as an expression; "
+        "the row on `error.errors` asserts the items are of it, and `refused_keys` "
+        "asserts the type of each field"
+    ),
     "__class_getitem__": (
         "a checker reads `Validator[int]` as a generic alias through the class's "
         "type parameter, never through this method, which the runtime calls; a "

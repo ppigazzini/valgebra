@@ -25,6 +25,8 @@ from typing import Any, Generic, Literal, Never, NoReturn, TypeGuard, final, ove
 
 from typing_extensions import TypeVar
 
+from ._items import ErrorItem
+
 # The set a validator denotes, as a checker reads it: `Validator[int]` is a
 # validator whose members are ints. `Any` by default, so a bare `Validator` is
 # the gradual reading and accepts every typed validator. Invariant, so the
@@ -44,9 +46,8 @@ _debug_build: bool
 
 class ValidationError(Exception):
     # The structured, machine-readable error model. `errors` is a tuple of
-    # per-failure items, each a JSON-serializable dict with the keys
-    # `code`/`path`/`message`/`expected`/`value`; `json.dumps(err.errors)` is the
-    # JSON output. The scalar attributes mirror the first item.
+    # per-failure items, each a JSON-serializable dict; `json.dumps(err.errors)`
+    # is the JSON output. The scalar attributes mirror the first item.
     #
     # An error built by hand reports no failures, so it carries the class
     # defaults -- empty strings and empty tuples -- rather than nothing at all.
@@ -55,7 +56,7 @@ class ValidationError(Exception):
     message: str
     expected: str
     value: str
-    errors: tuple[dict[str, object], ...]
+    errors: tuple[ErrorItem, ...]
 
 @final
 class Validator(Generic[_T]):

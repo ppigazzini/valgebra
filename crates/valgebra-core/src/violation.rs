@@ -36,8 +36,9 @@ impl Violation {
     /// the key `"a.b"` would read as the path `a` then `b`, `"[0]"` as the index
     /// 0, and a key holding a newline would break the one-line message across
     /// two. A key past [`SUMMARY_CHARS`] characters is written as a subscript of
-    /// its first [`SUMMARY_CHARS`] quoted, and `...` where the quote would
-    /// close, as a value summary is cut; the path keeps the key whole.
+    /// its first [`SUMMARY_CHARS`], and `...` where its quote or an integer's
+    /// last digit would stand, as a value summary is cut; the path keeps the key
+    /// whole.
     #[must_use]
     pub fn location(&self) -> String {
         let mut out = String::new();
@@ -77,7 +78,10 @@ impl Violation {
                     }
                 },
                 PathSegment::IntKey(key) => write!(out, "[{key}]")?,
-                PathSegment::BigIntKey(key) => write!(out, "[{key}]")?,
+                PathSegment::BigIntKey(key) => match cut(key) {
+                    Some(head) => write!(out, "[{head}...]")?,
+                    None => write!(out, "[{key}]")?,
+                },
                 PathSegment::Index(index) => write!(out, "[{index}]")?,
                 // A comma and a space end the key's location: a key holding a
                 // space is written as a subscript, so the pair never reads as

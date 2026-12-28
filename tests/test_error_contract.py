@@ -33,6 +33,7 @@ from hypothesis import strategies as st
 from _reason import is_a_reason
 from _tree import ROOT
 from valgebra import (
+    ErrorItem,
     Regex,
     ValidationError,
     Validator,
@@ -47,13 +48,17 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-def _errors(schema: object, value: object, *, limit: int | None = None) -> list[dict]:
+def _errors(
+    schema: object, value: object, *, limit: int | None = None
+) -> list[ErrorItem]:
     with pytest.raises(ValidationError) as caught:
         Validator(schema).validate(value, limit=limit)
     return list(caught.value.errors)
 
 
-def _json_errors(schema: object, text: str, *, limit: int | None = None) -> list[dict]:
+def _json_errors(
+    schema: object, text: str, *, limit: int | None = None
+) -> list[ErrorItem]:
     with pytest.raises(ValidationError) as caught:
         Validator(schema).validate_json(text, limit=limit)
     return list(caught.value.errors)
@@ -109,7 +114,9 @@ def test_load_stops_at_the_first_failure_too() -> None:
     assert len(caught.value.errors) == 2
 
 
-def _report(validator: Validator, value: object, **how: object) -> list[dict] | None:
+def _report(
+    validator: Validator, value: object, **how: object
+) -> list[ErrorItem] | None:
     """Return the failures `validate` reports under `how`, or `None` for a member."""
     try:
         validator.validate(value, **how)  # ty: ignore[invalid-argument-type]
@@ -118,7 +125,9 @@ def _report(validator: Validator, value: object, **how: object) -> list[dict] | 
     return None
 
 
-def _ensured(validator: Validator, value: object, **how: object) -> list[dict] | None:
+def _ensured(
+    validator: Validator, value: object, **how: object
+) -> list[ErrorItem] | None:
     """Return the failures `ensure` reports under `how`, or `None` for a member.
 
     A member is handed back as itself.
@@ -977,6 +986,32 @@ def _expected(schema: object, value: object) -> list[tuple[object, ...]]:
     with pytest.raises(ValidationError) as raised:
         Validator(schema).validate(value)
     return [(e["code"], e["expected"], e["path"]) for e in raised.value.errors]
+
+
+@given(st.data())
+def test_every_report_is_a_member_of_its_own_type(data: st.DataObject) -> None:
+    """`ErrorItem` is the set the items are drawn from, read as a schema.
+
+    A key more than its fields would be a report the type does not describe, so
+    each item is held to the closed record of them.
+    """
+    schema = data.draw(
+        st.sampled_from(
+            [
+                dict[int, int],
+                dict[tuple[int, ...], list[int]],
+                {"a": int, "b": [str]},
+                {int: str, bytes: str},
+                union(int, {"a": int}),
+                list[int | str],
+            ]
+        )
+    )
+    value = data.draw(_PRINTED | st.dictionaries(st.sampled_from("ab"), _PRINTED))
+    errors = _report(Validator(schema), value) or []
+    Validator(list[ErrorItem]).validate(errors)
+    fields = ErrorItem.__required_keys__ | ErrorItem.__optional_keys__
+    assert all(set(item) <= fields for item in errors)
 
 
 def test_a_refined_branch_names_its_base_and_its_bounds() -> None:

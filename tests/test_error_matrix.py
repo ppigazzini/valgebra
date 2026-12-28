@@ -373,7 +373,7 @@ def test_a_nested_failure_names_the_way_down_to_it(code: str) -> None:
     assert error.path == where
     # The aggregating mode reports the same location for the same failure.
     aggregated = _aggregate(spec, value)
-    assert where in [tuple(entry["path"]) for entry in aggregated.errors]  # ty: ignore[invalid-argument-type]
+    assert where in [tuple(entry["path"]) for entry in aggregated.errors]
 
 
 @pytest.mark.parametrize("code", sorted(CASES))
@@ -478,7 +478,7 @@ def test_a_code_carries_its_path_under_every_location_shape(
     assert first.code == code
     assert first.path == (segment, *case.path), (where, first.path)
     every = _aggregate(spec, value)
-    assert (segment, *case.path) in [tuple(entry["path"]) for entry in every.errors]  # ty: ignore[invalid-argument-type]
+    assert (segment, *case.path) in [tuple(entry["path"]) for entry in every.errors]
     assert code in _codes_of(every)
 
 
