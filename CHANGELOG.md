@@ -159,8 +159,7 @@ All notable changes to valgebra are recorded here. The format follows
   still open takes 4 us where it takes 1.
 - **A relation left open beside a long `Literal` takes time in proportion to it.** `{"k": W, "n":
   int}` is `"undecided"` below `{"k": W, "n": Annotated[Any, Predicate(f)]}`, and for a `Literal` `W`
-  of 8,000 words it is left so in 4.9 ms and of 4,000 in 2.4, where 0.0.45 takes 17 and 5.0. Of
-  1,000 it takes 1.4 ms where 0.0.45 takes 1.2.
+  of 8,000 words it is left so in 4.6 ms and of 4,000 in 2.4, where 0.0.45 takes 17 and 4.9.
 - **A key is put to a pattern too large for a table.** `dict[K, int]` for the strings `K` of
   `.*e.{16}` holds no `"code"`, so it lies below the complement of the records requiring that key, and
   is answered in 0.04 ms where 0.0.45 gives `"undecided"` in 93.

@@ -1751,13 +1751,20 @@ impl Matcher {
     }
 }
 
+/// The bytes a list of words weighs in a memo.
+fn weight_of(words: &[Vec<u8>]) -> usize {
+    let each = |word: &Vec<u8>| size_of::<Vec<u8>>() + word.len();
+    words.iter().map(each).sum()
+}
+
 /// The words a pattern lists, in order, as the memo of them hands them out.
 pub(crate) type WordList = Rc<[Vec<u8>]>;
 
 /// The languages this thread built, by the text built from: one map for text
 /// read as UTF-8 and one for text read as bytes, beside the word each pattern
 /// writes ([`RegularSet::word_written`]), the words each lists
-/// ([`RegularSet::listed`]) and the matcher of each ([`RegularSet::matcher`]), and the
+/// ([`RegularSet::listed`]), the language of each list of words
+/// ([`RegularSet::of_words`]) and the matcher of each ([`RegularSet::matcher`]), and the
 /// bytes they hold together.
 #[derive(Default)]
 struct Compiled {
@@ -1765,6 +1772,7 @@ struct Compiled {
     raw: FxHashMap<Box<str>, Option<RegularSet>>,
     written: FxHashMap<Box<str>, Option<Rc<str>>>,
     listed: FxHashMap<Box<str>, Option<WordList>>,
+    enumerated: FxHashMap<Box<[Vec<u8>]>, Option<RegularSet>>,
     matchers: FxHashMap<Box<str>, Option<Rc<Matcher>>>,
     held: usize,
 }
@@ -1792,15 +1800,19 @@ impl Compiled {
         }
     }
 
+    /// Keep the language `built` of `words`, weighed and bounded as [`keep`](Self::keep)
+    /// keeps a pattern's.
+    fn keep_enumerated(&mut self, words: &[Vec<u8>], built: Option<RegularSet>) {
+        let table = built.as_ref().map_or(0, |set| set.dfa.bytes());
+        if self.makes_room_for(weight_of(words) + table) {
+            self.enumerated.insert(words.into(), built);
+        }
+    }
+
     /// Keep the `words` that `pattern` lists, weighed and bounded as
     /// [`keep`](Self::keep) keeps a language.
     fn keep_listed(&mut self, pattern: &str, words: Option<WordList>) {
-        let each = |word: &Vec<u8>| size_of::<Vec<u8>>() + word.len();
-        let weight = words
-            .iter()
-            .flat_map(|words| words.iter())
-            .map(each)
-            .sum::<usize>();
+        let weight = words.as_ref().map_or(0, |words| weight_of(words));
         if self.makes_room_for(pattern.len() + weight) {
             self.listed.insert(pattern.into(), words);
         }
@@ -1827,6 +1839,7 @@ impl Compiled {
             self.raw.clear();
             self.written.clear();
             self.listed.clear();
+            self.enumerated.clear();
             self.matchers.clear();
             self.held = 0;
         }
@@ -2474,11 +2487,20 @@ impl RegularSet {
     }
 
     /// The language of `words`, in order, or `None` past [`MAX_STATES`]
-    /// ([`Dfa::of_words`]). Charged by its table, as a product is ([`Products::of`]).
+    /// ([`Dfa::of_words`]). Built once a thread, since a relation lowers the same
+    /// enumeration for each way it reads the pair, and charged by its table whether
+    /// built or found, as a product is ([`Products::of`]).
     #[must_use]
     pub(crate) fn of_words(words: &[Vec<u8>]) -> Option<RegularSet> {
-        let dfa = Handles::of(Dfa::of_words(words)?);
-        budget::spend_on_a_table(dfa.transitions.len()).then_some(RegularSet { dfa })
+        let held = COMPILED.with_borrow(|memo| memo.enumerated.get(words).cloned());
+        let built = held.unwrap_or_else(|| {
+            let built = Dfa::of_words(words).map(|dfa| RegularSet {
+                dfa: Handles::of(dfa),
+            });
+            COMPILED.with_borrow_mut(|memo| memo.keep_enumerated(words, built.clone()));
+            built
+        });
+        built.filter(|set| budget::spend_on_a_table(set.dfa.transitions.len()))
     }
 
     /// The words of an alphabet ordered against `bound` as Python orders two

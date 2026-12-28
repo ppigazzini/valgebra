@@ -743,7 +743,9 @@ bounds 5%. `a_table_built_again_is_handed_the_first_ones_handle` holds it, and
 the memo is bounded by `COMPILED_BYTES` too.
 
 **An enumeration of words is one table, built once** (`Dfa::of_words` in
-`descr/regular.rs`, asked by `a_union_of_constants` in `descr/lower.rs`). The
+`descr/regular.rs`, asked by `a_union_of_constants` in `descr/lower.rs`), and once a
+thread: the language memo keeps it under its words, and a question is charged for it built
+or found (`an_enumeration_is_charged_alike_built_or_found`). The
 words of a kind in a union are met with one class, the builtin itself, so they
 are one line, where a table a word joined two at a time minimizes about four for
 each. A table of finitely many words has no cycle but its sink, and one with

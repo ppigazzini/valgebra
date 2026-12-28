@@ -1992,11 +1992,17 @@ as a list against a length-bounded list of the same element.
   read. Every schema has a number there, so a reading keeps two bits a number (`Goals` in
   `difference.rs`) and the question is one look. With the goals scanned in its place, a
   record of a `Literal` of 8,000 words, left open below one with a predicate, takes 19 ms
-  where it takes 4.9.
+  where it takes 4.6.
 - **The bytes a list of words holds are marked, not sorted.** The table of an enumeration
   has a class for each byte some word holds, and a mark in 256 places finds them in order
   (`Dfa::of_words` in `descr/regular.rs`). With every byte of the list sorted to find
   them, that relation over 1,000 words reads 8% more instructions.
+- **An enumeration's table is kept under its words.** A relation reads one pair several
+  ways, and each lowers the pair's `Literal` again: that one lowers it nine times. A thread
+  keeps the table under the sorted words it was built of (`RegularSet::of_words`), and
+  finding it hashes them once. With the table built each time the same relation reads 13%
+  more instructions. The table is charged to the question whether it is built or found, so
+  no answer turns on what was asked before.
 - **A language is empty where no state accepts.** Every table a set holds is minimal
   or the complement of one, so a word reaches every state, and whether the language
   holds a word is a scan of the accepting flags (`RegularSet::is_empty` in

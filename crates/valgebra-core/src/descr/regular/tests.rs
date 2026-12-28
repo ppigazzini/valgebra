@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use super::{
     Alphabet, COMPILED, COMPILED_BYTES, Compiled, Dfa, Handles, LENGTH_STEPS, MAX_STATES, Product,
-    Products, RegularSet, WITNESS_BYTES, WORDS_COUNTED,
+    Products, RegularSet, WITNESS_BYTES, WORDS_COUNTED, weight_of,
 };
 use crate::descr::lattice_tests::Algebra;
 use crate::verdict::Verdict;
@@ -1123,13 +1123,21 @@ fn the_memo_starts_over_at_its_bound() {
         (memo.held, memo.matchers.len()),
         (9 + listed + 2 + weight + 1, 2)
     );
+    let names = [b"x".to_vec(), b"yz".to_vec()];
+    let table = RegularSet::of_words(&names);
+    let enumerated = weight_of(&names) + table.as_ref().map_or(0, |set| set.dfa.bytes());
+    memo.keep_enumerated(&names, table);
+    assert_eq!(
+        (memo.held, memo.enumerated.len()),
+        (9 + listed + 2 + weight + 1 + enumerated, 1)
+    );
     memo.keep(false, &"d".repeat(COMPILED_BYTES), None);
     assert_eq!(
         memo.held, COMPILED_BYTES,
         "a language as heavy as the bound is kept alone"
     );
     assert!(memo.written.is_empty() && memo.listed.is_empty() && memo.utf8.is_empty());
-    assert!(memo.matchers.is_empty());
+    assert!(memo.matchers.is_empty() && memo.enumerated.is_empty());
     memo.keep_written(&"e".repeat(COMPILED_BYTES + 1), None);
     memo.keep_listed(&"e".repeat(COMPILED_BYTES + 1), None);
     memo.keep_matcher(&"e".repeat(COMPILED_BYTES + 1), None);
@@ -1826,6 +1834,34 @@ fn a_product_is_charged_alike_built_or_found() {
     assert!(under(units, || word.intersect(&digit)).is_some());
     let small = under(0, || language("a*").intersect(&language("a*b?")));
     assert_eq!(small, Some(language("a*")));
+}
+
+/// An enumeration's table is built once a thread and charged alike built or found, as a
+/// product is, and one past [`MAX_STATES`] is held as the refusal it is.
+#[test]
+fn an_enumeration_is_charged_alike_built_or_found() {
+    use crate::descr::budget::{TABLE_ENTRIES, under};
+    let mut words: Vec<Vec<u8>> = (1..300_u64)
+        .map(|word| format!("{:x}", word * 0x9e37_79b9).into_bytes())
+        .collect();
+    words.sort_unstable();
+    let built = RegularSet::of_words(&words).expect("inside the state bound");
+    let entries = built.dfa.transitions.len() / TABLE_ENTRIES;
+    let units = u64::try_from(entries).expect("a table's size");
+    assert!(units > 1, "three hundred names hold a wide table");
+    let found = under(units, || RegularSet::of_words(&words)).expect("paid for");
+    assert!(Arc::ptr_eq(&built.dfa, &found.dfa));
+    COMPILED.with_borrow_mut(|memo| memo.enumerated.clear());
+    for asked in ["built", "found"] {
+        let short = under(units - 1, || RegularSet::of_words(&words));
+        assert_eq!(short, None, "one unit short, {asked}");
+    }
+    let long = [vec![b'a'; MAX_STATES + 1]];
+    for _ in 0..2 {
+        assert_eq!(RegularSet::of_words(&long), None);
+        let held = COMPILED.with_borrow(|memo| memo.enumerated.get(&long[..]).cloned());
+        assert_eq!(held, Some(None), "the refusal is held");
+    }
 }
 
 /// The lengths of a pattern's words, in characters over text: a fixed count, an unbounded tail,
