@@ -1757,6 +1757,7 @@ jobs:
           tests/test_json.py
           tests/test_operators.py
           tests/test_refinements.py
+          tests/test_records.py
           tests/test_unions.py
           tests/test_constraints.py
           tests/test_narrowed_keys.py

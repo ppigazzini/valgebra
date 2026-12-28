@@ -1385,8 +1385,8 @@ pub(super) fn a_meet_of_containers_as_one(
 /// A mapping's fields and its clauses.
 type Entries<'a> = (&'a [Field], &'a [MapClause]);
 
-/// Whether a mapping of one clause or none reads every field's name alike: under its
-/// clause, keyed by `str` or by every value, or under none.
+/// Whether a mapping reads every name it declares no field for alike: under each of its
+/// clauses, keyed by `str` or by every value, or under none.
 fn reads_every_name((_, clauses): &Entries<'_>) -> bool {
     clauses
         .iter()
@@ -1425,11 +1425,17 @@ fn one_mapping(first: Entries<'_>, maps: &[Entries<'_>], defs: &[Schema]) -> Sch
     Schema::keyed_map(fields.collect(), clauses.collect())
 }
 
-/// The record `maps` meet in, each of one clause or none that reads every name alike
-/// ([`reads_every_name`]): a name one of them declares takes the meet of what each reads
-/// it under, its field or its clause, and is required where one requires it, and the
-/// clauses meet in one [Cas23, (12)]. A mapping with no clause leaves the record none.
+/// The record `maps` meet in, each of which reads every name alike ([`reads_every_name`]):
+/// a name one of them declares takes the meet of what each reads it under, its field or
+/// its clauses, and is required where one requires it, and every other key takes the meet
+/// of what each holds past its fields [Cas23, (12)]. The model's record holds one type
+/// there, and a mapping may hold a name under two clauses and any other key under one, so
+/// the two are met apart ([`past_the_fields`]).
 fn one_record(maps: &[Entries<'_>], defs: &[Schema]) -> Schema {
+    let names: Vec<Cow<'_, Schema>> = maps
+        .iter()
+        .map(|(_, clauses)| past_the_fields(clauses.iter(), defs))
+        .collect();
     let mut declared: Vec<(&Field, usize)> = maps
         .iter()
         .enumerate()
@@ -1439,11 +1445,11 @@ fn one_record(maps: &[Entries<'_>], defs: &[Schema]) -> Schema {
     let fields = declared.chunk_by(|(a, _), (b, _)| a.name == b.name);
     let fields = fields.filter_map(|of_a_name| {
         let (first, _) = of_a_name.first()?;
-        let undeclared = maps
+        let undeclared = names
             .iter()
             .enumerate()
             .filter(|(at, _)| of_a_name.iter().all(|(_, of)| of != at))
-            .map(|(_, (_, clauses))| clauses.first().map_or(&Schema::Nothing, |c| &c.value));
+            .map(|(_, held)| &**held);
         let types = of_a_name.iter().map(|(field, _)| &field.schema);
         Some(Field {
             name: first.name.clone(),
@@ -1451,13 +1457,43 @@ fn one_record(maps: &[Entries<'_>], defs: &[Schema]) -> Schema {
             required: of_a_name.iter().any(|(field, _)| field.required),
         })
     });
-    let clauses: Option<Vec<&MapClause>> =
-        maps.iter().map(|(_, clauses)| clauses.first()).collect();
-    let clause = clauses.map(|clauses| MapClause {
-        key: absorbed(&clauses.iter().map(|c| &c.key).collect::<Vec<_>>(), defs),
-        value: absorbed(&clauses.iter().map(|c| &c.value).collect::<Vec<_>>(), defs),
-    });
-    Schema::keyed_map(fields.collect(), clause.into_iter().collect())
+    let others: Vec<Cow<'_, Schema>> = maps
+        .iter()
+        .map(|(_, clauses)| {
+            let of_every_key = clauses.iter().filter(|clause| clause.key != Schema::Str);
+            past_the_fields(of_every_key, defs)
+        })
+        .collect();
+    let met = |held: &[Cow<'_, Schema>]| {
+        absorbed(&held.iter().map(|one| &**one).collect::<Vec<_>>(), defs)
+    };
+    // Where every mapping holds a name as it holds any other key, so does the record.
+    let of_a_name = (names != others).then(|| (Schema::Str, met(&names)));
+    let clauses = of_a_name
+        .into_iter()
+        .chain([(Schema::ANYTHING, met(&others))])
+        .filter(|(_, value)| !matches!(value, Schema::Nothing))
+        .map(|(key, value)| MapClause { key, value });
+    Schema::keyed_map(fields.collect(), clauses.collect())
+}
+
+/// What a key no field declares is held under by `clauses`, the ones that read it: a
+/// value of any one of them, so their join, and no value where there is none.
+fn past_the_fields<'a>(
+    mut clauses: impl Iterator<Item = &'a MapClause>,
+    defs: &[Schema],
+) -> Cow<'a, Schema> {
+    let Some(first) = clauses.next() else {
+        return Cow::Borrowed(&Schema::Nothing);
+    };
+    let Some(second) = clauses.next() else {
+        return Cow::Borrowed(&first.value);
+    };
+    let held = [first, second].into_iter().chain(clauses);
+    Cow::Owned(Schema::union_within(
+        held.map(|clause| clause.value.clone()),
+        defs,
+    ))
 }
 
 /// What a meet of sets or of mappings reads of one member.

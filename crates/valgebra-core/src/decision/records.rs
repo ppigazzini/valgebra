@@ -13,6 +13,7 @@
 //! are walked together and the cursor falls back to a scan only where one is
 //! not -- which it asks once, on a miss, rather than per lookup.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -23,7 +24,7 @@ use crate::ir::{Attribute, Constraint, Field, MapClause, Schema, name_order};
 use crate::kind::Kind;
 use crate::verdict::{Relation, Verdict};
 
-use super::constraints::holds_a_word;
+use super::constraints::{holds_a_word, longest, shortest};
 use super::literals::finite_set;
 use super::{Cx, NODES_A_STEP, a_bound_is_met, descending, spend, spend_at_once};
 
@@ -44,7 +45,8 @@ use super::{Cx, NODES_A_STEP, a_bound_is_met, descending, spend, spend_at_once};
 /// Only a **required** key can empty a meet. The guard is [Cas23, fn. 11], the
 /// meet of two mappings "is never empty since it always contains at
 /// least the empty record expression", and two optional fields are the same case
-/// -- the empty dict satisfies both.
+/// -- the empty dict satisfies both. So where no map requires a key and none is refined
+/// the meet holds that dict, and no record is built for it.
 ///
 /// **The converse is read off the same keys, where every member is a closed
 /// map.** The dict holding exactly the required keys, each with a value in the
@@ -68,9 +70,10 @@ use super::{Cx, NODES_A_STEP, a_bound_is_met, descending, spend, spend_at_once};
 /// and the one record is read where every reading declined
 /// ([`maps_meeting_in_nothing_beside_a_member`]).
 ///
-/// **A refinement of a map is read as its map, and only for an empty meet.** It is a
-/// subset of its base, so a meet empty at the bases is empty, and a value of the bases may
-/// be one the constraints refuse.
+/// **A meet holding a refinement of a map is read as R◦ under the constraints**
+/// ([`refined_maps_verdict`]). It is a subset of its base, so a meet empty at the bases is
+/// empty, and a value of the bases may be one the constraints refuse, which lengths do by
+/// the number of its keys.
 ///
 /// **The meet of a key's types is read under the caller's `visiting`.** It is a
 /// required position of the node being decided, so a reference already being
@@ -109,8 +112,9 @@ pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Ver
             entry.1 |= field.required;
         }
     }
-    let mut required_hold = Verdict::Inhabited;
+    let (mut required_hold, mut requires) = (Verdict::Inhabited, false);
     for (name, (types, _)) in keys.iter().filter(|(_, (_, required))| *required) {
+        requires = true;
         let held = if types.len() > 1 {
             // A type that is itself a meet is spliced into the key's, so its
             // unions are members the readings of a meet narrow: a field guarded
@@ -134,12 +138,93 @@ pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Ver
         }
         required_hold = Verdict::every([required_hold, held].into_iter());
     }
-    if refined || maps.len() < members.len() {
+    if maps.len() < members.len() {
         Verdict::Unknown
-    } else if maps.iter().all(|(_, closed)| *closed) {
+    } else if refined {
+        refined_maps_verdict(members, cx)
+    } else if !requires || maps.iter().all(|(_, closed)| *closed) {
         required_hold
     } else {
         record_of_maps_verdict(members, cx)
+    }
+}
+
+/// A meet of keyed maps, some of them refined, read as R◦, the record their bases meet in
+/// [Cas23, (12)], under every constraint.
+///
+/// A refinement is below its base [JV20, §3.2], so R◦ empty leaves the meet none. Past that
+/// the lengths read how many keys a dict of R◦ holds: at the least the labels it requires,
+/// with any optional one and any key of a part whose type holds a value beside them, each
+/// entry of a dict being read alone [Cas23, (21)], and at the most every label and every key
+/// of every part whose type may hold one. So the meet holds a value where a count between
+/// the two is within the lengths, and none where no count is. A constraint past the lengths
+/// may refuse the dict, which leaves the proof of an empty meet alone.
+#[inline(never)]
+fn refined_maps_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
+    #[cfg(test)]
+    let _crossing = super::goal_tests::goals::crossing();
+    let (mut bases, mut constraints) = (Vec::with_capacity(members.len()), Vec::new());
+    for member in members {
+        bases.push(match member {
+            Schema::Refine {
+                base,
+                constraints: held,
+            } => {
+                constraints.extend(held.iter());
+                Schema::clone(base)
+            }
+            member => member.clone(),
+        });
+    }
+    let Some(met) = record_of_maps(&bases, cx) else {
+        return Verdict::Unknown;
+    };
+    let (mut required, mut hold) = (0, Verdict::Inhabited);
+    for (_, slot) in met.named.iter().filter(|(_, slot)| !slot.absent) {
+        required += 1;
+        hold = Verdict::every([hold, slot.ty.verdict_rec(cx)].into_iter());
+    }
+    if hold.is_empty() {
+        return Verdict::Empty;
+    }
+    let least = shortest(constraints.iter().copied());
+    let most = longest(constraints.iter().copied()).unwrap_or(usize::MAX);
+    if required > most {
+        return Verdict::Empty;
+    }
+    let lengths_only = constraints
+        .iter()
+        .all(|one| matches!(one, Constraint::MinLen(_) | Constraint::MaxLen(_)));
+    let hold = if lengths_only && least <= most {
+        hold
+    } else {
+        Verdict::Unknown
+    };
+    // How many keys a dict surely may hold, and the most one may.
+    let (mut surely, mut may) = (required, required);
+    let optional = met.named.iter().filter(|(_, slot)| slot.absent);
+    let parts = met.parts.iter().enumerate();
+    let more = optional
+        .map(|(_, slot)| (Some(1), &slot.ty))
+        .chain(parts.filter_map(|(part, default)| Some((keys_of(part), default.as_ref()?))));
+    for (keys, ty) in more {
+        if surely >= least {
+            return hold;
+        }
+        let verdict = ty.verdict_rec(cx);
+        if verdict != Verdict::Empty {
+            may = keys.map_or(usize::MAX, |keys| may.saturating_add(keys));
+        }
+        if verdict == Verdict::Inhabited {
+            surely = keys.map_or(usize::MAX, |keys| surely.saturating_add(keys));
+        }
+    }
+    if may < least {
+        Verdict::Empty
+    } else if surely >= least {
+        hold
+    } else {
+        Verdict::Unknown
     }
 }
 
@@ -1338,8 +1423,9 @@ fn spelled_by(clause: &MapClause, field: &Field, cx: &mut Cx<'_>) -> Relation {
 ///
 /// The rule reads the clauses the way the set representation does
 /// ([`key_cover`]), so the two deciders agree on which key falls in which part.
-/// A clause naming a constant, holding part of a kind, or reading a part
-/// another clause reads declines, as [`clause_by_key`] declines it.
+/// A clause naming a constant or holding part of a kind declines, as [`clause_by_key`]
+/// declines it, and two clauses that read one part give it the join of their values
+/// ([`parts_of`]).
 pub(super) fn keyed_map_splits_across_union(
     schema: &Schema,
     members: &[Schema],
@@ -1549,7 +1635,10 @@ fn split_the_maps<'s>(
     let Some(met) = record_of_maps(members, cx) else {
         return Relation::Unknown;
     };
-    let parts = met.parts.each_ref().map(Option::as_ref);
+    let parts = met
+        .parts
+        .each_ref()
+        .map(|part| part.as_ref().map(Cow::Borrowed));
     let subject = Labels {
         named: met.named,
         rest: names_read(&parts),
@@ -1563,7 +1652,7 @@ fn read_map<'s>(
     fields: &'s [Field],
     defaults: &'s [MapClause],
     cx: &Cx<'_>,
-) -> Option<([Option<&'s Schema>; PARTS], Labels<'s>)> {
+) -> Option<(Parts<'s>, Labels<'s>)> {
     let parts = parts_of(defaults, cx)?;
     let labels = Labels::of(fields, names_read(&parts))?;
     Some((parts, labels))
@@ -1578,7 +1667,7 @@ fn read_map<'s>(
 /// absence, `⊥` being in a meet of `T⊥` types only where it is in each
 /// [Cas23, §4.1]. `None` where one map declines to be read.
 fn record_of_maps<'s>(members: &'s [Schema], cx: &Cx<'_>) -> Option<Met<'s>> {
-    let read: Vec<([Option<&'s Schema>; PARTS], Labels<'s>)> = members
+    let read: Vec<(Parts<'s>, Labels<'s>)> = members
         .iter()
         .filter_map(|member| match member {
             Schema::KeyedMap { fields, defaults } => Some(read_map(fields, defaults, cx)),
@@ -1587,7 +1676,7 @@ fn record_of_maps<'s>(members: &'s [Schema], cx: &Cx<'_>) -> Option<Met<'s>> {
         .collect::<Option<_>>()?;
     let parts = core::array::from_fn(|part| {
         read.iter()
-            .map(|(parts, _)| parts.get(part).copied().flatten().cloned())
+            .map(|(parts, _)| parts.get(part)?.as_deref().cloned())
             .collect::<Option<Vec<Schema>>>()
             .map(Schema::meet)
     });
@@ -1611,17 +1700,18 @@ fn record_of_maps<'s>(members: &'s [Schema], cx: &Cx<'_>) -> Option<Met<'s>> {
 fn labels_met<'s>(maps: &[&Labels<'s>]) -> Vec<(&'s str, Slot)> {
     // The distinct defaults, with how many maps give each, and the one each
     // map gives.
-    let mut defaults: Vec<(Option<&'s Schema>, usize)> = Vec::new();
+    let mut defaults: Vec<(Option<&Schema>, usize)> = Vec::new();
     let given: Vec<usize> = maps
         .iter()
         .map(|labels| {
-            if let Some(at) = defaults.iter().position(|(rest, _)| *rest == labels.rest) {
+            let default = labels.rest.as_deref();
+            if let Some(at) = defaults.iter().position(|(rest, _)| *rest == default) {
                 if let Some((_, given)) = defaults.get_mut(at) {
                     *given += 1;
                 }
                 at
             } else {
-                defaults.push((labels.rest, 1));
+                defaults.push((default, 1));
                 defaults.len() - 1
             }
         })
@@ -1677,7 +1767,7 @@ struct Met<'s> {
 /// union.
 fn split_across<'s>(
     subject: &Labels<'_>,
-    parts: &[Option<&Schema>; PARTS],
+    parts: &Parts<'_>,
     members: impl Iterator<Item = &'s Schema>,
     schema: &Schema,
     cx: &mut Cx<'_>,
@@ -1714,30 +1804,38 @@ fn split_across<'s>(
 
 /// What a key of the `str` part no field names reads: the part a record's
 /// field names fall in.
-fn names_read<'s>(parts: &[Option<&'s Schema>; PARTS]) -> Option<&'s Schema> {
-    key_slot(Some(Kind::Str))
-        .and_then(|part| parts.get(part))
-        .copied()
-        .flatten()
+fn names_read<'s>(parts: &Parts<'s>) -> Option<Cow<'s, Schema>> {
+    parts.get(key_slot(Some(Kind::Str))?)?.clone()
 }
 
 /// Whether `part` holds finitely many keys -- `None`'s one and `bool`'s two --
 /// where the else-branch of `Φ` keeps only its proof, since (22) is proved for
 /// infinite key types [Cas23, §4.4] and the proof uses it [Cas23, App. C.1].
 fn finite(part: usize) -> bool {
-    [Kind::NoneType, Kind::Bool]
-        .into_iter()
-        .any(|kind| key_slot(Some(kind)) == Some(part))
+    keys_of(part).is_some()
 }
 
+/// How many keys `part` holds, or `None` where there is no end of them.
+fn keys_of(part: usize) -> Option<usize> {
+    [(Kind::NoneType, 1), (Kind::Bool, 2)]
+        .into_iter()
+        .find_map(|(kind, keys)| (key_slot(Some(kind)) == Some(part)).then_some(keys))
+}
+
+/// What each part of the key partition maps to, and `None` for one that holds no key: a
+/// clause's own value, or the join of the clauses that read the part.
+type Parts<'s> = [Option<Cow<'s, Schema>>; PARTS];
+
 /// What each part of the key partition maps to under `defaults`: the value of
-/// the one clause holding every key of it, the part's default [Cas23, Def. 4.6]
+/// the clause holding every key of it, the part's default [Cas23, Def. 4.6]
 /// with a union of key types filling each part it covers [Cas23, fn. 15], or
-/// `None` where no clause holds one and a key there is absent. `None` overall
-/// where a clause names a constant or holds part of a kind, or two clauses read
-/// one part, which the paper forbids [Cas23, §4.4].
-fn parts_of<'s>(defaults: &'s [MapClause], cx: &Cx<'_>) -> Option<[Option<&'s Schema>; PARTS]> {
-    let mut parts = [None; PARTS];
+/// `None` where no clause holds one and a key there is absent. The paper's clauses are
+/// pairwise disjoint [Cas23, §4.4] and a map's may overlap, a key then held under any of
+/// those that read it, so a part two of them read maps to the join of their values:
+/// `{str: int, object: None}` holds a name under `int | None`. `None` overall
+/// where a clause names a constant or holds part of a kind.
+fn parts_of<'s>(defaults: &'s [MapClause], cx: &Cx<'_>) -> Option<Parts<'s>> {
+    let mut parts: Parts<'s> = [const { None }; PARTS];
     for clause in defaults {
         let (labels, covered) = key_cover(&clause.key, cx.oracle)?;
         if !labels.is_empty() {
@@ -1745,9 +1843,13 @@ fn parts_of<'s>(defaults: &'s [MapClause], cx: &Cx<'_>) -> Option<[Option<&'s Sc
         }
         for part in covered {
             let slot = parts.get_mut(key_slot(part)?)?;
-            if slot.replace(&clause.value).is_some() {
-                return None;
-            }
+            *slot = Some(match slot.take() {
+                None => Cow::Borrowed(&clause.value),
+                Some(held) => Cow::Owned(Schema::union_within(
+                    [held.into_owned(), clause.value.clone()],
+                    cx.defs,
+                )),
+            });
         }
     }
     Some(parts)
@@ -1769,11 +1871,7 @@ enum Defaults {
 
 /// The guard of [Cas23, (22)], part by part, read once per branch since
 /// narrowing a label never moves a default.
-fn defaults_against(
-    mine: &[Option<&Schema>; PARTS],
-    theirs: &[Option<&Schema>; PARTS],
-    cx: &mut Cx<'_>,
-) -> Defaults {
+fn defaults_against(mine: &Parts<'_>, theirs: &Parts<'_>, cx: &mut Cx<'_>) -> Defaults {
     #[cfg(test)]
     let _crossing = super::goal_tests::goals::crossing();
     let mut exceeds: Option<bool> = None;
@@ -1851,7 +1949,7 @@ impl Slot {
 #[derive(Clone, Debug)]
 struct Labels<'s> {
     named: Vec<(&'s str, Slot)>,
-    rest: Option<&'s Schema>,
+    rest: Option<Cow<'s, Schema>>,
 }
 
 impl<'s> Labels<'s> {
@@ -1860,7 +1958,7 @@ impl<'s> Labels<'s> {
     ///
     /// `None` where two fields share a name, which the frontend never builds and
     /// a label cannot hold twice.
-    fn of(fields: &'s [Field], rest: Option<&'s Schema>) -> Option<Self> {
+    fn of(fields: &'s [Field], rest: Option<Cow<'s, Schema>>) -> Option<Self> {
         let mut named: Vec<(&'s str, Slot)> = fields
             .iter()
             .map(|field| {
@@ -1892,7 +1990,7 @@ impl<'s> Labels<'s> {
         match named {
             Some((_, slot)) => slot.clone(),
             None => Slot {
-                ty: self.rest.map_or(Schema::Nothing, Schema::clone),
+                ty: self.rest.as_deref().map_or(Schema::Nothing, Schema::clone),
                 absent: true,
             },
         }
@@ -1925,7 +2023,7 @@ impl<'s> Labels<'s> {
         }
         Labels {
             named,
-            rest: self.rest,
+            rest: self.rest.clone(),
         }
     }
 

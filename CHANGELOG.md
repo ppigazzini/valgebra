@@ -17,6 +17,23 @@ All notable changes to valgebra are recorded here. The format follows
   and no record is proved below a mapping by such a key either; 0.0.26 to 0.0.40 and 0.0.42 to
   0.0.45 prove some of these. A caller that skips a check on such a proof accepts a value the check
   refuses. No other answer moves.
+- **Two mappings that share a dict are not proved apart.** A name a mapping declares no field for is
+  held under its clause over `str` or under its clause over every key, so `{"speed": float, "status":
+  str, str: J}`, for the JSON values `J`, shares `{"speed": 0.5, "status": "ok"}` with `{str: float |
+  str, object: None}`. Releases 0.0.41 to 0.0.45 read a meet of two such mappings by one clause of
+  each: they answer `"subset"` of the one below the complement of the other, `is_empty()` is `True`
+  of the meet, and a check skipped on either accepts the dict. Of 24,000 drawn pairs of mappings with
+  a clause over `str` and one over every key, 0.0.45 proves 500 to share nothing that share a dict,
+  and each is `"not_subset"` here.
+
+### Changed
+
+- **Mappings met under a length are related by counting their keys.** A meet of mappings under
+  `MinLen` or `MaxLen` is empty where no number of keys the mappings leave is within the lengths, and
+  holds a dict where one is, so both are answered before the sets of dicts are built. Of the drawn
+  pairs above, a third under a least length, a relation below the complement of the other takes 3 us
+  on average where 0.0.45 takes 32, and `is_empty()` of the meet 3 where it takes 21. Another 54 of
+  those meets are related to `nothing` that 0.0.45 leaves `"undecided"`.
 
 <!-- changelog-roll
 
@@ -26,6 +43,7 @@ a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
 - fix: prove no container below a set that leaves a subclass out
+- fix: meet two mappings by every clause that holds a key
 
 -->
 

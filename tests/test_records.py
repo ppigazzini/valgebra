@@ -6,6 +6,8 @@ from typing import Annotated, Any, Literal, TypedDict
 
 import pytest
 from annotated_types import MaxLen, MinLen
+from hypothesis import given
+from hypothesis import strategies as st
 
 from valgebra import (
     ValidationError,
@@ -621,3 +623,86 @@ def test_a_length_bound_beside_a_record_leaves_the_record_it_counts() -> None:
     either = intersection({"a?": json, "b?": json}, at_least_one)
     assert either.relation_to({"a": anything, str: anything}) != "subset"
     assert either.is_valid({"b": 1})
+
+
+_JSON = recursive(lambda j: union(None, bool, int, float, str, [j], {str: j}))
+_NOT_EMPTY = Annotated[dict, MinLen(1)]
+
+
+# THEORY: a-set-is-a-powerset
+@pytest.mark.parametrize(
+    ("first", "second", "value"),
+    [
+        (
+            {"speed": float, "status": str, str: _JSON},
+            {str: float | str, object: None},
+            {"speed": 0.5, "status": "ok"},
+        ),
+        ({"b": int}, {str: int, object: nothing}, {"b": 0}),
+        ({"a": int, str: int, object: str}, {"b": int, str: int}, {"a": 0, "b": 0}),
+        ({str: int, object: str}, {str: str, object: str}, {"a": "", 1: ""}),
+    ],
+    ids=["a json record", "a clause of no value", "two records", "two mappings"],
+)
+def test_two_mappings_share_a_dict_each_reads_by_either_of_its_clauses(
+    first: object, second: object, value: object
+) -> None:
+    """A name is held under a clause over the names or one over every key.
+
+    So the meet of the two holds the dict, beside a least length too, and neither is
+    below the complement of the other.
+    """
+    for maps in ([first, second], [first, second, _NOT_EMPTY]):
+        meet = intersection(*maps)
+        assert meet.is_valid(value)
+        assert not meet.is_empty()
+        assert meet.relation_to(nothing) == "not_subset"
+    assert Validator(first).relation_to(complement(second)) == "not_subset"
+    assert Validator(second).relation_to(complement(first)) == "not_subset"
+
+
+#: Sets of few values, so two drawn mappings often share a dict and often do not.
+_FEW: dict[str, object] = {
+    "a number": int,
+    "a text": str,
+    "none": None,
+    "a number or a text": int | str,
+    "a text or none": str | None,
+    "any json value": _JSON,
+    "no value": nothing,
+}
+
+
+def _mappings() -> st.SearchStrategy[Validator]:
+    """Draw a mapping of up to two names, a clause over `str` and one over every key."""
+    value = st.sampled_from(list(_FEW.values()))
+    entries = st.tuples(
+        st.fixed_dictionaries({}, optional={"a": value, "b?": value}),
+        st.fixed_dictionaries({str: value}, optional={object: value}),
+    ).map(lambda parts: parts[0] | parts[1])
+    bounded = entries.map(lambda one: intersection(one, _NOT_EMPTY))
+    return st.one_of(entries.map(Validator), bounded)
+
+
+#: Every dict of two names and a key that is none, each absent or at one of 3 values.
+_DICTS: list[dict[object, object]] = [
+    {key: value for key, value in zip(("a", "b", 1), held, strict=True) if value != ""}
+    for held in itertools.product(("", 0, "x", None), repeat=3)
+]
+
+
+# THEORY: a-set-is-a-powerset
+@given(first=_mappings(), second=_mappings())
+def test_no_proof_over_a_meet_of_mappings_loses_a_dict_both_hold(
+    first: Validator, second: Validator
+) -> None:
+    """A dict both mappings admit refutes every proof that they share none."""
+    meet = intersection(first, second)
+    held = [one for one in _DICTS if first.is_valid(one)]
+    both = [one for one in held if second.is_valid(one)]
+    if both:
+        assert not meet.is_empty(), both
+        assert meet.relation_to(nothing) != "subset", both
+        assert first.relation_to(complement(second)) != "subset", both
+    if len(both) < len(held):
+        assert first.relation_to(second) != "subset", held

@@ -1863,6 +1863,12 @@ as a list against a length-bounded list of the same element.
   decline every pair a value refutes. Every reading is sound, so the order moves no
   answer. A pair proved past the rules pays a search that finds nothing first, up to
   3 ms.
+- **Keys are counted before a set of dicts is built.** Mappings met under a length hold a
+  value exactly where the length is a number of keys the one record of their meet can have,
+  so the rules read the two counts off the record: the keys it requires, and those with
+  every key it may hold. `dict[str, int]` of one entry or more is told from the complement
+  of `{"id": int, str: Any}` in 4 µs, and a pair of mappings with a clause over `str` and
+  one over every key in 3 µs, where the sets of the two take 200.
 - **A choice is narrowed by what is known before a way of it is tried.** The search
   for a value outside drops what every value of the kinds left meets, and holds a
   record's tag to the constants every record leaves it. Two unions of 1,500 tagged

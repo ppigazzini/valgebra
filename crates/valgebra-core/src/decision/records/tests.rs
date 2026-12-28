@@ -1,14 +1,15 @@
 use super::{
-    FieldCursor, Labels, Named, Slot, covered_between_them, keyed_map_minus_keyed_maps,
-    keyed_meet_below, labels_met,
+    FieldCursor, Labels, Named, Slot, covered_between_them, keyed_map_meet_verdict,
+    keyed_map_minus_keyed_maps, keyed_meet_below, labels_met,
 };
 use crate::decision::{Budget, Cx, DECISION_BUDGET};
 use crate::descr::lower::Constants;
-use crate::ir::{ClassIx, MapClause, Schema};
+use crate::ir::{ClassIx, Constraint, Field, MapClause, PredIx, Schema};
 use crate::oracle::{LeafRelations, NoLeafRelations};
 use crate::verdict::{Relation, Verdict};
 use core::cell::Cell;
 use proptest::prelude::*;
+use std::borrow::Cow;
 
 /// An entry that counts how often its name is read: every compare the cursor
 /// makes reads one, so the count is the walk's length.
@@ -146,7 +147,7 @@ proptest! {
                         ))
                     })
                     .collect(),
-                rest: rest.and_then(|rest| types.get(rest)),
+                rest: rest.and_then(|rest| types.get(rest)).map(Cow::Borrowed),
             })
             .collect();
         let maps: Vec<&Labels<'_>> = labels.iter().collect();
@@ -173,7 +174,7 @@ fn a_wide_meet_of_maps_reads_each_name_from_the_maps_that_label_it() {
                     absent: at % 2 == 0,
                 },
             )],
-            rest: (at != 7).then_some(&Schema::Str),
+            rest: (at != 7).then_some(Cow::Borrowed(&Schema::Str)),
         })
         .collect();
     let maps: Vec<&Labels<'_>> = labels.iter().collect();
@@ -279,4 +280,161 @@ fn a_meet_holding_no_keyed_map_asks_nothing_of_its_complements() {
     assert_eq!(oracle.0.get(), 0, "a meet with no map asked for a set");
     let _ = keyed_map_minus_keyed_maps(&[map, removed], &mut cx);
     assert!(oracle.0.get() > 0, "a difference of maps asks for its sets");
+}
+
+/// The keys a dict of a map may hold: the name present, the name absent, `None`, the two
+/// of `bool`, and the names and the kinds of no end.
+type Keys = [bool; 6];
+
+/// Every map of one name, required, optional, of no value or not declared, under a clause
+/// over the names, `None`, `bool`, every key or none, beside the keys its dicts may hold.
+fn small_maps() -> Vec<(Schema, Keys)> {
+    [
+        None,
+        Some((true, true)),
+        Some((false, true)),
+        Some((false, false)),
+    ]
+    .into_iter()
+    .flat_map(|name| {
+        [
+            None,
+            Some(Schema::Str),
+            Some(Schema::NoneType),
+            Some(Schema::Bool),
+            Some(Schema::ANYTHING),
+        ]
+        .map(|key| (name, key))
+    })
+    .map(|(name, key)| {
+        let over = |kinds: &[Schema]| key.as_ref().is_some_and(|key| kinds.contains(key));
+        let names = over(&[Schema::Str, Schema::ANYTHING]);
+        let (present, absent) = name.map_or((names, true), |(required, some)| (some, !required));
+        let keys = [
+            present,
+            absent,
+            over(&[Schema::NoneType, Schema::ANYTHING]),
+            over(&[Schema::Bool, Schema::ANYTHING]),
+            names,
+            over(&[Schema::ANYTHING]),
+        ];
+        let fields = name.map(|(required, some)| Field {
+            name: "a".into(),
+            schema: if some { Schema::Int } else { Schema::Nothing },
+            required,
+        });
+        let clause = key.map(|key| MapClause {
+            key,
+            value: Schema::Int,
+        });
+        (
+            Schema::keyed_map(Vec::from_iter(fields), Vec::from_iter(clause)),
+            keys,
+        )
+    })
+    .collect()
+}
+
+// THEORY: a-record-splits-across-a-union
+/// Two maps under lengths hold a value exactly where a dict of both has a number of keys the
+/// lengths take: every pair of maps of one name, required, optional, of no value or not
+/// declared, under a clause over the names, `None`, `bool`, every key or none, and every
+/// least and greatest length up to four, asked of the first map, the second or both.
+#[test]
+fn maps_met_under_lengths_hold_a_value_where_a_count_of_keys_does() {
+    let maps = small_maps();
+    let lengths = |least: usize, most: Option<usize>| {
+        let least = (least != 0).then_some(Constraint::MinLen(least));
+        Vec::from_iter(least.into_iter().chain(most.map(Constraint::MaxLen)))
+    };
+    let read = |members: &[Schema]| {
+        let budget = Budget::new(DECISION_BUDGET);
+        keyed_map_meet_verdict(members, &mut Cx::new(&NoLeafRelations, &[], &budget))
+    };
+    let mut told = [0, 0];
+    for ((first, ours), (second, theirs)) in maps
+        .iter()
+        .flat_map(|one| maps.iter().map(move |other| (one, other)))
+    {
+        let [present, absent, none, bools, names, kinds] =
+            core::array::from_fn(|at| ours[at] && theirs[at]);
+        let fewest = usize::from(!absent);
+        let most_held = if names || kinds {
+            usize::MAX
+        } else {
+            usize::from(present) + usize::from(none) + 2 * usize::from(bools)
+        };
+        for (least, most) in (0..5usize)
+            .flat_map(|least| [None, Some(0), Some(1), Some(2), Some(4)].map(|most| (least, most)))
+            .filter(|bounds| *bounds != (0, None))
+        {
+            let holds = (present || absent)
+                && fewest.max(least) <= most_held.min(most.unwrap_or(usize::MAX));
+            let refined = |map: &Schema, constraints| Schema::Refine {
+                base: map.clone().into(),
+                constraints: Vec::into(constraints),
+            };
+            let both = lengths(least, most);
+            let members = [
+                [refined(first, both.clone()), second.clone()],
+                [first.clone(), refined(second, both.clone())],
+                [refined(first, both.clone()), refined(second, both)],
+            ];
+            for members in members {
+                let expected = if holds {
+                    Verdict::Inhabited
+                } else {
+                    Verdict::Empty
+                };
+                let answer = read(&members);
+                // Lengths that take no number are a contradiction the constraints are read for.
+                if least > most.unwrap_or(usize::MAX) && answer == Verdict::Unknown {
+                    continue;
+                }
+                assert_eq!(answer, expected, "{members:?}");
+                told[usize::from(holds)] += 1;
+            }
+        }
+    }
+    assert!(told.iter().all(|count| *count > 1_000), "{told:?}");
+}
+
+// THEORY: a-record-splits-across-a-union
+/// A predicate may refuse every dict the count reads, and refuses none that is not there: a
+/// meet of maps under one is empty by its keys and holds no dict by them.
+#[test]
+fn a_predicate_beside_a_length_leaves_the_proof_of_an_empty_meet() {
+    let read = |members: &[Schema]| {
+        let budget = Budget::new(DECISION_BUDGET);
+        keyed_map_meet_verdict(members, &mut Cx::new(&NoLeafRelations, &[], &budget))
+    };
+    let called = |map: &Schema, least| Schema::Refine {
+        base: map.clone().into(),
+        constraints: [
+            Constraint::Predicate(PredIx::new(0)),
+            Constraint::MinLen(least),
+        ]
+        .into(),
+    };
+    let open = Schema::mapping(MapClause::top());
+    let named = |ty| {
+        let name = Field {
+            name: "a".into(),
+            schema: ty,
+            required: true,
+        };
+        Schema::keyed_map(vec![name], Vec::new())
+    };
+    assert_eq!(
+        read(&[called(&open, 0), named(Schema::Int)]),
+        Verdict::Unknown
+    );
+    assert_eq!(
+        read(&[called(&open, 2), named(Schema::Int)]),
+        Verdict::Empty
+    );
+    assert_eq!(
+        read(&[called(&open, 0), named(Schema::Nothing)]),
+        Verdict::Empty
+    );
 }

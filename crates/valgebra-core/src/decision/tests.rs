@@ -1535,8 +1535,9 @@ fn meet_is_empty(members: &[Schema]) -> bool {
 
 // THEORY: records-maps-and-structs
 /// A refinement is a subset of the record it refines, so a meet empty at the records is
-/// empty, whichever of the two is refined, and a value of the records proves nothing: the
-/// constraint may refuse it, as two keys asked of a record of one refuse each of its dicts.
+/// empty, whichever of the two is refined. A value of the records may be one the constraint
+/// refuses: two keys asked of a record of one refuse each of its dicts, three asked of an
+/// open one do not, and what a predicate refuses is not known.
 #[test]
 fn a_refined_record_meets_in_nothing_where_its_record_does() {
     let at_least = |count, map| Schema::refine(map, vec![Constraint::MinLen(count)]);
@@ -1550,21 +1551,22 @@ fn a_refined_record_meets_in_nothing_where_its_record_does() {
     let tagged = |schema| open(vec![field("tag", schema, true)]);
     let apart = [tagged(Schema::Int), at_least(1, tagged(Schema::Str))];
     assert!(meet_is_empty(&apart));
-    for beside in [
-        at_least(2, a.clone()),
-        at_least(1, Schema::list(SeqShape::homogeneous(Schema::Int))),
+    let of_ints = Schema::list(SeqShape::homogeneous(Schema::Int));
+    let called = Schema::refine(a.clone(), vec![Constraint::Predicate(PredIx::new(0))]);
+    for (record, beside, verdict) in [
+        (a.clone(), at_least(2, a.clone()), Verdict::Empty),
+        (
+            tagged(Schema::Int),
+            at_least(3, tagged(Schema::Int)),
+            Verdict::Inhabited,
+        ),
+        (a.clone(), called, Verdict::Unknown),
+        (a, at_least(1, of_ints), Verdict::Unknown),
     ] {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
-        assert_eq!(
-            keyed_map_meet_verdict(&[a.clone(), beside], &mut cx),
-            Verdict::Unknown
-        );
+        assert_eq!(keyed_map_meet_verdict(&[record, beside], &mut cx), verdict);
     }
-    let two = [tagged(Schema::Int), at_least(3, tagged(Schema::Int))];
-    let budget = Budget::new(DECISION_BUDGET);
-    let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
-    assert_eq!(keyed_map_meet_verdict(&two, &mut cx), Verdict::Unknown);
 }
 
 /// The complement of a meet holds what a complemented member's inner set
@@ -9616,50 +9618,74 @@ fn a_member_whose_default_the_rules_cannot_relate_is_set_aside() {
 /// A clause the rule cannot place in the key partition declines the split.
 ///
 /// A literal key names one constant, which is a label rather than a part, and
-/// the rule's labels are field names; two clauses reading one part are a
-/// disjunction (`clauses-may-overlap`) the rule does not take apart. Either
-/// leaves the pair to the set reading.
+/// the rule's labels are field names. The pair is left to the set reading.
 #[test]
 fn a_clause_the_partition_does_not_hold_declines_the_split() {
     let (subject, corners) = record_and_its_corners(2);
-    let with = |clauses: Vec<MapClause>| match &subject {
-        Schema::KeyedMap { fields, .. } => Schema::KeyedMap {
-            fields: fields.clone(),
-            defaults: clauses.into(),
-        },
-        other => other.clone(),
+    let Schema::KeyedMap { fields, .. } = &subject else {
+        panic!("the subject is a record");
     };
-    for clauses in [
-        vec![MapClause {
-            key: Schema::Literal(ConstIx::new(0)),
-            value: Schema::Int,
-        }],
-        vec![
-            MapClause {
-                key: Schema::Str,
-                value: Schema::Int,
-            },
-            MapClause {
-                key: Schema::Str,
-                value: Schema::Bytes,
-            },
-        ],
-    ] {
+    let clause = MapClause {
+        key: Schema::Literal(ConstIx::new(0)),
+        value: Schema::Int,
+    };
+    let subject = Schema::keyed_map(fields.to_vec(), vec![clause]);
+    let Schema::Union(members) = &corners else {
+        panic!("the corners are a union");
+    };
+    let budget = Budget::new(DECISION_BUDGET);
+    assert_eq!(
+        super::records::keyed_map_splits_across_union(
+            &subject,
+            members,
+            &mut Cx::new(&NoLeafRelations, &[], &budget),
+        ),
+        Relation::Unknown,
+        "{subject:?} was split"
+    );
+}
+
+// THEORY: clauses-may-overlap
+/// Two clauses that read one part of the keys give it the join of their values, on either
+/// side of a split and in the one record maps meet in.
+#[test]
+fn a_part_two_clauses_read_maps_to_the_join_of_their_values() {
+    let over = |clauses: &[(Schema, Schema)]| {
+        let clauses = clauses.iter().cloned();
+        let clauses = clauses.map(|(key, value)| MapClause { key, value });
+        Schema::keyed_map(vec![field("a", Schema::Int, true)], clauses.collect())
+    };
+    let either = || Schema::union([Schema::Int, Schema::Bytes]);
+    let apart = over(&[
+        (Schema::Str, Schema::Int),
+        (Schema::ANYTHING, Schema::Bytes),
+    ]);
+    let joined = over(&[(Schema::Str, either()), (Schema::ANYTHING, Schema::Bytes)]);
+    let one_sided = over(&[(Schema::ANYTHING, Schema::Bytes)]);
+    let elsewhere = over(&[(Schema::ANYTHING, Schema::NoneType)]);
+    let split = |subject: &Schema, members: [&Schema; 2]| {
         let budget = Budget::new(DECISION_BUDGET);
-        let subject = with(clauses);
-        let Schema::Union(members) = &corners else {
-            panic!("the corners are a union");
-        };
-        assert_eq!(
-            super::records::keyed_map_splits_across_union(
-                &subject,
-                members,
-                &mut Cx::new(&NoLeafRelations, &[], &budget),
-            ),
-            Relation::Unknown,
-            "{subject:?} was split"
-        );
-    }
+        super::records::keyed_map_splits_across_union(
+            subject,
+            &members.map(Clone::clone),
+            &mut Cx::new(&NoLeafRelations, &[], &budget),
+        )
+    };
+    assert_eq!(split(&apart, [&joined, &elsewhere]), Relation::Holds);
+    assert_eq!(split(&joined, [&apart, &elsewhere]), Relation::Holds);
+    assert_eq!(split(&apart, [&one_sided, &elsewhere]), Relation::Fails);
+    let named = |ty| Schema::keyed_map(vec![field("b", ty, true)], vec![MapClause::top()]);
+    let meet = |ty| {
+        let budget = Budget::new(DECISION_BUDGET);
+        let members = [apart.clone(), named(ty)];
+        super::records::keyed_map_meet_verdict(
+            &members,
+            &mut Cx::new(&NoLeafRelations, &[], &budget),
+        )
+    };
+    assert_eq!(meet(Schema::Int), Verdict::Inhabited);
+    assert_eq!(meet(Schema::Bytes), Verdict::Inhabited);
+    assert_eq!(meet(Schema::Str), Verdict::Empty);
 }
 
 // THEORY: a-record-splits-across-a-union
@@ -25816,60 +25842,35 @@ mod the_asking_by_leaves {
         assert_eq!(held(false), Verdict::Unknown);
     }
 
-    // THEORY: a-set-is-a-powerset
-    /// Two records of one clause or none read as one hold the dicts both hold, over every
-    /// pair of records of two names, two values and a third name neither declares.
-    #[test]
-    fn two_records_are_the_record_of_their_meet() {
-        fn admits(schema: &Schema, value: usize) -> bool {
-            match schema {
-                Schema::Nothing => false,
-                Schema::Literal(constant) => constant.get() == value,
-                Schema::Union(members) => members.iter().any(|m| admits(m, value)),
-                Schema::Intersection(members) => members.iter().all(|m| admits(m, value)),
-                other => panic!("no table: {other:?}"),
-            }
+    /// A dict: what it holds under each key asked, a name or a key that is none.
+    type Entry<'a> = (Option<&'a str>, Option<usize>);
+    fn admits(schema: &Schema, value: usize) -> bool {
+        match schema {
+            Schema::Nothing => false,
+            Schema::Literal(constant) => constant.get() == value,
+            Schema::Union(members) => members.iter().any(|m| admits(m, value)),
+            Schema::Intersection(members) => members.iter().all(|m| admits(m, value)),
+            other => panic!("no table: {other:?}"),
         }
-        fn holds(record: &Schema, dict: &[(&str, Option<usize>)]) -> bool {
-            let Schema::KeyedMap { fields, defaults } = record else {
-                panic!("no record: {record:?}")
-            };
-            dict.iter().all(|&(name, value)| {
-                let declared = fields.iter().find(|field| *field.name == *name);
-                match (declared, value) {
-                    (Some(field), Some(value)) => admits(&field.schema, value),
-                    (Some(field), None) => !field.required,
-                    (None, Some(value)) => defaults.iter().any(|rest| admits(&rest.value, value)),
-                    (None, None) => true,
-                }
-            })
-        }
-        let declared = |name: &'static str| {
-            let read = (1..4u8).flat_map(move |mask| {
-                [true, false].map(|required| vec![field(name, literals_of(mask, 2), required)])
-            });
-            core::iter::once(Vec::new()).chain(read)
+    }
+    fn holds(record: &Schema, dict: &[Entry<'_>]) -> bool {
+        let Schema::KeyedMap { fields, defaults } = record else {
+            panic!("no record: {record:?}")
         };
-        let records: Vec<Schema> = declared("a")
-            .flat_map(|a| declared("b").map(move |b| [a.clone(), b].concat()))
-            .filter(|fields| !fields.is_empty())
-            .flat_map(|fields| {
-                (0..4u8).map(move |mask| {
-                    let rest = MapClause {
-                        key: Schema::Str,
-                        value: literals_of(mask, 2),
-                    };
-                    let rest = (mask != 0).then_some(rest);
-                    Schema::keyed_map(fields.clone(), rest.into_iter().collect())
-                })
-            })
-            .collect();
-        let values = [None, Some(0), Some(1)];
-        let dicts: Vec<[(&str, Option<usize>); 3]> = values
-            .into_iter()
-            .flat_map(|a| values.into_iter().map(move |b| (a, b)))
-            .flat_map(|(a, b)| values.map(|c| [("a", a), ("b", b), ("c", c)]))
-            .collect();
+        dict.iter().all(|&(key, value)| {
+            let declared = fields.iter().find(|field| Some(&*field.name) == key);
+            match (declared, value) {
+                (Some(field), Some(value)) => admits(&field.schema, value),
+                (Some(field), None) => !field.required,
+                (None, Some(value)) => defaults
+                    .iter()
+                    .filter(|rest| key.is_some() || rest.key != Schema::Str)
+                    .any(|rest| admits(&rest.value, value)),
+                (None, None) => true,
+            }
+        })
+    }
+    fn hold_what_both_hold(records: &[Schema], dicts: &[[Entry<'_>; 3]]) {
         for (left, right) in records
             .iter()
             .flat_map(|left| records.iter().map(move |right| (left, right)))
@@ -25877,7 +25878,10 @@ mod the_asking_by_leaves {
             let members = [left.clone(), right.clone()];
             assert_eq!(a_meet_of_containers_as_one(&members, &[], false), None);
             let one = a_meet_of_containers_as_one(&members, &[], true).expect("two records");
-            for dict in &dicts {
+            let spells_an_empty_clause = matches!(&one, Schema::KeyedMap { defaults, .. }
+                if defaults.iter().any(|rest| rest.value == Schema::Nothing));
+            assert!(!spells_an_empty_clause, "{one:?}");
+            for dict in dicts {
                 assert_eq!(
                     holds(&one, dict),
                     holds(left, dict) && holds(right, dict),
@@ -25885,6 +25889,60 @@ mod the_asking_by_leaves {
                 );
             }
         }
+    }
+
+    // THEORY: a-set-is-a-powerset
+    /// Two records read as one hold the dicts both hold: every pair of records of two names
+    /// under one clause or none, over two values and a third name neither declares, and
+    /// every pair of one name under a clause over the names, one over every key, both or
+    /// neither, over a key besides that is no name.
+    #[test]
+    fn two_records_are_the_record_of_their_meet() {
+        let declared = |name: &'static str| {
+            let read = (1..4u8).flat_map(move |mask| {
+                [true, false].map(|required| vec![field(name, literals_of(mask, 2), required)])
+            });
+            core::iter::once(Vec::new()).chain(read)
+        };
+        let under = |key: Schema| {
+            (0..4u8).map(move |mask| {
+                let rest = MapClause {
+                    key: key.clone(),
+                    value: literals_of(mask, 2),
+                };
+                Vec::from_iter((mask != 0).then_some(rest))
+            })
+        };
+        let values = [None, Some(0), Some(1)];
+        let dicts = |keys: [Option<&'static str>; 3]| -> Vec<[Entry<'static>; 3]> {
+            values
+                .into_iter()
+                .flat_map(|first| values.into_iter().map(move |second| (first, second)))
+                .flat_map(|(first, second)| values.map(|third| [first, second, third]))
+                .map(|[first, second, third]| {
+                    [(keys[0], first), (keys[1], second), (keys[2], third)]
+                })
+                .collect()
+        };
+        let of_two_names: Vec<Schema> = declared("a")
+            .flat_map(|a| declared("b").map(move |b| [a.clone(), b].concat()))
+            .filter(|fields| !fields.is_empty())
+            .flat_map(|fields| {
+                under(Schema::Str).map(move |rest| Schema::keyed_map(fields.clone(), rest))
+            })
+            .collect();
+        hold_what_both_hold(&of_two_names, &dicts([Some("a"), Some("b"), Some("c")]));
+        let of_two_clauses: Vec<Schema> = declared("a")
+            .flat_map(|fields| under(Schema::Str).map(move |names| (fields.clone(), names)))
+            .flat_map(|(fields, names)| {
+                under(Schema::ANYTHING)
+                    .map(move |every| (fields.clone(), [names.clone(), every].concat()))
+            })
+            // A mapping of one clause or none and no field is no record.
+            .filter(|(fields, clauses)| !fields.is_empty() || clauses.len() > 1)
+            .map(|(fields, clauses)| Schema::keyed_map(fields, clauses))
+            .collect();
+        hold_what_both_hold(&of_two_clauses, &dicts([Some("a"), Some("c"), None]));
         // A clause whose key leaves names out gives a name the other declares no one type.
         let (value, _) = json();
         let beside = |key| {
@@ -25900,6 +25958,55 @@ mod the_asking_by_leaves {
         };
         assert!(read(Schema::Str) && read(Schema::ANYTHING));
         assert!(!read(Schema::Int));
+    }
+
+    // THEORY: clauses-may-overlap
+    /// A meet with a mapping over the names cuts the clause over every key to a second one
+    /// over the names, so a name may be held under three, and a record met reads them all.
+    #[test]
+    fn a_name_three_clauses_hold_takes_a_value_of_each_in_the_one_record() {
+        let over = |clauses: &[(Schema, u8)]| {
+            let clauses = clauses.iter().map(|(key, mask)| MapClause {
+                key: key.clone(),
+                value: literals_of(*mask, 3),
+            });
+            Schema::keyed_map(
+                vec![field("a", literals_of(7, 3), false)],
+                clauses.collect(),
+            )
+        };
+        let thrice = over(&[(Schema::Str, 1), (Schema::Str, 2), (Schema::ANYTHING, 4)]);
+        let every = over(&[(Schema::ANYTHING, 7)]);
+        let one = a_meet_of_containers_as_one(&[thrice, every], &[], true).expect("two records");
+        for (key, taken) in [(Some("c"), 0..3), (None, 2..3)] {
+            for value in 0..3 {
+                assert_eq!(holds(&one, &[(key, Some(value))]), taken.contains(&value));
+            }
+        }
+    }
+
+    // THEORY: a-set-is-a-powerset
+    /// A meet of maps beside a length holds what its one record holds, whichever keys the
+    /// maps' clauses are over, and none where that record's names pass the length.
+    #[test]
+    fn a_meet_of_maps_beside_a_length_is_read_as_its_one_record() {
+        let of = |name: &'static str, over_every_key: bool| {
+            let clause = |key, value| MapClause { key, value };
+            let every = over_every_key.then(|| clause(Schema::ANYTHING, Schema::Str));
+            let clauses = [clause(Schema::Str, Schema::Int)].into_iter().chain(every);
+            Schema::keyed_map(vec![field(name, Schema::Int, true)], clauses.collect())
+        };
+        let read = |maps: [Schema; 2], length: Constraint| {
+            let any_map = Schema::mapping(MapClause::top());
+            let bounded = Schema::refine(any_map, vec![length]);
+            let meet = Schema::Intersection(maps.into_iter().chain([bounded]).collect());
+            meet.subtype_relation_under(&Schema::Nothing, &NoLeafRelations, &[])
+        };
+        for (first, second) in [(false, false), (false, true), (true, false), (true, true)] {
+            let maps = || [of("a", first), of("b", second)];
+            assert_eq!(read(maps(), Constraint::MinLen(3)), Relation::Fails);
+            assert_eq!(read(maps(), Constraint::MaxLen(1)), Relation::Holds);
+        }
     }
 
     /// Two records are read as one where the asking is a question's last, and stay the

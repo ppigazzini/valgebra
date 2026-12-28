@@ -2127,8 +2127,9 @@ constructors' folds: `X & anything` folds to `X`, and the meet distributes over 
 **A refinement of a record is read as its record where a meet is read empty.** It is a
 subset of its base [FCB08, Def. 4.1], so records that share no dict share none under a
 length bound, and `{"kind": "a"}` is below `~Annotated[{"id": int}, MinLen(1)]` by the key it
-lacks. A dict the records share proves nothing, since the bound may refuse it, so the same
-rule reads no such meet inhabited (`a_refined_record_meets_in_nothing_where_its_record_does`).
+lacks. A dict the records share proves nothing by itself, since the bound may refuse it
+(`a_refined_record_meets_in_nothing_where_its_record_does`): the number of its keys says
+whether a length does.
 
 The reading of a whole pair spends no step, so it reads alike however often it is read.
 So the pair at this asking's root is not lowered (`read_whole`), where the sets have read
@@ -3001,8 +3002,9 @@ the rules, which read a refinement in one spelling alone.
 record or have several clauses, where each other reads its names alike, under a key of
 `str` or of every value: a field's type is met with each value, and a clause with each
 (`one_mapping`). Two records are met so in a question's asking by leaves alone
-(`one_record`), a name one of them declares taking the meet of what each reads it under:
-the rules read their meet by R◦ in every asking, and asked of the one record there too
+(`one_record`), a name one of them declares taking the meet of what each reads it under,
+its field's type or the join of the clauses over the names, and a key that is no name the
+meet of the clauses over every key: the rules read their meet by R◦ in every asking, and asked of the one record there too
 the first askings spend steps other answers are given with. A union of sets or of
 mappings beside the others is not distributed, as one of sequences is.
 `a_meet_of_sets_or_of_mappings_is_the_one_it_is_read_as` proves both inclusions over
@@ -3157,6 +3159,15 @@ proved before spends nothing on it. Two clauses holding a name may cover it betw
 leave the field a proof or nothing. Over 6,000 drawn pairs of records and maps split by languages
 it moved 84 answers from undecided, 14 to subset and 70 to not_subset, and no other; a JSON Schema
 of `properties` beside `patternProperties` is told from its edit by it.
+
+**A meet of maps under lengths is read by counting the keys of its one record**
+(`refined_maps_verdict`). R◦ requires some labels and may hold others, the optional ones and
+any key of a part whose type holds a value, so its dicts have every number of keys from the
+first count to the second, and the meet holds a value exactly where a length is one of them.
+The count is read off the record the rules build of the maps, before any set is: a mapping
+under `MinLen(1)` met with another is refuted or proved apart by it.
+`maps_met_under_lengths_hold_a_value_where_a_count_of_keys_does` holds every verdict to the
+count, over each pair of small maps and of lengths.
 
 **A meet of maps is read at the names it requires** (`the_required_names_verdict`), in the asking
 by leaves, where a clause holds part of the strings, which R◦ does not read
