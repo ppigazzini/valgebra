@@ -18,7 +18,7 @@ is read as its members again fails here rather than in a caller's data.
 from __future__ import annotations
 
 import enum
-from typing import Annotated, Literal, Protocol, runtime_checkable
+from typing import Annotated, Literal, NamedTuple, Protocol, runtime_checkable
 
 import annotated_types as at
 import pytest
@@ -359,3 +359,101 @@ def test_a_member_equal_to_a_plain_value_pins_another_type() -> None:
     assert Validator(two).relation_to(Literal[_Number.TWO]) == "not_subset"
     assert not Validator(Literal[_Number.TWO]).is_valid(2)
     assert Validator(bool).relation_to(Literal[9223372036854775808]) == "not_subset"
+
+
+class _Ends(NamedTuple):
+    x: int
+    y: int
+
+
+class _Span(_Ends, enum.Enum):
+    """Each member is a tuple."""
+
+    FIRST = (0, 1)
+    SECOND = (1, 2)
+
+
+class _Row(list, enum.Enum):
+    """Each member is a list, which the frontend reads as a list literal."""
+
+    ONE = ((1,),)
+
+
+class _Table(dict, enum.Enum):
+    ONE = ((("a", 1),),)
+
+
+class _Bag(frozenset, enum.Enum):
+    ONE = ((1,),)
+
+
+class _Step(enum.Enum):
+    """Each member is callable, and a callable is refused as a schema."""
+
+    ONE = 1
+
+    def __call__(self) -> int:
+        return self.value
+
+
+_CONTAINERS = [_Span.FIRST, _Row.ONE, _Table.ONE, _Bag.ONE, _Step.ONE]
+
+
+@pytest.mark.parametrize(
+    "member", _CONTAINERS, ids=lambda member: type(member).__name__
+)
+def test_a_member_is_the_constant_it_is_whatever_its_class_derives_from(
+    member: enum.Enum,
+) -> None:
+    """A member over a container is no container literal.
+
+    Read by what it is an instance of, the member over a list was the list
+    literal `[1]`, which admits `[1]`, a value its own enumeration refuses, and
+    the rest were refusals about a literal nobody wrote.
+    """
+    plain = member.value
+    for schema in (
+        Validator(member),
+        Validator(Literal[member, "other"]),  # ty: ignore[invalid-type-form]
+    ):
+        assert schema.is_valid(member)
+        assert not schema.is_valid(plain)
+    itself = Validator(member)
+    assert itself.is_subtype_of(type(member))
+    assert not itself.is_empty()
+    assert Validator([member]).is_valid([member])
+    assert Validator({"step": member}).is_valid({"step": member})
+
+
+def test_two_members_over_a_tuple_are_read_in_a_literal() -> None:
+    """`typing` spreads a lone argument that is a tuple, so one member is two.
+
+    `Literal[_Span.FIRST]` is `Literal[0, 1]` before any library reads it. The
+    member written alone is the schema.
+    """
+    both = Validator(Literal[_Span.FIRST, _Span.SECOND])
+    assert both.is_valid(_Span.FIRST)
+    assert both.is_valid(_Span.SECOND)
+    assert not both.is_valid((0, 1))
+    assert Literal[_Span.FIRST] == Literal[0, 1]
+
+
+@pytest.mark.parametrize(
+    "member", _CONTAINERS, ids=lambda member: type(member).__name__
+)
+def test_a_relation_over_a_member_agrees_with_membership(member: enum.Enum) -> None:
+    """The member is the one value of its set that these schemas can be asked of."""
+    itself = Validator(member)
+    others = [
+        *(object, tuple, list, dict, frozenset, int, str, None, type(member)),
+        *(tuple[int, int], tuple[int, ...], tuple[()], [1], [int], [], {}),
+        *(list[int], list[str], dict[str, int], dict[str, str], {"a": int}),
+        *(frozenset[int], frozenset[str], Literal[1, "a"]),
+        *(Annotated[object, at.MinLen(1)], Annotated[object, at.MaxLen(0)]),
+    ]
+    for other in others:
+        for asked in (Validator(other), complement(other)):
+            answer = itself.relation_to(asked)
+            admitted = asked.is_valid(member)
+            assert answer in {"undecided", "subset" if admitted else "not_subset"}
+            assert not (admitted and intersection(itself, asked).is_empty())

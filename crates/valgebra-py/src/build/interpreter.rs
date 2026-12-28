@@ -874,6 +874,8 @@ fn a_callable_is_no_schema_and_a_literal_names_it() {
             "{'a': abs}",
             "list[abs]",
             "typing.Union[int, abs]",
+            // An object of a class with a metaclass, which is no enumeration's.
+            "__import__('abc').ABCMeta('Kind', (), {'__call__': lambda self: 0})()",
         ] {
             refused(expression, "a callable is not a schema");
         }
@@ -888,6 +890,99 @@ fn a_callable_is_no_schema_and_a_literal_names_it() {
         );
         if Since(13).met(py) {
             refused("typing.Literal[typing.Annotated]", "annotates nothing");
+        }
+    });
+}
+
+/// A marker is refused wherever a schema is read: it narrows a base, and alone
+/// it names no set. A `Literal` names it as the object it is.
+///
+/// THEORY: a-refinement-narrows-its-base
+#[test]
+fn a_marker_is_no_schema_and_a_literal_names_it() {
+    Python::attach(|py| {
+        let is_a_literal = |expression: &str| {
+            let read = built(py, expression);
+            assert!(
+                read.as_ref().is_ok_and(|text| text.starts_with("Literal[")),
+                "{expression} read as {read:?}"
+            );
+        };
+        for marker in [
+            "slotted.Ge(0)",
+            "Unit('kg')",
+            "Timezone()",
+            "Len(1, 2)",
+            "re.compile('a')",
+            // Its class is from elsewhere and derives from one of the vocabulary.
+            "Tagged()",
+        ] {
+            for expression in [
+                marker.to_owned(),
+                format!("[{marker}]"),
+                format!("dict(a={marker})"),
+                format!("list[{marker}]"),
+                format!("tuple[int, {marker}]"),
+            ] {
+                let error = match built(py, &expression) {
+                    Err(error) => error,
+                    Ok(schema) => panic!("{expression} built {schema} instead of refusing"),
+                };
+                assert!(error.is_instance_of::<PyNotImplementedError>(py));
+                let said = error.to_string();
+                assert!(
+                    said.contains("a marker is not a schema: write Annotated[T, m]"),
+                    "{said}"
+                );
+            }
+            is_a_literal(&format!("typing.Literal[{marker}]"));
+        }
+        // A constant of a class that is no marker's is a constant still, and so
+        // is one of a class that `re` holds beside its pattern.
+        is_a_literal("types.SimpleNamespace(ge=0)");
+        is_a_literal("type('Match', (), {'__module__': 're'})()");
+    });
+}
+
+/// A member of an enumeration is the constant it is, whatever its class derives
+/// from: read as what it is an instance of, one over a list would be the list
+/// literal, and one over a tuple or with a `__call__` a refusal.
+#[test]
+fn a_member_of_an_enumeration_is_the_constant_it_is() {
+    Python::attach(|py| {
+        for base in [
+            "int",
+            "str",
+            "tuple",
+            "list",
+            "dict",
+            "set",
+            "frozenset",
+            "type('Called', (), {'__call__': lambda self: 0, '__init__': lambda self, _: None})",
+        ] {
+            // `enum` spreads a tuple into the arguments of the base's constructor.
+            let value = if matches!(base, "int" | "str") {
+                "'1'"
+            } else {
+                "((),)"
+            };
+            let member = format!("enum.Enum('E', {{'A': {value}}}, type={base}).A");
+            // `typing` spreads a lone argument that is a tuple, so a `Literal` is
+            // asked of two.
+            for (expression, wanted) in [
+                (member.clone(), "Literal[<E.A"),
+                (format!("[{member}]"), "list[Literal[<E.A"),
+                (
+                    format!("typing.Literal[1, {member}]"),
+                    "Literal[1] | Literal[<E.A",
+                ),
+            ] {
+                let read = built(py, &expression);
+                assert!(
+                    read.as_ref().is_ok_and(|text| text.starts_with(wanted)),
+                    "{expression} read as {read:?}"
+                );
+            }
         }
     });
 }

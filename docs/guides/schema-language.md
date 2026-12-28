@@ -256,10 +256,40 @@ tuple, a named tuple's value included, is refused as a tuple literal, which
 `(int, str)` would read as a shape and a constant alike, and the constant
 `(1, 2)` is written `tuple[Literal[1], Literal[2]]`. A set and a frozen set are
 refused the same way, as the container literal each would also read as. A
-callable is the last:
-written bare it is refused ([below](#anything-unrecognized-is-a-literal)), and
-the constant is `Literal[fn]`, which reads at run time and which a static
-checker refuses.
+callable and a marker are the last: written bare each is refused
+([below](#anything-unrecognized-is-a-literal)), and the constant is
+`Literal[fn]`, which reads at run time and which a static checker refuses.
+
+An enum member is the constant it is whatever its class derives from, so a member
+that is a tuple, a list or a callable too is written bare or in a `Literal`. One
+form does not reach valgebra: `typing` spreads a lone argument that is a tuple, so
+`Literal[Span.FIRST]` over the tuple `(0, 1)` is `Literal[0, 1]`. Write the member
+bare.
+
+```python
+import enum
+from typing import Literal, NamedTuple
+
+from valgebra import Validator
+
+
+class Ends(NamedTuple):
+    low: int
+    high: int
+
+
+class Span(Ends, enum.Enum):
+    FIRST = (0, 1)
+    SECOND = (1, 2)
+
+
+first = Validator(Span.FIRST)
+assert first.is_valid(Span.FIRST)
+assert not first.is_valid((0, 1))
+assert Validator(Literal[Span.FIRST, Span.SECOND]) == Validator(
+    Literal[Span.SECOND, Span.FIRST]
+)
+```
 
 **The constant `nan` denotes nothing.** Membership is equality, and a `nan` is
 equal to nothing at all — itself included — so the set has no member. That is not a
@@ -369,6 +399,31 @@ assert not checked.is_valid(-1)
 itself = Validator(Literal[positive])  # the function object
 assert itself.is_valid(positive)
 assert not itself.is_valid(1)
+```
+
+A **marker** is refused in the same words: an instance of a class of
+`annotated_types` or of one derived from it, a `Regex`, or a compiled
+`re.Pattern`. A marker narrows a base, and alone it names no set. Read as the
+fallback reads an object, a rule against it would be open: `complement(Regex("rm
+.*"))` would be every value but the marker, which admits `"rm -rf /"`.
+
+```python
+from typing import Annotated
+
+import annotated_types as at
+import pytest
+
+from valgebra import Regex, Validator, complement
+
+with pytest.raises(NotImplementedError, match="a marker is not a schema"):
+    complement(Regex("rm .*"))
+
+no_removal = complement(Annotated[str, Regex("rm .*")])  # what the base says
+assert not no_removal.is_valid("rm -rf /")
+assert no_removal.is_valid("ls")
+
+# Every value that answers the marker, whatever its type: the base is `object`.
+assert Validator(Annotated[object, at.Ge(0)]).is_valid(0.5)
 ```
 
 ### The forms that are refused rather than read as a literal

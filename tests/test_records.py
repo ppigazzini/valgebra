@@ -94,6 +94,17 @@ class _Claiming(dict):
     __origin__ = int
 
 
+class _PlainList(list):
+    """A list subclass carrying nothing of its own."""
+
+
+class _ClaimingList(list):
+    """A list subclass carrying the two names an `Annotated` form carries."""
+
+    __metadata__ = ("meta",)
+    __origin__ = int
+
+
 def test_an_exact_dict_is_a_record_and_a_subclass_is_asked_what_it_is() -> None:
     """An exact `dict` is read as the literal it is before the introspection.
 
@@ -101,7 +112,8 @@ def test_an_exact_dict_is_a_record_and_a_subclass_is_asked_what_it_is() -> None:
     `None` for it, so every arm before the dict literal's own lets it through,
     and the frontend reads it by its type alone. A subclass may carry either
     name, and is asked what it is: one carrying an `Annotated` form's two
-    names reads as that form, and one carrying neither as the record.
+    names reads as that form, and one carrying neither as the record. An exact
+    `list` is the list literal for the same reasons.
     """
     literal = {"a": str}
     assert getattr(literal, "__metadata__", None) is None
@@ -109,6 +121,12 @@ def test_an_exact_dict_is_a_record_and_a_subclass_is_asked_what_it_is() -> None:
     assert typing.get_origin(literal) is None
     assert Validator(_Plain(literal)) == Validator(literal)
     assert Validator(_Claiming(literal)) == Validator(Annotated[int, "meta"])
+    display = [str, int]
+    assert getattr(display, "__metadata__", None) is None
+    assert getattr(display, "__supertype__", None) is None
+    assert typing.get_origin(display) is None
+    assert Validator(_PlainList(display)) == Validator(display)
+    assert Validator(_ClaimingList(display)) == Validator(Annotated[int, "meta"])
 
 
 # BOUND: MAX_QUALIFIER_DEPTH

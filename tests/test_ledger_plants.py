@@ -5745,6 +5745,18 @@ PLANTS = (
         ),
         trips=("test_every_untrained_shape_says_what_it_reads",),
     ),
+    Plant(
+        # A schema the frontend refuses: the build of a trained wheel ends there.
+        "tests/test_pgo_training.py",
+        ("scripts/pgo_workload.py",),
+        lambda tree: _edit(
+            tree,
+            "scripts/pgo_workload.py",
+            '    worded = Annotated[str, Regex("[a-z]+")]\n',
+            '    worded = Regex("[a-z]+")\n',
+        ),
+        trips=("test_the_workload_runs",),
+    ),
 )
 
 

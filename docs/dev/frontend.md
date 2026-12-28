@@ -269,11 +269,15 @@ symmetry:
    the first composed into a pool and a table that hold nothing -- is the
    handle it holds (`Placed::Kept`), with no walk of its nodes. Both after
    the type branch, because a record's fields are types and a type
-   is answered there for a flag test. Then **an exact `dict`**, the dict
-   literal step 11 reads, read there by its type alone.
+   is answered there for a flag test. Then **an exact `dict` and an exact
+   `list`**, the literals step 11 reads, read there by their type alone.
 8. **An alias of a builtin container, a union written with `|`, and a
    `Literal[...]`** — read off the object's `__origin__` and `__args__`
-   (`builtin_alias` in `build.rs`).
+   (`builtin_alias` in `build.rs`). Then **a member of an enumeration**, the
+   constant it is (`is_enum_member` in `build.rs`). Every step below reads an
+   object by what it is an instance of, and a member may be an instance of
+   anything: one over a `list` would be the list literal, which holds a value its
+   own enumeration refuses.
 9. `Annotated[T, ...]` — the refinement metadata.
 10. Anything with a typing origin — `typing.List[int]`, an alias of a class of
     the program's.
@@ -283,36 +287,37 @@ symmetry:
     is a forward reference and refused, where read as a constant
     `NewType("N", "int")` would be the literal `'int'`.
 12. Anything else — a literal of itself, except a forward reference, an
-    `InitVar`, `TypedDict` or `NamedTuple` itself, a typing construct, and a
-    callable that is no class, each refused by name (`build_unrecognized` in
-    `build.rs`).
+    `InitVar`, `TypedDict` or `NamedTuple` itself, a typing construct, a
+    callable that is no class, and a marker, each refused by name
+    (`build_unrecognized` in `build.rs`).
 
 Moving a branch earlier is a behavior change, not a refactor. `Any` above the
-type branch is the sharp one. Steps 6, 7 and 8 are the moves that are not, and the
-argument is what makes them safe: an exact builtin scalar's type carries no
+type branch is the sharp one. Steps 6, 7 and 8 are the moves that are not, and
+the argument is what makes them safe: an exact builtin scalar's type carries no
 `__metadata__` or `__supertype__`, `get_origin` answers `None` for it, and it is
 no container and no special form, so every arm before the fallthrough lets it
 through; a validator has no subclass and matches no arm before its own. Taken
-last, each pays an attribute read, a call into `typing` and a dozen tests
-first, which measures at three quarters of compiling a two-thousand-constant
-`Literal` and two thirds of a `union` of five hundred validators. An exact
-`dict` lets every arm through for the same reasons -- it carries neither name,
-`get_origin` answers `None` for it, and it is no alias, no list, tuple, set or
-frozen set and no `frozendict` -- so it reaches the dict literal's arm whatever
-it holds; a dict subclass may carry `__metadata__` and `__origin__`, and takes
-the arms between, which read it as the `Annotated` form it claims to be.
+last, each pays an attribute read, a call into `typing` and a dozen tests first,
+which measures at three quarters of compiling a two-thousand-constant `Literal`
+and two thirds of a `union` of five hundred validators. An exact `dict` lets
+every arm through for the same reasons -- it carries neither name, `get_origin`
+answers `None` for it, and it is no alias, no list, tuple, set or frozen set and
+no `frozendict` -- so it reaches the dict literal's arm whatever it holds, and
+an exact `list` the list literal's; a subclass of either may carry
+`__metadata__` and `__origin__`, and takes the arms between, which read it as
+the `Annotated` form it claims to be.
 `test_an_exact_dict_is_a_record_and_a_subclass_is_asked_what_it_is` in
-`tests/test_records.py` holds both readings. An exact
-`types.GenericAlias` hands `__metadata__` on to its origin, and a builtin container
-is a static type no assignment reaches, as `types.UnionType` is, and a
-`Literal[...]` hands on no name written between double underscores, so none of the
-forms carries that name; `typing.get_origin` and `typing.get_args` have no other branch
-for them than the two attributes, and rewrite the arguments only of an alias of
-`collections.abc.Callable`, which is no builtin container. An alias of any other
-origin may hand `__metadata__` to a class of the program's, and takes the steps
-below. Taken after them, step 8 pays an `AttributeError` raised, formatted and
-cleared, and three Python calls, which measures at two thirds of compiling
-`int | str | list[int] | dict[str, int] | None`.
+`tests/test_records.py` holds both readings, of a list too. An exact
+`types.GenericAlias` hands `__metadata__` on to its origin, and a builtin
+container is a static type no assignment reaches, as `types.UnionType` is, and a
+`Literal[...]` hands on no name written between double underscores, so none of
+the forms carries that name; `typing.get_origin` and `typing.get_args` have no
+other branch for them than the two attributes, and rewrite the arguments only of
+an alias of `collections.abc.Callable`, which is no builtin container. An alias
+of any other origin may hand `__metadata__` to a class of the program's, and
+takes the steps below. Taken after them, step 8 pays an `AttributeError` raised,
+formatted and cleared, and three Python calls, which measures at two thirds of
+compiling `int | str | list[int] | dict[str, int] | None`.
 `a_builtin_alias_reads_as_the_typing_introspection_reads_it` holds the two
 readings to one answer.
 
@@ -638,14 +643,16 @@ node. `Literal` interns each argument as a constant, and refuses a type, a list,
 a dict or a set: the typing spec allows `None`, an enum member, or an `int`,
 `bool`, `str` or `bytes` value, and a type or a container there would be read as
 a schema of its own rather than as a constant (`refuse_unhashable_literal` in
-`build/generics.rs`). A typing form is refused the same way, with the words
-for a form (`refuse_literal_form`): read as schemas, `Literal[list[int]]`
-would build `list[int]`, `Literal[NewType("U", int)]` `int`, and a validator
-its set. An exact builtin scalar is answered first, so a wide `Literal` asks none of the rest. The
+`build/generics.rs`). A typing form is refused the same way, with the words for
+a form (`refuse_literal_form`): read as schemas, `Literal[list[int]]` would
+build `list[int]`, `Literal[NewType("U", int)]` `int`, and a validator its set.
+The constants the spec allows, an exact builtin scalar and a member of an
+enumeration, are answered first and interned with no descent of their own
+(`is_constant`, `hold_constant`), so a wide `Literal` asks none of the rest. The
 refusal names the spelling that was meant. A constant the spec does not admit
 there -- a float, an instance -- is read all the same, as the constant
-`Validator(c)` reads it: the set is the same, the values of `c`'s type that
-`==` it, and a static checker is what refuses the spelling.
+`Validator(c)` reads it: the set is the same, the values of `c`'s type that `==`
+it, and a static checker is what refuses the spelling.
 
 A `tuple` reads its arguments as a *shape*: `tuple[int, str]` is a fixed
 sequence of two, `tuple[int, ...]` is a homogeneous one, and `tuple[()]` is the
@@ -1027,6 +1034,22 @@ is no class is refused wherever a schema is read, naming `Annotated[T, fn]` and
 `tests/test_refinements.py`, and
 `a_callable_is_no_schema_and_a_literal_names_it` in
 `crates/valgebra-py/src/build/interpreter.rs`.
+
+**Reading a marker where a schema goes, as its constant or as a narrowed
+`object`.** The grammar of refined types writes a type as a base with its
+refinement, and has no production for a refinement alone [JV20, Fig. 3.1, p. 10].
+As its constant, `complement(Regex("rm .*"))` is every value but one marker, which
+admits each string the marker names, and `is_empty()` of a meet with one is `False`.
+As `Annotated[object, m]`, the base would be a guess: a pattern's is `str`, so
+`complement(m)` would hold every value that is no string, which a rule about text
+does not say, and a static checker refuses the position whichever is meant. Of the
+references msgspec, pydantic and beartype refuse one there and typeguard ignores it.
+A marker is refused wherever a schema is read, naming `Annotated[T, m]` and
+`Literal[m]` (`is_marker` in `build/refine.rs`), and `Annotated[object, m]` is there
+for a caller who means it: `test_a_marker_is_refused_where_a_schema_is_read` in
+`tests/test_refinements.py`, and `a_marker_is_no_schema_and_a_literal_names_it` in
+`crates/valgebra-py/src/build/interpreter.rs`. Metadata of another library, such as
+`msgspec.Meta`, is an object this frontend does not know and reads as its constant.
 
 **Reading a bare generic alias as its parameters' `Any`.** PEP 695 gives a
 generic alias written without arguments "an implied type argument of Any,

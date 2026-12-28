@@ -622,7 +622,7 @@ def _relations() -> None:
     tree = recursive(lambda node: {"value": int, "left?": node, "right?": node})
     wide = {f"f{i}": int for i in range(8)}
     narrow = {f"f{i}": int for i in range(7)}
-    worded = Regex("[a-z]+")
+    worded = Annotated[str, Regex("[a-z]+")]
     pairs: list[tuple[object, object]] = [
         # Decided by a rule, in both directions.
         (bool, int),

@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import ast
 import json
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -143,3 +145,19 @@ def test_every_untrained_shape_says_what_it_reads() -> None:
     assert not unargued, (
         f"shapes excused from the training without a reason: {unargued}"
     )
+
+
+def test_the_workload_runs() -> None:
+    """The workload compiles each of its schemas and runs to its end.
+
+    A wheel that is trained is built by running it, so a schema the frontend
+    refuses ends the build of every such wheel.
+    """
+    ran = subprocess.run(  # noqa: S603 -- fixed interpreter, in-repo program
+        [sys.executable, str(WORKLOAD)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr

@@ -1377,6 +1377,33 @@ fn a_part_a_fold_drops_still_counts_toward_the_union_that_dropped_it() {
     });
 }
 
+/// A `Literal`'s constant is read without a descent and counted as the leaf it
+/// is, whether it is a scalar, a member of an enumeration or an object the
+/// `Literal` alone names.
+///
+/// Two to a `Literal`, so 50,001 of them count 100,002, which the descent into
+/// the next one refuses.
+#[test]
+fn a_constant_counts_as_the_leaf_it_is() {
+    Python::attach(|py| {
+        let test = "a_constant_counts_as_the_leaf_it_is";
+        let module = corpus(
+            py,
+            test,
+            "import enum\n\
+             from typing import Literal\n\
+             E = enum.Enum('E', ['A', 'B'])\n\
+             scalars = tuple[(Literal['a', 'b'],) * 50_002]\n\
+             members = tuple[(Literal[E.A, E.B],) * 50_002]\n\
+             objects = tuple[(Literal[abs, len],) * 50_002]\n",
+        );
+        for name in ["scalars", "members", "objects"] {
+            let refusal = held(&module, name).expect_err("past the bound");
+            assert!(refusal.contains("counts 100002 nodes"), "{name}: {refusal}");
+        }
+    });
+}
+
 /// Past as many descents as the bound, a container above a leaf counts too.
 ///
 /// `list[int]` is two nodes and one leaf, so a part of 30,000 of them counts

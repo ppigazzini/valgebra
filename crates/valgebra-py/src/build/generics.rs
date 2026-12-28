@@ -19,7 +19,8 @@ use valgebra_core::{Attribute, Field, MapClause, Schema, SeqKind, SeqShape};
 use super::classes::{build_object, build_typed_dict, declares_fields, field_name, is_truthy_attr};
 use super::{
     Pool, build_applied_alias, build_constant, build_schema, checked_key, forms, forward_reference,
-    is_extension, is_forward_reference, is_type_alias, loaded_modules, not_implemented,
+    hold_constant, is_constant, is_extension, is_forward_reference, is_type_alias, loaded_modules,
+    not_implemented,
 };
 use crate::errors::summarize;
 use crate::validator::Validator;
@@ -108,9 +109,7 @@ pub(super) fn build_parametrized(
         let mut members = Vec::with_capacity(args.len());
         lits.reserve(args.len());
         for arg in args.iter() {
-            refuse_unhashable_literal(&arg)?;
-            refuse_literal_form(&arg)?;
-            members.push(build_constant(&arg, lits, defs)?);
+            members.push(build_literal_argument(&arg, lits, defs)?);
         }
         return Ok(Schema::union(members));
     }
@@ -299,6 +298,23 @@ fn dtype_record(argument: &Bound<'_, PyAny>, lits: &mut Pool) -> PyResult<Option
     Ok(Some(Schema::attr_record(attributes)))
 }
 
+/// The constant a `Literal` argument is: at once where the typing spec allows it
+/// there ([`is_constant`]), and past the two refusals of what a caller did not
+/// mean where it does not.
+#[inline]
+fn build_literal_argument(
+    arg: &Bound<'_, PyAny>,
+    lits: &mut Pool,
+    defs: &mut Vec<Schema>,
+) -> PyResult<Schema> {
+    if is_constant(arg)? {
+        return Ok(hold_constant(arg, lits));
+    }
+    refuse_unhashable_literal(arg)?;
+    refuse_literal_form(arg)?;
+    build_constant(arg, lits, defs)
+}
+
 /// Refuse a `Literal` argument the typing spec does not allow, where reading it
 /// on would mean something else entirely.
 ///
@@ -315,7 +331,7 @@ fn dtype_record(argument: &Bound<'_, PyAny>, lits: &mut Pool) -> PyResult<Option
 /// which is what `docs/guides/refinements.md` says and what a caller writing
 /// `Literal[1.5]` means. The line is between a value with no interpretation but
 /// itself and one this library already reads as a schema.
-pub(super) fn refuse_unhashable_literal(arg: &Bound<'_, PyAny>) -> PyResult<()> {
+fn refuse_unhashable_literal(arg: &Bound<'_, PyAny>) -> PyResult<()> {
     // A *type* is the other thing `Literal` is handed that Python does not
     // reject and this library already reads as a schema. `Literal[int]` names no
     // constant -- the spec's arguments are values -- and reading it on built the
@@ -356,13 +372,11 @@ pub(super) fn refuse_unhashable_literal(arg: &Bound<'_, PyAny>) -> PyResult<()> 
 ///
 /// Python rejects none of these subscriptions, and each reached the schema
 /// reading: `Literal[list[int]]` built `list[int]`, `Literal[NewType("U",
-/// int)]` built `int`, and `Literal[Validator(int)]` the validator's set. A
-/// builtin scalar is answered first, so a wide `Literal` asks none of the rest.
-pub(super) fn refuse_literal_form(arg: &Bound<'_, PyAny>) -> PyResult<()> {
+/// int)]` built `int`, and `Literal[Validator(int)]` the validator's set. The
+/// constants the spec allows are answered first ([`is_constant`]), so a wide
+/// `Literal` asks none of this.
+fn refuse_literal_form(arg: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = arg.py();
-    if super::is_builtin_scalar(arg) {
-        return Ok(());
-    }
     let forms = forms(py)?;
     let bottom = arg.is(forms.never.bind(py)) || arg.is(forms.noreturn.bind(py));
     let form = arg.is(forms.any.bind(py))

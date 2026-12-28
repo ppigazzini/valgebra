@@ -52,12 +52,13 @@ All notable changes to valgebra are recorded here. The format follows
   method, and as the `__call__` of a class. One a lambda hands back refuses the value with
   `predicate_error`, as any awaitable with no `__bool__` or `__len__` does.
 - **A pattern `re` reads as another set does not build.** Each of these builds in releases 0.0.1 to
-  0.0.45 with this engine's meaning, and raises a `ValueError` naming the place and what to write. Under `re.VERBOSE`, or `(?x)`, this engine skips a no-break space, and any whitespace past
+  0.0.45 with this engine's meaning, and raises a `ValueError` naming the place and what to write.
+  Under `re.VERBOSE`, or `(?x)`, this engine skips a no-break space, and any whitespace past
   ASCII's, that `re` keeps, so `10\u00a0kg` admits `"10kg"`; and it ends a comment at the end of its
-  line, where `re` reads on past a `\`. In a class, `[^--a]` admits `"1"`, which is in the range `re`
-  reads from the first `-`, and so for a first `]`; `[^&&a]` admits every character; and `[[:foo:]]`,
-  whose name is no POSIX class, admits `"f"`. Two that `re` refuses are refused with it: a space
-  between `(` and its `?`, and one inside `\x41`.
+  line, where `re` reads on past a `\`. In a class, `[^--a]` admits `"1"`, which is in the range
+  `re` reads from the first `-`, and so for a first `]`; `[^&&a]` admits every character; and
+  `[[:foo:]]`, whose name is no POSIX class, admits `"f"`. Two that `re` refuses are refused with
+  it: a space between `(` and its `?`, and one inside `\x41`.
 
 ### Fixed
 
@@ -65,9 +66,22 @@ All notable changes to valgebra are recorded here. The format follows
   `T` and written with `extra_items=T`, `Bag[int]` holds an `int` under every other key, and so does a
   class derived from it. `extra_items=list["Later"]` is the list of what `Later` names in the module
   of the class that writes it. Each is refused in 0.0.45.
+- **A member of an enumeration is the constant it is, whatever its class derives from.** For
+  `class Span(Ends, Enum)` over a named tuple, `Literal[Span.FIRST, Span.SECOND]` holds the two
+  members, where 0.0.45 refuses it as a tuple literal; so for one over a `list`, a `dict`, a `set` or
+  a `frozenset`. Written bare, one over a `list` or a `dict` reads in 0.0.45 as the literal of its
+  items, which holds a plain list or dict its enumeration refuses, and one with a `__call__` is
+  refused.
 
 ### Changed
 
+- **A marker where a schema goes is refused.** `complement(Regex("rm .*"))` is, in 0.0.45, every value
+  but the marker, and so admits `"rm -rf /"`. An instance of a class of `annotated_types`, a `Regex`
+  or a compiled `re.Pattern` raises `NotImplementedError` wherever a schema is read, naming what to
+  write: `Annotated[str, Regex("rm .*")]` for the strings it matches, or `Literal[m]` for the object.
+- **A `Literal` of enumeration members compiles in less.** One of three members reads 55% fewer
+  instructions than in 0.0.45 and one of fifty 69% fewer; one of fifty strings reads 11% fewer, and
+  a list literal of two scalars 19% fewer.
 - **A class whose annotations are postponed compiles in less.** Under `from __future__ import
   annotations`, a name that is a class is looked up where `typing` compiles its text and runs it. A
   `TypedDict` of four scalar fields compiles in 2 us where 0.0.45 takes 12, one of four fields two of
@@ -100,6 +114,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a TypedDict's names in the class that declares them
 - fix: refuse a predicate that answers only when awaited
 - fix: refuse every pattern re reads as another set
+- fix: refuse a marker where a schema goes, and read a member first
 
 -->
 

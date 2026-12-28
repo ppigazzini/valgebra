@@ -479,9 +479,16 @@ pub(super) fn with_inline_flags(
 /// allocation and a free per class for an answer that is a byte compare. The
 /// names are interned, so the `getattr` builds no `str`.
 fn names(ty: &Bound<'_, PyType>, attr: &Bound<'_, PyString>, want: &str) -> PyResult<bool> {
+    Ok(text_of(ty, attr)?.is_some_and(|text| text.to_str().is_ok_and(|text| text == want)))
+}
+
+/// The string `ty` holds under `attr`, and `None` where it holds none.
+fn text_of<'py>(
+    ty: &Bound<'py, PyType>,
+    attr: &Bound<'py, PyString>,
+) -> PyResult<Option<Bound<'py, PyString>>> {
     Ok(unless_fatal(ty.getattr(attr).map(Some), ty.py(), None)?
-        .and_then(|value| value.cast_into::<PyString>().ok())
-        .is_some_and(|text| text.to_str().is_ok_and(|text| text == want)))
+        .and_then(|value| value.cast_into::<PyString>().ok()))
 }
 
 /// Whether `ty` derives from a class of `annotated_types`, the one constraint
@@ -508,6 +515,39 @@ fn derives_from_vocabulary(ty: &Bound<'_, PyType>) -> PyResult<bool> {
         };
         if names(&class, intern!(py, "__module__"), "annotated_types")? {
             return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether `obj` is metadata this frontend knows by its class: a marker of the
+/// constraint vocabulary, one of the two that narrow nothing among them, or a
+/// pattern marker.
+///
+/// None is a schema, whatever it says of the values of one: the grammar of
+/// refined types writes a type as a base with its refinement, and has no
+/// production for a refinement alone [JV20, Fig. 3.1, p. 10].
+///
+/// One pass over the names of the modules its classes were written in, which a
+/// constant of any other type answers in one read: `object`, the last class of
+/// every one, was written in none of them.
+pub(super) fn is_marker(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = obj.py();
+    let ty = obj.get_type();
+    for class in ty.mro().iter() {
+        let Ok(class) = class.cast_into::<PyType>() else {
+            continue;
+        };
+        if class.is(py.get_type::<PyAny>()) {
+            continue;
+        }
+        let Some(module) = text_of(&class, intern!(py, "__module__"))? else {
+            continue;
+        };
+        match module.to_str() {
+            Ok("annotated_types") => return Ok(true),
+            Ok("re" | "valgebra._markers") => return is_pattern_marker(&ty),
+            _ => {}
         }
     }
     Ok(false)

@@ -311,6 +311,50 @@ def test_a_callable_is_refused_where_a_schema_is_read() -> None:
     assert not refined.is_valid({"kind": "z"})
 
 
+# THEORY: a-refinement-narrows-its-base
+@pytest.mark.parametrize(
+    "marker",
+    [
+        Regex("rm .*"),
+        re.compile("rm .*"),
+        at.Ge(0),
+        at.Interval(ge=0, le=1),
+        at.MinLen(1),
+        at.Len(1, 2),
+        at.MultipleOf(2),
+        at.Predicate(str.isdigit),
+        at.Unit("m"),
+    ],
+    ids=lambda marker: type(marker).__name__,
+)
+def test_a_marker_is_refused_where_a_schema_is_read(marker: object) -> None:
+    """A marker narrows a base, and alone it names no set.
+
+    Read as the constant it is, `complement(Regex("rm .*"))` would be every value
+    but the marker, which admits each string the pattern names.
+    """
+    refusal = (
+        r"is Annotated metadata, and a marker is not a schema: write "
+        r"Annotated\[T, m\] for the values of T it accepts, or Literal\[m\] for the "
+        r"object itself"
+    )
+    for build in (
+        lambda: Validator(marker),
+        lambda: complement(marker),
+        lambda: intersection(str, marker),
+        lambda: union(str, marker),
+        lambda: Validator([marker]),
+        lambda: Validator({"check": marker}),
+        lambda: Validator(list[marker]),  # ty: ignore[invalid-type-form]
+        lambda: Validator(object).relation_to(marker),
+    ):
+        with pytest.raises(NotImplementedError, match=refusal):
+            build()
+    itself = Validator(Literal[marker])  # ty: ignore[invalid-type-form]
+    assert itself.is_valid(marker)
+    assert not itself.is_valid("rm -rf /")
+
+
 def test_a_relation_builds_its_other_schema_as_the_constructor_does() -> None:
     """`other` is a schema spec, so it is refused where `Validator(other)` is.
 

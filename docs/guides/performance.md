@@ -594,9 +594,10 @@ program that builds validators per request, and to no validation call.
 - **A type is dispatched before any `typing` introspection**, and an exact
   `bool`, `int`, `float`, `str` or `bytes` constant, or a `Validator`, is read
   before the frontend's dispatch (`builtin_constant` in
-  `crates/valgebra-py/src/build.rs`). A `Literal` of two thousand string codes
-  compiles in about three million instructions; read through the whole dispatch
-  one constant at a time, it costs four times that. The pool indexes its
+  `crates/valgebra-py/src/build.rs`). A `Literal`'s constant, a scalar or a member of
+  an enumeration, is interned with no descent of its own (`hold_constant`): on the
+  wheel built without a profile, on CPython 3.15, one of fifty members compiles in 69%
+  fewer instructions than through the dispatch, and one of fifty strings in 11% fewer. The pool indexes its
   constants by type and value or by address (`Pool::intern_keyed`), so interning
   one is a lookup rather than a scan.
 - **The `typing` forms are resolved once per interpreter** (`forms` in
