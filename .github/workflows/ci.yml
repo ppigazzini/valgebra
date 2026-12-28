@@ -1768,6 +1768,7 @@ jobs:
           tests/test_error_contract.py
           tests/test_union_reports.py
           tests/test_pattern.py
+          tests/test_regex_dialect.py
       - name: Keep the example database
         if: always()
         uses: actions/cache/save@v6.1.0

@@ -51,6 +51,13 @@ All notable changes to valgebra are recorded here. The format follows
   `NotImplementedError` as the validator is built, bare, under a `functools.partial` or `Not`, as a
   method, and as the `__call__` of a class. One a lambda hands back refuses the value with
   `predicate_error`, as any awaitable with no `__bool__` or `__len__` does.
+- **A pattern `re` reads as another set does not build.** Each of these builds in releases 0.0.1 to
+  0.0.45 with this engine's meaning, and raises a `ValueError` naming the place and what to write. Under `re.VERBOSE`, or `(?x)`, this engine skips a no-break space, and any whitespace past
+  ASCII's, that `re` keeps, so `10\u00a0kg` admits `"10kg"`; and it ends a comment at the end of its
+  line, where `re` reads on past a `\`. In a class, `[^--a]` admits `"1"`, which is in the range `re`
+  reads from the first `-`, and so for a first `]`; `[^&&a]` admits every character; and `[[:foo:]]`,
+  whose name is no POSIX class, admits `"f"`. Two that `re` refuses are refused with it: a space
+  between `(` and its `?`, and one inside `\x41`.
 
 ### Fixed
 
@@ -92,6 +99,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: refuse a value a union refused and then admits
 - fix: read a TypedDict's names in the class that declares them
 - fix: refuse a predicate that answers only when awaited
+- fix: refuse every pattern re reads as another set
 
 -->
 

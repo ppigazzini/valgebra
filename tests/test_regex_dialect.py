@@ -11,15 +11,21 @@ A reader porting patterns from `re` has no other way to find out.
 
 from __future__ import annotations
 
+import itertools
 import re
 import sys
 import warnings
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from _tree import ROOT
 from valgebra import Regex, Validator
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 _PAGE = (ROOT / "docs" / "guides" / "refinements.md").read_text(encoding="utf-8")
 
@@ -137,19 +143,114 @@ def test_what_python_does_with_each_refused_form() -> None:
 
 @pytest.mark.parametrize(
     "pattern",
-    ["a--b", "[--/]", "[^--/]", r"[\w\-\-\d]", r"[[:alpha:]]"],
-    ids=["outside-a-class", "range-from-hyphen", "negated-range", "escaped", "posix"],
+    ["a--b", "[--]", r"[\--/]", r"[\w\-\-\d]", r"[[:alpha:]]"],
+    ids=["outside-a-class", "hyphens-alone", "escaped-range", "escaped", "posix"],
 )
 def test_a_form_the_two_engines_agree_on_is_not_refused(pattern: str) -> None:
     """A refusal wider than the reservation it mirrors turns away a valid pattern.
 
     Each of these carries the characters and none of them carries the operator:
-    outside a class they are literals to both engines, at the first position of
-    a class the hyphen is literal to both, escaped they are literal by
-    construction, and a POSIX class is the divergence the page documents above
-    rather than one it hides.
+    outside a class they are literals to both engines, hyphens that are the whole
+    of a class are literal to both, one escaped is literal or starts a range to
+    both, and a POSIX class is the divergence the page documents above rather than
+    one it hides.
     """
     assert Validator(Annotated[str, Regex(pattern)]) is not None
+
+
+#: What a pattern is drawn from, by the place where the two grammars are read
+#: closest: what verbose mode skips, a class's members, and a group's opening. A
+#: spelling this dialect alone has, `(?i)` past the start or `\p{L}`, is no token.
+_VERBOSE = ("a", " ", "\u00a0", "\t", "#", "\n", "\\", "(", "?", ":", ")", "*")
+_CLASS = ("a", "]", "^", "-", "&", "~", "[", ":", " ", "\\", "#")
+_TOKENS = (
+    *("(?x:", "(?-x:", "(?:", "(", "(?P<n>", ")", ")", "|", "a", "b", "1", ":", "?"),
+    *("[", "[^", "]", "]", "-", "--", "&&", "&", "~~", "[:foo:]", "^", "\\-", "\\]"),
+    *(" ", "\u00a0", "\u2003", "#", "\n", "\\\n", "\\", "\\\\", "\\#", "\\ "),
+    *("{2}", "{1,2}", "{1, 2}", "*", "?", "+", "\\x41", "\\x4", "\\d", "\\b", "\\w"),
+)
+_READ = [
+    "".join(letters)
+    for length in range(4)
+    for letters in itertools.product("a1 \u00a0", repeat=length)
+] + [chr(code) for code in range(0x80)]
+
+
+def _read_apart(patterns: Iterable[str]) -> list[tuple[str, str]]:
+    """Every pattern that builds here and that `re` refuses or reads otherwise."""
+    apart = []
+    for pattern in patterns:
+        try:
+            schema = Validator(Annotated[str, Regex(pattern)])
+        except ValueError:
+            continue
+        with warnings.catch_warnings():
+            # `re` warns that it may read a doubled symbol as an operator later.
+            warnings.simplefilter("ignore", FutureWarning)
+            try:
+                reference = re.compile(pattern)
+            except re.error as error:
+                apart.append((pattern, str(error)))
+                continue
+        for text in _READ:
+            if schema.is_valid(text) != (reference.fullmatch(text) is not None):
+                apart.append((pattern, repr(text)))
+                break
+    return apart
+
+
+@pytest.mark.parametrize(
+    ("before", "tokens", "after"),
+    [("(?x)", _VERBOSE, ""), ("[", _CLASS, "]"), ("(?x)[", _CLASS, "]")],
+    ids=["verbose", "class", "verbose class"],
+)
+def test_every_short_pattern_that_builds_is_read_as_re_reads_it(
+    before: str, tokens: tuple[str, ...], after: str
+) -> None:
+    """A pattern both engines take and read as two sets is refused, not built.
+
+    Every pattern of up to three tokens, since what parts the two grammars is which
+    character stands beside which.
+    """
+    drawn = (
+        before + "".join(chosen) + after
+        for length in range(4)
+        for chosen in itertools.product(tokens, repeat=length)
+    )
+    assert _read_apart(drawn) == []
+
+
+@given(
+    st.sampled_from(["", "(?x)"]),
+    st.lists(st.sampled_from(_TOKENS), min_size=1, max_size=9),
+)
+def test_a_pattern_that_builds_is_read_as_re_reads_it(
+    before: str, tokens: list[str]
+) -> None:
+    pattern = before + "".join(tokens)
+    assert _read_apart([pattern]) == []
+
+
+@pytest.mark.parametrize(
+    ("pattern", "said"),
+    [
+        (re.compile("10\u00a0kg", re.VERBOSE), r"`\\u00a0` to mean it"),
+        ("(?x)\\d+ # digits \\\nkg", "at the end of a comment"),
+        ("(?x)( ?:a)", r"apart from the `\(` before it"),
+        (r"(?x)\x4 1", "inside the escape"),
+        ("[--a]", r"`\\-` for a hyphen"),
+        ("[]-a]", "reads a range from it"),
+        ("[&&a]", "set intersection"),
+        ("[~~a]", "set symmetric difference"),
+        ("[[:letter:]]", "nested set"),
+    ],
+)
+def test_a_pattern_the_engines_read_apart_is_refused(
+    pattern: object, said: str
+) -> None:
+    marker = Regex(pattern) if isinstance(pattern, str) else pattern
+    with pytest.raises(ValueError, match=said):
+        Validator(Annotated[str, marker])
 
 
 def test_a_verbose_pattern_may_end_in_a_comment() -> None:
@@ -318,6 +419,9 @@ def test_re_refuses_each_quantifier_on_no_atom(pattern: str, said: str) -> None:
         "case folding",
         "set symmetric difference",
         "under verbose mode",
+        "no-break space",
+        "in a verbose comment",
+        "first in a class",
         r"\x1c",
         "combining mark",
         "before a final newline",
@@ -333,6 +437,9 @@ def test_re_refuses_each_quantifier_on_no_atom(pattern: str, said: str) -> None:
         "case-folding",
         "class-set-operators",
         "verbose-classes",
+        "verbose-whitespace",
+        "verbose-comment",
+        "class-head",
         "separators",
         "word-characters",
         "dollar",

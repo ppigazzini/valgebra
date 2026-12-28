@@ -560,11 +560,30 @@ the characters to mean them literally — `[\w\~\~\d]` — or write the classes
 out. A POSIX class (`[[:alpha:]]`) is the one nested `[` that is read rather
 than refused, because it is the first divergence above and is documented there.
 
-Verbose mode parts the two the same quiet way inside a class. `re.VERBOSE`
-keeps a space and a `#` there as members, and this engine ignores the space and
-starts a comment at the `#`. So under verbose mode -- `re.VERBOSE`, `(?x)`, or
+What stands first in a class parts them too, with no warning from `re`. `&&` and
+`~~` are operators here in that place as in any other, so `[&&a]` would hold
+nothing, where `re` reads the characters `&` and `a`. And `re` reads a range from a
+first `-` or `]` with a `-` after it: `[--a]` is every character from `-` to `a`
+there, and would be `-` and `a` here. Each raises a `ValueError`. Write `[\--a]` for
+the range, and a hyphen that is a member last, `[a-]`, or escaped.
+
+Verbose mode parts the two the same quiet way. `re.VERBOSE` keeps a space and a
+`#` inside a class as members, and this engine ignores the space and starts a
+comment at the `#`. So under verbose mode -- `re.VERBOSE`, `(?x)`, or
 `(?x:...)` for one group -- a class carrying either raises a `ValueError` naming
 it. Escape it as `\ ` or `\#` to mean it, which both engines read as a member.
+
+Outside a class three more part them under it, and each raises a `ValueError`:
+
+- **A no-break space**, or any whitespace but ASCII's six characters, is a
+  character of the text to `re`, and this engine skips it. It is what a paste from
+  a document leaves in `10 kg`. Write `\u00a0` to mean it, or a space to have it
+  skipped.
+- **A `\` in a verbose comment** escapes the character after it to `re`, so a line
+  whose comment ends in `\` runs on, and the next line is comment there and
+  pattern here.
+- **A space inside `( ?:a)` or `\x4 1`** is skipped here, and `re` refuses what it
+  leaves.
 
 Three escapes part the two outside a class. `\<` and `\>` are the start and the
 end of a word here and the characters `<` and `>` to `re`, so `\<b\>` would

@@ -816,20 +816,26 @@ build time, so an invalid expression fails at construction rather than at first
 validation. The anchors are put around the parsed pattern (`check/pattern.rs`)
 and not around its text: `a)|(b` does not parse, and its text wrapped in a group
 closes that group and opens one the wrapper closes, so its alternation would
-escape both anchors. A pattern this engine
-compiles and `re` reads as a different set is refused before the compile:
-`reject_reserved_class_syntax` in `build/dialect.rs` refuses a character class
-carrying `--`, `&&`, `~~` or a nested `[` other than a POSIX class, a space or
-a `#` inside a class under verbose mode, and outside a class the escapes `\<`,
-`\>` and `\b{`, which this engine reads as word boundaries and `re` as the
-characters, a `+` after a quantifier, which `re` reads as possessive, and a
-count holding whitespace or a verbose comment, which `re` reads as text, each
-named by the reading this engine would give it. A quantifier on a quantifier or
-on an assertion, which this engine reads and `re` refuses, is refused in `re`'s
-words, "multiple repeat" and "nothing to repeat" (`Before` in the same module
-holds what stands before a quantifier). A count is read by this
-engine's grammar (`counted`), so a brace it refuses at the parse is left to
-the parse rather than called a count.
+escape both anchors. A pattern this engine compiles and `re` reads as a
+different set is refused before the compile: `reject_reserved_class_syntax` in
+`build/dialect.rs` refuses a character class carrying `--`, `&&`, `~~` or a
+nested `[` other than a POSIX class, one whose first member is a `-` or a `]`
+that starts a range to `re`, a space or a `#` inside a class under verbose mode,
+and outside a class the escapes `\<`, `\>` and `\b{`, which this engine reads as
+word boundaries and `re` as the characters, a `+` after a quantifier, which `re`
+reads as possessive, and a count holding whitespace or a verbose comment, which
+`re` reads as text, each named by the reading this engine would give it. Under
+verbose mode it refuses whitespace past ASCII's, which `re` keeps, and a comment
+a `\` carries past its line to `re`. A quantifier on a quantifier or on an
+assertion, which this engine reads and `re` refuses, is refused in `re`'s words,
+"multiple repeat" and "nothing to repeat" (`Before` in the same module holds
+what stands before a quantifier). A count is read by this engine's grammar
+(`counted`), so a brace it refuses at the parse is left to the parse rather than
+called a count. The rule is that a pattern that builds is one `re` compiles to
+the same set, but for what the refinements page lists, and
+`tests/test_regex_dialect.py` holds it with `re` as the oracle: over every
+pattern of three tokens where the grammars are closest, and over drawn ones
+(`test_a_pattern_that_builds_is_read_as_re_reads_it`).
 
 ## numpy's generic is the class met with a record
 

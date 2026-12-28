@@ -25,18 +25,33 @@
 //! under -- the fact a reader porting the pattern needs, and for two of the
 //! three a sentence `re` has already shown them.
 //!
+//! A class's first members are read apart as well, where `re` never warns. `&&`
+//! and `~~` are operators here there too, so `[&&a]` holds nothing here and `&`
+//! and `a` there. And a range `re` reads from a first `-` or `]` is the members it
+//! is spelled with here: `[--a]` is `-` and `a`, and there the fifty-three
+//! characters between.
+//!
 //! Three escapes part the two outside a class, the same quiet way: `\<` and
 //! `\>` are the start and end of a word here and a literal `<` and `>` to `re`,
 //! and `\b{start}` is a named word boundary here and, to `re`, a boundary
 //! followed by the literal `{start}`. `\<b\>` admits `"b"` here and `"<b>"`
 //! there. Each is refused by what it asserts here.
 //!
-//! Verbose mode is the fifth. Both engines ignore whitespace and read `#` as a
-//! comment outside a class, and inside one they part: `re` keeps a space and a
-//! `#` as members, and this engine ignores the space and starts a comment at
-//! the `#`. `[ a]` admits a space under `re` and not here, which is quiet, and
-//! `[#a]` swallows the class's own `]`, which fails with a parse error that
-//! names no cause. Both are refused, by what the character does here.
+//! Verbose mode parts them inside a class: `re` keeps a space and a `#` as
+//! members, and this engine ignores the space and starts a comment at the `#`.
+//! `[ a]` admits a space under `re` and not here, which is quiet, and `[#a]`
+//! swallows the class's own `]`, which fails with a parse error that names no
+//! cause. Both are refused, by what the character does here.
+//!
+//! And outside one, where both ignore whitespace and read a comment to the end
+//! of its line. The whitespace `re` ignores is ASCII's six characters, and this
+//! engine ignores the rest of Unicode's too, so a no-break space is a character of
+//! the text there and nothing here. A `\` in a comment escapes the character
+//! after it to `re`, a line's end included, so a comment ending in one runs on
+//! through the next line there and stops here. Each is refused, and so are two
+//! that `re` refuses and this engine reads, skipping what stands inside them: a
+//! space between `(` and the `?` that says what the group is, and one between the
+//! digits of an escape.
 //!
 //! Two quantifier spellings part them the same quiet way. A `+` after a
 //! quantifier makes it possessive to `re` and is a second repetition here:
@@ -74,10 +89,6 @@ pub(crate) fn reject_reserved_class_syntax(pattern: &str) -> PyResult<()> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut cursor = chars.iter().copied().enumerate().peekable();
     let mut inside = false;
-    // Where the open class's first member sits. A doubled character *there* is
-    // two literal characters to both engines, so the position is what tells an
-    // operator from a member -- `[--/]` is the range from `-` to `/` either way.
-    let mut first = 0;
     // Whether verbose mode is on where the cursor stands, and what it was
     // outside each group the cursor is inside, which the group's `)` restores.
     let mut verbose = false;
@@ -99,7 +110,12 @@ pub(crate) fn reject_reserved_class_syntax(pattern: &str) -> PyResult<()> {
             }
             // Outside one, whitespace both skip, which leaves what it follows
             // where it was, a quantifier no longer right before the cursor.
-            symbol if verbose && symbol.is_whitespace() => before = previous.skipped(),
+            symbol if verbose && symbol.is_whitespace() => {
+                if !symbol.is_ascii() {
+                    return Err(skipped_here_alone(symbol, pattern, at));
+                }
+                before = previous.skipped();
+            }
             '(' if !inside => {
                 outer.push(verbose);
                 // `(?flags)` sets them for the rest of the group it stands in,
@@ -116,23 +132,19 @@ pub(crate) fn reject_reserved_class_syntax(pattern: &str) -> PyResult<()> {
                     for _ in 0..=flags_length(chars.get(at + 1..).unwrap_or_default()) {
                         cursor.next();
                     }
+                } else {
+                    before = Before::Opening;
                 }
             }
             ')' if !inside => verbose = outer.pop().unwrap_or(verbose),
-            // A comment runs to the end of the line, and a `[` in it opens
-            // nothing.
             '#' if verbose => {
-                for (_, symbol) in cursor.by_ref() {
-                    if symbol == '\n' {
-                        break;
-                    }
-                }
+                read_comment(&mut cursor, pattern)?;
                 before = previous.skipped();
             }
             // An escape carries its character with it, whichever side of a
             // class it is on: `[\[&&x]` holds an operator and no nested set.
             '\\' => {
-                if read_escape(&mut cursor, inside, pattern, at)? {
+                if read_escape(&mut cursor, (inside, verbose), pattern, at)? {
                     before = Before::Assertion;
                 }
             }
@@ -158,19 +170,12 @@ pub(crate) fn reject_reserved_class_syntax(pattern: &str) -> PyResult<()> {
                 inside = true;
                 // A `^` negates the class and is not a member of it, so the
                 // first member is what follows.
-                let opening = if next.map(|(_, symbol)| symbol) == Some('^') {
+                if next.map(|(_, symbol)| symbol) == Some('^') {
                     cursor.next();
-                    cursor.peek().copied()
-                } else {
-                    next
-                };
-                first = opening.map_or(at, |(where_, _)| where_);
-                // A `]` in the first member's place is that member rather than
-                // the class's close, and `re` reads it the same way. Being a
-                // member, it *takes* the position where a doubled character is
-                // literal: `[]&&x]` carries the operator at the next one, which
-                // is where `re` warns about it.
-                if opening.map(|(_, symbol)| symbol) == Some(']') {
+                }
+                let first = cursor.peek().map_or(chars.len(), |&(where_, _)| where_);
+                let members = chars.get(first..).unwrap_or_default();
+                for _ in 0..first_members(members, pattern, at)? {
                     cursor.next();
                 }
             }
@@ -181,23 +186,18 @@ pub(crate) fn reject_reserved_class_syntax(pattern: &str) -> PyResult<()> {
             // `[:name:]` is a POSIX class, which this engine reads and `re`
             // does not -- a divergence `docs/guides/refinements.md` names, with the
             // example that shows how the two read it. It is skipped whole, so
-            // an operator after it is still read as one.
-            '[' if next.map(|(_, symbol)| symbol) == Some(':') => {
-                cursor.next();
-                let mut previous = ':';
-                for (_, symbol) in cursor.by_ref() {
-                    if previous == ':' && symbol == ']' {
-                        break;
-                    }
-                    previous = symbol;
+            // an operator after it is still read as one. Every other `[` inside a
+            // class opens a nested set, which is a union here and literal
+            // characters there.
+            '[' => {
+                let Some(length) = posix_class(chars.get(at + 1..).unwrap_or_default()) else {
+                    return Err(reserved("nested set", pattern, at));
+                };
+                for _ in 0..length {
+                    cursor.next();
                 }
             }
-            // Every other `[` inside a class opens a nested set, which is a
-            // union here and four literal characters there.
-            '[' => return Err(reserved("nested set", pattern, at)),
-            '-' | '&' | '~'
-                if inside && next.map(|(_, symbol)| symbol) == Some(here) && at > first =>
-            {
+            '-' | '&' | '~' if inside && next.map(|(_, symbol)| symbol) == Some(here) => {
                 let what = match here {
                     '-' => "set difference",
                     '&' => "set intersection",
@@ -215,6 +215,11 @@ pub(crate) fn reject_reserved_class_syntax(pattern: &str) -> PyResult<()> {
 /// quantifier repeats an atom, and `re` refuses one on anything else.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Before {
+    /// A `(` that sets no flags, whose `?` right after says what the group is.
+    Opening,
+    /// That `(` and a verbose space or comment past it. A `?` there repeats
+    /// nothing to `re`, and says what the group is here.
+    Opened,
     /// An atom, a group or a class closed, or the start: what a quantifier
     /// repeats, or what the compile refuses to.
     Atom,
@@ -234,6 +239,7 @@ impl Before {
     /// same, except that a quantifier is no longer right before it.
     const fn skipped(self) -> Before {
         match self {
+            Before::Opening => Before::Opened,
             Before::Quantifier => Before::Repeated,
             other => other,
         }
@@ -243,7 +249,8 @@ impl Before {
     /// `{` for a count, or the refusal `re`'s grammar gives it.
     fn quantified(self, symbol: char, pattern: &str, at: usize) -> PyResult<Before> {
         match (self, symbol) {
-            (Before::Atom, _) => Ok(Before::Quantifier),
+            (Before::Opened, '?') => Err(split_opening(pattern, at)),
+            (Before::Atom | Before::Opening | Before::Opened, _) => Ok(Before::Quantifier),
             (Before::Quantifier, '?') => Ok(Before::Repeated),
             (Before::Quantifier, '+') => Err(possessive(pattern, at)),
             (Before::Quantifier | Before::Repeated, _) => Err(multiple_repeat(pattern, at)),
@@ -259,10 +266,12 @@ impl Before {
 /// `\<` and `\>` the start and end of a word, and `\b{` the start of a named
 /// word boundary, where `re` reads a boundary and a literal `{`. Each is
 /// refused. An escape that takes braces takes them whole, so they are no
-/// count; one that never closes is the compile's to refuse.
+/// count; one that never closes is the compile's to refuse. In verbose mode this
+/// engine skips what stands between the digits of a hexadecimal escape too, and
+/// `re` refuses the escape as incomplete.
 fn read_escape<I: Iterator<Item = (usize, char)>>(
     cursor: &mut Peekable<I>,
-    inside: bool,
+    (inside, verbose): (bool, bool),
     pattern: &str,
     at: usize,
 ) -> PyResult<bool> {
@@ -280,14 +289,84 @@ fn read_escape<I: Iterator<Item = (usize, char)>>(
     if let Some(boundary) = boundary {
         return Err(word_boundary(boundary, pattern, at));
     }
-    if braced && matches!(escaped, Some('p' | 'P' | 'x' | 'u' | 'U')) {
+    let digits = match escaped {
+        Some('x') => 2,
+        Some('u') => 4,
+        Some('U') => 8,
+        _ => 0,
+    };
+    if braced && (digits > 0 || matches!(escaped, Some('p' | 'P'))) {
         for (_, symbol) in cursor.by_ref() {
             if symbol == '}' {
                 break;
             }
         }
+    } else if verbose {
+        for _ in 0..digits {
+            match cursor.peek() {
+                Some(&(_, symbol)) if symbol.is_whitespace() || symbol == '#' => {
+                    return Err(split_escape(pattern, at));
+                }
+                _ => cursor.next(),
+            };
+        }
     }
     Ok(matches!(escaped, Some('A' | 'z' | 'b' | 'B')))
+}
+
+/// Read a verbose comment past its `#`, which runs to the end of its line and in
+/// which a `[` opens nothing.
+///
+/// `re` reads a `\` with the character after it there too, so a line's end behind
+/// one does not end the comment, and the end of the pattern behind one is an error.
+fn read_comment<I: Iterator<Item = (usize, char)>>(cursor: &mut I, pattern: &str) -> PyResult<()> {
+    let mut escaping = None;
+    for (at, symbol) in cursor {
+        match (escaping, symbol) {
+            (Some(escape), '\n') => return Err(comment_runs_on(pattern, escape)),
+            (None, '\n') => return Ok(()),
+            (None, '\\') => escaping = Some(at),
+            _ => escaping = None,
+        }
+    }
+    escaping.map_or(Ok(()), |escape| Err(comment_runs_on(pattern, escape)))
+}
+
+/// How many characters the first members of a class take, where position decides
+/// what they are: a run of hyphens, or a `]`, which is a member there and not the
+/// class's close.
+///
+/// This engine reads each as a member of its own. `re` reads one with a `-` after
+/// it as the start of a range, unless the class closes there: `[--a]` and `[]-a]`
+/// are ranges to it, and `[--]` and `[]-]` are two members to both. A `]` before
+/// `--` is left to the operator the two hyphens are here.
+fn first_members(members: &[char], pattern: &str, at: usize) -> PyResult<usize> {
+    let hyphens = members.iter().take_while(|&&member| member == '-').count();
+    match members {
+        [']', '-', end, ..] if !matches!(end, ']' | '-') => Err(range_from_first(']', pattern, at)),
+        [']', ..] => Ok(1),
+        _ => match members.get(hyphens) {
+            Some(end) if hyphens > 1 && *end != ']' => Err(range_from_first('-', pattern, at)),
+            _ => Ok(hyphens),
+        },
+    }
+}
+
+/// How many characters of `rest`, which follows a `[` inside a class, a POSIX
+/// class takes through its `:]`, or `None` where it is none: this engine reads any
+/// other name as a nested set of its characters.
+fn posix_class(rest: &[char]) -> Option<usize> {
+    // As long as the longest there is, `:^xdigit:]`.
+    let rest: String = rest.iter().take(10).collect();
+    let name = rest.strip_prefix(':')?;
+    let (name, _) = name.split_once(":]")?;
+    let known = [
+        "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct",
+        "space", "upper", "word", "xdigit",
+    ];
+    known
+        .contains(&name.strip_prefix('^').unwrap_or(name))
+        .then_some(name.len() + 3)
 }
 
 /// Read an inline flag group at the start of `rest`, which follows a `(`.
@@ -418,16 +497,70 @@ fn flags_length(rest: &[char]) -> usize {
 
 /// The refusal for a space or a `#` inside a class under verbose mode.
 fn verbose_member(here: char, pattern: &str, index: usize) -> PyErr {
-    let (what, instead) = if here == '#' {
-        ("`#`", r"`\#`")
-    } else {
-        ("whitespace", r"`\ ` or `\x20`")
+    let (what, instead) = match here {
+        '#' => ("`#`", r"`\#`".to_owned()),
+        ' ' => ("whitespace", r"`\ ` or `\x20`".to_owned()),
+        other => ("whitespace", escape_of(other)),
     };
     PyValueError::new_err(format!(
         "{what} inside a character class at position {index} in {pattern:?} \
          under verbose mode: `re` reads it as a member and this engine does \
          not, so the two read the pattern as different sets. Escape it as \
          {instead} to mean it."
+    ))
+}
+
+/// The escape both engines read as the whitespace `symbol`.
+fn escape_of(symbol: char) -> String {
+    format!("`\\u{:04x}`", u32::from(symbol))
+}
+
+/// The refusal for whitespace this engine skips in verbose mode and `re` reads.
+fn skipped_here_alone(symbol: char, pattern: &str, index: usize) -> PyErr {
+    let escape = escape_of(symbol);
+    PyValueError::new_err(format!(
+        "whitespace outside ASCII at position {index} in {pattern:?} under \
+         verbose mode: `re` reads it as a character of the text and this engine \
+         skips it, so the two read the pattern as different sets. Write {escape} to \
+         mean it, or a space to have it skipped."
+    ))
+}
+
+/// The refusal for a comment `re` reads past the end of its line.
+fn comment_runs_on(pattern: &str, index: usize) -> PyErr {
+    PyValueError::new_err(format!(
+        "`\\` at the end of a comment at position {index} in {pattern:?}: `re` \
+         reads it with the character after it, so the comment takes in the next \
+         line there and ends here, and the two read the pattern as different sets. \
+         End the comment with another character."
+    ))
+}
+
+/// The refusal for whitespace or a comment between a `(` and its `?`.
+fn split_opening(pattern: &str, index: usize) -> PyErr {
+    PyValueError::new_err(format!(
+        "`?` apart from the `(` before it at position {index} in {pattern:?}: \
+         `re` refuses it as nothing to repeat, and this engine reads the two as \
+         one, a meaning no `re` call can check. Write `(?` together."
+    ))
+}
+
+/// The refusal for whitespace or a comment between the digits of an escape.
+fn split_escape(pattern: &str, index: usize) -> PyErr {
+    PyValueError::new_err(format!(
+        "whitespace or a comment inside the escape at position {index} in \
+         {pattern:?}: `re` refuses it as incomplete, and this engine skips what \
+         is there, a meaning no `re` call can check. Write its digits together."
+    ))
+}
+
+/// The refusal for a range `re` reads from the first member of a class.
+fn range_from_first(first: char, pattern: &str, index: usize) -> PyErr {
+    PyValueError::new_err(format!(
+        "`{first}` first in the class at position {index} in {pattern:?}, with a \
+         `-` after it: `re` reads a range from it and this engine the characters \
+         themselves, so the two read the pattern as different sets. Write \
+         `\\{first}-` for the range, or `\\-` for a hyphen."
     ))
 }
 

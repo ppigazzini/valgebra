@@ -47,6 +47,9 @@ fn a_reserved_form_is_refused_by_the_operator_it_would_have_read() {
         (r"[[:alpha:]~~x]", "set symmetric difference"),
         (r"[[:alpha:][:digit:]&&x]", "set intersection"),
         (r"[[:alpha:]a[bc]]", "nested set"),
+        (r"[[:^alpha:]&&x]", "set intersection"),
+        (r"[[:xdigit:]&&x]", "set intersection"),
+        (r"[[:^xdigit:]&&x]", "set intersection"),
         // An escape carries its character, so the `[` below is not a nested set
         // and the `&&` after it is reached with the cursor in the right place.
         (r"[\[&&x]", "set intersection"),
@@ -157,13 +160,78 @@ fn a_reserved_form_is_refused_by_the_operator_it_would_have_read() {
         ("(?x)a{2, }", "whitespace inside the counted repetition"),
         ("(?x)a{2#}\n}", "a comment inside the counted repetition"),
     ] {
-        let err = reject_reserved_class_syntax(pattern)
-            .expect_err("a reserved form is refused rather than read");
-        let message = err.to_string();
-        assert!(
-            message.contains(said),
-            "{pattern} was refused as {message}, which does not say {said}"
-        );
+        assert_refused(pattern, said);
+    }
+}
+
+/// Assert that `pattern` is refused in words that hold `said`.
+#[cfg(feature = "interpreter-tests")]
+fn assert_refused(pattern: &str, said: &str) {
+    let err = reject_reserved_class_syntax(pattern)
+        .expect_err("a reserved form is refused rather than read");
+    let message = err.to_string();
+    assert!(
+        message.contains(said),
+        "{pattern} was refused as {message}, which does not say {said}"
+    );
+}
+
+/// Every form refused for the place it stands at: first in a class, where `re`
+/// warns of nothing, and in verbose mode, between the parts of a pattern.
+#[cfg(feature = "interpreter-tests")]
+#[test]
+fn a_form_read_apart_by_its_place_is_refused() {
+    for (pattern, said) in [
+        // A name that is no POSIX class is a nested set of its characters, and so
+        // is one that never closes.
+        (r"[[:foo:]]", "nested set"),
+        (r"[[:alpha]]", "nested set"),
+        (r"[[:^:]]", "nested set"),
+        (r"[[^:alpha:]]", "nested set"),
+        (r"[[:a&&b]]", "nested set"),
+        // `&&` and `~~` are operators in the first member's place too, where `re`
+        // reads two characters and warns of nothing.
+        ("[&&a]", "set intersection"),
+        ("[^&&a]", "set intersection"),
+        ("[&&]", "set intersection"),
+        ("[~~a]", "set symmetric difference"),
+        // A range `re` reads from a first `-` or `]`, and this engine as members:
+        // `[--a]` admits `"1"` there and not here.
+        ("[--a]", "reads a range from it"),
+        ("[^--a]", "reads a range from it"),
+        ("[--/]", "reads a range from it"),
+        ("[---a]", "reads a range from it"),
+        (r"[--\]]", "reads a range from it"),
+        ("[]-a]", "reads a range from it"),
+        ("[^]-a]", "reads a range from it"),
+        // Whitespace is named by its own escape, which both engines read.
+        ("(?x)[ a]", r"`\ ` or `\x20`"),
+        ("(?x)[a\tb]", r"`\u0009`"),
+        ("(?x)[a\u{a0}]", r"`\u00a0`"),
+        ("(?x)[a#]", r"`\#`"),
+        // Outside a class, the whitespace `re` keeps: any but ASCII's.
+        ("(?x)10\u{a0}kg", "whitespace outside ASCII at position 6"),
+        ("(?x)10\u{a0}kg", r"Write `\u00a0` to mean it"),
+        ("(?x)a\u{85}", "whitespace outside ASCII"),
+        ("(?x)a\u{2003}", "whitespace outside ASCII"),
+        ("(?x: \u{3000})", "whitespace outside ASCII"),
+        // A comment `re` reads past its line's end, or past the pattern's.
+        ("(?x)a # c\\\nb", "at the end of a comment at position 9"),
+        ("(?x)a # \\\\\\\nb", "at the end of a comment"),
+        ("(?x)a # c\\", "at the end of a comment"),
+        // Whitespace or a comment this engine skips inside a token, where `re`
+        // refuses what is left of it.
+        ("(?x)( ?:a)", "apart from the `(` before it at position 6"),
+        ("(?x)( \n ?i)a", "apart from the `(` before it"),
+        ("(?x)(#c\n?P<n>a)", "apart from the `(` before it"),
+        (r"(?x)\x4 1", "inside the escape"),
+        (r"(?x)\x 41", "inside the escape"),
+        (r"(?x)\x {41}", "inside the escape"),
+        ("(?x)\\x4#c\n1", "inside the escape"),
+        (r"(?x)\u004 1", "inside the escape"),
+        (r"(?x)\U0000004 1", "inside the escape"),
+    ] {
+        assert_refused(pattern, said);
     }
 }
 
@@ -189,14 +257,22 @@ fn a_form_the_two_engines_agree_on_is_left_alone() {
         "a~~b",
         // Between two classes, which is still outside one.
         r"[abc]--[def]",
-        // In the first member's place, where a doubled character is literal to
-        // both engines: `[--/]` is the range from `-` to `/` either way.
-        "[--/]",
-        "[^--/]",
-        "[&&]",
+        // Hyphens first in a class that closes after them, and a `]` first before
+        // a hyphen it closes after: each is a member to both. So is a hyphen
+        // before anything but a hyphen, and one symbol of an operator.
         "[--]",
-        // A `]` first, then a single hyphen, which is a member.
+        "[^--]",
+        "[---]",
         r"[]-]",
+        "[^]-]",
+        "[]a-]",
+        "[-a]",
+        "[^-a-z]",
+        "[&a&]",
+        "[~]",
+        // A first member escaped, which starts a range to both.
+        r"[\--/]",
+        r"[\]-a]",
         // Escaped, so neither engine reads an operator.
         r"[\w\-\-\d]",
         r"[\--x]",
@@ -225,6 +301,24 @@ fn a_form_the_two_engines_agree_on_is_left_alone() {
         r"(?P<x>a)[ b]",
         // A comment runs to the end of the line, and a `[` in it opens nothing.
         "(?x) a # a comment [ that opens nothing\n b",
+        // A backslash in a comment escapes the character after it, and the
+        // line's end ends the comment where it is not that character.
+        "(?x) a # b\\c [\n b",
+        "(?x) a # b\\\\\n b",
+        "a # c\\\nb",
+        // Whitespace past ASCII's in a comment, and outside verbose mode.
+        "(?x) a # b\u{a0}c\n b",
+        "10\u{a0}kg",
+        // Outside verbose mode a space after a `(` is what the `?` repeats, and
+        // inside it the `?` right after says what the group is.
+        "( ?a)",
+        "(?x)(?P<n> a )",
+        "(?x)( a )?",
+        // The digits of an escape written together, whatever stands after them.
+        r"(?x)\x41 1",
+        r"(?x)\u0041 1",
+        r"(?x)\U00000041 1",
+        r"\x41 1",
         // Lazy quantifiers, which both engines read alike, and a quantifier
         // after a character that followed one: the flag lasts one character.
         "a+?",
@@ -329,6 +423,8 @@ fn a_brace_this_engine_reads_as_no_count_is_left_to_the_compile() {
         r"\p{a?+}",
         "a{2#\n}",
         "(?x)a{2#}5}",
+        // Outside verbose mode a space in an escape is no digit of it to either.
+        r"\x4 1",
     ] {
         assert!(
             reject_reserved_class_syntax(pattern).is_ok(),
