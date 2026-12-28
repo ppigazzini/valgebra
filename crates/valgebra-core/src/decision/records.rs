@@ -17,8 +17,6 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
-use rustc_hash::FxHashMap;
-
 use crate::descr::lower::key_cover;
 use crate::descr::maps::{KEY_KINDS, Label, PARTS, key_slot};
 use crate::ir::{Attribute, Constraint, Field, MapClause, Schema, name_order};
@@ -82,34 +80,53 @@ use super::{Cx, NODES_A_STEP, a_bound_is_met, descending, spend, spend_at_once};
 /// A fresh list there unfolds the reference again: a recursive meet of two maps
 /// reaches this rule once per unfolding, with nothing to stop it but the stack.
 ///
-/// Every meet asks whether it holds two maps, and few do, so the reading is out of line.
-#[inline]
-pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
-    if maps_of(members).nth(1).is_none() {
-        return Verdict::Unknown;
-    }
-    meet_of_maps_verdict(members, cx)
-}
-
-/// The reading of [`keyed_map_meet_verdict`] for a meet that holds two maps or more.
+/// **A name is read once, off the lists its maps keep in name order**, at the first map that
+/// requires it: a cursor over each of the others finds its field there ([`FieldCursor`]), so
+/// no table of the names is built. A map that gives the name no value settles the meet by
+/// what it spells, so it is asked before any type is decided.
+///
+/// Asked of a meet that holds two maps or more, which [`holds_a_map`] tells of a member and
+/// few meets do, so the reading is out of line.
 #[inline(never)]
-fn meet_of_maps_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
+pub(super) fn keyed_map_meet_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
     #[cfg(test)]
     let _crossing = super::goal_tests::goals::crossing();
+    #[cfg(test)]
+    super::goal_tests::goals::asked_a_rule("maps");
     let maps: Vec<Entries<'_>> = maps_of(members).collect();
-    // Every type the maps give a key, and whether any of them requires it.
-    let mut keys: FxHashMap<&str, (Vec<&Schema>, bool)> = FxHashMap::default();
-    for (fields, _) in &maps {
-        for field in *fields {
-            let entry = keys.entry(&*field.name).or_default();
-            entry.0.push(&field.schema);
-            entry.1 |= field.required;
-        }
-    }
+    let ordered = Cell::new(Some(maps.iter().all(|(fields, _)| sorted_by_name(fields))));
+    let mut cursors = Vec::with_capacity(maps.len());
+    let mut types: Vec<&Schema> = Vec::with_capacity(maps.len());
     let (mut required_hold, mut requires) = (Verdict::Inhabited, false);
-    for (name, (types, _)) in keys.iter().filter(|(_, (_, required))| *required) {
-        requires = true;
-        let held = if types.len() > 1 {
+    for (at, (own, _)) in maps.iter().enumerate() {
+        cursors.clear();
+        for &(fields, _) in &maps {
+            cursors.push(FieldCursor::over(fields, own, &ordered));
+        }
+        'names: for field in own.iter().filter(|field| field.required) {
+            requires = true;
+            types.clear();
+            for (map, (cursor, (_, clauses))) in cursors.iter_mut().zip(&maps).enumerate() {
+                let given = if map == at {
+                    Some(field)
+                } else {
+                    cursor.named(&field.name)
+                };
+                match given {
+                    // Read with the map before this one that requires it.
+                    Some(given) if map < at && given.required => continue 'names,
+                    Some(given) => types.push(&given.schema),
+                    None => {
+                        let mut clauses = clauses.iter();
+                        if clauses.all(|one| leaves_the_name_out(&one.key, &field.name, cx)) {
+                            return Verdict::Empty;
+                        }
+                    }
+                }
+            }
+            if types.len() < 2 {
+                continue;
+            }
             // A type that is itself a meet is spliced into the key's, so its
             // unions are members the readings of a meet narrow: a field guarded
             // to its kind beside a field of that kind is read as the one meet it
@@ -119,19 +136,12 @@ fn meet_of_maps_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
                 Schema::Intersection(parts) => &**parts,
                 other => std::slice::from_ref(*other),
             });
-            Schema::Intersection(spliced.cloned().collect()).verdict_rec(cx)
-        } else {
-            Verdict::Inhabited
-        };
-        if held.is_empty()
-            || maps.iter().any(|(fields, clauses)| {
-                let leaves_out = |clause: &MapClause| leaves_the_name_out(&clause.key, name, cx);
-                clauses.iter().all(leaves_out) && !fields.iter().any(|field| *field.name == **name)
-            })
-        {
-            return Verdict::Empty;
+            let held = Schema::Intersection(spliced.cloned().collect()).verdict_rec(cx);
+            if held.is_empty() {
+                return Verdict::Empty;
+            }
+            required_hold = Verdict::every([required_hold, held].into_iter());
         }
-        required_hold = Verdict::every([required_hold, held].into_iter());
     }
     if maps.len() < members.len() {
         Verdict::Unknown
@@ -311,16 +321,27 @@ type Entries<'m> = (&'m [Field], &'m [MapClause]);
 
 /// The keyed maps among `members`, a refined one by its base, which holds it.
 fn maps_of(members: &[Schema]) -> impl Iterator<Item = Entries<'_>> {
-    members.iter().filter_map(|member| {
-        let map = match member {
-            Schema::Refine { base, .. } => base,
-            member => member,
-        };
-        match map {
+    members
+        .iter()
+        .filter_map(|member| match under_its_refinement(member) {
             Schema::KeyedMap { fields, defaults } => Some((&fields[..], &defaults[..])),
             _ => None,
-        }
-    })
+        })
+}
+
+/// A refined member's base, which holds it, and any other member as it is.
+fn under_its_refinement(member: &Schema) -> &Schema {
+    match member {
+        Schema::Refine { base, .. } => base,
+        member => member,
+    }
+}
+
+/// Whether a member of a meet is a keyed map, a refined one among them, for
+/// [`keyed_map_meet_verdict`] to read.
+#[inline]
+pub(super) fn holds_a_map(member: &Schema) -> bool {
+    matches!(under_its_refinement(member), Schema::KeyedMap { .. })
 }
 
 /// A meet of keyed maps, one of them with clauses, read as R◦, their pointwise
@@ -360,7 +381,7 @@ fn record_of_maps_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
 /// on that value.
 #[inline(never)]
 pub(super) fn the_required_names_verdict(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
-    if !cx.reads_leaves {
+    if !cx.reads_leaves() {
         return Verdict::Unknown;
     }
     #[cfg(test)]
@@ -504,7 +525,7 @@ fn fields_read_by_clauses(
                 // An optional field holding no value is never present, so no
                 // clause of `b` has its entry to read; read in the asking by leaves,
                 // as a clause holding none is.
-                if cx.reads_leaves
+                if cx.reads_leaves()
                     && !a_field.required
                     && a_field.schema.verdict_rec(cx) == Verdict::Empty
                 {
@@ -688,7 +709,7 @@ pub(super) fn keyed_map_subtype(
             // A clause holding no value carries no entry [Cas23, fn. 11], and nor
             // does one whose key holds none: it names no key. Read in the asking
             // by leaves, since a clause rarely holds none.
-            if cx.reads_leaves
+            if cx.reads_leaves()
                 && (mine.value.verdict_rec(cx) == Verdict::Empty
                     || mine.key.verdict_rec(cx) == Verdict::Empty)
             {
@@ -718,7 +739,7 @@ pub(super) fn keyed_map_subtype(
                 }
                 answer.holds()
             });
-            if subsumed || (cx.reads_leaves && covered_between_them(mine, db, cx)) {
+            if subsumed || (cx.reads_leaves() && covered_between_them(mine, db, cx)) {
                 Relation::Holds
             } else {
                 clause_by_key(mine, fa, fb, db, &mut values_asked, cx)
@@ -1068,7 +1089,7 @@ fn clause_by_key<'b>(
     let names_constants = literal(&mine.key)
         || matches!(&mine.key, Schema::Union(members) if members.iter().any(literal));
     if !names_constants {
-        if cx.reads_leaves {
+        if cx.reads_leaves() {
             return a_constant_of_theirs_refuted(
                 mine,
                 fa,
@@ -1108,7 +1129,7 @@ pub(super) fn leaves_the_name_out_of_a_table(
 /// nodes of the key, each of which reads the word once, since it is asked of each field
 /// under each clause whose key holds a word.
 pub(super) fn holds_the_name_as_a_word(key: &Schema, name: &str, cx: &Cx<'_>) -> Relation {
-    if !cx.reads_leaves
+    if !cx.reads_leaves()
         || key.holds_no_value_of(Kind::Str, cx.oracle)
         || !reads_a_word_by_its_text(key)
     {

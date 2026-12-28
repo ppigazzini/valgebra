@@ -41,15 +41,17 @@ use super::constraints::{
 use super::copies::{Of, holds_copies};
 use super::held::{Hypotheses, Keyed};
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
+use super::readings::EVERY_KIND;
 use super::records::{
-    empty_without_the_maps_unread, keyed_map_meet_verdict, keyed_map_minus_keyed_maps,
+    empty_without_the_maps_unread, holds_a_map, keyed_map_meet_verdict, keyed_map_minus_keyed_maps,
     maps_apart_at_a_type, maps_meeting_in_nothing_beside_a_member, the_required_names_verdict,
 };
 use super::{
     Budget, Cx, DECISION_BUDGET, DISTRIBUTING, LEAF_READING, LeafRelations, NARROWING,
-    NODES_A_STEP, NoLeafRelations, Question, READINGS_HELD, a_bound_is_met, a_meet_holding_a_union,
-    asked_again, asked_distributed, asks_again, bounds_met, descending, has_complementary_pair,
-    has_disjoint_pair, pushed_complement_is_placed, respelling, spend, spend_at_once,
+    NODES_A_STEP, NoLeafRelations, Question, READINGS_HELD, Reads, a_bound_is_met,
+    a_meet_holding_a_union, asked_again, asked_distributed, asks_again, bounds_met, descending,
+    has_complementary_pair, has_disjoint_pair, pushed_complement_is_placed, respelling, spend,
+    spend_at_once,
 };
 
 impl Schema {
@@ -188,7 +190,7 @@ impl Schema {
         if read.is_below_what_it_leaves_out(oracle, defs) {
             let verdict = asked(&|budget| {
                 let mut cx = Cx::asked_further(oracle, defs, budget);
-                cx.reads_leaves = true;
+                cx.reads = Reads::Leaves;
                 read.emptiness_on(&mut cx)
             });
             if verdict != Verdict::Unknown {
@@ -318,9 +320,15 @@ impl Schema {
     /// below `nothing` reads its subject.
     pub(super) fn emptiness_on(&self, cx: &mut Cx<'_>) -> Verdict {
         match self.emptiness_under(cx) {
-            Verdict::Unknown => {}
-            verdict => return verdict,
+            Verdict::Unknown => self.emptiness_left_open(cx),
+            verdict => verdict,
         }
+    }
+
+    /// The readings [`emptiness_on`](Self::emptiness_on) asks of a set its rules leave
+    /// open. Out of line, so a question the rules answer keeps none of their registers.
+    #[inline(never)]
+    fn emptiness_left_open(&self, cx: &mut Cx<'_>) -> Verdict {
         if let Some(nearer) = self.without_the_kinds_it_misses(cx.oracle, cx.defs) {
             return nearer.emptiness_on(cx);
         }
@@ -601,7 +609,7 @@ impl Schema {
     ) -> Verdict {
         let verdict = refinement_verdict(base, constraints, cx);
         if verdict == Verdict::Unknown
-            && cx.reads_leaves
+            && cx.reads_leaves()
             && let Some(record) = super::records::the_record_a_count_requires(self, cx)
         {
             return record.verdict_rec(cx);
@@ -623,7 +631,7 @@ impl Schema {
     /// bound and whose meet only the sets read.
     #[inline]
     fn a_value_the_leaves_read(&self, cx: &Cx<'_>) -> Verdict {
-        if cx.reads_leaves {
+        if cx.reads_leaves() {
             self.a_value_the_sets_read(cx)
         } else {
             Verdict::Unknown
@@ -880,17 +888,6 @@ impl Schema {
 
     #[inline]
     pub(super) fn verdict_rec(&self, cx: &mut Cx<'_>) -> Verdict {
-        // An atom names a kind, and every kind has values. Read ahead of the fold, whose
-        // call keeps the registers of an arm for every node: a record's fields and a
-        // refutation's subject are atoms more often than not. It asks nothing below it, so
-        // it opens no level.
-        if self.atom_region().is_some() {
-            return if spend(cx.budget) {
-                Verdict::Inhabited
-            } else {
-                Verdict::Unknown
-            };
-        }
         self.empty_and_region(cx).0
     }
 
@@ -908,7 +905,31 @@ impl Schema {
     /// run unbounded down a side door any more than the rest of the decision can;
     /// on exhaustion it returns the conservative "not proven empty" with an unknown
     /// region.
+    #[expect(
+        clippy::inline_always,
+        reason = "measured: a call here reads 1% more instructions on the refuted pairs \
+                  of `scripts/perf_gate.py --decision-refute`"
+    )]
+    #[inline(always)]
     pub(super) fn empty_and_region(&self, cx: &mut Cx<'_>) -> (Verdict, Regions) {
+        // The nodes with a value whatever stands below them are read ahead of the fold,
+        // whose call keeps the registers of an arm for every node, and a record's fields, a
+        // union's members and a refutation's subject are such nodes more often than not. They
+        // ask nothing below them, so they open no level.
+        if let Some(region) = self.region_of_an_inhabited_leaf() {
+            return if spend(cx.budget) {
+                (Verdict::Inhabited, region)
+            } else {
+                (Verdict::Unknown, Regions::Unknown)
+            };
+        }
+        self.empty_and_region_below(cx)
+    }
+
+    /// [`empty_and_region`](Self::empty_and_region) of a node its constructor alone does
+    /// not settle, held where the goals are and read one level down.
+    #[inline(never)]
+    fn empty_and_region_below(&self, cx: &mut Cx<'_>) -> (Verdict, Regions) {
         if cx.holds_goals() && self.is_looked_up(&Schema::Nothing, cx) {
             return self.emptiness_held(cx);
         }
@@ -919,13 +940,33 @@ impl Schema {
         })
     }
 
+    /// The regions of a node its constructor alone shows to hold a value, or `None` for
+    /// every other node: an atom, which names a kind and has its values [FCB08, §4.2], and
+    /// a container that holds its empty one, a set or a sequence with no prefix. A tail
+    /// repeats zero times, so an element with no value empties neither.
+    #[inline]
+    fn region_of_an_inhabited_leaf(&self) -> Option<Regions> {
+        match self {
+            Schema::Coll { .. } => Some(Regions::Unknown),
+            Schema::Seq { shape, .. } if shape.prefix.is_empty() => Some(Regions::Unknown),
+            _ => self.atom_region().map(Regions::Known),
+        }
+    }
+
     /// [`empty_and_region`](Self::empty_and_region) one level down, inside the
-    /// level it holds.
+    /// level it holds, of a node whose constructor alone does not show it inhabited
+    /// ([`region_of_an_inhabited_leaf`](Self::region_of_an_inhabited_leaf)).
     ///
     /// Each arm is a rule of the coinductive proof of emptiness
     /// [FCB08, Def. 6.9], read over the constructors, with a reference met
     /// again on its own path read as empty, as a node met during its own
     /// traversal is [LN26, §5.1].
+    #[expect(
+        clippy::inline_always,
+        reason = "one caller, whose frame is the fold's: a call beside it reads 1% more \
+                  instructions on the refuted pairs of `scripts/perf_gate.py --decision-refute`"
+    )]
+    #[inline(always)]
     fn empty_and_region_at(&self, cx: &mut Cx<'_>) -> (Verdict, Regions) {
         // Bound the work, sharing the budget with the caller (the subtyping
         // decision passes its own `cx.budget` in), so emptiness cannot escape the
@@ -933,13 +974,6 @@ impl Schema {
         // which is what `Unknown` says and what a `false` could not.
         if !spend(cx.budget) {
             return (Verdict::Unknown, Regions::Unknown);
-        }
-        // A scalar atom names its region exactly, so the region settles it. Read
-        // before the match so the mapping from atom to region is written once,
-        // beside the exactness it depends on.
-        if let Some(region) = self.atom_region() {
-            let regions = Regions::Known(region);
-            return (regions.verdict(), regions);
         }
         #[cfg(test)]
         let _crossing = super::goal_tests::goals::crossing_of(self);
@@ -962,7 +996,8 @@ impl Schema {
             // A sequence admits no value when a prefix element admits none, a
             // product being empty where a component is [FCB08, Lem. 6.5]. A
             // tail repeats zero times, so a shape whose prefix is all inhabited
-            // admits at least the sequence that stops at the prefix.
+            // admits at least the sequence that stops at the prefix. One with no
+            // prefix is read before the fold.
             Schema::Seq { shape, .. } => {
                 let prefix = shape.prefix.iter().map(|element| element.verdict_rec(cx));
                 (Verdict::every(prefix), Regions::Unknown)
@@ -982,11 +1017,6 @@ impl Schema {
                 Regions::Unknown,
             ),
             Schema::Intersection(members) => intersection_verdict(self, members, cx),
-            // A set or frozenset admits the empty collection whatever its
-            // element schema is, so it is *proven* inhabited -- which two values
-            // could not say apart from the opaque wildcard below, where the same
-            // `false` meant only that nothing proved emptiness.
-            Schema::Coll { .. } => (Verdict::Inhabited, Regions::Unknown),
             // A map is emptied by a required field that admits nothing, and
             // admits the empty dict when it requires nothing at all
             // [Cas23, (11)].
@@ -1027,7 +1057,7 @@ impl Schema {
                     let (member, member_region) = m.empty_and_region(cx);
                     verdict = Verdict::any([verdict, member].into_iter());
                     region = region.union(member_region);
-                    if a_union_reads_no_further(verdict, region, cx.reads_leaves) {
+                    if a_union_reads_no_further(verdict, region, cx.reads_leaves()) {
                         break;
                     }
                 }
@@ -1115,7 +1145,8 @@ impl Schema {
             ),
             // The marker a `recursive` body carries where its back edge will go.
             // It denotes the empty set, and every decider reads it as a schema
-            // it cannot relate, so neither direction is proven of it.
+            // it cannot relate, so neither direction is proven of it. An atom, a
+            // set and a frozenset are read before the fold.
             _ => (Verdict::Unknown, Regions::Unknown),
         }
     }
@@ -1237,13 +1268,26 @@ fn density_of<'a>(bases: impl IntoIterator<Item = &'a Schema>) -> Density {
 /// A meet holding a complement that those leave open is read for the kinds it
 /// may hold, as the relation reads it below any set (`meet_below`), before a
 /// reading spends a step: a meet that may hold no kind holds no value.
-fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (Verdict, Regions) {
+///
+/// Five of the rules read one shape of member -- a complement, a refinement, two
+/// keyed maps, two positives -- so the fold notes the shapes as it passes and a rule
+/// is asked where its own is there.
+#[inline(never)]
+pub(super) fn intersection_verdict(
+    meet: &Schema,
+    members: &[Schema],
+    cx: &mut Cx<'_>,
+) -> (Verdict, Regions) {
     let mut any_empty = false;
     let mut region = Regions::MEET_UNIT;
     // What the members say together, which only the shape below can read as the
     // meet's own: in general two inhabited members meet in nothing.
     let mut members_hold = Verdict::Inhabited;
+    let (mut complements, mut refined, mut maps) = (0_usize, false, 0_usize);
     for m in members {
+        complements += usize::from(matches!(m, Schema::Complement(_)));
+        refined |= matches!(m, Schema::Refine { .. });
+        maps += usize::from(holds_a_map(m));
         let (verdict, member_region) = m.empty_and_region(cx);
         any_empty |= verdict.is_empty();
         members_hold = Verdict::every([members_hold, verdict].into_iter());
@@ -1251,22 +1295,27 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
         // Both accumulators absorb: an empty member empties the meet whatever the
         // rest are, and an opaque region stays opaque. No later member can change
         // either, so the walk stops rather than spending the budget on an answer
-        // already fixed.
+        // already fixed. The shapes past it go unread, and no rule is asked.
         if any_empty && region.is_absorbing() {
             break;
         }
     }
+    let complemented = complements > 0;
     let mut maps_hold = Verdict::Unknown;
     let empty = any_empty
         || region.verdict().is_empty()
-        || has_complementary_pair(members, cx.oracle, &[])
-        || has_a_pattern_and_its_complement(members, cx)
-        || has_disjoint_pair(members, cx.oracle)
-        || intersection_bounds_unsatisfiable(members, cx.oracle)
-        || {
+        || (complemented && {
+            #[cfg(test)]
+            super::goal_tests::goals::asked_a_rule("a complement");
+            has_complementary_pair(members, cx.oracle, &[])
+        })
+        || (complemented && refined && has_a_pattern_and_its_complement(members, cx))
+        || (members.len() - complements > 1 && has_disjoint_pair(members, cx.oracle))
+        || (refined && intersection_bounds_unsatisfiable(members, cx.oracle))
+        || (maps > 1 && {
             maps_hold = keyed_map_meet_verdict(members, cx);
             maps_hold.is_empty()
-        };
+        });
     let verdict = if empty {
         Verdict::Empty
     } else if let Some((class, fields)) = class_with_attributes(members) {
@@ -1286,82 +1335,90 @@ fn intersection_verdict(meet: &Schema, members: &[Schema], cx: &mut Cx<'_>) -> (
             settled => settled,
         }
     };
-    // The kinds the meet may hold a value of, a bit each: every one until they are read.
-    let mut kinds = u16::MAX;
     let verdict = match verdict {
-        // The complement law again, with the definitions: a reference is a set
-        // where its definition is one, which a walk of the definition says, and
-        // the walk is paid only by a meet the readings above left open.
-        Verdict::Unknown
-            if !cx.defs.is_empty() && has_complementary_pair(members, cx.oracle, cx.defs) =>
-        {
-            Verdict::Empty
-        }
-        // The kinds the relation reads below any set: a meet holds no kind a
-        // member cannot hold, and a complement none its inner set holds whole
-        // [FCB08, Def. 4.1]. Asked of a meet holding a complement, the shape
-        // `meet_below` reads them for, so that `is_empty` and the relation below
-        // `nothing` answer one set alike. The walk spends no step.
-        Verdict::Unknown
-            if members
-                .iter()
-                .any(|member| matches!(member, Schema::Complement(_)))
-                && {
-                    kinds = meet.kinds_possibly_held(cx.oracle, cx.defs);
-                    kinds == 0
-                } =>
-        {
-            Verdict::Empty
-        }
-        // Each reading is sound on its own, so one that cannot read the meet
-        // hands it on: a narrowing or a distribution that ends undecided leaves
-        // the next reading to be asked, as one that does not apply does. A
-        // narrowed meet is read with its own unions distributed already, and
-        // where that ends undecided the meet as written is distributed through
-        // its reference too: the same set, whose guard union distributes into
-        // the shape a reading decides where the narrowed one does not (a
-        // fixpoint of words met with integers from 2), at the cost of the
-        // branches the narrowing dropped, paid only where it decided nothing,
-        // and on at most the asking's allowance (`respelling()`) of the query's
-        // steps: the narrowing has spent its share already, and a distribution
-        // that declines on all the rest leaves the readings after it none to
-        // decide with.
-        Verdict::Unknown => one_refinement_of(members)
-            .map_or(Verdict::Unknown, |one| one.verdict_rec(cx))
-            .or_else(|| the_empty_container_in_every_member(members))
-            .or_else(|| sequences_meeting_in_nothing(members, cx))
-            .or_else(|| a_meet_read_by_its_constants(members, cx.oracle, cx.defs))
-            .or_else(|| meet.a_plain_value_of_one_kind(kinds, cx))
-            .or_else(|| {
-                if members
-                    .iter()
-                    .any(|member| matches!(member, Schema::Instance(_)))
-                {
-                    a_class_below_the_complement_beside_it(members, cx)
-                } else {
-                    Verdict::Unknown
-                }
-            })
-            .or_else(|| match narrowed_by_its_members(members, cx) {
-                Some(narrowed) => narrowed.or_else(|| {
-                    cx.within(respelling(), |cx| meet_through_a_reference(members, cx))
-                }),
-                None => meet_through_a_reference(members, cx),
-            })
-            .or_else(|| a_difference_of_sets(members, cx))
-            .or_else(|| {
-                if a_member_shaped_past_the_bounds_beside_it(members, cx) {
-                    Verdict::Empty
-                } else {
-                    Verdict::Unknown
-                }
-            })
-            .or_else(|| meet.a_value_the_leaves_read(cx))
-            .or_else(|| the_required_names_verdict(members, cx))
-            .or_else(|| the_meet_respelled_s_verdict(meet, cx)),
+        Verdict::Unknown => a_meet_left_open(meet, members, complemented, cx),
         settled => settled,
     };
     (verdict, region)
+}
+
+/// The verdict of a meet the rules of [`intersection_verdict`] leave open, by the readings
+/// past them; `complemented` is whether a member is a complement. The first asks which kinds
+/// every member may hold, the meet holding no other [FCB08, Def. 4.1].
+///
+/// Out of line, since these hold more registers than any arm of
+/// [`Schema::empty_and_region_at`], and every node read there would save them.
+#[inline(never)]
+fn a_meet_left_open(
+    meet: &Schema,
+    members: &[Schema],
+    complemented: bool,
+    cx: &mut Cx<'_>,
+) -> Verdict {
+    // The complement law again, with the definitions: a reference is a set
+    // where its definition is one, which a walk of the definition says, and
+    // the walk is paid only by a meet the readings above left open.
+    if complemented && !cx.defs.is_empty() && has_complementary_pair(members, cx.oracle, cx.defs) {
+        return Verdict::Empty;
+    }
+    // The kinds the relation reads below any set: a meet holds no kind a
+    // member cannot hold, and a complement none its inner set holds whole
+    // [FCB08, Def. 4.1]. Asked of a meet holding a complement, the shape
+    // `meet_below` reads them for, so that `is_empty` and the relation below
+    // `nothing` answer one set alike. The walk spends no step.
+    let kinds = if complemented {
+        meet.kinds_possibly_held(cx.oracle, cx.defs)
+    } else {
+        EVERY_KIND
+    };
+    if kinds == 0 {
+        return Verdict::Empty;
+    }
+    // Each reading is sound on its own, so one that cannot read the meet
+    // hands it on: a narrowing or a distribution that ends undecided leaves
+    // the next reading to be asked, as one that does not apply does. A
+    // narrowed meet is read with its own unions distributed already, and
+    // where that ends undecided the meet as written is distributed through
+    // its reference too: the same set, whose guard union distributes into
+    // the shape a reading decides where the narrowed one does not (a
+    // fixpoint of words met with integers from 2), at the cost of the
+    // branches the narrowing dropped, paid only where it decided nothing,
+    // and on at most the asking's allowance (`respelling()`) of the query's
+    // steps: the narrowing has spent its share already, and a distribution
+    // that declines on all the rest leaves the readings after it none to
+    // decide with.
+    one_refinement_of(members)
+        .map_or(Verdict::Unknown, |one| one.verdict_rec(cx))
+        .or_else(|| the_empty_container_in_every_member(members))
+        .or_else(|| sequences_meeting_in_nothing(members, cx))
+        .or_else(|| a_meet_read_by_its_constants(members, cx.oracle, cx.defs))
+        .or_else(|| meet.a_plain_value_of_one_kind(kinds, cx))
+        .or_else(|| {
+            if members
+                .iter()
+                .any(|member| matches!(member, Schema::Instance(_)))
+            {
+                a_class_below_the_complement_beside_it(members, cx)
+            } else {
+                Verdict::Unknown
+            }
+        })
+        .or_else(|| match narrowed_by_its_members(members, cx) {
+            Some(narrowed) => narrowed
+                .or_else(|| cx.within(respelling(), |cx| meet_through_a_reference(members, cx))),
+            None => meet_through_a_reference(members, cx),
+        })
+        .or_else(|| a_difference_of_sets(members, cx))
+        .or_else(|| {
+            if a_member_shaped_past_the_bounds_beside_it(members, cx) {
+                Verdict::Empty
+            } else {
+                Verdict::Unknown
+            }
+        })
+        .or_else(|| meet.a_value_the_leaves_read(cx))
+        .or_else(|| the_required_names_verdict(members, cx))
+        .or_else(|| the_meet_respelled_s_verdict(meet, cx))
 }
 
 /// The verdict of a meet the rules and its leaves leave open, read in a question's asking
@@ -2012,6 +2069,8 @@ fn a_difference_of_sets(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
 /// constraints are read as a set first: a predicate among them may answer the
 /// two occurrences differently.
 fn has_a_pattern_and_its_complement(members: &[Schema], cx: &mut Cx<'_>) -> bool {
+    #[cfg(test)]
+    super::goal_tests::goals::asked_a_rule("a pattern and its complement");
     members.iter().any(|member| {
         let Schema::Complement(inner) = member else {
             return false;
@@ -3116,6 +3175,8 @@ pub(super) fn intersection_bounds_unsatisfiable(
     members: &[Schema],
     oracle: &dyn LeafRelations,
 ) -> bool {
+    #[cfg(test)]
+    super::goal_tests::goals::asked_a_rule("bounds");
     // Gather the top-level refine members' constraints by reference — no clone, so
     // a `Regex` constraint's pattern string is not copied per intersection node.
     let merged: Vec<&Constraint> = members

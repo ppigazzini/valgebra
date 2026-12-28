@@ -2189,7 +2189,7 @@ a whole kind's key, which needs no such question.
 a pair stops for the whole pair: at a cut, at what it cannot lower, past the depth.
 So `bool` below `Annotated[int, Lt(8)]` decides alone and declined beside a recursion,
 a class key or a third attribute record. A pair everything else declined is asked of
-the rules again with `reads_leaves` set, and a goal they decline is lowered there
+the rules again and read past them (`Reads::Leaves`), and a goal they decline is lowered there
 (`a_goal_declined`), for `LEAF_READING` steps since no step counts a lowering. A
 goal holding a reference arms builds of its own, and the ones a query declines
 draw one build's allowance between them (`GOALS_WORK`, `budget::pooled`): a meet
@@ -2366,12 +2366,14 @@ which one, and an answer is held where its reading read none that was open
 before it began. An answer that decided nothing is held too, where no bound
 stopped it: it claims nothing, so it makes no answer false, and asked under
 other hypotheses the goal might decide, which the question forgoes. A goal
-whose leaves the sets are asked of decides where the same goal without them
-declines, and a query asks it both ways, so a decline is held with which way
-it was asked, and one made without the leaves is asked again with them: read
-back there, it would stand for an answer the leaves give.
+read further decides where a nearer reading of it declines, and a query makes
+several, each reading past the one before (`Reads`: the rules, the sets, a
+subject apart from its supertype). So a decline is held with how far it was
+read for, and one made nearer is asked again by a reading that goes further:
+read back there, it would stand for an answer that reading gives.
 `a_goal_is_held_for_its_asking`,
 `a_decline_is_read_back_by_an_asking_that_reads_no_more`,
+`a_decline_by_the_sets_is_asked_again_by_a_reading_past_them`,
 `a_goal_answered_by_hypothesis_is_held_for_the_goal_that_opened_it`,
 `an_emptiness_read_under_its_own_definition_is_held_for_the_definition_alone`,
 `a_goal_a_bound_stopped_is_held_nowhere` and

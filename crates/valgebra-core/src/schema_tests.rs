@@ -867,6 +867,22 @@ fn the_functor_keeps_the_identity_and_composition() {
     }
 }
 
+/// A leaf is a node that pushes no child, whose one node is all a measure reads of it. A
+/// self-reference pushes none either and is no leaf, since a measure reads its binder.
+#[test]
+fn a_leaf_is_a_node_a_measure_reads_nothing_more_of() {
+    for schema in every_variant() {
+        let mut held = Vec::new();
+        schema.push_children(&mut held);
+        let holds_a_schema = matches!(
+            schema,
+            Schema::Seq { .. } | Schema::KeyedMap { .. } | Schema::AttrRecord { .. }
+        );
+        let leaf = held.is_empty() && !holds_a_schema && !matches!(schema, Schema::SelfRef(_));
+        assert_eq!(schema.is_a_leaf(), leaf, "{schema:?}");
+    }
+}
+
 /// A rewrite that moves one child of a node leaves the others and the payloads where
 /// they stand: the node it gives is the node built with that child moved. A record's
 /// clauses are kept where only a field moves, and its fields where only a clause does.

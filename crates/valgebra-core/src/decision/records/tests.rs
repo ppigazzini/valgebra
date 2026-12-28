@@ -438,3 +438,70 @@ fn a_predicate_beside_a_length_leaves_the_proof_of_an_empty_meet() {
         Verdict::Empty
     );
 }
+
+/// A map of the drawn fields in the order drawn, each a name, the kinds of its values --
+/// a bit for `int` and one for `str` -- and whether it is required, closed or open to
+/// every other key.
+fn a_map_in_any_order((fields, open): &MapInAnyOrder) -> Schema {
+    let of_kinds = |kinds: u8| match kinds {
+        0 => Schema::Nothing,
+        1 => Schema::Int,
+        2 => Schema::Str,
+        _ => Schema::Union(vec![Schema::Int, Schema::Str].into()),
+    };
+    let fields = fields.iter().map(|&(name, kinds, required)| Field {
+        name: name.into(),
+        schema: of_kinds(kinds),
+        required,
+    });
+    Schema::KeyedMap {
+        fields: fields.collect(),
+        defaults: open.then(MapClause::top).into_iter().collect(),
+    }
+}
+
+type MapInAnyOrder = (Vec<(&'static str, u8, bool)>, bool);
+
+/// Maps of up to five names, each name once, in any order.
+fn maps_in_any_order() -> impl Strategy<Value = Vec<MapInAnyOrder>> {
+    let names = Just(vec!["a", "b", "c", "d", "e"]).prop_shuffle();
+    let field = (0..4_u8, any::<bool>());
+    let map = (
+        names,
+        proptest::collection::vec(proptest::option::of(field), 5),
+        any::<bool>(),
+    )
+        .prop_map(|(names, fields, open)| {
+            let given = names.into_iter().zip(fields);
+            let fields = given.filter_map(|(name, field)| field.map(|(of, must)| (name, of, must)));
+            (fields.collect(), open)
+        });
+    proptest::collection::vec(map, 2..5)
+}
+
+proptest! {
+    // THEORY: a-record-splits-across-a-union
+    /// Maps meet in nothing exactly where a name one of them requires takes no value they
+    /// all give it, two record atoms meeting pointwise [Cas23, (12)] and empty where a
+    /// required label is [Cas23, (11)]. Two to four maps are drawn of up to five names, closed
+    /// and open, their fields in any order. Closed maps that meet in more hold a dict.
+    #[test]
+    fn maps_meet_in_nothing_where_a_required_name_does(maps in maps_in_any_order()) {
+        let given = |(fields, open): &MapInAnyOrder, name: &str| {
+            let here = fields.iter().find(|field| field.0 == name);
+            here.map_or(if *open { 3 } else { 0 }, |field| field.1)
+        };
+        let nothing_at = |name: &&str| {
+            maps.iter().any(|map| map.0.iter().any(|field| field.0 == *name && field.2))
+                && maps.iter().fold(3, |kinds, map| kinds & given(map, name)) == 0
+        };
+        let empty = ["a", "b", "c", "d", "e"].iter().any(nothing_at);
+        let members: Vec<Schema> = maps.iter().map(a_map_in_any_order).collect();
+        let budget = Budget::new(DECISION_BUDGET);
+        let verdict = keyed_map_meet_verdict(&members, &mut Cx::new(&NoLeafRelations, &[], &budget));
+        prop_assert_eq!(verdict == Verdict::Empty, empty, "{:?}", members);
+        if !empty && maps.iter().all(|map| !map.1) {
+            prop_assert_eq!(verdict, Verdict::Inhabited, "{:?}", members);
+        }
+    }
+}

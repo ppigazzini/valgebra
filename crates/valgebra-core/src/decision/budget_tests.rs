@@ -528,3 +528,39 @@ fn the_depth_admits_its_own_number_of_levels_and_no_more() {
     );
     assert_eq!(budget.left(), DECISION_BUDGET, "a level costs no step");
 }
+
+/// A container that holds its empty one opens no level, as a scalar opens none: beneath as
+/// many tuples as the depth bound leaves room for, each is inhabited, and beneath one more
+/// none is. A container with a position to read opens its own.
+#[test]
+fn a_container_with_no_position_is_read_as_deep_as_a_scalar() {
+    use super::super::{Schema, SeqShape, Verdict};
+
+    let deepest = |leaf: Schema| {
+        let mut held = leaf;
+        (0..=MAX_DECISION_DEPTH + 1)
+            .take_while(|_| {
+                let inhabited = held.verdict() == Verdict::Inhabited;
+                held = Schema::tuple(SeqShape::fixed([held.clone()]));
+                inhabited
+            })
+            .fold(0, |levels, _| levels + 1)
+    };
+    let scalar: u32 = deepest(Schema::Int);
+    assert_eq!(scalar, MAX_DECISION_DEPTH + 1);
+    for container in [
+        Schema::list(SeqShape::homogeneous(Schema::Int)),
+        Schema::list(SeqShape::homogeneous(Schema::Nothing)),
+        Schema::tuple(SeqShape::fixed([])),
+        Schema::set(Schema::Int),
+        Schema::frozen_set(Schema::Nothing),
+    ] {
+        assert_eq!(deepest(container.clone()), scalar, "{container:?}");
+    }
+    for container in [
+        Schema::tuple(SeqShape::fixed([Schema::Int])),
+        Schema::list(SeqShape::prefix_tail([Schema::Int], Schema::Str)),
+    ] {
+        assert_eq!(deepest(container.clone()), scalar - 1, "{container:?}");
+    }
+}

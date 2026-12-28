@@ -11,7 +11,7 @@ use super::{
 use crate::decision::emptiness::OpenMeet;
 use crate::decision::{
     Budget, Cx, DECISION_BUDGET, DISTRIBUTING, FURTHER_ASKING, NoLeafRelations, READINGS_HELD,
-    asked_distributed,
+    Reads, asked_distributed, leaves_where,
 };
 use crate::ir::{Attribute, Constraint, DefIx, Field, MapClause, PredIx, Schema, SeqShape};
 use crate::kind::Regions;
@@ -93,7 +93,7 @@ fn the_goals_held_are_bounded_and_one_querys() {
             subject,
             other,
             answer: Relation::Fails,
-            by_its_leaves: false,
+            read: Reads::ByRules,
         };
         held.keep(query, hash, answered);
         held.answers.len()
@@ -108,7 +108,7 @@ fn the_goals_held_are_bounded_and_one_querys() {
         let (subject, other) = (goal(0), Schema::Nothing);
         held.of(query, GoalHash::of(&subject, &other), &subject, &other)
     };
-    assert_eq!(read(2), Some((Relation::Fails, false)));
+    assert_eq!(read(2), Some((Relation::Fails, Reads::ByRules)));
     assert_eq!(read(1), None);
 }
 
@@ -277,7 +277,7 @@ fn a_decline_is_read_back_by_an_asking_that_reads_no_more() {
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::asked_further(&NoLeafRelations, &[], &budget);
             let mut asked = |reads_leaves| {
-                cx.reads_leaves = reads_leaves;
+                cx.reads = leaves_where(reads_leaves);
                 let left = budget.left();
                 let relation = subject.is_subtype_rec(supertype, &mut cx);
                 let between = budget.left();
@@ -291,6 +291,28 @@ fn a_decline_is_read_back_by_an_asking_that_reads_no_more() {
             let again = *here == unread && !first;
             assert_eq!(asked(!first), (*there, (!again, !again)), "{subject:?}");
         }
+    }
+}
+
+/// A goal the sets decline is asked again where a reading past them is asked for, and the
+/// decline made there is read back by each asking that reads less.
+#[test]
+fn a_decline_by_the_sets_is_asked_again_by_a_reading_past_them() {
+    let answered = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+    let goal = (Schema::set(refined_by("a")), Schema::set(answered));
+    let budget = Budget::new(DECISION_BUDGET);
+    let mut cx = Cx::asked_further(&NoLeafRelations, &[], &budget);
+    let mut is_read_back = |reads| {
+        cx.reads = reads;
+        let left = budget.left();
+        assert_eq!(goal.0.is_subtype_rec(&goal.1, &mut cx), Relation::Unknown);
+        left - budget.left() == 1
+    };
+    assert!(!is_read_back(Reads::Leaves));
+    assert!(is_read_back(Reads::Leaves));
+    assert!(!is_read_back(Reads::Apart));
+    for reads in [Reads::Apart, Reads::Leaves, Reads::ByRules] {
+        assert!(is_read_back(reads), "{reads:?}");
     }
 }
 

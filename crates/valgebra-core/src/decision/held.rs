@@ -20,9 +20,9 @@
 //! An answer that decided nothing is held whatever it read, where no bound stopped it. It
 //! claims nothing, so it can make no answer false; asked under other hypotheses the goal
 //! might decide, and the question loses that answer for the steps of asking it at every
-//! place it stands. A reading that asks the sets of a goal's leaves decides what one that
-//! does not declines ([`Schema::decided_by_its_leaves`]), and a query makes both, so a
-//! decline is held with which it was, and one made without them is asked again with them.
+//! place it stands. A reading that goes further past the rules decides what a
+//! nearer one declines ([`Reads`]), and a query makes several, so a decline is held with
+//! how far it was read for, and asked again for a goal read further.
 
 use std::cell::{Cell, RefCell};
 use std::hash::{Hash, Hasher};
@@ -33,7 +33,7 @@ use crate::ir::Schema;
 use crate::kind::Regions;
 use crate::verdict::{Relation, Verdict};
 
-use super::{Cx, READINGS_HELD, bounds_met, spend};
+use super::{Cx, READINGS_HELD, Reads, bounds_met, spend};
 
 /// The steps a question's first asking spends before it holds the goals it answers.
 ///
@@ -227,13 +227,13 @@ impl GoalHash {
     }
 }
 
-/// What a query answered a goal: the goal, the answer, and whether the sets were asked of
-/// the goal's leaves.
+/// What a query answered a goal: the goal, the answer, and how far a goal the rules decline
+/// was read for it.
 pub(super) struct Answered<A> {
     subject: Schema,
     other: Schema,
     answer: A,
-    by_its_leaves: bool,
+    read: Reads,
 }
 
 /// The goals one query answered, by their hashes. Each answer rests on no open hypothesis,
@@ -256,16 +256,15 @@ impl<A: Copy> Held<A> {
         }
     }
 
-    /// The answer held of this goal of `query`'s, and whether the sets were asked of its
-    /// leaves.
-    fn of(&self, query: u64, at: GoalHash, subject: &Schema, other: &Schema) -> Option<(A, bool)> {
+    /// The answer held of this goal of `query`'s, and how far it was read for.
+    fn of(&self, query: u64, at: GoalHash, subject: &Schema, other: &Schema) -> Option<(A, Reads)> {
         if self.query != query {
             return None;
         }
         self.answers
             .get(&at)
             .filter(|of| of.subject == *subject && of.other == *other)
-            .map(|of| (of.answer, of.by_its_leaves))
+            .map(|of| (of.answer, of.read))
     }
 
     /// Keep what `query` answered at `at`, the memo started over where it is another's or
@@ -374,9 +373,8 @@ impl Schema {
     pub(super) fn goal_held(&self, other: &Schema, cx: &mut Cx<'_>) -> Relation {
         let query = cx.query();
         let at = GoalHash::of(self, other);
-        if let Some((answer, by_its_leaves)) =
-            GOALS.with_borrow(|held| held.of(query, at, self, other))
-            && (answer != Relation::Unknown || by_its_leaves >= cx.reads_leaves)
+        if let Some((answer, read)) = GOALS.with_borrow(|held| held.of(query, at, self, other))
+            && (answer != Relation::Unknown || read >= cx.reads)
         {
             return if spend(cx.budget) {
                 answer
@@ -394,7 +392,7 @@ impl Schema {
                 subject: self.clone(),
                 other: other.clone(),
                 answer,
-                by_its_leaves: cx.reads_leaves,
+                read: cx.reads,
             };
             GOALS.with_borrow_mut(|held| held.keep(query, at, answered));
         }
@@ -410,9 +408,9 @@ impl Schema {
         const UNREAD: (Verdict, Regions) = (Verdict::Unknown, Regions::Unknown);
         let query = cx.query();
         let at = GoalHash::of(self, &Schema::Nothing);
-        if let Some((answer, by_its_leaves)) =
+        if let Some((answer, read)) =
             EMPTINESS.with_borrow(|held| held.of(query, at, self, &Schema::Nothing))
-            && (answer.0 != Verdict::Unknown || by_its_leaves >= cx.reads_leaves)
+            && (answer.0 != Verdict::Unknown || read >= cx.reads)
         {
             return if spend(cx.budget) { answer } else { UNREAD };
         }
@@ -430,7 +428,7 @@ impl Schema {
                 subject: self.clone(),
                 other: Schema::Nothing,
                 answer,
-                by_its_leaves: cx.reads_leaves,
+                read: cx.reads,
             };
             EMPTINESS.with_borrow_mut(|held| held.keep(query, at, answered));
         }

@@ -1628,6 +1628,20 @@ as a list against a length-bounded list of the same element.
   (`empty_and_region` in `decision/emptiness.rs`), and a fold ends at the member that
   absorbs the rest. A union holding a plain kind has a value whatever its other members
   are, so no member's emptiness is read.
+- **A node its constructor inhabits is answered where the question enters.** A kind, a
+  constant and a class hold a value, and so does a set or a sequence with no prefix whatever its
+  elements are, the empty one if no other, so their emptiness is `false` in the first frame of
+  the question (`region_of_an_inhabited_leaf` in `decision/emptiness.rs`), before a goal is looked
+  up or a level opened. A meet is read once for what its rules ask: how many of its members are
+  complements, and whether one is refined or a map. Two members are looked at for being
+  disjoint only where two are positive, since a complement is apart from nothing but what it
+  leaves out, and keyed maps met are merged over their sorted names, with no table of them
+  (`keyed_map_meet_verdict` in `decision/records.rs`). A container, a constant and a reference
+  tell by their kind that the scalar partition cannot read them, and are answered before the call
+  that folds a combination's regions (`region_set` in `decision/readings.rs`), which alone is
+  2.1% of a question asked again. Together a wide union on the left reads 11.9% fewer
+  instructions (`--decision-splits`), a question asked again 10.4% (`--decision-repeat`), the
+  decision workload 5.6% and the relation matrix 3.3%.
 - **A meet below nothing is put to the sets first where its complements are many.** Read a
   complement at a time, each one asks a relation of a rest holding the others, and none
   refutes a meet that holds a value. From three complements, or one beside a union, the
@@ -1693,7 +1707,8 @@ as a list against a length-bounded list of the same element.
   readings of a union's branches together (`split_by_the_branches` in `decision.rs`) and of a
   meet no member of which is below the supertype (`a_meet_no_member_places`) are calls: written
   in the recursion they cost `--decision-repeat` 0.5% and `--decision` 0.3%, and neither
-  workload asks one.
+  workload asks one. So are the readings of a pair every rule declines
+  (`left_open_by_the_rules`) and of a meet the rules leave open (`a_meet_left_open`).
 - **A set is built to be read empty only where the rules find no value in it.** The set
   representation costs about a thousand times what a rule does, and it is asked of two
   questions that a value found by the rules settles: whether the set a complement leaves out
@@ -2278,9 +2293,16 @@ gate holds, under `scripts/perf_gate.py --against` unless it says otherwise:
 - **Reading a meet's complemented member as a difference while lowering**: the
   complement a meet stops building is mostly built again by the record that holds
   it, for five more lines at the build's busiest match.
-- **Forcing the emptiness entry into its callers**: `#[inline]` on `verdict_rec`
-  or `empty_and_region` changes no count, and `#[inline(always)]` moves the call
-  one frame down and reads the relation matrix 0.06% dearer.
+- **The emptiness question whole in its callers**: `#[inline]` on `verdict_rec` changes no
+  count, and `#[inline(always)]` on all it asks moves the call one frame down and reads the
+  relation matrix 0.06% dearer. What is taken in line is the answer of a node its constructor
+  inhabits (`empty_and_region`), with the rest behind one call.
+- **The lookup of a union of literals in the function that scans every other union**: the
+  table's search is a call, so the registers it is kept across are saved for a union that has
+  none, and `--binding-memo` reads 1.4% dearer.
+- **The fatal signal kept in the count of levels**, as a level no walk may open: a tree's
+  reader sets the level back as it read it, and the signal with it, so the walk would go on
+  past an interrupt.
 - **A list of dataclasses reading its record's names once, drawn apart from the
   record's check**: `--binding-object-walk` reads 0.67% cheaper, and what is left
   of that check is inlined into the walk's every node, which reads a list nested

@@ -1028,6 +1028,21 @@ impl Schema {
         if let Some(region) = self.atom_region() {
             return Regions::Known(region);
         }
+        // A container, a constant and a reference tell it by their kind, and are most of what
+        // a relation asks past the atoms, so they are answered before the call.
+        if matches!(
+            self,
+            Schema::Seq { .. }
+                | Schema::Coll { .. }
+                | Schema::KeyedMap { .. }
+                | Schema::AttrRecord { .. }
+                | Schema::Literal(_)
+                | Schema::Instance(_)
+                | Schema::Ref(_)
+                | Schema::SelfRef(_)
+        ) {
+            return Regions::Unknown;
+        }
         self.region_set_of_its_parts()
     }
 
@@ -1957,7 +1972,7 @@ pub(super) fn an_item_outside(subject: &Schema, members: &[Schema], cx: &mut Cx<
 pub(super) type Kinds = u16;
 
 /// Every kind.
-const EVERY_KIND: Kinds = (1 << Kind::ALL.len()) - 1;
+pub(super) const EVERY_KIND: Kinds = (1 << Kind::ALL.len()) - 1;
 
 /// The kinds with finitely many values: `None`'s one and `bool`'s two. The two
 /// bits are distinct, so their sum is their union.

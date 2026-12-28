@@ -53,6 +53,58 @@ fn the_dicts_top_holds_its_keys_and_its_values_to_nothing() {
     }
 }
 
+/// A meet asks a rule of its members where they are the rule's: two positives for a pair
+/// told apart, a complement for the complement law, one beside a refinement for a pattern
+/// and its complement, a refinement for the bounds, and two maps for the names they
+/// require. A rule asked of any other meet answers as it does here, for more work.
+#[test]
+fn a_meet_asks_each_rule_where_its_members_are_the_rules() {
+    let class = |at| Schema::Instance(ClassIx::new(at));
+    let words =
+        |pattern: &str| Schema::refine(Schema::Str, vec![Constraint::Regex(pattern.to_owned())]);
+    let record = |name: &str| {
+        let field = Field {
+            name: name.into(),
+            schema: Schema::Int,
+            required: true,
+        };
+        Schema::record(vec![field], Openness::Open)
+    };
+    let (pair, law) = ("a disjoint pair", "a complement");
+    let (pattern, bounds, maps) = ("a pattern and its complement", "bounds", "maps");
+    for (members, asked) in [
+        (vec![class(0)], vec![]),
+        (vec![class(0), class(1)], vec![pair]),
+        (vec![class(0), class(1).complement()], vec![law]),
+        (
+            vec![class(0).complement(), class(1).complement()],
+            vec![law],
+        ),
+        (
+            vec![class(0), class(1), class(2).complement()],
+            vec![law, pair],
+        ),
+        (vec![words("a"), class(0)], vec![pair, bounds]),
+        (
+            vec![words("a"), words("b").complement()],
+            vec![law, pattern, bounds],
+        ),
+        (vec![record("a"), class(0)], vec![pair]),
+        (vec![record("a"), class(0).complement()], vec![law]),
+        (vec![record("a"), record("b")], vec![pair, maps]),
+    ] {
+        let meet = Schema::Intersection(members.clone().into());
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&Pure, &[], &budget);
+        let (_, rules) = goal_tests::goals::rules(|| {
+            super::emptiness::intersection_verdict(&meet, &members, &mut cx)
+        });
+        assert!(rules.starts_with(&asked), "{meet:?}: {rules:?}");
+        let more = rules.get(asked.len()..).unwrap_or_default();
+        assert!(more.is_empty(), "{meet:?} asked {more:?} past {asked:?}");
+    }
+}
+
 /// Every set is below the universe, however the universe is spelled.
 ///
 /// A refinement with no constraint denotes exactly its base, and a procedure
@@ -1666,6 +1718,21 @@ fn a_record_meet_is_empty_only_where_a_required_key_cannot_hold() {
         Verdict::Empty
     );
     assert_eq!(budget.left(), DECISION_BUDGET, "a lone type is met");
+    // A name every map requires is read once, where the first of them requires it: as many
+    // steps as where the first alone does.
+    let spent = |required| {
+        let budget = Budget::new(DECISION_BUDGET);
+        let maps = [
+            closed(vec![field("a", Schema::Int, true)]),
+            closed(vec![field("a", Schema::Bool, required)]),
+            closed(vec![field("a", Schema::Int, required)]),
+        ];
+        let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+        assert_eq!(keyed_map_meet_verdict(&maps, &mut cx), Verdict::Inhabited);
+        DECISION_BUDGET - budget.left()
+    };
+    assert!(spent(false) > 0);
+    assert_eq!(spent(true), spent(false), "a name is read for each map");
     // The map that lacks the key must be closed. A clause admits keys the
     // field list does not name, so an open map is no obstacle.
     assert!(!meet_is_empty(&[
@@ -8216,7 +8283,7 @@ fn a_query_s_declined_goals_are_lowered_from_one_pool() {
     let (subject, supertype) = (holding("a+"), holding("b+"));
     let budget = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
-    cx.reads_leaves = true;
+    cx.reads = Reads::Leaves;
     super::GOALS_POOL.set((cx.query(), 0));
     let before = pairs_read_by_the_sets();
     assert_eq!(
@@ -8244,7 +8311,7 @@ fn a_query_s_declined_goals_are_lowered_from_one_pool() {
     assert_eq!(pairs_read_by_the_sets() - before, 1);
     let budget = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
-    cx.reads_leaves = true;
+    cx.reads = Reads::Leaves;
     assert_eq!(
         subject.a_goal_declined(&supertype, &mut cx),
         Relation::Fails
@@ -8274,7 +8341,7 @@ fn a_goal_leaves_half_the_pool_in_a_second_asking() {
     let left_of = |units: u64| {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         super::GOALS_POOL.set((cx.query(), units));
         assert_eq!(
             subject.a_goal_declined(&supertype, &mut cx),
@@ -8349,7 +8416,7 @@ fn a_declined_goal_is_read_by_the_sets_once_a_query() {
     let (subject, supertype) = (word("a+"), word("b+"));
     let budget = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
-    cx.reads_leaves = true;
+    cx.reads = Reads::Leaves;
     let before = pairs_read_by_the_sets();
     let first = subject.a_goal_declined(&supertype, &mut cx);
     let once = DECISION_BUDGET - budget.left();
@@ -8367,7 +8434,7 @@ fn a_declined_goal_is_read_by_the_sets_once_a_query() {
     );
     let other = Budget::new(DECISION_BUDGET);
     let mut cx = Cx::new(&NoLeafRelations, &[], &other);
-    cx.reads_leaves = true;
+    cx.reads = Reads::Leaves;
     assert_eq!(subject.a_goal_declined(&supertype, &mut cx), first);
     assert_eq!(
         pairs_read_by_the_sets() - before,
@@ -11434,7 +11501,7 @@ fn a_record_of_more_entries_is_outside_one_of_fewer() {
     let by_the_rules = |leaves| {
         let budget = Budget::new(FURTHER_ASKING);
         let cx = &mut Cx::asked_further(&Pure, &[], &budget);
-        cx.reads_leaves = leaves;
+        cx.reads = leaves_where(leaves);
         DISTRIBUTING.with(|distributing| distributing.set(leaves));
         let answer = subject(".*b").is_subtype_rec(&one, cx);
         DISTRIBUTING.with(|distributing| distributing.set(false));
@@ -18845,7 +18912,7 @@ mod leaves {
         let (defs, at) = lists();
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &defs, &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         let goal = Schema::list(SeqShape::homogeneous(at.clone()));
         assert_eq!(
             goal.a_goal_declined(&Schema::Int, &mut cx),
@@ -18895,7 +18962,7 @@ mod leaves {
             Relation::Unknown,
             "the rules decline it"
         );
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         assert_eq!(
             goal.a_goal_declined(&list_of(Schema::Bool), &mut cx),
             Relation::Holds
@@ -18944,7 +19011,7 @@ mod leaves {
         let (narrow, wide) = (pattern("a"), pattern("[ab]"));
         assert_eq!(narrow.a_goal_declined(&wide, &mut cx), Relation::Unknown);
         assert_eq!(budget.left(), DECISION_BUDGET);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         assert_eq!(narrow.a_goal_declined(&wide, &mut cx), Relation::Holds);
         assert_eq!(budget.left(), DECISION_BUDGET - LEAF_READING);
     }
@@ -18956,7 +19023,7 @@ mod leaves {
     fn a_pair_the_sets_read_whole_is_not_read_again() {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         let (narrow, wide) = (pattern("a"), pattern("[ab]"));
         cx.read_whole = (core::ptr::from_ref(&narrow), core::ptr::from_ref(&wide));
         assert_eq!(narrow.a_goal_declined(&wide, &mut cx), Relation::Unknown);
@@ -18992,7 +19059,7 @@ mod leaves {
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&Pure, &[], &budget);
             assert_eq!(leaf.verdict_rec(&mut cx), Verdict::Unknown, "{leaf:?}");
-            cx.reads_leaves = true;
+            cx.reads = Reads::Leaves;
             assert_eq!(leaf.verdict_rec(&mut cx), Verdict::Inhabited, "{leaf:?}");
         }
     }
@@ -19223,7 +19290,7 @@ mod leaves {
         let a = over(vec![word()]);
         let none = over(vec![word(), Constraint::MinLen(2)]);
         assert_eq!(a.verdict_rec(&mut cx), Verdict::Unknown);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         assert_eq!(a.verdict_rec(&mut cx), Verdict::Inhabited);
         assert_ne!(none.verdict_rec(&mut cx), Verdict::Inhabited);
     }
@@ -19280,7 +19347,7 @@ mod leaves {
         let budget = Budget::new(DECISION_BUDGET);
         let defs = [pattern("a")];
         let mut cx = Cx::new(&Pure, &defs, &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         let held = Schema::refine(Schema::Ref(DefIx::new(0)), vec![Constraint::MinLen(1)]);
         assert_eq!(held.a_value_the_sets_read(&cx), Verdict::Unknown);
     }
@@ -19291,7 +19358,7 @@ mod leaves {
     fn a_goal_past_the_steps_left_is_not_read() {
         let budget = Budget::new(LEAF_READING - 1);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         let (narrow, wide) = (pattern("a"), pattern("[ab]"));
         assert_eq!(narrow.a_goal_declined(&wide, &mut cx), Relation::Unknown);
     }
@@ -19300,7 +19367,7 @@ mod leaves {
     fn a_refutation_of_a_goal_stands_on_its_subject() {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         let (narrow, wide) = (pattern("a"), pattern("[ab]"));
         assert_eq!(wide.a_goal_declined(&narrow, &mut cx), Relation::Fails);
         let none = Schema::refine(pattern("a"), vec![Constraint::MinLen(2)]);
@@ -19526,7 +19593,7 @@ mod a_member_of_a_meet {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
         assert_eq!(the_member_that_is_the_meet(&members, &mut cx), None);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         assert_eq!(
             the_member_that_is_the_meet(&members, &mut cx),
             Some(&narrow)
@@ -19539,7 +19606,7 @@ mod a_member_of_a_meet {
         let members = [lists_of(Schema::Int), lists_of(Schema::Str)];
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         assert_eq!(the_member_that_is_the_meet(&members, &mut cx), None);
     }
 
@@ -19551,7 +19618,7 @@ mod a_member_of_a_meet {
         let members = [wide, narrow.clone()];
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         cx.opening().trail.push((Schema::Int, Schema::Str));
         assert_eq!(the_member_that_is_the_meet(&members, &mut cx), None);
         cx.opening().trail.clear();
@@ -19572,7 +19639,7 @@ mod a_member_of_a_meet {
         let wide = Schema::list(SeqShape::homogeneous(Schema::ANYTHING));
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         let meet = Schema::Intersection(vec![wide, none].into());
         assert_ne!(meet.a_meet_read_by_its_member(&mut cx), Relation::Fails);
         assert_eq!(
@@ -20790,7 +20857,7 @@ mod a_name_as_a_word {
         use super::a_plain_value::{Table, WORD};
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Table, &[], &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         let read = |key: &Schema| holds_the_name_as_a_word(key, "a", &cx);
         assert_eq!(read(&Schema::Literal(WORD)), Relation::Unknown);
         assert_eq!(
@@ -20824,7 +20891,7 @@ mod a_name_as_a_word {
         let spent = |names: &[&str]| {
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&Pure, &[], &budget);
-            cx.reads_leaves = true;
+            cx.reads = Reads::Leaves;
             assert!(!record(names).is_subtype_rec(&keyed, &mut cx).holds());
             DECISION_BUDGET - budget.left()
         };
@@ -20848,7 +20915,7 @@ mod a_name_as_a_word {
     fn by_the_rules(subject: &Schema, other: &Schema) -> Relation {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&Pure, &[], &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         subject.is_subtype_rec(other, &mut cx)
     }
 
@@ -20862,11 +20929,23 @@ mod a_name_as_a_word {
         let of = |clauses| by_the_rules(&a, &map(Vec::new(), clauses));
         assert_eq!(of(vec![(pattern("b"), Schema::Int)]), Relation::Fails);
         assert_eq!(of(vec![(short(), Schema::Str)]), Relation::Fails);
+        // A field left open under the one clause that reads it leaves the next one its
+        // refutation, whichever is written first.
+        let class = || Schema::Instance(ClassIx::new(0));
+        let required = |name: &str, schema| field(name, schema, true);
+        for fields in [
+            vec![required("a", class()), required("b", Schema::Str)],
+            vec![required("a", Schema::Str), required("b", class())],
+        ] {
+            let both = map(fields, Vec::new());
+            let held = map(Vec::new(), vec![(Schema::Str, Schema::Int)]);
+            assert_eq!(by_the_rules(&both, &held), Relation::Fails, "{both:?}");
+        }
         let (defs, at) = recursion_over(vec![short()]);
         let over_a_recursion = |key: Schema, value: &Schema| {
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&super::a_plain_value::Table, &defs, &budget);
-            cx.reads_leaves = true;
+            cx.reads = Reads::Leaves;
             let subject = map(vec![field("zz", at.clone(), true)], Vec::new());
             subject.is_subtype_rec(&map(Vec::new(), vec![(key, value.clone())]), &mut cx)
         };
@@ -20930,7 +21009,7 @@ mod a_name_as_a_word {
             let (defs, at) = recursion_over(vec![short()]);
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&Table, &defs, &budget);
-            cx.reads_leaves = true;
+            cx.reads = Reads::Leaves;
             let clauses = || vec![(key.clone(), at.clone())];
             map(Vec::new(), clauses())
                 .is_subtype_rec(&map(vec![field("a", value, false)], clauses()), &mut cx)
@@ -20944,7 +21023,7 @@ mod a_name_as_a_word {
             let (defs, at) = recursion_over(vec![short()]);
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&Table, &defs, &budget);
-            cx.reads_leaves = true;
+            cx.reads = Reads::Leaves;
             let clauses = || vec![(Schema::Literal(WORD), at.clone())];
             map(Vec::new(), clauses()).is_subtype_rec(
                 &map(vec![field(name, Schema::Str, false)], clauses()),
@@ -20965,7 +21044,7 @@ mod a_name_as_a_word {
         let spent = |value: Schema| {
             let budget = Budget::new(DECISION_BUDGET);
             let mut cx = Cx::new(&Pure, &[], &budget);
-            cx.reads_leaves = true;
+            cx.reads = Reads::Leaves;
             let clauses = || vec![(key.clone(), Schema::Int)];
             let subject = map(Vec::new(), clauses());
             subject.is_subtype_rec(&map(vec![field("a", value, false)], clauses()), &mut cx);
@@ -21008,7 +21087,7 @@ mod a_name_as_a_word {
             holds_the_name_as_a_word(&short(), "a", &cx),
             Relation::Unknown
         );
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         assert_eq!(
             holds_the_name_as_a_word(&short(), "a", &cx),
             Relation::Holds
@@ -21036,7 +21115,7 @@ mod a_name_as_a_word {
         }
         let spent = Budget::new(0);
         let mut poor = Cx::new(&Pure, &[], &spent);
-        poor.reads_leaves = true;
+        poor.reads = Reads::Leaves;
         let met = bounds_met();
         assert_eq!(
             holds_the_name_as_a_word(&short(), "a", &poor),
@@ -21119,7 +21198,7 @@ mod a_name_as_a_word {
     fn at_the_required_names(members: &[Schema], defs: &[Schema]) -> Verdict {
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&super::a_plain_value::Table, defs, &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         super::records::the_required_names_verdict(members, &mut cx)
     }
 
@@ -21211,7 +21290,7 @@ mod a_name_as_a_word {
         let asked = |budget: u32, leaves: bool| {
             let budget = Budget::new(budget);
             let mut cx = Cx::new(&Pure, &defs, &budget);
-            cx.reads_leaves = leaves;
+            cx.reads = leaves_where(leaves);
             let closed = Schema::keyed_map(Vec::new(), Vec::new());
             super::records::the_required_names_verdict(&[one.clone(), closed], &mut cx)
         };
@@ -25383,7 +25462,7 @@ mod the_asking_by_leaves {
         let (_, defs) = json();
         asked_distributed(|budget| {
             let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
-            cx.reads_leaves = true;
+            cx.reads = Reads::Leaves;
             let answer = subject.is_subtype_rec(supertype, &mut cx);
             (answer, FURTHER_ASKING - budget.left())
         })
@@ -25518,7 +25597,7 @@ mod the_asking_by_leaves {
 
         let budget = Budget::new(DECISION_BUDGET);
         let mut cx = Cx::new(&NoLeafRelations, &defs, &budget);
-        cx.reads_leaves = true;
+        cx.reads = Reads::Leaves;
         assert_eq!(twice(&mut cx, &below), (Relation::Holds, false, false));
         let allowance = Budget::new(DECISION_BUDGET);
         assert!(!cx.within_this_query(&allowance).holds_goals());
@@ -25600,7 +25679,7 @@ mod the_asking_by_leaves {
         let read = |members: &[Schema], other: &Schema, last: bool| {
             asked_distributed(|budget| {
                 let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
-                cx.reads_leaves = last;
+                cx.reads = leaves_where(last);
                 a_meet_below_what_it_leaves_out(members, other, &mut cx)
             })
         };
@@ -25642,7 +25721,7 @@ mod the_asking_by_leaves {
         let verdict = |members: &[Schema], last: bool| {
             asked_distributed(|budget| {
                 let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
-                cx.reads_leaves = last;
+                cx.reads = leaves_where(last);
                 Schema::Intersection(members.into()).verdict_as_one_container(&mut cx)
             })
         };
@@ -25846,7 +25925,7 @@ mod the_asking_by_leaves {
         let (_, defs) = json();
         asked_distributed(|budget| {
             let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
-            cx.reads_leaves = true;
+            cx.reads = Reads::Leaves;
             set.inside_what_a_branch_leaves_out(branches, &mut cx)
         })
     }
@@ -26338,7 +26417,7 @@ mod the_asking_by_leaves {
         let by_leaves = |sub: &Schema, sup: &Schema| {
             asked_distributed(|budget| {
                 let mut cx = Cx::asked_further(&NoLeafRelations, &defs, budget);
-                cx.reads_leaves = true;
+                cx.reads = Reads::Leaves;
                 sub.is_subtype_rec(sup, &mut cx)
             })
         };
@@ -26400,7 +26479,7 @@ mod the_asking_by_leaves {
         let ask = |members: &Members, other: &Schema| {
             asked_distributed(|budget| {
                 let mut cx = Cx::asked_further(&NoLeafRelations, &[], budget);
-                cx.reads_leaves = true;
+                cx.reads = Reads::Leaves;
                 a_meet_distributed_below(members, other, &mut cx)
             })
         };
@@ -26560,7 +26639,7 @@ mod the_asking_by_leaves {
         let read = |members: &[Schema], last: bool, assumed: bool| {
             asked_distributed(|budget| {
                 let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
-                cx.reads_leaves = last;
+                cx.reads = leaves_where(last);
                 if assumed {
                     cx.opening().trail.push((Schema::Int, Schema::Str));
                 }
@@ -26587,7 +26666,7 @@ mod the_asking_by_leaves {
         let held = |last: bool| {
             asked_distributed(|budget| {
                 let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
-                cx.reads_leaves = last;
+                cx.reads = leaves_where(last);
                 let meet = Schema::Intersection([a.clone(), guard.clone()].into());
                 assert_eq!(
                     a_meet_as_one_container(&[a.clone(), guard.clone()], &cx),
@@ -26777,7 +26856,7 @@ mod the_asking_by_leaves {
         let read = |members: &[Schema], last: bool| {
             asked_distributed(|budget| {
                 let mut cx = Cx::new(&NoLeafRelations, &defs, budget);
-                cx.reads_leaves = last;
+                cx.reads = leaves_where(last);
                 a_meet_as_one_container(members, &cx).is_some()
             })
         };

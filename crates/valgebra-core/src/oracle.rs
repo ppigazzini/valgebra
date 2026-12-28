@@ -367,6 +367,7 @@ impl Constants for NoLeafRelations {}
 ///
 /// A member list here may be in any order -- a rule or a law builds a meet
 /// directly -- so a member is found by a scan rather than a search.
+#[inline]
 pub(crate) fn has_complementary_pair(
     members: &[Schema],
     oracle: &dyn LeafRelations,

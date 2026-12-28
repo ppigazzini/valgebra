@@ -1078,6 +1078,21 @@ proptest! {
             }
         }
     }
+
+    // THEORY: kinds-decompose-emptiness
+    /// A complement is told apart from what is told apart from every value, and from nothing
+    /// else, so the pairs of a meet are read among its other members alone: over drawn schemas,
+    /// on either side of the pair.
+    #[test]
+    fn a_complement_is_told_apart_from_the_empty_alone(
+        a in decidable_schema(),
+        b in decidable_schema(),
+    ) {
+        let all_but = Schema::Complement(a.into());
+        let told = b.disjoint(&Schema::ANYTHING);
+        prop_assert_eq!(all_but.disjoint(&b), told, "{:?} and {:?}", all_but, b);
+        prop_assert_eq!(b.disjoint(&all_but), told, "{:?} and {:?}", b, all_but);
+    }
 }
 
 #[test]

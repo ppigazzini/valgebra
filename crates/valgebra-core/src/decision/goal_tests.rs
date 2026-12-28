@@ -55,6 +55,8 @@ pub(crate) mod goals {
         /// How many rests a meet was read below one of its complements, on this
         /// thread.
         static COMPLEMENTS_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        /// The rules a meet's reading asked inside a [`rules`] call, in order.
+        static RULES: RefCell<Option<Vec<&'static str>>> = const { RefCell::new(None) };
         /// How many constructors stand on the path to the frame running.
         static CROSSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         /// The goals the path holds open, each with [`CROSSED`] as it was opened.
@@ -157,6 +159,23 @@ pub(crate) mod goals {
     /// before and after a question, what moved is how many it asked.
     pub(crate) fn complements_read() -> u64 {
         COMPLEMENTS_READ.with(std::cell::Cell::get)
+    }
+
+    /// Note that a meet's reading asked `rule` of its members, where a count is running.
+    pub(crate) fn asked_a_rule(rule: &'static str) {
+        RULES.with_borrow_mut(|rules| rules.iter_mut().for_each(|rules| rules.push(rule)));
+    }
+
+    /// Run `query`, and give back the rules a meet's reading asked in it, in order.
+    pub(crate) fn rules<T>(query: impl FnOnce() -> T) -> (T, Vec<&'static str>) {
+        RULES.set(Some(Vec::new()));
+        let answer = query();
+        (
+            answer,
+            RULES
+                .take()
+                .expect("the list installed above is still there"),
+        )
     }
 
     /// What one counted query asked.
