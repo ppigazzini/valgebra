@@ -1505,7 +1505,7 @@ fn hold_composed(
 /// whose count its validator holds ([`Validator::root_nodes`]); a schema the
 /// remap rebuilt is counted by a walk, since a set whose indices move is sorted
 /// and deduplicated again, and the count is the rebuilt schema's.
-fn compose(
+pub(crate) fn compose(
     py: Python<'_>,
     inner: &Validator,
     lits: &mut Pool,

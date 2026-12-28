@@ -19,7 +19,7 @@ use pyo3::types::{PyBool, PyString};
 use pyo3::{PyTraverseError, PyVisit};
 use valgebra_core::{Measure, Polarity, Relation, Schema};
 
-use crate::build::{Pool, PoolKeys, build_root, build_root_inside};
+use crate::build::{Pool, PoolKeys, build_root, build_root_inside, compose};
 use crate::check::{
     Ctx, Frame, RegexIndex, Unwritten, ValidatorIndex, WalkMode, WalkState, build_index_from,
     compile_patterns, member, root_scalar,
@@ -232,28 +232,37 @@ impl Validator {
             .map(Arc::clone)
     }
 
-    /// The pool a relation with `other` builds in: this validator's constants,
-    /// indexed by keys read once rather than per question.
+    /// `other` as a schema beside this validator's own, with the pool and the definitions
+    /// that hold the constants and the bodies of both.
     ///
-    /// Where `other` is a validator its keys are read now, and kept, so the
-    /// build that pools its constants reads them from the cache: a pair asked
-    /// about twice pays the interpreter for its keys once.
-    fn relation_pool(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<Pool> {
-        if let Ok(other) = other.cast::<Validator>() {
-            other.get().pool_keys(py)?;
-        }
-        Ok(Pool::seeded_by(
+    /// A validator is composed as it stands: the build that made it held it to every
+    /// bound, so it opens no build here ([`compose`]). Its keys are read before, and
+    /// kept, as this validator's are, so a pair asked about twice pays the interpreter
+    /// for its keys once.
+    fn beside(
+        &self,
+        py: Python<'_>,
+        other: &Bound<'_, PyAny>,
+    ) -> PyResult<(Schema, Pool, Vec<Schema>)> {
+        let mut pool = Pool::seeded_by(
             self.literals.iter().map(|o| o.clone_ref(py)).collect(),
             self.pool_keys(py)?,
-        ))
+        );
+        let mut definitions = self.definitions.clone();
+        let schema = if let Ok(other) = other.cast::<Validator>() {
+            let other = other.get();
+            other.pool_keys(py)?;
+            compose(py, other, &mut pool, &mut definitions)?.0
+        } else {
+            build_root_inside(other, &mut pool, &mut definitions)?
+        };
+        Ok((schema, pool, definitions))
     }
 
     /// The inclusion of this schema in `other`, in three answers
     /// ([`relation_between`]).
     fn relation_with(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<Relation> {
-        let mut literals = self.relation_pool(py, other)?;
-        let mut definitions = self.definitions.clone();
-        let other = build_root_inside(other, &mut literals, &mut definitions)?;
+        let (other, literals, definitions) = self.beside(py, other)?;
         let oracle = PoolRelations::new(py, literals.items(), &definitions);
         relation_between(
             py,
@@ -923,9 +932,7 @@ impl Validator {
     #[pyo3(signature = (other, /))]
     fn is_equivalent(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
         refused_memory_is_memory_error(|| {
-            let mut literals = self.relation_pool(py, other)?;
-            let mut definitions = self.definitions.clone();
-            let other = build_root_inside(other, &mut literals, &mut definitions)?;
+            let (other, literals, definitions) = self.beside(py, other)?;
             let oracle = PoolRelations::new(py, literals.items(), &definitions);
             Ok(relation_between(
                 py,

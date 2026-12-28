@@ -2086,6 +2086,11 @@ nothing behind them; `--binding-relation` relates two dataclasses through
   met with the JSON values, composes in about half the time, since each level
   paid that walk over the levels below it, and `--binding-compose`, sixteen such
   levels, counts 21% fewer instructions than with the walk.
+- **A validator related to another opens no build.** The build that made it held it to
+  every bound, so a relation composes it as it stands (`Validator::beside` in
+  `crates/valgebra-py/src/validator.rs`), with no descent to count and no open class to
+  set aside. Asked through a build of its own, `list[int]` below `list[int | str]`, both
+  compiled, reads 16% more instructions.
 - **A composition moves the incoming half in one pass.** Its definitions are
   found as a block where the table already holds them, or appended whole, and
   either way one shift moves every reference to them in the pass that moves
