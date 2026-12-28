@@ -15,7 +15,7 @@ itself, as "this union matched nothing" with the reason dropped.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 import annotated_types as at
 import pytest
@@ -157,9 +157,9 @@ def test_a_report_of_one_walks_no_branch_past_its_first_failure() -> None:
 def test_a_predicate_a_union_names_runs_once_and_twice_where_it_raises() -> None:
     """A refused union calls each branch's predicate once, and again where it raised.
 
-    Beside `null`, beside another predicate, and inside a meet: the union's own error
-    names the branch, so no walk explains it. A predicate on an element runs again,
-    since the report says which element refused.
+    Beside `null`, beside another predicate, inside a meet, and over a container: the
+    union's own error names the branch, so no walk explains it. A predicate on an
+    element runs again, since the report says which element refused.
     """
     calls: list[object] = []
 
@@ -171,7 +171,14 @@ def test_a_predicate_a_union_names_runs_once_and_twice_where_it_raises() -> None
         calls.append(value)
         raise KeyError(value)
 
-    refused = Annotated[str, at.Predicate(refuses)]
+    def ruled(base: Any) -> Any:
+        return Annotated[base, at.Predicate(refuses)]
+
+    class Ruled(TypedDict):
+        x: int
+
+    refused = ruled(str)
+    anything_ruled = ruled(Any)
     raised = Annotated[str, at.Predicate(raises)]
     for spec, value, count, code in (
         (union(refused, None), "x", 1, "union_error"),
@@ -183,6 +190,19 @@ def test_a_predicate_a_union_names_runs_once_and_twice_where_it_raises() -> None
         ),
         (union(intersection(refused, complement(int)), None), "x", 1, "union_error"),
         (union(raised, None), "x", 2, "predicate_error"),
+        (union(ruled(dict), ruled(dict[str, int])), {"x": 1}, 2, "union_error"),
+        # A dict and a list literal are named by a validator: `Annotated` reads a
+        # `__module__` off its base on some releases, and neither has one.
+        (
+            union(ruled(Ruled), ruled(Validator({"x": str}))),
+            {"x": 1},
+            1,
+            "string_type",
+        ),
+        (union(ruled(Validator([int])), ruled(list)), [1], 2, "union_error"),
+        (union(ruled(tuple[int]), ruled(tuple)), (1,), 2, "union_error"),
+        (union(ruled(set[int]), ruled(set)), {1}, 2, "union_error"),
+        (union(intersection(dict, anything_ruled), ruled(dict)), {}, 2, "union_error"),
         # Both lists refuse at the first element, and the earlier is reported.
         (union([refused], [int]), ["x"], 2, "int_type"),
     ):

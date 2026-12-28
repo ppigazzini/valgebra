@@ -1456,7 +1456,13 @@ program that builds validators per request, and to no validation call.
   union does, so it is decided and explained only where the predicate raised: a word refused
   by two predicates costs `validate` 10,083 instructions, and 14,427 with each branch
   explained and its report dropped, and by a pattern met with a predicate or `None`, 9,641
-  against 13,625 (`is_told_by_the_union`).
+  against 13,625 (`Refused::Named`).
+- **What the deciding walk found is not walked again for the report.** A branch asks a
+  predicate of the value after everything else it holds, so a refusal by one says the rest
+  admitted the value, and the container before it is not read a second time. A list of 1,000
+  integers refused by two predicates costs `validate` 12 µs, and 36 with each list walked
+  again; a mapping of 1,000, 45 µs against 126 (`ruled` in
+  `crates/valgebra-py/src/check/walk.rs`).
 - **A name is written by its runs.** The text of a pattern in a message is copied a run of
   plain characters at a time (`write_escaped` in `violation.rs`), four instructions a
   character: a word refused by a pattern of 2,560 characters costs `validate` 19,408

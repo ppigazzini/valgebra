@@ -788,11 +788,14 @@ and stops at the first value that fails. `validate` explains as it decides, in
 one walk, except at a union: a refused union walks each branch it has to once
 to decide whether any branch admits the value and again to explain it, so a
 predicate on an element or a field inside runs twice there, and a union left with
-one branch to walk explains it once. A branch that tests the value itself, as
-`Annotated[str, Predicate(f)]` does, is named by the union's own error, so `f` runs
-once there, and again where it raised, for what it raised; of a dict, whose tags the
-report reads off the branches, such a branch is explained too. A dict schema -- a record, a `TypedDict`, a mapping -- that
-refuses a value is read twice: a deciding pass, then an explaining pass. A
+one branch to walk explains it once. A predicate a branch asks of the value itself,
+as `Annotated[list[int], Predicate(f)]` does, is asked after the rest of the branch
+has admitted the value, so its refusal is the union's own error and `f` runs once
+there, and again where it raised, for what it raised. It runs twice where another
+union stands between the two, as in `dict[str, int] & (P | Q)`, and where a
+recursive definition names the branch. A dict schema -- a record, a `TypedDict`, a
+mapping -- that refuses a value is read twice: a deciding pass, then an explaining
+pass. A
 record -- closed, a `TypedDict`, or open under a catch-all clause that reads
 its values -- is read by its keys, and resumes at the field the first pass
 stopped at, so a predicate on or under that field runs a second time, and past

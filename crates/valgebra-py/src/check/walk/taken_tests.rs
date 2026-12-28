@@ -1623,9 +1623,9 @@ fn an_explained_union_enters_its_report_past_what_settles_it() {
 }
 
 /// A tag, a constant or a word of a pattern, names a branch that narrows its record,
-/// a rule over it or a meet with it, and the union reports what that branch alone does, the rule's refusal at
-/// the union's own location among it. The rule runs once to decide the value
-/// and once to explain it, whether the union is read at its tag or in turn, and
+/// a rule over it or a meet with it, and the union reports what that branch alone does, the
+/// rule's refusal at the union's own location among it. The rule runs once, and again where
+/// it raised, for what it raised, whether the union is read at its tag or in turn, and
 /// never for a value another branch is named for. A branch the tag refuses is not
 /// reported however far into the value it fails, and one that is no record, a
 /// reference here, is not where it goes no further than the one named.
@@ -1713,7 +1713,7 @@ fn a_tag_names_the_branch_that_narrows_its_record() {
         let union = Schema::Union(members.to_vec().into());
         for (source, named, ran) in [
             ("{'t': 'a', 'x': 1}", 0, 1),
-            ("{'t': 'a', 'x': 2}", 0, 2),
+            ("{'t': 'a', 'x': 2}", 0, 1),
             ("{'t': 'a', 'x': 0}", 0, 2),
             ("{'t': 'a', 'x': 's'}", 0, 0),
             ("{'t': 'b', 'x': 1}", 1, 0),

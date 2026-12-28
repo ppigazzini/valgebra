@@ -340,9 +340,21 @@ and unions and meets of these -- fails where the union stands, so what its repor
 would hold is the union's label, unless its walk stopped: a predicate that raised, a
 depth bound. The stop cell tells the two apart, cleared before the deciding walk and
 read after it, so a predicate that refuses is called once, no violation is built and
-dropped for it, and one that raises is explained and named. A dict's branches are
-all kept, since the report reads off them which may hold its tags. The branch is read
+dropped for it, and one that raises is explained and named. The branch is read
 to `CLOSEST_BRANCH_PROBE_LIMIT` parts, and past them it is explained as any other.
+
+**A predicate a branch asks of the value itself is asked once** (`ruled`), whatever the
+branch is a refinement or a meet of. A refinement is its base narrowed by its
+constraints [JV20, §3.2], and the order puts what asks a predicate last, so where one
+refuses, everything before it has admitted the value: the failure is that refusal, where
+the union stands, and the deciding walk already knows it. The union's label tells it, and
+where the value's tag names the branch the report is written from the predicate
+(`refused_by_predicate`), with neither it nor the container it guards read again. It
+is one walk's own answer carried to its report and not a memo: nothing is kept past the
+union. A union inside a meet of the branch, and a definition a reference names, are walked
+as before. `a_rule_over_a_container_is_asked_once_by_a_refused_union` counts the calls.
+A dict keeps every refused branch, since the report reads off them which may hold its
+tags, and one the union tells of is explained only where a tag names it.
 
 A class is such a branch: its walk is one `isinstance`, which `decided_quietly`
 asks in its place. So is a class met with the attributes it declares -- a
@@ -505,7 +517,8 @@ keeps no memo over the answers: the memo the walk keeps over a definition
 ([below](#a-definition-is-walked-once-at-a-value)) leaves out every definition
 that reaches one. An explaining walk reads each branch a refused
 union has to walk twice -- once to decide whether any branch admits the value,
-once to explain it -- and a union left with one branch to walk once. It reads
+once to explain it, unless the union's own error tells what the first found -- and a
+union left with one branch to walk once. It reads
 twice a keyed map that fails: a record read by its keys re-reads the field its
 deciding pass stopped at and everything beneath it, and none of its fields
 where an undeclared key refused it, a map read by a scan re-reads every entry

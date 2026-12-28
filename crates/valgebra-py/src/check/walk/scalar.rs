@@ -813,9 +813,31 @@ pub(super) fn constraints_hold(
 /// first predicate.
 #[cold]
 fn before_the_predicates(sorted: &[Constraint]) -> &[Constraint] {
+    at_the_predicates(sorted).0
+}
+
+/// The constraints of `sorted` that run no caller's code, and the predicates after them.
+pub(super) fn at_the_predicates(sorted: &[Constraint]) -> (&[Constraint], &[Constraint]) {
     let predicates =
         sorted.partition_point(|constraint| !matches!(constraint, Constraint::Predicate(_)));
-    sorted.get(..predicates).unwrap_or(sorted)
+    sorted.split_at_checked(predicates).unwrap_or((sorted, &[]))
+}
+
+/// Whether `value` passes every one of `predicates`, asked in turn, or a break with the
+/// first that refuses it.
+pub(super) fn predicates_hold(
+    predicates: &[Constraint],
+    value: &Bound<'_, PyAny>,
+    frame: &mut Frame<'_, '_>,
+) -> ControlFlow<PredIx, bool> {
+    for constraint in predicates {
+        if let Constraint::Predicate(index) = constraint
+            && !check_predicate(*index, value, frame)
+        {
+            return ControlFlow::Break(*index);
+        }
+    }
+    ControlFlow::Continue(true)
 }
 
 /// The machine integers every one of `constraints` admits, as an inclusive range,
@@ -1962,6 +1984,21 @@ fn check_predicate(index: PredIx, value: &Bound<'_, PyAny>, frame: &mut Frame<'_
         },
     };
     explained(ok, code, || expected, value, frame)
+}
+
+/// Record that the predicate at `index` refused `value`, as [`check_predicate`] records it,
+/// of a refusal it has made and is not asked for again.
+pub(super) fn refused_by_predicate(
+    index: PredIx,
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) {
+    if let Value::Py(object) = value
+        && let Some(predicate) = predicate_at(frame.ctx, index, object.py())
+    {
+        let expected = || Expected::Passing(predicate);
+        explained(false, PREDICATE_FAILED, expected, object, frame);
+    }
 }
 
 /// What a predicate that raised `err` reports: the exception, or `None` where

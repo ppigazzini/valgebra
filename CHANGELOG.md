@@ -40,6 +40,13 @@ All notable changes to valgebra are recorded here. The format follows
   pairs above, a third under a least length, a relation below the complement of the other takes 3 us
   on average where 0.0.45 takes 32, and `is_empty()` of the meet 3 where it takes 21. Another 54 of
   those meets are related to `nothing` that 0.0.45 leaves `"undecided"`.
+- **A predicate over a container is asked once by a refused union.** Under `Annotated[dict[str, int],
+  Predicate(f)] | Annotated[dict[str, int], Predicate(g)]`, `validate` calls `f` and `g` once each for
+  a dict both refuse, and reads the dict once a branch, where 0.0.45 does each twice; so for a list, a
+  tuple, a set, a record, and a meet holding such a predicate. A list of 1,000 integers two predicates
+  refuse takes 12 us where 0.0.45 takes 36, and a mapping of 1,000 takes 45 where it takes 126. A
+  predicate that raises is asked again for what it raised, and one on an element for which element it
+  is. No report changes.
 
 <!-- changelog-roll
 
@@ -101,8 +108,8 @@ mapping of one or two entries cost more as well, by what the entry below says.
   refusal and copied at each one after: a word refused by eight patterns takes 79% fewer, by a
   `Literal` of 64 words 78% fewer, and a value refused by `int | str` 8% fewer. Every message reads
   as it did, but that a function or a class renamed after a union's first refusal is named in it as
-  it was. A predicate in a branch the union's error names, as in `Annotated[str, Predicate(f)] |
-  None`, runs once a refusal where two such branches ran each twice, and twice where it raises.
+  it was. A predicate over a scalar kind or a class, as in `Annotated[str, Predicate(f)] | None`, runs
+  once a refusal by its union where two such branches ran each twice, and twice where it raises.
 - **A meet over a union is related a branch at a time before any set is built for it.** Let `F` be
   `Annotated[list, MaxLen(1)]`, `P` the lists a function passes, and `X` the lists of two items and
   more that are all `"0"`. A record whose field is `intersection(list[T], union(F, intersection(P,
