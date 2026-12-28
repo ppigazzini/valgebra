@@ -181,6 +181,122 @@ def test_a_tree_of_scalars_stops_where_the_walk_does(depth: int, leaf: object) -
         )
 
 
+#: Sets a definition's body names beside its containers: some their type tells of a
+#: scalar, some that take the value, under each connective.
+_body_parts = st.recursive(
+    st.sampled_from(
+        [
+            None,
+            bool,
+            int,
+            float,
+            str,
+            bytes,
+            anything,
+            nothing,
+            Literal[1],
+            Literal["a"],
+            _Int,
+            tuple[int, ...],
+            frozenset[int],
+            Annotated[int, at.Ge(0)],
+            Annotated[str, at.MinLen(1)],
+            Annotated[float, at.Predicate(math.isfinite)],
+        ]
+    ),
+    lambda part: (
+        st.builds(union, part, part)
+        | st.builds(intersection, part, part)
+        | st.builds(complement, part)
+    ),
+    max_leaves=6,
+)
+_scalars = (
+    st.none()
+    | st.booleans()
+    | st.integers(min_value=-2, max_value=2)
+    | st.just(2**70)
+    | st.floats(width=16)
+    | st.text(alphabet="ab", max_size=2)
+    | st.binary(max_size=2)
+    | st.builds(_Int, st.integers(min_value=-2, max_value=2))
+    | st.builds(_Str, st.text(alphabet="ab", max_size=2))
+)
+
+
+def _codes(schema: Validator, value: object) -> list[str]:
+    try:
+        schema.validate(value)
+    except ValidationError as error:
+        return [failure["code"] for failure in error.errors]
+    return []
+
+
+# THEORY: kinds-decompose-emptiness
+@given(part=_body_parts, scalar=_scalars, depth=st.integers(0, 2))
+def test_a_scalar_a_definition_reads_is_read_as_its_body_reads_it(
+    part: object, scalar: object, depth: int
+) -> None:
+    """A definition answers a scalar by its type where the type tells, or by a walk.
+
+    A scalar has no part, so the back edges of `T = part | list[T]` read nothing of it
+    and the definition admits it where `part` does, whether the type or the walk
+    answered, on an object and on a parsed one. A refusal is reported as the walk
+    finds it.
+    """
+    tree = recursive(lambda t: union(part, list[t]))  # ty: ignore[invalid-type-form]
+    plain = union(part, list[int])
+    admitted = plain.is_valid(scalar)
+    value = _chain(depth, scalar, lambda inner: [inner])
+    assert tree.is_valid(value) == (admitted or Validator(part).is_valid(value))
+    if depth == 0:
+        assert (scalar in tree) == admitted
+        assert _codes(tree, scalar) == _codes(plain, scalar)
+        if type(scalar) in {type(None), bool, int, float, str}:
+            text = json.dumps(scalar)
+            assert tree.is_valid_json(text) == plain.is_valid_json(text)
+
+
+def test_a_predicate_a_scalar_reaches_runs_as_often_in_a_definition() -> None:
+    """A part that takes the value runs once where the walk reaches it, never past it.
+
+    `int` admits a number before the check beside it is asked, and `str` refuses one
+    before its own check, so neither runs; a string runs the check it reaches once.
+    """
+    asked: list[object] = []
+
+    def is_a(value: object) -> bool:
+        asked.append(value)
+        return value == "a"
+
+    checked = Annotated[str, at.Predicate(is_a)]
+    tree = recursive(lambda t: union(int, checked, [t]))
+    for value, admitted, ran in [(3, True, 0), (0.5, False, 0), ("a", True, 1)]:
+        asked.clear()
+        assert tree.is_valid(value) is admitted
+        assert len(asked) == ran, value
+    asked.clear()
+    assert not tree.is_valid(["b"])
+    assert asked == ["b"]
+
+
+@pytest.mark.parametrize("leaf", [1, "x", None])
+def test_a_scalar_past_the_recursion_bound_is_refused_there(leaf: object) -> None:
+    """A definition is entered 128 levels deep and no deeper, a scalar at the end too.
+
+    The scalar's own reading is one level, which opens no trail below the bound and is
+    refused at it, by each reader and with the bound's code.
+    """
+    tree = recursive(lambda t: union(None, int, str, [t]))
+    at_the_bound = _chain(127, leaf, lambda value: [value])
+    past_it = [at_the_bound]
+    assert tree.is_valid(at_the_bound)
+    assert tree.is_valid_json(json.dumps(at_the_bound))
+    assert not tree.is_valid(past_it)
+    assert not tree.is_valid_json(json.dumps(past_it))
+    assert "recursion_limit" in _codes(tree, past_it)
+
+
 def test_recursive_json_value_accepts_nested_data() -> None:
     assert json_value.is_valid({"a": [1, "x", {"b": None}], "c": [True, 3.5]})
     assert json_value.is_valid([1, 2, 3])

@@ -161,6 +161,13 @@ mod interpreter {
     use pyo3::types::{PyBool, PyString};
     use valgebra_core::ConstIx;
 
+    /// What `plan` says of `value`, read alone as a list's elements are.
+    fn decided(plan: &UnionPlan, value: &Bound<'_, PyAny>) -> Option<bool> {
+        let answer = plan.decide_one(value);
+        assert_eq!(answer, plan.decide_object(value), "{value:?}");
+        answer
+    }
+
     #[test]
     fn union_plan_decide_agrees_with_the_linear_scan() {
         // The literal-union fast path must never disagree with the linear scan
@@ -238,11 +245,11 @@ mod interpreter {
             );
             for slot in [0, 1, 2, 5] {
                 assert!(plan.pooled.holds(address(slot)), "{slot}");
-                assert_eq!(plan.decide_object(pool[slot].bind(py)), Some(true));
+                assert_eq!(decided(&plan, pool[slot].bind(py)), Some(true));
             }
             for slot in [3, 4] {
                 assert!(!plan.pooled.holds(address(slot)), "{slot}");
-                assert_eq!(plan.decide_object(pool[slot].bind(py)), None);
+                assert_eq!(decided(&plan, pool[slot].bind(py)), None);
             }
             let copies = [
                 PyString::new(py, "ok").into_any(),
@@ -251,10 +258,10 @@ mod interpreter {
             for (copy, slot) in copies.iter().zip([0, 1]) {
                 assert!(!copy.is(pool[slot].bind(py)), "{slot} is another object");
                 assert!(!plan.pooled.holds(copy.as_ptr() as usize));
-                assert_eq!(plan.decide_object(copy), Some(true));
+                assert_eq!(decided(&plan, copy), Some(true));
             }
             let other = PyString::new(py, "no").into_any();
-            assert_eq!(plan.decide_object(&other), Some(false));
+            assert_eq!(decided(&plan, &other), Some(false));
         });
     }
 
@@ -314,22 +321,22 @@ mod interpreter {
             for one in by_address.iter().chain([&none]) {
                 let one = one.bind(py);
                 assert!(plan.pooled.holds(one.as_ptr() as usize), "{one:?}");
-                assert_eq!(plan.decide_object(one), Some(true), "{one:?}");
+                assert_eq!(decided(&plan, one), Some(true), "{one:?}");
             }
             for one in &by_equality {
                 let one = one.bind(py);
                 assert!(!plan.pooled.holds(one.as_ptr() as usize), "{one:?}");
-                assert_eq!(plan.decide_object(one), Some(true), "{one:?}");
+                assert_eq!(decided(&plan, one), Some(true), "{one:?}");
             }
             for one in scanned.iter().chain(&listed("OUTSIDE")) {
-                assert_eq!(plan.decide_object(one.bind(py)), None, "{one:?}");
+                assert_eq!(decided(&plan, one.bind(py)), None, "{one:?}");
             }
             module.call_method0("spoil").expect("the class takes it");
             let [red, three, ..] = &by_equality[..] else {
                 panic!("four members")
             };
-            assert_eq!(plan.decide_object(red.bind(py)), None);
-            assert_eq!(plan.decide_object(three.bind(py)), Some(true));
+            assert_eq!(decided(&plan, red.bind(py)), None);
+            assert_eq!(decided(&plan, three.bind(py)), Some(true));
         });
     }
 
@@ -570,9 +577,9 @@ mod interpreter {
             let members = [literal(), patterned("^(?:red|green)$"), patterned("x")];
             let plan = literal_union_plan(py, &members, &pool).expect("every member lists");
             for held in ["a", "red", "green", "x"] {
-                assert_eq!(plan.decide_object(&text(held)), Some(true), "{held}");
+                assert_eq!(decided(&plan, &text(held)), Some(true), "{held}");
             }
-            assert_eq!(plan.decide_object(&text("re")), Some(false));
+            assert_eq!(decided(&plan, &text("re")), Some(false));
             let ranged = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
                 base: base.into(),
                 constraints: constraints.into(),
@@ -686,7 +693,7 @@ mod interpreter {
                 key: PyString::intern(py, "kind").unbind(),
                 name: "kind".into(),
                 ints: FxHashMap::default(),
-                strs: FxHashMap::default(),
+                strs: ByText::default(),
                 pooled: found.into(),
                 pooled_bits: 0,
             };

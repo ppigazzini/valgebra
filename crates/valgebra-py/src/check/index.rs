@@ -14,9 +14,10 @@ use std::collections::hash_map::Entry;
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use valgebra_core::{Constraint, DefIx, Field, MapClause, OperandIx, Schema, SeqKind};
 
+use super::by_text::ByText;
 use super::memo::{self, MemoPlan, for_each_child};
 use super::pattern::{Regex, compile_pattern};
-use crate::input::Value;
+use crate::input::{Exact, Value};
 use crate::oracle::{is_the_decimal_class, kind_beneath};
 
 pub(crate) struct RecordPlan {
@@ -194,7 +195,7 @@ pub(crate) type RecordIndex = FxHashMap<usize, RecordPlan>;
 /// `bytes`, which are found by their address alone.
 pub(crate) struct UnionPlan {
     ints: FxHashSet<i64>,
-    strs: FxHashSet<Box<str>>,
+    strs: ByText<()>,
     pooled: Pooled,
     /// Whether the union holds `None`, `True` and `False`, asked of a parsed value,
     /// which has no address.
@@ -330,6 +331,29 @@ impl UnionPlan {
         if self.pooled.holds(v.as_ptr() as usize) {
             return Some(true);
         }
+        self.decide_by_its_type(v)
+    }
+
+    /// [`UnionPlan::decide_object`] for one value and not a list's elements. The reading of
+    /// its type is a call, so a constant's own object, which most values here are, is found
+    /// with no register saved for the text's.
+    #[inline]
+    pub(crate) fn decide_one(&self, v: &Bound<'_, PyAny>) -> Option<bool> {
+        if self.pooled.holds(v.as_ptr() as usize) {
+            return Some(true);
+        }
+        self.decide_apart(v)
+    }
+
+    /// [`UnionPlan::decide_by_its_type`], as a call.
+    #[inline(never)]
+    fn decide_apart(&self, v: &Bound<'_, PyAny>) -> Option<bool> {
+        self.decide_by_its_type(v)
+    }
+
+    /// Decide an object that is none of the pooled constants.
+    #[inline]
+    fn decide_by_its_type(&self, v: &Bound<'_, PyAny>) -> Option<bool> {
         if v.is_exact_instance_of::<PyInt>() {
             // A big integer (outside i64) cannot equal any i64-valued literal, so
             // deferring to the scan handles it against any big-integer literal.
@@ -411,7 +435,7 @@ pub(crate) struct TaggedPlan {
     /// The key's text, which a parsed JSON object's keys are compared with.
     name: Arc<str>,
     ints: FxHashMap<i64, usize>,
-    strs: FxHashMap<Box<str>, usize>,
+    strs: ByText<usize>,
     /// The address of each pooled `str` constant, with its record, so a tag
     /// that is the constant itself -- what a program spelling the tag in its
     /// own source holds -- is found without decoding or hashing its text, as
@@ -511,42 +535,6 @@ impl TaggedPlan {
 
 /// Each tagged union's members-buffer address mapped to its [`TaggedPlan`].
 pub(crate) type TaggedIndex = FxHashMap<usize, TaggedPlan>;
-
-/// An exact builtin type a reading settles a value of, as its bit: a value of
-/// one of these types is what a leaf ([`LeafPlan`]) decides by its type, and
-/// for an `int`, a `bool` or a `float` by its number, and a list or a dict is
-/// what a tree of scalars ([`TreePlan`]) reads on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub(crate) enum Exact {
-    None = 1,
-    Bool = 1 << 1,
-    Int = 1 << 2,
-    Float = 1 << 3,
-    Str = 1 << 4,
-    Bytes = 1 << 5,
-    List = 1 << 6,
-    Dict = 1 << 7,
-}
-
-impl Exact {
-    /// Every exact type, in the order of their bits.
-    pub(crate) const ALL: [Exact; 8] = [
-        Exact::None,
-        Exact::Bool,
-        Exact::Int,
-        Exact::Float,
-        Exact::Str,
-        Exact::Bytes,
-        Exact::List,
-        Exact::Dict,
-    ];
-
-    /// The place of this type among [`Exact::ALL`].
-    fn place(self) -> usize {
-        (self as u8).trailing_zeros() as usize
-    }
-}
 
 /// A schema decided by a value's exact builtin type and, for an `int`, a
 /// `bool` or a `float`, by the number it holds: a union, meet or complement of
@@ -773,8 +761,8 @@ impl Leaf {
             }
         };
         match self {
-            Leaf::Kind(kind) => constant(admits(*kind, exact)),
-            Leaf::Ints(least, most) if admits(Exact::Int, exact) => Leaf::Ints(*least, *most),
+            Leaf::Kind(kind) => constant(kind.admits(exact)),
+            Leaf::Ints(least, most) if Exact::Int.admits(exact) => Leaf::Ints(*least, *most),
             Leaf::Floats(tests) if exact == Exact::Float => Leaf::Floats(tests.clone()),
             Leaf::Ints(..) | Leaf::Floats(_) => constant(false),
             Leaf::Not(inner) => match inner.specialized(exact) {
@@ -824,7 +812,7 @@ impl Leaf {
     /// `number`.
     fn holds(&self, exact: Exact, number: Number) -> bool {
         match self {
-            Leaf::Kind(kind) => admits(*kind, exact),
+            Leaf::Kind(kind) => kind.admits(exact),
             Leaf::Ints(least, most) => {
                 matches!(number, Number::Int(number) if *least <= number && number <= *most)
             }
@@ -839,12 +827,6 @@ impl Leaf {
             Leaf::Tree(_) | Leaf::Walk => false,
         }
     }
-}
-
-/// Whether the scalar kind `kind` admits every value of the exact type
-/// `exact`: its own, and for `int` a `bool` as well, which subclasses it.
-fn admits(kind: Exact, exact: Exact) -> bool {
-    kind == exact || (kind == Exact::Int && exact == Exact::Bool)
 }
 
 /// A [`Leaf`] with what it answers for each exact type it decides without the
@@ -1986,7 +1968,7 @@ fn words_of(schema: &Schema) -> Option<Vec<Box<str>>> {
 /// pattern admits by its text and a literal does not.
 fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> Option<UnionPlan> {
     let mut ints = FxHashSet::default();
-    let mut strs = FxHashSet::default();
+    let mut strs = ByText::default();
     let mut pooled = Vec::new();
     let mut compared = FxHashSet::default();
     let (mut null, mut truth, mut falsity) = (false, false, false);
@@ -1999,7 +1981,9 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
                 continue;
             }
             _ => {
-                strs.extend(words_of(member)?);
+                for word in words_of(member)? {
+                    strs.insert(&word, ());
+                }
                 continue;
             }
         };
@@ -2026,7 +2010,7 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
             if strs.is_empty() {
                 strs.reserve(members.len());
             }
-            strs.insert(s.into());
+            strs.insert(s, ());
             pooled.push(constant.as_ptr() as usize);
         } else if is_the_constant(constant, constant) {
             null |= constant.is_none();
@@ -2080,7 +2064,7 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
             .filter(|candidate| candidate.required)
             .find_map(|candidate| {
                 let mut ints = FxHashMap::default();
-                let mut strs = FxHashMap::default();
+                let mut strs = ByText::default();
                 let mut pooled = Vec::new();
                 for (position, member) in members.iter().enumerate() {
                     let tags = in_its_records(member, &mut |fields| {
@@ -2094,7 +2078,7 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
                             |other: Option<usize>| other.is_some_and(|at| at != position);
                         let Schema::Literal(constant) = tag else {
                             for word in words_of(tag)? {
-                                if is_shared(strs.insert(word, position)) {
+                                if is_shared(strs.insert(&word, position)) {
                                     return None;
                                 }
                             }
@@ -2106,7 +2090,7 @@ fn tagged_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> 
                         } else if constant.is_exact_instance_of::<PyString>() {
                             let text = constant.cast::<PyString>().ok()?.to_str().ok()?;
                             pooled.push((constant.as_ptr() as usize, position));
-                            strs.insert(text.into(), position)
+                            strs.insert(text, position)
                         } else {
                             return None;
                         };

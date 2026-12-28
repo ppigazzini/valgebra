@@ -19,6 +19,7 @@
 //! path pays a test of the mode per child, which goes the same way for the
 //! whole walk, and none of the bookkeeping.
 
+mod by_text;
 pub(crate) mod ctx;
 mod index;
 mod memo;

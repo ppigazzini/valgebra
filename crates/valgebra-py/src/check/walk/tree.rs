@@ -20,8 +20,8 @@ use super::scalar::{exact_of, leaf_admits};
 use super::sequence::scan_list;
 use super::{Frame, Scan, member, mutated, note_scalar_reach, record_move};
 use crate::check::ctx::{Ctx, Entered, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkMode};
-use crate::check::index::{Exact, TreePlan};
-use crate::input::Value;
+use crate::check::index::TreePlan;
+use crate::input::{Exact, Value};
 
 /// The levels from a container's reference to each element's: the union, the
 /// container's member, and the element's reference.

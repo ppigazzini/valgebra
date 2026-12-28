@@ -2816,3 +2816,164 @@ fn walked_counting_tags(
         calls() - before,
     )
 }
+
+/// A union asks the type tests of the scalars it begins with before a branch is walked, so
+/// one a scalar admits a value of walks none, and nor does a union of scalars alone for a
+/// value it refuses. Its first branch that takes a walk is where the walk of the branches
+/// begins, once whatever the branches past it are.
+#[test]
+fn a_union_walks_no_branch_a_scalar_settles() {
+    Python::attach(|py| {
+        let scalars = Schema::Union(vec![Schema::NoneType, Schema::Int, Schema::Str].into());
+        let lists = |element| Schema::list(SeqShape::homogeneous(element));
+        let mixed = Schema::Union(
+            vec![
+                Schema::NoneType,
+                Schema::Int,
+                lists(Schema::Int),
+                lists(Schema::Str),
+            ]
+            .into(),
+        );
+        let containers = Schema::Union(vec![lists(Schema::Int), lists(Schema::Str)].into());
+        for (schema, source, admitted, walked) in [
+            (&scalars, "None", true, 0),
+            (&scalars, "'a'", true, 0),
+            (&scalars, "1.5", false, 0),
+            (&scalars, "[]", false, 0),
+            (&mixed, "1", true, 0),
+            (&mixed, "[1]", true, 1),
+            (&mixed, "['a']", true, 1),
+            (&mixed, "1.5", false, 1),
+            (&containers, "['a']", true, 1),
+            (&containers, "1", false, 1),
+        ] {
+            let value = evaluated(py, None, source);
+            let index = build_index(py, schema, &[], &[]);
+            let walk = (schema, &[][..], &[][..]);
+            let read = taken(
+                Reading::BranchesWalked,
+                walk,
+                &index,
+                &value,
+                WalkMode::Fast,
+            );
+            assert_eq!(read, (admitted, walked), "{schema:?} of {source}");
+        }
+    });
+}
+
+/// A union past literals asks a table where its validator holds one and it begins as a
+/// union with one does: neither a union of kinds beside such a union, nor a union of a
+/// record in a validator with no table, asks.
+#[test]
+fn a_union_asks_a_table_only_where_it_may_hold_one() {
+    Python::attach(|py| {
+        let pool: Vec<Py<PyAny>> = ["red", "blue"]
+            .iter()
+            .map(|text| pyo3::types::PyString::new(py, text).into_any().unbind())
+            .collect();
+        let literal = |at| Schema::Literal(ConstIx::new(at));
+        let listed = Schema::Union(vec![Schema::NoneType, literal(0), literal(1)].into());
+        let kinds = Schema::Union(vec![Schema::Int, Schema::Str].into());
+        let record = Schema::record(
+            vec![Field {
+                name: "a".into(),
+                schema: Schema::Int,
+                required: true,
+            }],
+            Openness::Open,
+        );
+        let recorded = Schema::Union(vec![record, kinds.clone()].into());
+        let pair = |first: &Schema, second: &Schema| {
+            Schema::tuple(SeqShape::fixed([first.clone(), second.clone()]))
+        };
+        for (schema, source, admitted, asked) in [
+            (pair(&listed, &listed), "('red', 'blue')", true, 2),
+            (pair(&listed, &kinds), "('red', 1)", true, 1),
+            (pair(&listed, &kinds), "('green', 1)", false, 1),
+            (pair(&listed, &recorded), "('red', {'a': 1})", true, 2),
+            (pair(&kinds, &recorded), "(1, {'a': 1})", true, 0),
+            (pair(&kinds, &recorded), "(1, {'a': 'x'})", false, 0),
+        ] {
+            let value = evaluated(py, None, source);
+            let index = build_index(py, &schema, &[], &pool);
+            let walk = (&schema, &[][..], &pool[..]);
+            let read = taken(Reading::TableAsked, walk, &index, &value, WalkMode::Fast);
+            assert_eq!(read, (admitted, asked), "{schema:?} of {source}");
+        }
+    });
+}
+
+/// A scalar a definition alone reads is told by its type where the levels its walk opens are
+/// free, admitted in either mode and refused where nothing is reported, and is walked past
+/// that. A tuple is the walk's.
+#[test]
+fn a_reference_tells_a_scalar_by_its_type_while_its_levels_are_free() {
+    Python::attach(|py| {
+        // `T = int | tuple[T, T]`, eight levels at the most: its height is three.
+        let schema = Schema::Ref(DefIx::new(0));
+        let pair = Schema::tuple(SeqShape::fixed([schema.clone(), schema.clone()]));
+        let defs = [Schema::Union(vec![Schema::Int, pair].into())];
+        let index = build_index(py, &schema, &defs, &[]);
+        let levels = index.memo.alone(DefIx::new(0)).expect("a scalar's").levels;
+        assert_eq!(levels, 8);
+        for (source, mode, depth, admitted, told) in [
+            ("1", WalkMode::Fast, 0, true, 1),
+            ("'a'", WalkMode::Fast, 0, false, 1),
+            ("1", WalkMode::Explain, 0, true, 1),
+            ("'a'", WalkMode::Explain, 0, false, 0),
+            ("1", WalkMode::Fast, MAX_WALK_DEPTH / 2, true, 1),
+            ("1", WalkMode::Fast, MAX_WALK_DEPTH - levels - 1, true, 1),
+            ("1", WalkMode::Fast, MAX_WALK_DEPTH - levels, true, 0),
+            ("(1, 'a')", WalkMode::Fast, 0, false, 2),
+        ] {
+            let value = evaluated(py, None, source);
+            let state = WalkState::new();
+            state.depth.set(depth);
+            let ctx = Ctx {
+                pool: &[],
+                defs: &defs,
+                index: &index,
+                state: &state,
+                mode,
+            };
+            let read = counted(Reading::ScalarTold, || {
+                member(
+                    &schema,
+                    &Value::Py(&value),
+                    &mut Frame::new(&mut Vec::new(), &mut Vec::new(), ctx),
+                )
+            });
+            assert_eq!(read, (admitted, told), "{source} in {mode:?} from {depth}");
+        }
+        // Told while the trail has room for the pair a walk would enter, and refused as that
+        // walk is where it has none.
+        for (entered, admitted, told) in [
+            (MAX_RECURSION_DEPTH - 1, true, 1),
+            (MAX_RECURSION_DEPTH, false, 0),
+        ] {
+            let value = evaluated(py, None, "1");
+            let state = WalkState::new();
+            for at in 0..entered {
+                state.guard.borrow_mut().enter((at, 1));
+            }
+            let ctx = Ctx {
+                pool: &[],
+                defs: &defs,
+                index: &index,
+                state: &state,
+                mode: WalkMode::Fast,
+            };
+            let read = counted(Reading::ScalarTold, || {
+                member(
+                    &schema,
+                    &Value::Py(&value),
+                    &mut Frame::new(&mut Vec::new(), &mut Vec::new(), ctx),
+                )
+            });
+            assert_eq!(read, (admitted, told), "past {entered} pairs");
+            assert_eq!(state.signals.stopped.get().is_none(), admitted);
+        }
+    });
+}

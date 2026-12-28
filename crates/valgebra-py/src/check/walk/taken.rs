@@ -44,6 +44,9 @@ pub(super) enum Reading {
     LeafList,
     /// The reader of a list of a tree's reference, asked.
     TreeList,
+    /// A scalar a definition alone reads, answered by its type with no walk of the
+    /// definition.
+    ScalarTold,
     /// A scalar of a list or a mapping of a tree, in a walk a memo keeps, read
     /// by its type.
     KeptScalar,
@@ -58,6 +61,11 @@ pub(super) enum Reading {
     LoneBranch,
     /// An explained union's table of tags looked up, before that function is entered.
     TagFirst,
+    /// The table of a union that may hold one, asked where its walk ends.
+    TableAsked,
+    /// The first branch of a union no scalar's type test decides, reached by the walk of
+    /// the branches, which reads the definitions entered.
+    BranchesWalked,
     /// An instance a union's class made, told by its type with no walk of the class.
     ClassTold,
     /// The function an explained union's report needs, entered.

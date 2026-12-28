@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use jiter::JsonValue;
 use pyo3::types::{PyDict, PyList, PyModule, PyTuple};
-use valgebra_core::{Constraint, DefIx, MapClause, PredIx, SeqShape};
+use valgebra_core::{ClassIx, ConstIx, Constraint, DefIx, MapClause, PredIx, SeqShape};
 
 use super::*;
 use crate::check::memo::{
-    Answer, Memo, MemoPlan, PLANNED_DEFINITIONS, Room, UNARMED_MEETS, for_each_child, plan,
+    Answer, Body, Memo, MemoPlan, PLANNED_DEFINITIONS, Room, UNARMED_MEETS, for_each_child, plan,
 };
 use crate::check::{WalkState, build_index};
 use crate::codes::{RECURSION_LIMIT, RECURSION_LOOP};
@@ -402,7 +402,11 @@ fn a_shared_definition_is_entered_a_bounded_number_of_times_per_level() {
 
 #[test]
 fn a_value_that_holds_itself_is_refused_by_its_loop_at_a_bounded_cost() {
-    Python::attach(assert_a_stop_is_found_again);
+    Python::attach(|py| {
+        // First, since a walk that keeps nothing is stopped there, and here only by its cost.
+        assert_linear_in_the_depth(py);
+        assert_a_stop_is_found_again(py);
+    });
 }
 
 /// A stop is kept with the room its walk had, and answers only a walk with no
@@ -954,8 +958,80 @@ fn a_definition_is_alone_where_it_names_another_below_a_container() {
         (attribute(), false),
     ] {
         let planned = plan(&reference(), std::slice::from_ref(&body));
-        assert_eq!(planned.alone(DefIx::new(0)), alone, "{body:?}");
-        assert!(!planned.alone(DefIx::new(1)));
+        assert_eq!(planned.alone(DefIx::new(0)).is_some(), alone, "{body:?}");
+        assert!(planned.alone(DefIx::new(1)).is_none());
+    }
+}
+
+// THEORY: kinds-decompose-emptiness
+/// A body tells a scalar by its exact type where no part of it takes the value: a kind
+/// admits its own, `int` a `bool` too, a container refuses each, and a union, a meet and a
+/// complement answer as their parts do. A part that takes the value leaves the body to it,
+/// unless its base refuses the type before the value is asked anything.
+#[test]
+fn a_body_tells_a_scalar_by_its_type_where_no_part_takes_the_value() {
+    let positive = |base: Schema| Schema::Refine {
+        base: Arc::new(base),
+        constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
+    };
+    let meet = |members: Vec<Schema>| Schema::Intersection(members.into());
+    let but = |inner| Schema::Complement(Arc::new(inner));
+    let one = || Schema::Literal(ConstIx::new(0));
+    // The types each body admits and those it leaves to the value; it refuses the rest.
+    let every = "none bool int float str bytes";
+    for (body, admitted, left) in [
+        (Schema::ANYTHING, every, ""),
+        (Schema::Nothing, "", ""),
+        (Schema::NoneType, "none", ""),
+        (Schema::Bool, "bool", ""),
+        (Schema::Int, "bool int", ""),
+        (Schema::Float, "float", ""),
+        (Schema::Str, "str", ""),
+        (Schema::Bytes, "bytes", ""),
+        (list_of(Schema::Int), "", ""),
+        (Schema::set(Schema::Int), "", ""),
+        (Schema::mapping(MapClause::top()), "", ""),
+        (union_of(vec![Schema::Str, list_of(reference())]), "str", ""),
+        (meet(vec![Schema::Int, but(Schema::Bool)]), "int", ""),
+        (but(Schema::Int), "none float str bytes", ""),
+        (one(), "", every),
+        (Schema::Instance(ClassIx::new(0)), "", every),
+        (
+            Schema::AttrRecord {
+                fields: vec![].into(),
+            },
+            "",
+            every,
+        ),
+        (reference(), "", every),
+        (positive(Schema::Int), "", "bool int"),
+        (
+            union_of(vec![Schema::Int, positive(Schema::Int)]),
+            "",
+            "bool int",
+        ),
+        (
+            union_of(vec![Schema::Int, positive(Schema::Str)]),
+            "bool int",
+            "str",
+        ),
+        (meet(vec![Schema::Int, one()]), "", every),
+        (
+            but(positive(Schema::Str)),
+            "none bool int float bytes",
+            "str",
+        ),
+    ] {
+        let planned = plan(&reference(), &[list_of(Schema::Int), body.clone()]);
+        let told = Body::of(&body);
+        for (exact, name) in Exact::SCALARS.into_iter().zip(every.split(' ')) {
+            let holds = |names: &str| names.split(' ').any(|one| one == name);
+            let expected = (!holds(left)).then(|| holds(admitted));
+            assert_eq!(told.told(exact), expected, "{name} of {body:?}");
+            if let Some(alone) = planned.alone(DefIx::new(1)) {
+                assert_eq!(alone.told(exact), expected, "{name} of {body:?}");
+            }
+        }
     }
 }
 

@@ -37,7 +37,7 @@ use super::{
 };
 use crate::check::ctx::{Ctx, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkState};
 use crate::check::index::{
-    BoundOperand, Exact, LeafPlan, Number, UnionPlan, is_the_constant, matches_unindexed, ordered,
+    BoundOperand, LeafPlan, Number, UnionPlan, is_the_constant, matches_unindexed, ordered,
 };
 use crate::check::pattern::Regex;
 use crate::check::violation::{mismatch, summarize_in, summarize_value};
@@ -46,7 +46,7 @@ use crate::codes::{
     PREDICATE_ERROR, PREDICATE_FAILED, STRING_PATTERN_MISMATCH, TOO_LONG, TOO_SHORT,
 };
 use crate::errors::{qualname_of, stored};
-use crate::input::Value;
+use crate::input::{Exact, Value};
 use crate::oracle::{is_the_decimal_class, kind_beneath, writes};
 
 /// A schema whose membership is decided by the value alone.

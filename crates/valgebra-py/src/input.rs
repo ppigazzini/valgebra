@@ -29,6 +29,60 @@ pub(crate) enum Value<'a, 'py> {
     Json(Python<'py>, &'a JsonValue<'a>),
 }
 
+/// An exact builtin type a reading settles a value of, as its bit: a value of
+/// one of these types is what a leaf (`LeafPlan` in `check/index.rs`)
+/// decides by its type, and for an `int`, a `bool` or a `float` by its number,
+/// and a list or a dict is what a tree of scalars
+/// (`TreePlan` there) reads on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Exact {
+    None = 1,
+    Bool = 1 << 1,
+    Int = 1 << 2,
+    Float = 1 << 3,
+    Str = 1 << 4,
+    Bytes = 1 << 5,
+    List = 1 << 6,
+    Dict = 1 << 7,
+}
+
+impl Exact {
+    /// Every exact type, in the order of their bits.
+    pub(crate) const ALL: [Exact; 8] = [
+        Exact::None,
+        Exact::Bool,
+        Exact::Int,
+        Exact::Float,
+        Exact::Str,
+        Exact::Bytes,
+        Exact::List,
+        Exact::Dict,
+    ];
+
+    /// The types of a value with no part.
+    #[cfg(all(test, feature = "interpreter-tests"))]
+    pub(crate) const SCALARS: [Exact; 6] = [
+        Exact::None,
+        Exact::Bool,
+        Exact::Int,
+        Exact::Float,
+        Exact::Str,
+        Exact::Bytes,
+    ];
+
+    /// The place of this type among [`Exact::ALL`].
+    pub(crate) fn place(self) -> usize {
+        (self as u8).trailing_zeros() as usize
+    }
+
+    /// Whether the scalar kind this type is of admits every value of the exact type
+    /// `exact`: its own, and for `int` a `bool` as well, which subclasses it.
+    pub(crate) fn admits(self, exact: Exact) -> bool {
+        self == exact || (self == Exact::Int && exact == Exact::Bool)
+    }
+}
+
 impl<'py> Value<'_, 'py> {
     /// The interpreter token, which binds pooled objects and materializes.
     pub(crate) fn py(&self) -> Python<'py> {

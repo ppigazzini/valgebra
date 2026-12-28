@@ -37,13 +37,13 @@ use super::{
     record_if_fatal, scalar_admits, scalar_of, stop, tagged_branch,
 };
 use crate::check::ctx::{Ctx, MAX_WALK_DEPTH, WalkMode};
-use crate::check::index::{Exact, LeafPlan, ListPlan, Tagged};
+use crate::check::index::{LeafPlan, ListPlan, Tagged, UnionPlan};
 use crate::check::pattern::Regex;
 use crate::check::violation::{summarize_value, type_fail};
 use crate::codes::{
     Code, FROZEN_SET_TYPE, LIST_LENGTH, LIST_TYPE, SET_TYPE, TUPLE_LENGTH, TUPLE_TYPE,
 };
-use crate::input::Value;
+use crate::input::{Exact, Value};
 
 /// Membership for a sequence node: the value is a list or tuple whose elements
 /// take the schema's shape — a fixed positional prefix then an optional repeated
@@ -68,54 +68,56 @@ pub(super) fn check_seq(
             let Ok(list) = v.cast::<PyList>() else {
                 return type_fail(LIST_TYPE, "list", value, frame.path, frame.ctx, frame.out);
             };
-            if !SeqArity::of(prefix.len(), tail).admits(list.len()) {
-                return seq_length_fail(LIST_LENGTH, "list", prefix, tail, value, frame);
-            }
-            if let Some((kind, schema)) = homogeneous_scalar(prefix, tail, ctx) {
+            let ([], Some(element)) = (prefix, tail) else {
+                return positional_list(list, prefix, tail, value, frame);
+            };
+            if let Some((kind, schema)) = homogeneous_scalar(&[], Some(element), ctx) {
                 return scalar_list_matches(list, kind, schema, value, frame);
             }
             // Every tag from a keyed map to a reference, an attribute record
             // among them, though the reader declines it: asked as that run of
             // tags, the test costs a list nested twenty-five deep 0.03% more
             // instructions, and asked as only the tags the reader takes, 1.25%.
-            if let Some(
-                element @ (Schema::KeyedMap { .. }
-                | Schema::Union(_)
-                | Schema::Intersection(_)
-                | Schema::Complement(_)
-                | Schema::Instance(_)
-                | Schema::AttrRecord { .. }
-                | Schema::Refine { .. }
-                | Schema::Ref(_)
-                | Schema::Seq {
-                    container: SeqKind::Tuple,
-                    ..
-                }),
-            ) = tail
-                && let Some(ok) = element_list_matches(list, prefix, element, value, frame)
+            if let Schema::KeyedMap { .. }
+            | Schema::Union(_)
+            | Schema::Intersection(_)
+            | Schema::Complement(_)
+            | Schema::Instance(_)
+            | Schema::AttrRecord { .. }
+            | Schema::Refine { .. }
+            | Schema::Ref(_)
+            | Schema::Seq {
+                container: SeqKind::Tuple,
+                ..
+            } = element
+                && let Some(ok) = element_list_matches(list, &[], element, value, frame)
             {
                 return ok;
             }
-            let mut ok = true;
-            let scan = scan_list(list, |i, item| {
-                let held = seq_element(prefix, tail, i, &Value::Py(item), frame);
-                if child_stops(held, &mut ok, frame) {
-                    ControlFlow::Break(())
-                } else {
+            // The mode is read from the frame, past the reader's call: read from the
+            // context copied above, it is held across that call.
+            if frame.ctx.mode.explains() {
+                return list_in_place(list, &[], Some(element), value, frame);
+            }
+            // A walk that explains nothing ends at the first element refused.
+            let scan = scan_list(list, |_, item| {
+                if member(element, &Value::Py(item), frame) {
                     ControlFlow::Continue(())
+                } else {
+                    ControlFlow::Break(())
                 }
             });
             match scan {
-                Scan::Complete => ok,
+                Scan::Complete => true,
                 Scan::Stopped => false,
                 Scan::Unreadable => mutated(value, frame),
             }
         }
         (SeqKind::List, Value::Json(py, JsonValue::Array(items))) => {
-            if !SeqArity::of(prefix.len(), tail).admits(items.len()) {
-                return seq_length_fail(LIST_LENGTH, "list", prefix, tail, value, frame);
-            }
-            json_array_matches(prefix, tail, *py, items, frame)
+            let ([], Some(element)) = (prefix, tail) else {
+                return positional_array(prefix, tail, *py, items, value, frame);
+            };
+            json_array_matches(element, *py, items, frame)
         }
         (SeqKind::Tuple, Value::Py(v)) => {
             let Ok(tuple) = v.cast::<PyTuple>() else {
@@ -133,6 +135,89 @@ pub(super) fn check_seq(
                 type_code, kind_word, value, frame.path, frame.ctx, frame.out,
             )
         }
+    }
+}
+
+/// [`check_seq`]'s walk of a list a prefix fixes some positions of, or all: its length,
+/// and each element by where it stands. Out of line, and no reader of one element is
+/// asked: a list of one element type has no length to check and no position to read, so
+/// it pays for neither.
+#[inline(never)]
+fn positional_list(
+    list: &Bound<'_, PyList>,
+    prefix: &[Schema],
+    tail: Option<&Schema>,
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    if SeqArity::of(prefix.len(), tail).admits(list.len()) {
+        list_in_place(list, prefix, tail, value, frame)
+    } else {
+        seq_length_fail(LIST_LENGTH, "list", prefix, tail, value, frame)
+    }
+}
+
+/// [`positional_list`] of a parsed array.
+#[inline(never)]
+fn positional_array(
+    prefix: &[Schema],
+    tail: Option<&Schema>,
+    py: Python<'_>,
+    items: &[JsonValue<'_>],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    if SeqArity::of(prefix.len(), tail).admits(items.len()) {
+        array_in_place(prefix, tail, py, items, frame)
+    } else {
+        seq_length_fail(LIST_LENGTH, "list", prefix, tail, value, frame)
+    }
+}
+
+/// The walk of a parsed array whose elements are asked by position, or explained where they
+/// are refused.
+#[inline(never)]
+fn array_in_place(
+    prefix: &[Schema],
+    tail: Option<&Schema>,
+    py: Python<'_>,
+    items: &[JsonValue<'_>],
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    let mut ok = true;
+    for (i, item) in items.iter().enumerate() {
+        let held = seq_element(prefix, tail, i, &Value::Json(py, item), frame);
+        if child_stops(held, &mut ok, frame) {
+            return false;
+        }
+    }
+    ok
+}
+
+/// [`check_seq`]'s walk of a list whose elements are asked by position, a prefix's among
+/// them, or explained where they are refused. Out of line, so a list nested in a list is
+/// walked by a loop that carries its one element and no position.
+#[inline(never)]
+fn list_in_place(
+    list: &Bound<'_, PyList>,
+    prefix: &[Schema],
+    tail: Option<&Schema>,
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    let mut ok = true;
+    let scan = scan_list(list, |i, item| {
+        let held = seq_element(prefix, tail, i, &Value::Py(item), frame);
+        if child_stops(held, &mut ok, frame) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    match scan {
+        Scan::Complete => ok,
+        Scan::Stopped => false,
+        Scan::Unreadable => mutated(value, frame),
     }
 }
 
@@ -186,40 +271,34 @@ impl SeqArity {
 /// every level were the whole of it out of line -- a document nested
 /// twenty-five deep 5.5% more instructions.
 fn json_array_matches(
-    prefix: &[Schema],
-    tail: Option<&Schema>,
+    element: &Schema,
     py: Python<'_>,
     items: &[JsonValue<'_>],
     frame: &mut Frame<'_, '_>,
 ) -> bool {
-    if prefix.is_empty()
-        && let Some(
-            element @ (Schema::Anything(_)
-            | Schema::Nothing
-            | Schema::NoneType
-            | Schema::Bool
-            | Schema::Int
-            | Schema::Float
-            | Schema::Str
-            | Schema::Bytes
-            | Schema::KeyedMap { .. }
-            | Schema::Union(_)
-            | Schema::Intersection(_)
-            | Schema::Complement(_)
-            | Schema::Refine { .. }),
-        ) = tail
+    if let Schema::Anything(_)
+    | Schema::Nothing
+    | Schema::NoneType
+    | Schema::Bool
+    | Schema::Int
+    | Schema::Float
+    | Schema::Str
+    | Schema::Bytes
+    | Schema::KeyedMap { .. }
+    | Schema::Union(_)
+    | Schema::Intersection(_)
+    | Schema::Complement(_)
+    | Schema::Refine { .. } = element
         && let Some(answered) = json_array_read(element, py, items, frame)
     {
         return answered;
     }
-    let mut ok = true;
-    for (i, item) in items.iter().enumerate() {
-        let held = seq_element(prefix, tail, i, &Value::Json(py, item), frame);
-        if child_stops(held, &mut ok, frame) {
-            return false;
-        }
+    if frame.ctx.mode.explains() {
+        return array_in_place(&[], Some(element), py, items, frame);
     }
-    ok
+    items
+        .iter()
+        .all(|item| member(element, &Value::Json(py, item), frame))
 }
 
 /// Membership for a parsed array whose every element is `element`, a scalar
@@ -507,12 +586,10 @@ pub(super) fn record_array_matches(
 /// only for an element [`admitted_quietly`] does not answer: an explaining walk
 /// reaches here with the elements no sequence reading takes, and without that
 /// question each would be a location pushed and popped and a dispatch around
-/// what can be one type test. A fast walk answers with [`member`]'s answer as
-/// it comes back, so the loop holds no mode across the call: tested after the
-/// call too, the mode costs a list nested twenty-five deep 0.8% of its
-/// instructions on the free-threaded 3.14 wheel, 0.6% on the 3.14 one.
+/// what can be one type test. A list or an array of one element type, walked with
+/// nothing to explain, asks [`member`] itself ([`check_seq`]).
 ///
-/// Inlined into the one loop that calls it. It sits between that loop and
+/// Inlined into the loops that call it. It sits between a loop and
 /// [`member`], so leaving it out of line puts a second call frame on every
 /// element of every sequence -- eleven instructions of entry and thirteen of
 /// call, against the one index lookup and the mode test it exists to do.
@@ -2278,6 +2355,20 @@ pub(super) fn literal_list_matches(
     if let Some(answer) = admitted_through_snapshot(list, &decided, value, frame) {
         return Some(answer);
     }
+    Some(literal_list_loop(list, union, plan, value, frame))
+}
+
+/// [`literal_list_matches`] in a walk that decides, an element at a time. Out of line, so the
+/// registers the loop holds are saved around it alone: the lookup before it is made for every
+/// list of a union, and most have no table.
+#[inline(never)]
+fn literal_list_loop(
+    list: &Bound<'_, PyList>,
+    union: &Schema,
+    plan: &UnionPlan,
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
     let mut ok = true;
     let scan = scan_list(list, |_, item| {
         let held = match plan.decide_object(item) {
@@ -2290,11 +2381,11 @@ pub(super) fn literal_list_matches(
             ControlFlow::Continue(())
         }
     });
-    Some(match scan {
+    match scan {
         Scan::Complete => ok,
         Scan::Stopped => false,
         Scan::Unreadable => mutated(value, frame),
-    })
+    }
 }
 
 /// A copy of an exact list as a tuple, whose elements are then read borrowed.
@@ -2553,7 +2644,8 @@ pub(super) fn scalar_positions_tuple_matches(
     if !ctx.room_to_descend() {
         return None;
     }
-    if !prefix.iter().all(|schema| scalar_of(schema).is_some()) {
+    let is_read = |schema: &Schema| scalar_of(schema).is_some();
+    if !prefix.first().is_none_or(is_read) {
         return None;
     }
     let repeated = match tail {
@@ -2566,24 +2658,29 @@ pub(super) fn scalar_positions_tuple_matches(
         },
         None => None,
     };
-    let admits = |at: usize, item: &Value<'_, '_>| {
-        prefix
-            .get(at)
-            .map_or(repeated, scalar_of)
-            .is_some_and(|kind| scalar_admits(kind, item))
-    };
     if ctx.mode.explains() {
+        if !prefix.iter().all(is_read) {
+            return None;
+        }
+        let admits = |at: usize, item: &Value<'_, '_>| {
+            let kind = prefix.get(at).map_or(repeated, scalar_of);
+            kind.is_some_and(|kind| scalar_admits(kind, item))
+        };
         if let (true, Some(kind)) = (prefix.is_empty(), repeated) {
             return Some(homogeneous_tuple_explained(tuple, tail, kind, frame));
         }
         return Some(tuple_explained(tuple, prefix, tail, admits, frame));
     }
-    Some(
-        tuple
-            .iter_borrowed()
-            .enumerate()
-            .all(|(at, item)| admits(at, &Value::Py(&item))),
-    )
+    // Each position's kind is read where its item is tested. A position refused ends
+    // the walk there as it does here, and one that is not a scalar leaves the tuple to
+    // it, with nothing run.
+    let mut items = tuple.iter_borrowed();
+    for (schema, item) in prefix.iter().zip(items.by_ref()) {
+        if !scalar_admits(scalar_of(schema)?, &Value::Py(&item)) {
+            return Some(false);
+        }
+    }
+    Some(items.all(|item| repeated.is_some_and(|kind| scalar_admits(kind, &Value::Py(&item)))))
 }
 
 /// [`tuple_explained`] for a tuple whose every position is one scalar kind --

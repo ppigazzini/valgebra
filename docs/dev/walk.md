@@ -198,7 +198,7 @@ every `dict[K, V]`, would pay a call an entry for a case it never meets.
 **Both modes stop at the same level.** A shortcut that answers for a level the
 walk would open asks whether the level is free first (`room_to_descend`), so a
 deciding walk and an explaining one refuse at one depth. The literal-union
-table is such a shortcut, in `check_union` and in `literal_list_matches`
+table is such a shortcut, in `literal_union` and in `literal_list_matches`
 alike, and it answers for the union's branches, so it asks for the branch's
 level too: the list's reader, which the union's level is not open for yet,
 asks for both (`room_for`, of the `levels` its plan holds: a pattern opens two, its
@@ -710,8 +710,8 @@ which the reference's arm asks.
 Two files beside them are read by every arm. `crates/valgebra-py/src/input.rs`
 is the `Value` above — the two input paths and the decoders that produce them.
 `crates/valgebra-py/src/check/index.rs` is the precompute the section above is
-about: the record-field lookups, the attribute names, the literal-union tables,
-the compiled patterns and the memo's plan, built on the validator's first use
+about: the record-field lookups, the attribute names, the literal-union tables
+(their texts in `check/by_text.rs`), the compiled patterns and the memo's plan, built on the validator's first use
 (`Validator::index` in `crates/valgebra-py/src/validator.rs`) and read by the
 walk that uses them. `crates/valgebra-py/src/check/memo.rs` is the memo
 ([below](#a-definition-is-walked-once-at-a-value)): the plan, and what one call
@@ -786,8 +786,8 @@ seven words (`Ctx` in `check/ctx.rs`, which also gives the two-word form it
 refuses). A walk needing a different frame -- a union explaining a branch into
 a buffer of its own, a clause pair deciding on the fast path inside an
 explaining walk -- builds it from the parts it keeps. A fast walk writes neither of a frame's buffers, so where the
-walk is fast already it asks in the frame it holds: `check_union` walks each
-branch in the union's frame, a mapping's scan keeps one fast frame for every
+walk is fast already it asks in the frame it holds: `a_walked_branch_admits` walks
+each branch in the union's frame, a mapping's scan keeps one fast frame for every
 entry `covered` asks of its clauses, and a record's deciding pass reads in its
 caller's frame, set to the fast mode for the reading and set back after
 (`keyed_map_asks_for_its_keys`): in a walk that explains nothing that frame is
@@ -1613,6 +1613,15 @@ reason this reading holds is that a parsed key is not.
 contains itself fails with `recursion_loop` rather than looping, and a chain
 deeper than the unfolding bound fails with `recursion_limit` rather than
 descending.
+
+A value with no parts cannot contain itself. Where its definition alone reads it --
+every reference in the body stands below a list, a set, a tuple or a dict -- its walk
+enters no other pair, so none is recorded for it, and where its type tells the
+answer (`Body::told` in `check/memo.rs`) it is not walked. Both are taken only where
+the walk would have answered: below the trail's bound, and with the levels the body
+opens free. A refusal is walked where it is reported, for its message. At either
+bound the scalar is refused as any other value is
+(`test_a_scalar_past_the_recursion_bound_is_refused_there`).
 
 Counting unfoldings is not counting frames, and the walk needs both. Every level
 takes one native frame, and an unfolding descends the *whole definition body*, so

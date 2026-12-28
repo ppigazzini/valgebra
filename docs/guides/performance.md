@@ -906,8 +906,8 @@ program that builds validators per request, and to no validation call.
   it sees none of this; a probe of the built extension does.
 - **A fast walk asks in the frame it holds.** A walk carries two buffers, for where it
   is and what it has found, and a fast walk writes neither; each is still a value with a
-  destructor. A union's branch is walked in the union's own frame (`check_union` in
-  `check/walk.rs`), and a mapping's scan keeps one fast frame for every entry its
+  destructor. A union's branch is walked in the union's own frame
+  (`a_walked_branch_admits` in `check/walk.rs`), and a mapping's scan keeps one fast frame for every entry its
   clauses are asked of (`covered` in `check/walk/record.rs`), rather than a pair built
   and dropped per branch and per key: a recursive schema's descent costs 10% fewer
   instructions that way (`--binding-memo`). A record's deciding pass reads in its
@@ -938,6 +938,14 @@ program that builds validators per request, and to no validation call.
   `check/ctx.rs`), so nothing is hashed. The first level reserves `FIRST_TRAIL`
   pairs in one small request, and a walk that enters no reference allocates
   nothing (`--binding-recursive`).
+- **A scalar enters no definition.** The trail and the memo are for a value that holds others,
+  itself among them, and an `int` holds none: where a definition alone reads such a value, and
+  no walk below it meets another reference, the pair is not pushed, and not compared with the
+  pairs above it (`check_ref` in `check/walk.rs`). Where no part of the definition asks more of
+  a type than its name, the type is the answer and there is no walk (`Body::told` in
+  `check/memo.rs`, two sets of types read once a validator). A parsed document of trees twelve
+  levels deep reads 9.7% fewer instructions (`--binding-json-deep`), and a list nested
+  twenty-four deep in a recursive schema 2.9% fewer (`--binding-memo`).
 - **A leaf is decided by a value's type and number.** A union, meet or complement of
   scalar kinds, of refinements of `int` and `float` by bounds and steps and of `object`
   by bounds on a number -- JSON
@@ -1030,6 +1038,13 @@ program that builds validators per request, and to no validation call.
   `--binding-nullable`): a thousand-element `list[str | None]` costs 80% fewer
   instructions than through the union's branches on CPython 3.14 and 3.15,
   under `is_valid` and `validate` alike, and 72% on 3.12.
+- **A list of one element type has no length to check and no position to read.** `list[X]` asks
+  one schema of every element, so its walk carries that schema alone, and a list a prefix
+  fixes some positions of is walked apart (`positional_list` in `check/walk/sequence.rs`). A
+  walk that explains nothing ends at the first element refused, so its loop reads no mode
+  either. A list nested twenty-five deep reads 9.8% fewer instructions (`--binding-deep`), a
+  parsed document of nested arrays 4.0% (`--binding-json-deep`) and a list of records 1.6%
+  (`--binding-record-list`).
 - **A list is read through a snapshot where that pays.** Reading a list element
   hands out an owned reference, a count written on the element twice; a tuple
   copy pays those writes in two loops inside the interpreter and none in the
@@ -1054,7 +1069,8 @@ program that builds validators per request, and to no validation call.
   interpreter, since it counts what the value holds rather than what an
   override answers.
 - **A tuple of scalar positions is one type test a position**
-  (`scalar_positions_tuple_matches`), and a list whose element is a union of literals, one
+  (`scalar_positions_tuple_matches`), its kind read where its item is tested, in one pass over
+  the two, and a list whose element is a union of literals, one
   class, a tuple of scalars or a named tuple of them is read through that union's table,
   the type-pointer test, a test of each position, or the class's pointer test and a test
   of each position, with the positions read once for the list (`element_list_matches`). An
@@ -1233,6 +1249,14 @@ program that builds validators per request, and to no validation call.
 
 ### Unions and literals
 
+- **A union's scalars are asked before anything a walk keeps.** The normal form puts the kinds
+  first, and a type test runs no code, so up to the first branch a walk decides on there is no
+  signal to read again, no count of the definitions entered and no register to save: the scan
+  asks once whether the value is an object or a parsed one, and the branches past the scalars
+  are walked out of line (`scanned` and `a_walked_branch_admits` in `check/walk.rs`). A union
+  that begins with a literal is a function apart, since its table is a lookup the registers are
+  saved for. A list nested in a recursive schema reads 2.1% fewer instructions
+  (`--binding-memo`), and a parsed array of a union of records 0.3% (`--binding-json-union`).
 - **A caller's code is asked last.** A union and an `intersection` hold their
   members in an order of their own, and what runs a predicate on the value sorts
   after what runs none (`Schema::asks_a_predicate` in `ir.rs`), as a predicate
@@ -1298,6 +1322,15 @@ program that builds validators per request, and to no validation call.
   `check/index.rs`) before it reads its first member's kind, so a union of scalars in a
   validator with none pays one test: with the first member's kind asked first, against
   the four a table may begin with, the `union` shape reads 0.8% more instructions.
+- **A short text is found by its bytes.** The words of a union of literals and the tags of a
+  union of records are held by text, and a text of at most sixteen bytes is held as its length
+  and two machine words that read every byte of it (`ByText` in `check/by_text.rs`), so finding
+  one hashes and compares three integers, with no call to compare it with a copy on the heap. The
+  loop over a list holds that reading, and a value read alone asks it by a call
+  (`UnionPlan::decide_one`), so a constant's own object is found with no register saved for it. A
+  parsed array of a union of literals reads 11.6% fewer instructions (`--binding-json-literal`)
+  and one of a tagged union 2.9% (`--binding-json-tagged`). A record finds its fields' names
+  by text only past its reading in the declared order, and the same table reads as many there.
 - **A document's array of a tagged union is read by the tag, too.** In a
   parsed array whose element is a tagged union, each object's value at the key
   -- the last of a repeated key's, as `json.loads` keeps it -- names its record

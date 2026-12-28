@@ -37,6 +37,7 @@ use std::collections::hash_map::Entry;
 use std::hash::BuildHasher;
 use std::mem::ManuallyDrop;
 use std::ops::ControlFlow;
+use std::slice::Iter;
 
 use jiter::JsonValue;
 use pyo3::intern;
@@ -53,7 +54,7 @@ use valgebra_core::{
 
 use crate::build::declares_of_kind;
 use crate::check::ctx::{Ctx, Entered, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkMode};
-use crate::check::index::{Exact, Tagged, TaggedPlan};
+use crate::check::index::{Tagged, TaggedPlan};
 use crate::check::memo::{Answer, Room};
 use crate::check::violation::{class_label_in, summarize_in, summarize_value, type_mismatch};
 use crate::codes::{
@@ -61,7 +62,7 @@ use crate::codes::{
     RECURSION_LOOP, UNEXPECTED_MATCH, UNION_ERROR, UNRESOLVED_RECURSION,
 };
 use crate::constant::is_builtin_scalar;
-use crate::input::Value;
+use crate::input::{Exact, Value};
 use crate::oracle::special_lookup;
 
 mod record;
@@ -1056,7 +1057,7 @@ fn listed_union_decides(members: &[Schema], value: &Value<'_, '_>, ctx: Ctx<'_>)
     if !ctx.room_for(plan.levels) {
         return None;
     }
-    let decided = plan.decide_object(object);
+    let decided = plan.decide_one(object);
     #[cfg(test)]
     if decided.is_some() {
         taken::note(taken::Reading::ListedUnion);
@@ -1080,45 +1081,67 @@ fn may_hold_a_table(members: &[Schema]) -> bool {
 /// admits.
 ///
 /// A walk that explains, or that settles a complement's inner walk, reads the
-/// branches in [`union_by_mode`].
+/// branches in [`union_by_mode`]. The two halves are functions of their own, since the
+/// lookup of one is a call the registers are saved for and the scan of the other makes
+/// none before it decides.
+#[inline]
 fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
+    if matches!(members.first(), Some(Schema::Literal(_))) {
+        literal_union(members, value, frame)
+    } else {
+        union_past_literals(members, value, frame)
+    }
+}
+
+/// [`check_union`] of a union that begins with a literal.
+///
+/// An all-literal union decides an exact `int` or `str` by a single set lookup. Only
+/// the membership decision uses it: the explain walk, and every value type the plan does
+/// not cover, fall through to the linear scan, which stays the one source of truth for
+/// behavior. A plan is built only for a union whose every member is a literal, so a union
+/// whose first member is not one has none, and is not looked up. It answers for the branch
+/// walks, so it needs the levels a branch would open: at the walk's bound the scan reports
+/// the bound, as the explaining walk does. A parsed value's lookup is a call of its own
+/// ([`decided_by_a_table`]): made where an object's is, it is a call the table's pointer
+/// lives across, and a list of Python records with a literal field reads three
+/// instructions a record more where the walk keeps it on the stack.
+#[inline]
+fn literal_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
+    let ctx = frame.ctx;
+    if ctx.mode != WalkMode::Fast {
+        return union_by_mode(members, value, frame);
+    }
+    let Value::Py(object) = value else {
+        return decided_by_a_table(members, value, frame);
+    };
+    if let Some(plan) = ctx.index.unions.get(&(members.as_ptr() as usize))
+        && ctx.room_for(plan.levels)
+        && let Some(decided) = plan.decide_one(object)
+    {
+        return decided;
+    }
+    scanned(members, value, frame)
+}
+
+/// [`check_union`] of a union that begins with no literal: read by its table where the
+/// validator holds one a union beginning as this one does may answer from, and by the scan.
+///
+/// The table is asked where this walk ends ([`decided_by_a_table`]) and not by a call it
+/// goes on from: the scan is inlined into every walk, and what it carries costs the walks
+/// that meet no such union.
+#[inline]
+fn union_past_literals(
+    members: &[Schema],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
     let ctx = frame.ctx;
     // One comparison and one call for the two walks that are not the plain
     // fast one, so the fast walk's scan below pays nothing for either.
     if ctx.mode != WalkMode::Fast {
         return union_by_mode(members, value, frame);
     }
-    // Fast path for an all-literal union: an exact int or str value is decided by
-    // a single set lookup, and so is a parsed string or machine integer. Only the
-    // membership decision uses it; the explain walk above, and every value type
-    // the plan does not cover, fall through to the linear scan, which stays the
-    // one source of truth for behavior. A plan is built only for a union whose
-    // every member is a literal, so a union whose first member is not one has
-    // none, and is not looked up. It answers for the branch walks, so it needs
-    // the levels a branch would open: at the walk's bound the scan below reports
-    // the bound, as the explaining walk does. A parsed value's lookup is a call
-    // of its own: made where an object's is, it is a call the table's pointer
-    // lives across, and a list of Python records with a literal field reads
-    // three instructions a record more where the walk keeps it on the stack.
-    if matches!(members.first(), Some(Schema::Literal(_))) {
-        if let Value::Py(object) = value {
-            if let Some(plan) = ctx.index.unions.get(&(members.as_ptr() as usize))
-                && ctx.room_for(plan.levels)
-                && let Some(decided) = plan.decide_object(object)
-            {
-                return decided;
-            }
-        } else if let Value::Json(_, json) = value
-            && let Some(decided) = parsed_union_decides(members, json, ctx)
-        {
-            return decided;
-        }
-    // Any other union a table answers begins with a record, with a rule or a meet that
-    // may narrow one ([`in_its_records`]), with a pattern, or with `None` before a
-    // literal. The validator is asked first whether it holds such a table, and the
-    // reading is out of line ([`tabled_member`]), since this scan is inlined into every
-    // walk and what it carries costs the walks that never meet one.
-    } else if ctx.index.tables_past_literals
+    if ctx.index.tables_past_literals
         && matches!(
             members,
             [
@@ -1126,36 +1149,110 @@ fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, 
                 ..
             ] | [Schema::NoneType, Schema::Literal(_), ..]
         )
-        && let Some(admitted) = tabled_member(members, value, frame)
     {
-        return admitted;
+        return decided_by_a_table(members, value, frame);
     }
-    // A value is a member iff it matches at least one branch. A scalar branch is
-    // its type test, asked without the walk around it, and any other is walked
-    // in this frame: the walk here is a fast one, which writes neither of the
-    // frame's buffers, so a frame of its own per branch would be two buffers
-    // built and dropped for nothing. A branch walked after one that entered a
-    // definition is walked again ([`member_again`]): the definitions entered
-    // are read where the first branch is walked, so a union of scalars, and
-    // one walking a single branch, reads them once at most. Until then the
-    // reading is `usize::MAX`, which no walk's reaches: its count would have
-    // to pass every address the process has.
-    let room = ctx.room_to_descend();
-    let unread = usize::MAX;
-    let mut entered = unread;
-    members
-        .iter()
-        .any(|m| match scalar_member(m, value, ctx, room) {
-            Some(admitted) => admitted,
-            // A class enters no definition, so its walk leaves the reading as it is.
-            None if matches!(m, Schema::Instance(_)) => class_branch(m, value, frame),
-            None if entered == unread => {
-                entered = ctx.state.memo.entered();
-                member(m, value, frame)
-            }
-            None if ctx.state.memo.entered() == entered => member(m, value, frame),
-            None => member_again(members.as_ptr() as usize, m, value, frame),
-        })
+    scanned(members, value, frame)
+}
+
+/// [`check_union`] of a union that may hold a table of its constants, read there where
+/// the table settles `value` and by the scan where it does not.
+///
+/// A union of literals comes here for a parsed string or machine integer: that lookup made
+/// where an object's is, it is a call the table's pointer lives across, and a list of
+/// Python records with a literal field reads three instructions a record more where the
+/// walk keeps it on the stack. Any other union a table answers begins with a record, with
+/// a rule or a meet that may narrow one (`in_its_records`), with a pattern, or with
+/// `None` before a literal, in a validator that holds such a table ([`tabled_member`]).
+#[inline(never)]
+fn decided_by_a_table(
+    members: &[Schema],
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    #[cfg(test)]
+    taken::note(taken::Reading::TableAsked);
+    let decided = if let (Some(Schema::Literal(_)), Value::Json(_, json)) = (members.first(), value)
+    {
+        parsed_union_decides(members, json, frame.ctx)
+    } else {
+        tabled_member(members, value, frame)
+    };
+    decided.unwrap_or_else(|| scanned(members, value, frame))
+}
+
+/// The branches of a union of `members` read in turn, in a fast walk.
+///
+/// The scalars a union begins with, where its normal form puts them, are asked first: a
+/// type test runs no code, so the signal the walk above read has not moved since. From the
+/// first branch a walk decides on, [`a_walked_branch_admits`] reads the rest. Whether the
+/// value is an object or a parsed one is asked once: asked a branch, it held what tells a
+/// parsed scalar across the loop an object takes.
+#[inline]
+fn scanned(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
+    let node = members.as_ptr() as usize;
+    let begins_with_a_scalar = members.first().and_then(scalar_of).is_some();
+    if !begins_with_a_scalar || !frame.ctx.room_to_descend() {
+        return a_walked_branch_admits(members.iter(), node, value, frame);
+    }
+    let past_the_scalars = match value {
+        Value::Py(object) => past_the_scalars(members, &Value::Py(object)),
+        Value::Json(py, json) => past_the_scalars(members, &Value::Json(*py, json)),
+    };
+    match past_the_scalars {
+        None => true,
+        Some(left) if left.as_slice().is_empty() => false,
+        Some(left) => a_walked_branch_admits(left, node, value, frame),
+    }
+}
+
+/// `None` where one of the scalars `members` begins with admits `value`, and the branches
+/// past them where none does.
+#[inline]
+fn past_the_scalars<'s>(members: &'s [Schema], value: &Value<'_, '_>) -> Option<Iter<'s, Schema>> {
+    let mut branches = members.iter();
+    loop {
+        let left = branches.clone();
+        let Some(kind) = branches.next().and_then(scalar_of) else {
+            return Some(left);
+        };
+        if scalar_admits(kind, value) {
+            return None;
+        }
+    }
+}
+
+/// [`scanned`] from the first branch a walk decides on: `branches`, the last of the union
+/// whose buffer is at `node`.
+///
+/// Each is walked in this frame: the walk here is a fast one, which writes neither of the
+/// frame's buffers, so a frame of its own per branch would be two buffers built and dropped
+/// for nothing. A branch walked after one that entered a definition is walked again
+/// ([`member_again`]): the definitions entered are read where the first branch is walked, so
+/// a union of scalars reads them nowhere. A class enters none.
+///
+/// Out of line, since what is kept across a branch's walk would be spilled in every walk
+/// the scan is inlined into, the ones that hold no union among them.
+#[inline(never)]
+fn a_walked_branch_admits(
+    mut branches: Iter<'_, Schema>,
+    node: usize,
+    value: &Value<'_, '_>,
+    frame: &mut Frame<'_, '_>,
+) -> bool {
+    #[cfg(test)]
+    taken::note(taken::Reading::BranchesWalked);
+    let ctx = frame.ctx;
+    let entered = ctx.state.memo.entered();
+    branches.any(|branch| {
+        if matches!(branch, Schema::Instance(_)) {
+            class_branch(branch, value, frame)
+        } else if ctx.state.memo.entered() == entered {
+            member(branch, value, frame)
+        } else {
+            member_again(node, branch, value, frame)
+        }
+    })
 }
 
 /// A union's `branch` that is a class, asked of `value`: an instance the class made is told
@@ -2508,7 +2605,7 @@ fn remembered_ref(id: DefIx, value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -
         levels: ctx.state.depth.get(),
         unfolded: ctx.state.guard.borrow().height(),
     };
-    if is_a_scalar(value) && ctx.index.memo.alone(id) {
+    if exact_scalar(value).is_some() && ctx.index.memo.alone(id).is_some() {
         note_reach(ctx, own_reach(id, room, ctx));
         return check_ref(id, value, frame);
     }
@@ -2604,16 +2701,24 @@ fn remembered_ref(id: DefIx, value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -
     admitted
 }
 
-/// Whether a value is a scalar of an exact builtin type, or a parsed one: it
-/// has no part another walk could be asked of.
-fn is_a_scalar(value: &Value<'_, '_>) -> bool {
+/// The exact builtin type of a scalar, a parsed one's as `json.loads` builds it:
+/// `None` for a value with parts another walk could be asked of, and for any
+/// other type.
+#[inline]
+fn exact_scalar(value: &Value<'_, '_>) -> Option<Exact> {
     match value {
-        // A list and a dict are what the memo is for, so they are told first.
-        Value::Py(held) => {
-            !held.is_exact_instance_of::<PyList>()
-                && exact_of(held).is_some_and(|exact| exact != Exact::Dict)
-        }
-        Value::Json(_, node) => !matches!(node, JsonValue::Array(_) | JsonValue::Object(_)),
+        // A list and a dict are what the trail and the memo are for, so they are
+        // told first.
+        Value::Py(held) if held.is_exact_instance_of::<PyList>() => None,
+        Value::Py(held) => exact_of(held).filter(|exact| *exact != Exact::Dict),
+        Value::Json(_, node) => match node {
+            JsonValue::Array(_) | JsonValue::Object(_) => None,
+            JsonValue::Null => Some(Exact::None),
+            JsonValue::Bool(_) => Some(Exact::Bool),
+            JsonValue::Int(_) | JsonValue::BigInt(_) => Some(Exact::Int),
+            JsonValue::Float(_) => Some(Exact::Float),
+            JsonValue::Str(_) => Some(Exact::Str),
+        },
     }
 }
 
@@ -2637,7 +2742,7 @@ fn walked_reaching(
     ctx.state
         .keep(|kept| outer = std::mem::replace(&mut kept.reached, own));
     let earlier = ctx.state.signals.stopped.take();
-    let admitted = check_ref(id, value, frame);
+    let admitted = walked_on_the_trail(id, value, frame);
     let met = ctx.state.signals.stopped.get();
     ctx.state.signals.stopped.set(earlier.or(met));
     (admitted, met, outer)
@@ -2770,7 +2875,44 @@ fn refused_on_the_trail(
 /// refused as cyclic rather than walked forever. Each of the three refusals
 /// below leaves the trail as it found it: two are refused before a level is
 /// opened, and the third closes the level it opened.
+///
+/// A scalar holds no value, itself included, so where its definition alone
+/// reads it ([`MemoPlan::alone`](super::memo::MemoPlan::alone)) no walk below
+/// reads the trail, and below the bound none is entered: a trail is read whole
+/// for each pair entered, so a value as deep as the trail is long would pay
+/// its depth at every scalar. And where its type tells the answer
+/// ([`Body::told`](super::memo::Body::told)) and the levels its walk opens are
+/// free, there is no walk to make: the refusal alone is walked where it is
+/// reported.
 fn check_ref(id: DefIx, value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
+    let ctx = frame.ctx;
+    if let Some(exact) = exact_scalar(value)
+        && let Some(body) = ctx.index.memo.alone(id)
+        && ctx.state.guard.borrow().height() < MAX_RECURSION_DEPTH
+    {
+        if let Some(admitted) = body.told(exact)
+            && (admitted || !ctx.mode.explains())
+            && ctx.state.depth.get() + body.levels <= MAX_WALK_DEPTH
+        {
+            #[cfg(test)]
+            taken::note(taken::Reading::ScalarTold);
+            return admitted;
+        }
+        if let Some(def) = ctx.defs.get(id.get()) {
+            return member(def, value, frame);
+        }
+    }
+    walked_on_the_trail(id, value, frame)
+}
+
+/// [`check_ref`] of a value the trail is read for: any but a scalar its definition alone
+/// reads. [`remembered_ref`] tells the two apart before it reads the memo, so it walks here.
+#[inline(always)]
+#[expect(
+    clippy::inline_always,
+    reason = "two callers, each out of line: a call here would save the registers twice a level"
+)]
+fn walked_on_the_trail(id: DefIx, value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
     let ctx = frame.ctx;
     let key = (value.id(), id.get());
     let entered = ctx.state.guard.borrow_mut().enter(key);

@@ -24,8 +24,9 @@ use super::tree::TO_AN_ELEMENT;
 use super::*;
 use crate::check::ctx::{MAX_RECURSION_DEPTH, MAX_WALK_DEPTH};
 use crate::check::index::float_operand;
-use crate::check::index::{BoundOperand, Exact, REFUSAL_TEXTS_HELD, RefusalTexts, ValidatorIndex};
+use crate::check::index::{BoundOperand, REFUSAL_TEXTS_HELD, RefusalTexts, ValidatorIndex};
 use crate::check::{WalkMode, WalkState, build_index};
+use crate::input::Exact;
 
 /// Decide membership of a Python value against a schema, through the real
 /// walk, in the mode a validator's `is_valid` uses.

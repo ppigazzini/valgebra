@@ -73,7 +73,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use valgebra_core::{DefIx, PathSegment, Schema, Violation};
 
 use crate::codes::Code;
-use crate::input::Value;
+use crate::input::{Exact, Value};
 
 /// The definitions a plan can name, one bit each in a `u128`. The validator
 /// refuses a table longer than that (`MAX_DEFINITIONS`), so every table it
@@ -103,13 +103,174 @@ pub(crate) struct MemoPlan {
 }
 
 /// What a definition's body reads before it names another definition.
-struct Body {
+pub(crate) struct Body {
     /// As many walk levels as it can open. Every level a walk opens is below
     /// some reference it entered, so what a walk reached is read at the
     /// references alone, and the walk's per-node path carries no count for it.
-    levels: usize,
-    /// Whether it names no definition at the value itself.
-    alone: bool,
+    pub(crate) levels: usize,
+    /// Whether it names no definition at the value itself, so it alone reads a
+    /// value with no parts.
+    pub(crate) alone: bool,
+    /// The exact scalar types whose every value it answers alike, and those of
+    /// them it admits, as [`Read`] holds them.
+    told: u8,
+    admitted: u8,
+}
+
+impl Body {
+    pub(crate) fn of(schema: &Schema) -> Body {
+        let Read {
+            told,
+            admitted,
+            names,
+            height,
+        } = Read::of(schema);
+        Body {
+            // A node opens at most two levels, a meet and a record read at one
+            // element; the two levels past that are the reference's own.
+            levels: 2 * height + 2,
+            alone: !names,
+            told,
+            admitted,
+        }
+    }
+
+    /// What this body answers for every value of the exact scalar type `exact`,
+    /// or `None` where the answer is the value's.
+    #[inline]
+    pub(crate) fn told(&self, exact: Exact) -> Option<bool> {
+        let bit = exact as u8;
+        (self.told & bit != 0).then_some(self.admitted & bit != 0)
+    }
+}
+
+/// What one reading of a schema tells of it, for its [`Body`].
+///
+/// A type is one kind of the values, and a set is told kind by kind: a union,
+/// a meet and a complement hold of one kind what the same operation of their
+/// parts at that kind holds [FCB08, Def. 4.1]. So one reading tells every type,
+/// an operation on sets being one on their bits, where a reading for each type
+/// and each answer costs the compile of a recursive type a quarter.
+#[derive(Clone, Copy)]
+struct Read {
+    /// The exact scalar types the set admits every value of or refuses every
+    /// value of, and which of them it admits, as their [`Exact`] bits: a bit of
+    /// `admitted` that `told` lacks says nothing. A type left out of `told` takes
+    /// the value to tell, as a bound, a literal, a class and a definition do:
+    /// each may run a caller's code, so a node with one is asked of the value
+    /// whatever its other parts tell.
+    told: u8,
+    admitted: u8,
+    /// Whether it names a definition at the value it reads, not below a part of
+    /// it. An attribute is no part: a scalar has attributes, and each is read as
+    /// a value of its own.
+    names: bool,
+    /// How many nodes its longest path holds, references not followed.
+    height: usize,
+}
+
+impl Read {
+    /// The bits of every scalar type.
+    const EVERY: u8 = Exact::None as u8
+        | Exact::Bool as u8
+        | Exact::Int as u8
+        | Exact::Float as u8
+        | Exact::Str as u8
+        | Exact::Bytes as u8;
+    /// Those of `int`, which `bool` subclasses.
+    const INTS: u8 = Exact::Int as u8 | Exact::Bool as u8;
+
+    /// A node of no child, which holds every value of the types `admitted` and
+    /// none of another.
+    const fn exactly(admitted: u8) -> Read {
+        Read {
+            told: Self::EVERY,
+            admitted,
+            names: false,
+            height: 1,
+        }
+    }
+
+    /// A node of no child, which takes the value at each type.
+    const fn asking(names: bool) -> Read {
+        Read {
+            told: 0,
+            admitted: 0,
+            names,
+            height: 1,
+        }
+    }
+
+    fn complement(self) -> Read {
+        Read {
+            admitted: self.told & !self.admitted,
+            ..self
+        }
+    }
+
+    /// The union of what `part` reads of each member. A type one member leaves to
+    /// the value is the value's, whatever another holds.
+    fn of_each<'a>(members: impl Iterator<Item = &'a Schema>, part: fn(Read) -> Read) -> Read {
+        let (mut admitted, mut told) = (0, Self::EVERY);
+        let (mut names, mut height) = (false, 0);
+        for member in members {
+            let one = part(Read::of(member));
+            admitted |= one.admitted;
+            told &= one.told;
+            names |= one.names;
+            height = height.max(one.height);
+        }
+        Read {
+            told,
+            admitted,
+            names,
+            height,
+        }
+    }
+
+    fn of(schema: &Schema) -> Read {
+        let below = match schema {
+            Schema::Anything(_) => return Read::exactly(Self::EVERY),
+            Schema::Nothing => return Read::exactly(0),
+            Schema::NoneType => return Read::exactly(Exact::None as u8),
+            Schema::Bool => return Read::exactly(Exact::Bool as u8),
+            Schema::Int => return Read::exactly(Self::INTS),
+            Schema::Float => return Read::exactly(Exact::Float as u8),
+            Schema::Str => return Read::exactly(Exact::Str as u8),
+            Schema::Bytes => return Read::exactly(Exact::Bytes as u8),
+            Schema::Literal(_) | Schema::Instance(_) | Schema::SelfRef(_) => {
+                return Read::asking(false);
+            }
+            Schema::Ref(_) => return Read::asking(true),
+            // Its parts are not the value: they count in its height alone.
+            Schema::Seq { .. } | Schema::Coll { .. } | Schema::KeyedMap { .. } => Read {
+                height: height(schema) - 1,
+                ..Read::exactly(0)
+            },
+            Schema::AttrRecord { fields } => Read {
+                told: 0,
+                ..Read::of_each(fields.iter().map(|field| &field.schema), |one| one)
+            },
+            // A base refuses before a constraint is asked.
+            Schema::Refine { base, .. } => {
+                let base = Read::of(base);
+                Read {
+                    told: base.told & !base.admitted,
+                    ..base
+                }
+            }
+            Schema::Union(members) => Read::of_each(members.iter(), |one| one),
+            // A meet refuses what a member refuses: the union of the complements, left out.
+            Schema::Intersection(members) => {
+                Read::of_each(members.iter(), Read::complement).complement()
+            }
+            Schema::Complement(inner) => Read::of(inner).complement(),
+        };
+        Read {
+            height: below.height + 1,
+            ..below
+        }
+    }
 }
 
 impl MemoPlan {
@@ -127,10 +288,11 @@ impl MemoPlan {
         def.get() < self.bodies.len()
     }
 
-    /// Whether this definition alone reads a value with no parts: its body
-    /// names no definition but below a list, a set, a tuple or a dict.
-    pub(crate) fn alone(&self, def: DefIx) -> bool {
-        self.bodies.get(def.get()).is_some_and(|body| body.alone)
+    /// What this definition's body reads, where it alone reads a value with no
+    /// parts: it names no definition but below a list, a set, a tuple or a dict.
+    #[inline]
+    pub(crate) fn alone(&self, def: DefIx) -> Option<&Body> {
+        self.bodies.get(def.get()).filter(|body| body.alone)
     }
 
     /// Whether two members of the node owning this buffer reach a definition in
@@ -165,30 +327,7 @@ pub(crate) fn plan(schema: &Schema, defs: &[Schema]) -> MemoPlan {
     collect_shared(schema, &reach, 0, &mut shared);
     MemoPlan {
         shared,
-        // A node opens at most two levels, a meet and a record read at one
-        // element; the two levels past that are the reference's own.
-        bodies: defs
-            .iter()
-            .map(|body| Body {
-                levels: 2 * height(body) + 2,
-                alone: !names_at_the_value(body),
-            })
-            .collect(),
-    }
-}
-
-/// Whether a schema names a definition at the value it reads, not below a part
-/// of it. An attribute is no part: a scalar has attributes, and each is read as
-/// a value of its own.
-fn names_at_the_value(schema: &Schema) -> bool {
-    match schema {
-        Schema::Ref(_) => true,
-        Schema::Seq { .. } | Schema::Coll { .. } | Schema::KeyedMap { .. } => false,
-        _ => {
-            let mut named = false;
-            for_each_child(schema, &mut |child| named |= names_at_the_value(child));
-            named
-        }
+        bodies: defs.iter().map(Body::of).collect(),
     }
 }
 

@@ -1992,8 +1992,8 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             "crates/valgebra-py/src/check/walk.rs",
-            "use crate::input::Value;\n",
-            "use crate::input::Value;\n"
+            "use crate::input::{Exact, Value};\n",
+            "use crate::input::{Exact, Value};\n"
             "type Reader = Box<dyn Fn(&Value<'_>) -> bool>;\n",
         ),
         trips=("test_the_walk_dispatches_by_match",),
