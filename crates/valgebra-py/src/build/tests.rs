@@ -733,6 +733,193 @@ fn annotations_as_written_are_the_hints_get_type_hints_returns() {
     });
 }
 
+/// Classes whose annotations are text, over a module that binds the names in it
+/// every way evaluation finds one: `Local` in the module, `int` in the builtins
+/// and shadowed by the module `hides`, `inner` in the class's own namespace,
+/// `Alias` to an object that is no class, `Generic` to the class evaluation
+/// refuses, and a name to nothing.
+const POSTPONED_CORPUS: &str = r#"
+import dataclasses, sys, types, typing
+from typing import Annotated, Any, ClassVar, Final, Generic, List, NamedTuple, Optional, Protocol, TypeVar
+
+T = TypeVar("T")
+Alias = list[int]
+Word = "Local"
+
+class Meta(type):
+    pass
+
+class Local:
+    pass
+
+class Metaclassed(metaclass=Meta):
+    pass
+
+hides = types.ModuleType("postponed_hides")
+sys.modules["postponed_hides"] = hides
+hides.int = Local
+hides.Local = int
+
+def noted(*texts, module=__name__, bases=(), **namespace):
+    notes = {f"f{at}": text for at, text in enumerate(texts)}
+    return type("Noted", bases, {"__annotations__": notes, "__module__": module, **namespace})
+
+TEXTS = [
+    "int", "Local", "Metaclassed", "Alias", "Any", "T", "Word", "None", "True", "Generic", "Protocol",
+    "typing", "typing.Any", "list[Local]", "Optional[int]", "int | None", "List['Local']", "'Local'",
+    "ClassVar[int]", "Final[int]", "ClassVar", "Annotated[int, 'meta']", " int", "int ", "(int)", "int, str",
+    "Missing", "list[Missing]", "class", "1", "", "_", "f0", "\uff49nt", "inner", "Local.x",
+]
+CLASSES = [noted(text) for text in TEXTS]
+CLASSES += [noted(text, module="postponed_hides") for text in ("int", "Local", "str", "list[int]")]
+CLASSES += [noted(text, module="postponed_unloaded") for text in ("int", "Local")]
+CLASSES += [noted("inner", inner=held) for held in (Local, 1, "int")]
+CLASSES += [noted("int", "Local", int=Local, Local=int)]
+CLASSES += [noted("int", "list[Local]", "Local", None, int, typing.ForwardRef("Local"), list["Local"])]
+Base = noted("Local", "list[int]", "str", module="postponed_hides")
+CLASSES += [noted("Local", bases=(Base,)), noted("Missing", bases=(Base,)), noted(bases=(Base,))]
+
+@dataclasses.dataclass
+class Data:
+    a: "int"
+    b: "ClassVar[int]"
+    c: "list[Local]" = dataclasses.field(default_factory=list)
+
+class Pair(NamedTuple):
+    a: "int"
+    b: "Optional[Local]"
+
+class Carries(Protocol):
+    a: "Local"
+
+@typing.no_type_check
+class Unchecked:
+    a: "Missing"
+
+CLASSES += [Data, Pair, Carries, Unchecked]
+if sys.version_info >= (3, 12):
+    exec('''
+class Own[Local]:
+    a: "Local"
+    b: "int"
+    c: "list[Local]"
+class Below[int](Own[str]):
+    d: "int"
+    e: "Local"
+''')
+    CLASSES += [Own, Below]
+if sys.version_info >= (3, 14):
+    import annotationlib
+    held = annotationlib.ForwardRef("int")
+    held.__cell__ = {"int": types.CellType(Local)}
+    CLASSES += [noted(held)]
+"#;
+
+/// A class whose annotations are text is read as `typing.get_type_hints` reads
+/// it: the same hints in the same order, and the same error where it raises.
+#[test]
+fn postponed_annotations_are_the_hints_get_type_hints_returns() {
+    use super::classes::{annotations_read, resolve_type_hints};
+    Python::attach(|py| {
+        let source = std::ffi::CString::new(POSTPONED_CORPUS).expect("no interior nul");
+        let module = PyModule::from_code(py, &source, c"postponed_corpus.py", c"postponed_corpus")
+            .expect("the corpus compiles");
+        py.import("sys")
+            .and_then(|sys| sys.getattr("modules"))
+            .and_then(|modules| modules.set_item("postponed_corpus", &module))
+            .expect("the module is loaded");
+        let get_type_hints = py
+            .import("typing")
+            .and_then(|typing| typing.getattr("get_type_hints"))
+            .expect("typing.get_type_hints");
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("include_extras", true).expect("a kwarg");
+        let said = |hints: PyResult<Bound<'_, PyAny>>| match hints {
+            Ok(hints) => {
+                let items = hints.call_method0("items").expect("a dict");
+                let items = py.get_type::<PyList>().call1((items,)).expect("a list");
+                items.repr().expect("a list prints").to_string()
+            }
+            Err(error) => error.to_string(),
+        };
+        let classes = module.getattr("CLASSES").expect("the list is defined");
+        for class in classes.try_iter().expect("a list") {
+            let class = class
+                .expect("a list ends")
+                .cast_into::<PyType>()
+                .expect("a class");
+            let expected = said(get_type_hints.call((&class,), Some(&kwargs)));
+            assert_eq!(
+                said(resolve_type_hints(&class)),
+                expected,
+                "{:?}",
+                class.getattr("__annotations__")
+            );
+            // The reading itself declines the class marked and the one that
+            // raises, and leaves the call no other.
+            let declined = !matches!(annotations_read(&class, true), Ok(Some(_)));
+            let marked = class.hasattr("__no_type_check__").expect("a class answers");
+            assert_eq!(
+                declined,
+                marked || expected.contains("Error: "),
+                "{class}: {expected}"
+            );
+        }
+    });
+}
+
+/// A postponed name is read off what binds it where that is a class `type`
+/// made, and is left to be evaluated otherwise.
+#[test]
+fn a_postponed_name_that_is_a_class_is_not_evaluated() {
+    use super::classes::class_named;
+    Python::attach(|py| {
+        let source = std::ffi::CString::new(POSTPONED_CORPUS).expect("no interior nul");
+        let module = PyModule::from_code(py, &source, c"postponed_names.py", c"postponed_names")
+            .expect("the corpus compiles");
+        py.import("sys")
+            .and_then(|sys| sys.getattr("modules"))
+            .and_then(|modules| modules.set_item("postponed_names", &module))
+            .expect("the module is loaded");
+        let class = module
+            .getattr("Local")
+            .expect("the class is there")
+            .cast_into::<PyType>()
+            .expect("a class");
+        let name = class.getattr("__module__").expect("a class has a module");
+        for (text, wanted) in [
+            ("int", Some("<class 'int'>")),
+            ("Local", Some("<class 'postponed_names.Local'>")),
+            ("Metaclassed", None),
+            ("Alias", None),
+            ("T", None),
+            ("Generic", None),
+            ("Missing", None),
+            ("list[int]", None),
+            ("1", None),
+            ("", None),
+        ] {
+            let named = class_named(&class, &name, PyString::new(py, text).as_any())
+                .expect("the lookup answers")
+                .map(|named| named.to_string());
+            assert_eq!(named.as_deref(), wanted, "{text}");
+        }
+        // A reference is its text, and one made in a function's body may hold a variable.
+        for (cell, wanted) in [("None", Some("<class 'int'>")), ("{}", None)] {
+            let source = format!(
+                "type('Reference', (), {{'__class__': property(lambda _: typing.ForwardRef), \
+                 '__forward_arg__': 'int', '__cell__': {cell}}})()"
+            );
+            let source = std::ffi::CString::new(source).expect("no interior nul");
+            let reference = py.eval(&source, Some(&module.dict()), None);
+            let named = class_named(&class, &name, &reference.expect("a reference"))
+                .expect("the lookup answers")
+                .map(|named| named.to_string());
+            assert_eq!(named.as_deref(), wanted, "{cell}");
+        }
+    });
+}
+
 /// The builtin bases a class's annotations are not read from are the ones
 /// that hold none on every release, and no other class is skipped.
 ///

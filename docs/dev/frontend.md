@@ -491,20 +491,24 @@ none it hands back the objects it was given -- after copying every base's
 namespace and walking every annotation in Python, which is 60 to 70% of
 compiling a dataclass or a `TypedDict`. `annotations_as_written` in
 `build/classes.rs` takes the call's own reading step for step: reversed
-`__mro__`, each base's own annotations, `None` as `type(None)`. It declines, and
-the call runs, wherever `typing._eval_type` would rebuild a value: a string, a
-`ForwardRef`, a builtin alias with a string argument, an unpacked alias, a
-`collections.abc.Callable`, or a class marked `__no_type_check__`. A failure
-inside the reading is a decline too, so an error a caller sees is the call's.
-A base among `object`, `tuple`, `dict` and the other static builtins
-`annotates_nothing` names is not read at all: no assignment reaches such a type
-and its namespace holds neither `__annotations__` nor `__annotate__`, so it
-contributes the empty table on every release. From 3.14 reading it anyway is a
-call into `annotationlib.get_annotations`, where those two names raise an
-`AttributeError` with its message formatted for the call to drop -- most of a
-`NamedTuple`'s build on 3.14 and 3.15, whose `__mro__` ends in `tuple` and
-`object`. `a_builtin_base_holding_no_annotations_is_not_asked_for_them` holds
-the list to the reading it skips. Every other base is read from 3.14 as
+`__mro__`, each base's own annotations, `None` as `type(None)`. What
+`typing._eval_type` would rebuild -- a string, a `ForwardRef`, a builtin alias
+with a string argument, an unpacked alias, a `collections.abc.Callable` -- is
+evaluated: off one lookup where the text is the name of a class `type` made
+(`class_named`), and else by the call, handed what is left of one class's
+annotations rather than the class (`evaluated_in`), so a postponed class pays an
+evaluation for the forms among its annotations and none for its names. A class
+marked `__no_type_check__` is left to the call, and a failure inside the reading
+is a decline too, so an error a caller sees is the call's. A base among
+`object`, `tuple`, `dict` and the other static builtins `annotates_nothing`
+names is not read at all: no assignment reaches such a type and its namespace
+holds neither `__annotations__` nor `__annotate__`, so it contributes the empty
+table on every release. From 3.14 reading it anyway is a call into
+`annotationlib.get_annotations`, where those two names raise an `AttributeError`
+with its message formatted for the call to drop -- most of a `NamedTuple`'s
+build on 3.14 and 3.15, whose `__mro__` ends in `tuple` and `object`.
+`a_builtin_base_holding_no_annotations_is_not_asked_for_them` holds the list to
+the reading it skips. Every other base is read from 3.14 as
 `annotationlib.get_annotations` reads a class first, through `type`'s own
 `__annotations__` descriptor, whose `dict` the call copies and hands back
 (`own_annotations`): the call is two Python functions per class, and it answers
@@ -514,10 +518,13 @@ more that way before the error leaves, and `get_type_hints`, which the decline
 runs, evaluates it again regardless. Both readings are compiled for the one
 interpreter the extension is built for, `#[cfg(Py_3_14)]` and below it the
 namespace lookup, so neither is dead code on the other.
-The invariant is equality with the call, and two tests hold it: the Rust
-interpreter test compares the dicts on the interpreter the coverage lane
-builds, and `tests/test_classes.py` compares the validators on every
-interpreter the matrix runs.
+The invariant is equality with the call, hint for hint and error for error, for
+every class whose bases are on its `__mro__`: the Rust interpreter tests compare
+the two on the interpreter the coverage lane builds
+(`postponed_annotations_are_the_hints_get_type_hints_returns` in
+`crates/valgebra-py/src/build/tests.rs`, over every way a name is bound), and
+`tests/test_classes.py` compares the validators on every interpreter the matrix
+runs.
 
 ```bash
 uv run --no-sync python scripts/perf_gate.py --against HEAD~1 --binding-annotated --binding-object

@@ -54,6 +54,11 @@ All notable changes to valgebra are recorded here. The format follows
 
 ### Changed
 
+- **A class whose annotations are postponed compiles in less.** Under `from __future__ import
+  annotations`, a name that is a class is looked up where `typing` compiles its text and runs it. A
+  `TypedDict` of four scalar fields compiles in 2 us where 0.0.45 takes 12, one of four fields two of
+  which are forms, as `list[str]` is, in 10 where it takes 15, and a dataclass of six in 18 where it
+  takes 40.
 - **Mappings met under a length are related by counting their keys.** A meet of mappings under
   `MinLen` or `MaxLen` is empty where no number of keys the mappings leave is within the lengths, and
   holds a dict where one is, so both are answered before the sets of dicts are built. Of the drawn

@@ -650,6 +650,17 @@ program that builds validators per request, and to no validation call.
   only what the descriptor leaves to it. From 3.14 that makes a three-field
   `TypedDict` compile in 19% fewer instructions, a `NamedTuple` in 14% and a
   dataclass in 7% (`--binding-protocol`, `--binding-object`).
+- **A postponed name is read with one lookup.** Under `from __future__ import
+  annotations` every annotation is text, and evaluating one compiles it and runs
+  the code. Most are one name, and what binds it is asked of the module and then
+  of the builtins (`class_named` in `build/classes.rs`); a class `type` made is
+  what evaluation hands back, and any other object, a type parameter and a name
+  the class's own namespace binds are left to `typing.get_type_hints`, which is
+  handed the text that is left once a class rather than the class (`evaluated_in`).
+  A postponed `TypedDict` of four scalar fields compiles in 85% fewer
+  instructions than it does evaluated whole, and a dataclass of six fields, two
+  of them forms, in 57% fewer. A Rust interpreter test compares the hints and the
+  errors with the call's, over every way a name is bound.
 - **A dataclass's fields are read as `dataclasses.fields` reads them**
   (`fields_as_declared`), and an order bound of exactly `int`, `float` or `bool`
   is placed without asking the `numbers.Number` ABC, whose `__instancecheck__`

@@ -549,16 +549,17 @@ pub(super) fn optional_attribute<'py>(
 /// are silently lost.
 ///
 /// **The annotations as written are the answer wherever evaluation would hand
-/// each one back unchanged**, and [`annotations_as_written`] reads them without
-/// the call. `get_type_hints` exists to evaluate forward references, and on a
-/// class with none it still copies every base's namespace and walks every
-/// annotation in Python: 60 to 70% of compiling a dataclass or a `TypedDict`.
+/// each one back unchanged**, and [`annotations_read`] reads them without the
+/// call, which it hands what is left. `get_type_hints` exists to evaluate
+/// forward references, and on a class with none it still copies every base's
+/// namespace and walks every annotation in Python: 60 to 70% of compiling a
+/// dataclass or a `TypedDict`.
 /// Anything the reading is not certain of goes to `get_type_hints`, so an
 /// answer or an error from this function is always the one it gives.
 pub(super) fn resolve_type_hints<'py>(ty: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyAny>> {
     // A failure inside the reading is a decline and never an answer: the
     // exception a caller sees is the one `get_type_hints` raises.
-    if let Ok(Some(hints)) = annotations_as_written(ty) {
+    if let Ok(Some(hints)) = annotations_read(ty, true) {
         return Ok(hints.into_any());
     }
     let py = ty.py();
@@ -1092,6 +1093,10 @@ fn record_hints<'py>(
         }
         let (class, value) = bodies.declarer(ty, &name, value)?;
         let module = module_naming(&class, &value)?;
+        if let Some(named) = class_named(&class, &module, &value)? {
+            hints.set_item(name, named)?;
+            continue;
+        }
         // The name's place, which its hint takes below.
         hints.set_item(&name, py.None())?;
         let at = written
@@ -1300,15 +1305,29 @@ fn module_naming<'py>(
 ///
 /// `typing.get_type_hints` evaluates them, off an object holding them and the
 /// class's type parameters, in the order it reads a class: the parameters, the
-/// module's names, the class's namespace.
+/// module's names, the class's namespace. A string is the reference the call
+/// makes of a class's own.
 fn evaluated_in<'py>(
     class: &Bound<'py, PyType>,
     module: &Bound<'py, PyAny>,
     annotations: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let py = class.py();
+    let forms = forms(py)?;
+    let written = PyDict::new(py);
+    for (name, value) in annotations.iter() {
+        let value = match &forms.forward_ref {
+            Some(forward_ref) if value.is_instance_of::<PyString>() => {
+                let body = PyDict::new(py);
+                body.set_item(intern!(py, "is_class"), true)?;
+                forward_ref.bind(py).call((value,), Some(&body))?
+            }
+            _ => value,
+        };
+        written.set_item(name, value)?;
+    }
     let holds = PyDict::new(py);
-    holds.set_item(intern!(py, "__annotations__"), annotations)?;
+    holds.set_item(intern!(py, "__annotations__"), written)?;
     let type_params = intern!(py, "__type_params__");
     if let Some(parameters) = class.getattr_opt(type_params)? {
         holds.set_item(type_params, parameters)?;
@@ -1328,11 +1347,69 @@ fn evaluated_in<'py>(
     options.set_item(intern!(py, "globalns"), class_namespace)?;
     options.set_item(intern!(py, "localns"), module_namespace)?;
     options.set_item(intern!(py, "include_extras"), true)?;
-    Ok(forms(py)?
+    Ok(forms
         .get_type_hints
         .bind(py)
         .call((holder,), Some(&options))?
         .cast_into::<PyDict>()?)
+}
+
+/// The class `value`, an annotation in the body of `class` written in `module`,
+/// names by its name alone, or `None` where [`evaluated_in`] has to say.
+///
+/// A postponed annotation is most often one name, and what the name is bound to
+/// is one lookup where evaluating it compiles its text and runs the code. The
+/// lookup asks the module and then the builtins, and declines where a type
+/// parameter or the class's namespace binds the name, which evaluation asks
+/// around them; a text that is no name, `list[int]`, is bound in none. It
+/// answers with a class `type` made and no other object: evaluation hands such
+/// a class back as it is, and refuses `Generic` alone.
+pub(super) fn class_named<'py>(
+    class: &Bound<'py, PyType>,
+    module: &Bound<'py, PyAny>,
+    value: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = class.py();
+    let forms = forms(py)?;
+    let text = match &forms.forward_ref {
+        Some(forward_ref) if value.is_instance(forward_ref.bind(py))? => {
+            // A reference made in a function's body may hold its variables.
+            if let Some(cell) = value.getattr_opt(intern!(py, "__cell__"))?
+                && !cell.is_none()
+            {
+                return Ok(None);
+            }
+            value.getattr(intern!(py, "__forward_arg__"))?
+        }
+        _ => value.clone(),
+    };
+    let Ok(text) = text.cast_into::<PyString>() else {
+        return Ok(None);
+    };
+    if let Some(parameters) = class.getattr_opt(intern!(py, "__type_params__"))? {
+        for parameter in parameters.cast::<PyTuple>()?.iter() {
+            if parameter.getattr(intern!(py, "__name__"))?.eq(&text)? {
+                return Ok(None);
+            }
+        }
+    }
+    let Some(module) = loaded_modules(py)?.get_item(module)? else {
+        return Ok(None);
+    };
+    let module = module.getattr(intern!(py, "__dict__"))?;
+    let named = if let Some(named) = module.cast::<PyDict>()?.get_item(&text)? {
+        named
+    } else {
+        if class.getattr(intern!(py, "__dict__"))?.contains(&text)? {
+            return Ok(None);
+        }
+        let Some(named) = evaluation(py)?.builtins.bind(py).get_item(&text)? else {
+            return Ok(None);
+        };
+        named
+    };
+    let made = named.get_type().is(py.get_type::<PyType>()) && !named.is(forms.generic.bind(py));
+    Ok(made.then_some(named))
 }
 
 /// What `class` annotates in its own body, read as [`annotations_as_written`]
@@ -1370,6 +1447,8 @@ struct Evaluation {
     /// `types.SimpleNamespace`, which holds the annotations [`evaluated_in`]
     /// evaluates.
     namespace: Py<PyAny>,
+    /// The names of `builtins`, which [`class_named`] asks after a module's.
+    builtins: Py<PyDict>,
     /// `types.GetSetDescriptorType`, which `get_type_hints` reads as a class
     /// with no annotations of its own, below 3.14, where a class's namespace
     /// holds them.
@@ -1410,6 +1489,11 @@ fn evaluation(py: Python<'_>) -> PyResult<&'static Evaluation> {
             aliases: aliases.unbind(),
             generic_alias: generic_alias.unbind(),
             namespace: types.getattr("SimpleNamespace")?.unbind(),
+            builtins: py
+                .import("builtins")?
+                .getattr("__dict__")?
+                .cast_into::<PyDict>()?
+                .unbind(),
             #[cfg(not(Py_3_14))]
             getset_descriptor: types.getattr("GetSetDescriptorType")?.unbind(),
             #[cfg(Py_3_14)]
@@ -1456,6 +1540,20 @@ const MAX_ANNOTATION_DEPTH: usize = 64;
 pub(super) fn annotations_as_written<'py>(
     ty: &Bound<'py, PyType>,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {
+    annotations_read(ty, false)
+}
+
+/// [`annotations_as_written`], and where `texts` says so an annotation the call
+/// would change is evaluated as the body of the base that writes it holds it:
+/// off its name where that is a class ([`class_named`]), and else by the call,
+/// once a base ([`evaluated_in`]).
+///
+/// For a class whose bases are on its `__mro__` alone. A `TypedDict` holds its
+/// bases' text among its own, which [`record_hints`] reads.
+pub(super) fn annotations_read<'py>(
+    ty: &Bound<'py, PyType>,
+    texts: bool,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
     let py = ty.py();
     let names = evaluation(py)?;
     if let Some(flag) = optional_attribute(ty, intern!(py, "__no_type_check__"))?
@@ -1488,11 +1586,29 @@ pub(super) fn annotations_as_written<'py>(
             return Ok(None);
         };
         let mut holds_none = false;
-        for (_, value) in own.iter() {
+        let mut evaluated = Vec::new();
+        let mut rest: Option<Bound<'py, PyDict>> = None;
+        for (name, value) in own.iter() {
             if value.is_instance_of::<PyString>() || evaluates(&value, names, 0)? {
-                return Ok(None);
+                if !texts {
+                    return Ok(None);
+                }
+                let class = base.cast::<PyType>()?;
+                let module = class.getattr(intern!(py, "__module__"))?;
+                match class_named(class, &module, &value)? {
+                    Some(held) => evaluated.push((name, held)),
+                    None => rest
+                        .get_or_insert_with(|| PyDict::new(py))
+                        .set_item(name, value)?,
+                }
+                continue;
             }
             holds_none |= value.is_none();
+        }
+        if let Some(rest) = rest {
+            let class = base.cast::<PyType>()?;
+            let module = class.getattr(intern!(py, "__module__"))?;
+            evaluated.extend(evaluated_in(class, &module, &rest)?.iter());
         }
         // The first base that says anything is copied whole, which is one
         // table copy against an insertion per name; a later one merges in, a
@@ -1501,6 +1617,9 @@ pub(super) fn annotations_as_written<'py>(
             hints = own.copy()?;
         } else {
             hints.update(own.as_mapping())?;
+        }
+        for (name, hint) in evaluated {
+            hints.set_item(name, hint)?;
         }
         if holds_none {
             for (name, value) in own.iter() {
