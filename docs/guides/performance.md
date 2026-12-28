@@ -662,6 +662,14 @@ program that builds validators per request, and to no validation call.
   instructions than it does evaluated whole, and a dataclass of six fields, two
   of them forms, in 57% fewer. A Rust interpreter test compares the hints and the
   errors with the call's, over every way a name is bound.
+- **An `Annotated` is told by its class.** Whether an annotation has a part to evaluate, and
+  whether an object is a member of an enumeration, is asked with `isinstance` of every
+  argument the annotation holds. Where the type gives no answer `isinstance` looks up the
+  object's `__class__`, which an alias of `typing` answers through a `__getattr__` written in
+  Python. Its class says what an `Annotated` is, and what it is not (`evaluates` in
+  `build/classes.rs`), a constant's type says as much, and the name of a bound is read only
+  where a refusal is written with it (`refuse_unordered_bound` in `build/refine.rs`): a
+  dataclass of refined fields compiles in 21.6% fewer instructions (`--binding-annotated`).
 - **A dataclass's fields are read as `dataclasses.fields` reads them**
   (`fields_as_declared`), and an order bound of exactly `int`, `float` or `bool`
   is placed without asking the `numbers.Number` ABC, whose `__instancecheck__`
@@ -732,6 +740,10 @@ program that builds validators per request, and to no validation call.
   paths to the places the body names it and share the rest, and `recursive` reads
   whether the body names it at all off that answer: no node outside those paths
   is rewritten, and no tree is compared with its rewrite.
+- **A leaf makes no call.** Most nodes of a tree are kinds, constants and classes, which hold
+  no schema, and the walks that read every node ask that in line before the call that pushes a
+  node's children (`Schema::is_a_leaf` in `ir.rs`): a build reads 3.3% fewer instructions
+  (`--binding-build`) and composing validators 1.9% fewer (`--binding-compose`).
 - **What the walk needs is built once per validator.** `ValidatorIndex` in
   `crates/valgebra-py/src/check/index.rs` holds each record's name-to-position
   plan, its keys and attribute names interned, each literal union's tables and

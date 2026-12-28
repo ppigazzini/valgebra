@@ -27,6 +27,7 @@ use super::{
     ClassScope, MAX_BUILD_DEPTH, Pool, build_schema, each_within_the_bound, forms, is_extension,
     loaded_modules, not_implemented,
 };
+use crate::constant::is_builtin_scalar;
 use crate::errors::{summarize, unless_fatal};
 
 /// What [`declared_fields`] reads a dataclass through, held apart from
@@ -1710,24 +1711,36 @@ fn evaluates(value: &Bound<'_, PyAny>, names: &Evaluation, depth: usize) -> PyRe
     // exactly `type` that lookup returns `type` whatever the class defines --
     // the metatype's own descriptor wins -- and `type` derives from none of
     // the classes asked below, so every one of them answers `false`.
-    if value.get_type().is(py.get_type::<PyType>()) {
+    let kind = value.get_type();
+    if kind.is(py.get_type::<PyType>()) {
         return Ok(false);
     }
-    if let Some(forward_ref) = &forms(py)?.forward_ref
-        && value.is_instance(forward_ref.bind(py))?
-    {
-        return Ok(true);
-    }
-    if !value.is_instance(names.aliases.bind(py))? {
-        return Ok(false);
+    // An `Annotated` is an alias of `typing`, which its class says; asked of the
+    // object, each of the three questions below looks up its `__class__` to
+    // answer `false`. A constant, a `Literal`'s argument, is none of the three.
+    let forms = forms(py)?;
+    let annotated = kind.is(forms.annotated_alias.bind(py));
+    if !annotated {
+        if is_builtin_scalar(value) {
+            return Ok(false);
+        }
+        if let Some(forward_ref) = &forms.forward_ref
+            && value.is_instance(forward_ref.bind(py))?
+        {
+            return Ok(true);
+        }
+        if !value.is_instance(names.aliases.bind(py))? {
+            return Ok(false);
+        }
     }
     let args = value.getattr(intern!(py, "__args__"))?;
     let args = args.cast::<PyTuple>()?;
-    if value.is_instance(names.generic_alias.bind(py))?
+    if !annotated
+        && value.is_instance(names.generic_alias.bind(py))?
         && (is_truthy_attr(value, intern!(py, "__unpacked__"))?
             || value
                 .getattr(intern!(py, "__origin__"))?
-                .is(forms(py)?.callable.bind(py))
+                .is(forms.callable.bind(py))
             || args.iter().any(|arg| arg.is_instance_of::<PyString>()))
     {
         return Ok(true);

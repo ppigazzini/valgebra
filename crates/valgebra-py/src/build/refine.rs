@@ -124,19 +124,25 @@ fn equal_to_a_real(
 /// Only those two are refused, not every empty bound: `Gt(inf)` is also empty,
 /// but it is empty because the order says so, which is an answer. `nan` and a
 /// complex number are the absence of an order.
-pub(super) fn refuse_unordered_bound(attr: &str, bound: &Bound<'_, PyAny>) -> PyResult<()> {
+///
+/// An `int` is ordered, which its type says; the name the refusal opens with is
+/// read where there is one to write.
+fn refuse_unordered_bound(probe: Probe, bound: &Bound<'_, PyAny>) -> PyResult<()> {
+    if bound.is_exact_instance_of::<PyInt>() {
+        return Ok(());
+    }
     let py = bound.py();
     if unless_fatal(bound.extract::<f64>().map(f64::is_nan), py, false)? {
-        return Err(nan_bound(attr));
+        return Err(nan_bound(&probe.name(py).to_string_lossy()));
     }
     // A builtin number is ordered once it is not `nan`; the two questions
     // below are a `Decimal`'s and a complex number's.
     if !is_a_builtin_number(bound) {
         if unless_fatal(is_a_decimal_nan(bound), py, false)? {
-            return Err(nan_bound(attr));
+            return Err(nan_bound(&probe.name(py).to_string_lossy()));
         }
         if unless_fatal(is_complex(bound), py, false)? {
-            return Err(complex_bound(attr, bound)?);
+            return Err(complex_bound(&probe.name(py).to_string_lossy(), bound)?);
         }
     }
     Ok(())
@@ -1012,12 +1018,11 @@ impl<'py> Probes<'py> {
 
     /// Read one of the marker's attributes, asking only where an answer can be.
     fn get(&self, marker: &Bound<'py, PyAny>, probe: Probe) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let name = probe.name(marker.py());
         if self.mask & (probe.bit() | Self::HAS_HOOK) != 0 {
-            return marker.getattr_opt(name);
+            return marker.getattr_opt(probe.name(marker.py()));
         }
         match &self.own {
-            Some(own) => own.get_item(name),
+            Some(own) => own.get_item(probe.name(marker.py())),
             None => Ok(None),
         }
     }
@@ -1431,7 +1436,6 @@ fn read_vocabulary<'py>(
     // *handle* rather than Rust text, because text is decoded into a fresh
     // `PyString` and hashed before the lookup can begin, once per name per
     // marker.
-    let py = marker.py();
     for (probe, make) in [
         (Probe::Ge, Constraint::Ge as fn(OperandIx) -> Constraint),
         (Probe::Gt, Constraint::Gt),
@@ -1441,7 +1445,7 @@ fn read_vocabulary<'py>(
         if let Some(bound) = probes.get(marker, probe)?
             && !bound.is_none()
         {
-            refuse_unordered_bound(&probe.name(py).to_string_lossy(), &bound)?;
+            refuse_unordered_bound(probe, &bound)?;
             out.push(make(lits.intern_operand(&bound)?));
         }
     }

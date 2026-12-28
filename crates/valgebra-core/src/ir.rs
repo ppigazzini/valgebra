@@ -1769,6 +1769,36 @@ impl Schema {
         }
     }
 
+    /// Whether this node is a scalar kind, a bound, a pooled atom or a back
+    /// edge: it holds no schema and no payload a measure reads.
+    ///
+    /// Asked before [`push_children`](Self::push_children) by the walks that
+    /// read every node, since most of a tree is these: the question is one test
+    /// of the variant, in line, and the call is made for the nodes it pushes
+    /// something for. `false` is the answer that changes nothing, so a
+    /// self-reference, which a measure reads, gives it.
+    #[inline(always)]
+    #[expect(
+        clippy::inline_always,
+        reason = "the point of the test is that a leaf makes no call"
+    )]
+    pub(crate) fn is_a_leaf(&self) -> bool {
+        matches!(
+            self,
+            Schema::Anything(_)
+                | Schema::Nothing
+                | Schema::NoneType
+                | Schema::Bool
+                | Schema::Int
+                | Schema::Float
+                | Schema::Str
+                | Schema::Bytes
+                | Schema::Literal(_)
+                | Schema::Instance(_)
+                | Schema::Ref(_)
+        )
+    }
+
     /// Every child schema of this node, in declaration order.
     ///
     /// The reading counterpart of [`map_children`](Self::map_children), and a
@@ -1829,7 +1859,9 @@ impl Schema {
         let mut root = Some(self);
         while let Some(node) = root.take().or_else(|| pending.pop()) {
             total += node.own_nodes();
-            node.push_children(&mut pending);
+            if !node.is_a_leaf() {
+                node.push_children(&mut pending);
+            }
         }
         total
     }
@@ -2055,6 +2087,10 @@ impl Schema {
             }
             measure.depth += 1;
             for node in level.drain(..) {
+                if node.is_a_leaf() {
+                    measure.nodes += 1;
+                    continue;
+                }
                 measure.nodes += node.own_nodes();
                 measure.escaped_self_ref |= escapes(node);
                 if let Schema::Refine { constraints, .. } = node

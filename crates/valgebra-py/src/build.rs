@@ -1349,8 +1349,9 @@ fn read_annotation(
     // derives from. Asked ahead of the arms that read an object by what it is
     // an instance of: a member over a named tuple is a tuple, one over a list a
     // list, and read as the list literal it would be a set its own enumeration
-    // does not hold.
-    if is_enum_member(obj, forms)? {
+    // does not hold. An `Annotated`, the alias a refined field is, is told by
+    // its class and is none.
+    if !obj.get_type().is(forms.annotated_alias.bind(py)) && is_enum_member(obj, forms)? {
         return hold_constant(obj, lits);
     }
 
