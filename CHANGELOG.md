@@ -6,6 +6,39 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+<!-- changelog-roll
+
+Every feat/fix commit this section accounts for, oldest first; held to
+`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
+a caller cannot see: a step of the set representation that changed no
+answer of its own, or a repair to a change not yet released.
+
+-->
+
+## [0.0.46] - 2026-12-29
+
+A release that repairs wrong answers. In sixteen forms, 0.0.45 admits a value its schema excludes,
+proves a schema below one that refuses its values, or calls two schemas of two sets equal, and each
+has its entry under Security. A tuple, a record or a mapping is no longer proved below a set that
+leaves one of its values out, and a bound is compared with another only where every value orders the
+two alike. A `TypedDict` field means what it means in the class that declares it. Three kinds of
+annotation that built are refused where the schema is built, each naming what to write: a predicate
+written `async def`, a pattern `re` reads as another set, and a marker standing where a schema goes. A
+recursive type that holds a predicate is checked in time linear in the value, where the time doubled
+with each level of it.
+
+More pairs are related, and a refusal says more in less. A pair that holds a predicate is asked by
+the constants of its finite sets, a mapping under a length by counting its keys, and a difference as
+the pair it comes from. A report marks a refused key apart from the value under it and shows the
+beginning of a value, and refusing a dict or a list takes a quarter of the time or less. The items
+of a report have a type, `ErrorItem`, which a checker does not take for a `dict[str, object]`.
+
+No shape of the fifty-three of `scripts/perf_shapes.py` is dearer than in 0.0.45. Counted by
+`scripts/perf_inspect.py count` on profiled wheels of the two for CPython 3.15.2, sixteen read over
+1% fewer instructions, and the rest are level or cheaper: compiling a record 50%, a list of a union
+of literals 22%, a parsed document of nested values 14%, a list nested twenty-five deep 10%, a
+relation 8%, a union of kinds 4%, a record 1.7% and the report of a refused one 1.4%.
+
 ### Security
 
 - **No tuple, list or record is proved below a set that leaves a subclass's instance out.** For
@@ -13,18 +46,19 @@ All notable changes to valgebra are recorded here. The format follows
   `Refusal("refused", None)`, so it is `"not_subset"` of `complement(Refusal)`. Releases 0.0.42 to
   0.0.45 answer `"subset"`: they relate a tuple, a list or a record of constants by the values they
   build of it, which are instances of `tuple`, `list` and `dict` alone. The record `{"a?": None}`
-  holds a dict keyed by an instance of a `str` subclass, which `dict[Literal["a"], None]` refuses,
-  and no record is proved below a mapping by such a key either; 0.0.26 to 0.0.40 and 0.0.42 to
-  0.0.45 prove some of these. A caller that skips a check on such a proof accepts a value the check
-  refuses. No other answer moves.
+  holds a dict keyed by an instance of a `str` subclass, which `{Literal["a"]: None, Annotated[str,
+  Regex("x_.*")]: int}` refuses, and 0.0.26 to 0.0.40 and 0.0.42 to 0.0.45 prove the one below the
+  other. A caller that skips a check on such a proof accepts a value the check refuses. No other
+  answer moves.
 - **Two mappings that share a dict are not proved apart.** A name a mapping declares no field for is
   held under its clause over `str` or under its clause over every key, so `{"speed": float, "status":
   str, str: J}`, for the JSON values `J`, shares `{"speed": 0.5, "status": "ok"}` with `{str: float |
   str, object: None}`. Releases 0.0.41 to 0.0.45 read a meet of two such mappings by one clause of
-  each: they answer `"subset"` of the one below the complement of the other, `is_empty()` is `True`
-  of the meet, and a check skipped on either accepts the dict. Of 24,000 drawn pairs of mappings with
-  a clause over `str` and one over every key, 0.0.45 proves 500 to share nothing that share a dict,
-  and each is `"not_subset"` here.
+  each: they answer `"subset"` of each below the complement of the other, and a check skipped on
+  that accepts the dict. In 0.0.44 and 0.0.45 `is_empty()` is `True` of the meet of `{"a": int, str:
+  int, object: str}` and `{"b": int, str: int}` under `MinLen(1)`, which holds `{"a": 0, "b": 0}`. Of
+  24,000 drawn pairs of mappings with a clause over `str` and one over every key, 0.0.45 proves 500 to
+  share nothing that share a dict, and each is `"not_subset"` here.
 - **`validate` admits no value whose union refused it.** A refused union walks a branch again for its
   report. For a predicate `f` that refuses a value once and then admits it, releases 0.0.17 to 0.0.45
   take that second answer: under `list[Annotated[int, Predicate(f)]] | list[str]`, `validate`,
@@ -106,8 +140,9 @@ All notable changes to valgebra are recorded here. The format follows
   and of a key a closed record does not declare, holds `"part": "key"`, and no other item has `part`.
 - **A report's items have a type.** `ErrorItem` is the `TypedDict` of one, so a checker reads
   `error.errors[0]["path"]` as a `tuple[str | int, ...]` where 0.0.45 gives it an `object`, and
-  `Validator(tuple[ErrorItem, ...])` admits every report. It is built when it is first imported, so
-  `import valgebra` loads what it did.
+  `Validator(tuple[ErrorItem, ...])` admits every report. An item is a `dict` as before, and a checker
+  refuses one where `dict[str, object]` is written: annotate it `ErrorItem` or `Mapping[str, object]`.
+  The type is built when it is first imported, so `import valgebra` loads what it did.
 - **The wheel carries the notices of the crates compiled into it.** `THIRD-PARTY-NOTICES`, beside
   valgebra's own license texts, holds the copyright and permission notice of each, as the MIT license
   asks of every copy. In 0.0.45 the bill of materials names the crates and no notice is there.
@@ -143,57 +178,62 @@ All notable changes to valgebra are recorded here. The format follows
   `repr`. In 0.0.45 a dict's keys are sorted, a long text in a list loses its middle, and an integer
   past the digits Python converts prints as its address when a list holds it. A set's members are
   still sorted, as their order is the process's.
-- **A refused container is reported in less.** A dict of two entries is refused in 0.65 us where
-  0.0.45 takes 2.4, one of four that hold a list and a dict in 1.5 where it takes 6.9, and a list of
-  1,000 integers in 1.4 where it takes 11.
-- **A `Literal` of enumeration members compiles in less.** One of three members reads 55% fewer
-  instructions than in 0.0.45 and one of fifty 69% fewer; one of fifty strings reads 11% fewer, and
-  a list literal of two scalars 19% fewer.
+- **A refused container is reported in less.** A dict of two entries is refused in 0.6 us where
+  0.0.45 takes 2.4, one of four that hold a list and a dict in 1.3 where it takes 6.7, and a list of
+  1,000 integers in 1.3 where it takes 11.
+- **A `Literal` of enumeration members compiles in less.** One of three members reads 52% fewer
+  instructions than in 0.0.45 and one of fifty 65% fewer; one of fifty strings reads 16% fewer, and
+  a list literal of two scalars 18% fewer.
 - **A recursive type read by two of its parts is checked in less.** Under `T = int | list[T] |
   list[T | str]`, refusing the last of 300 lists of twenty integers takes 0.27 ms where 0.0.45 takes
   0.74, and admitting them under `T = int | str | (list[T] & list[T | bytes])` 0.50 where it takes 0.95.
-- **A bound of a date, a `Decimal` or a `Fraction` is related in less.** Asking whether one bound is
-  below another reads 47% fewer instructions than 0.0.45 for a `date`, 40% fewer for a `datetime` in
-  UTC, and 27% fewer for a `Decimal` or a `Fraction`. Compiling a bound of a `date` or a `datetime`
-  reads 10% fewer, and one of a `Decimal` 25%.
+- **A bound of a date, a `Decimal` or a `Fraction` is related and compiled in less.** Asking whether
+  one bound is below another reads 47% fewer instructions than 0.0.45 for a `date`, 38% fewer for a
+  `datetime` in UTC, and 26% fewer for a `Decimal` or a `Fraction`. Compiling a bound of a `date` or
+  a `datetime` reads 10% fewer, and one of a `Decimal` 25%.
 - **A schema of few constants compiles in less, and so does one built from others.** A `TypedDict` of
   four fields, two of them bounds and one a `Literal`, reads 21% fewer instructions than in 0.0.45, a
   bound of an integer 13%, and a `Literal` of three strings 15%. A `complement`, a `union` or an
   `intersection` of compiled sets reads up to 9% fewer, and one of three sets that hold a recursion
-  1% more.
+  1.4% more. Two predicates on one type read 1.1% more: each is asked, as it is compiled, whether a
+  call of it answers.
 - **A schema's first check reads less.** Building a schema and checking one value reads up to 19%
   fewer instructions than in 0.0.45: 19% for that `TypedDict`, 10% for a dataclass, 7% for the
   recursive type of a JSON value and 3% for `list[int]`.
 - **A class whose annotations are postponed compiles in less.** Under `from __future__ import
   annotations`, a name that is a class is looked up where `typing` compiles its text and runs it. A
-  `TypedDict` of four scalar fields compiles in 2 us where 0.0.45 takes 12, one of four fields two of
-  which are forms, as `list[str]` is, in 10 where it takes 15, and a dataclass of six in 18 where it
-  takes 40.
+  `TypedDict` of four scalar fields compiles in 2 us where 0.0.45 takes 11, one of four fields two of
+  which are forms, as `list[str]` is, in 9 where it takes 14, and a dataclass of six in 17 where it
+  takes 37.
+- **A validator is related to another in less.** Asking whether `list[int]` is below `list[int | str]`,
+  both compiled, reads 11% fewer instructions than 0.0.45.
 - **Mappings met under a length are related by counting their keys.** A meet of mappings under
   `MinLen` or `MaxLen` is empty where no number of keys the mappings leave is within the lengths, and
-  holds a dict where one is, so both are answered before the sets of dicts are built. Of the drawn
-  pairs above, a third under a least length, a relation below the complement of the other takes 3 us
-  on average where 0.0.45 takes 32, and `is_empty()` of the meet 3 where it takes 21. Another 54 of
-  those meets are related to `nothing` that 0.0.45 leaves `"undecided"`.
+  holds a dict where one is, so both are answered before the sets of dicts are built. Of 3,000
+  drawn pairs of such mappings, one of each under a least length of one to three, a relation below the
+  complement of the other takes 6 us on average where 0.0.45 takes 93, and `is_empty()` of the meet 5
+  where it takes 105. Of the 24,000 pairs above, a third under a least length, 54 more meets are
+  related to `nothing` that 0.0.45 leaves `"undecided"`.
 - **A pair is related without the sets of other kinds beside it.** An integer is no dict, so a record
   lies below `T | Literal[0, 1, 2]` exactly where it lies below `T`, and is asked so, as is a set met
   with the complement of one. A record of a predicate that no reading relates to another is left
-  `"undecided"` beside 400 integers in 0.15 ms and beside 800 in 0.26, where 0.0.45 takes 0.6 s and
+  `"undecided"` beside 400 integers in 0.14 ms and beside 800 in 0.25, where 0.0.45 takes 0.6 s and
   7 s to leave it so.
-- **`bool` beside a predicate is related as its two constants.** `{"c": bool}` is a subtype of
+- **A pair that holds a predicate is related by the constants it names.** `{"c": bool}` is a subtype of
   `{"c": Annotated[Any, Predicate(f)]}` where `f` takes `True` and `False`, and outside it where `f`
   refuses one, as `{"c": Literal[True, False]}` is, where 0.0.45 answers `"undecided"`; so is an
   enumeration compared by identity, and `is_empty()` of a meet with either. A constant is asked of
   the predicate itself, so `{"c": bool}` is below the union of `{"c": P}` and `{"c": complement(P)}`
-  too, by what `P` answers of each constant, where `{"c": int}` below its own is `"undecided"`. Of
-  50,000 drawn pairs that hold `bool` and predicates, 1,984 that 0.0.45 leaves open are decided. One
-  still open takes 4 us where it takes 1.
+  too, by what `P` answers of each constant, where `{"c": int}` below its own is `"undecided"`. A
+  constant one part names refutes another part: `{"on": bool, "n": int}` is outside `{"on": bool, "n":
+  P}` for a `P` that refuses `True`, which is an `int`. Of 84,000 drawn pairs that hold predicates,
+  0.0.45 leaves 29,206 open, and 22,549 are open here. One still open takes 5 us where it takes 2.
 - **A relation left open beside a long `Literal` takes time in proportion to it.** `{"k": W, "n":
   int}` is `"undecided"` below `{"k": W, "n": Annotated[Any, Predicate(f)]}`, and for a `Literal` `W`
-  of 8,000 words it is left so in 4.6 ms and of 4,000 in 2.4, where 0.0.45 takes 17 and 4.9.
+  of 8,000 words it is left so in 4.9 ms and of 4,000 in 2.4, where 0.0.45 takes 35 and 9.6.
 - **A key is put to a pattern too large for a table.** `dict[K, int]` for the strings `K` of
   `.*e.{16}` holds no `"code"`, so it lies below the complement of the records requiring that key, and
-  is answered in 0.04 ms where 0.0.45 gives `"undecided"` in 93.
+  is answered in 0.1 ms where 0.0.45 gives `"undecided"` in 85.
 - **A container outside another is refuted where their parts share nothing.** The lists of
   `tuple[C, int]`, for a class `C`, are outside the lists of values of length one at most, a pair is
   outside such a value and the list holds one. So for a tuple, a dict's value and a field, one that may
@@ -204,7 +244,7 @@ All notable changes to valgebra are recorded here. The format follows
   for a class `C` and the integers `P` a predicate takes, is `"not_subset"` of `nothing` as `list[C]`
   is of `list[P]`, where 0.0.45 answers the pair and leaves its difference `"undecided"`. Of 450,000
   drawn pairs that hold no predicate, 1,240 have an open difference in 0.0.45 where the pair is
-  decided, and 4 here. This one takes 86 us where 0.0.45 takes 33 to leave it open.
+  decided, and 4 here. This one takes 69 us where 0.0.45 takes 27 to leave it open.
 - **A class is outside a container whatever the container holds.** For a recursive `T`, `C` is
   `"not_subset"` of `tuple[int, Annotated[list[dict[str, T]], MaxLen(2)]]`, as no instance of `C` is a
   tuple, where 0.0.45 answers `"undecided"`.
@@ -212,36 +252,9 @@ All notable changes to valgebra are recorded here. The format follows
   Predicate(f)] | Annotated[dict[str, int], Predicate(g)]`, `validate` calls `f` and `g` once each for
   a dict both refuse, and reads the dict once a branch, where 0.0.45 does each twice; so for a list, a
   tuple, a set, a record, and a meet holding such a predicate. A list of 1,000 integers two predicates
-  refuse takes 12 us where 0.0.45 takes 36, and a mapping of 1,000 takes 45 where it takes 126. A
+  refuse takes 2.9 us where 0.0.45 takes 35, and a mapping of 1,000 takes 9.4 where it takes 121. A
   predicate that raises is asked again for what it raised, and one on an element for which element it
   is. No report changes.
-
-<!-- changelog-roll
-
-Every feat/fix commit this section accounts for, oldest first; held to
-`git log` by tests/test_changelog_ledger.py. `-- internal` marks a commit
-a caller cannot see: a step of the set representation that changed no
-answer of its own, or a repair to a change not yet released.
-
-- fix: prove no container below a set that leaves a subclass out
-- fix: meet two mappings by every clause that holds a key
-- fix: refuse a value a union refused and then admits
-- fix: read a TypedDict's names in the class that declares them
-- fix: refuse a predicate that answers only when awaited
-- fix: refuse every pattern re reads as another set
-- fix: refuse a marker where a schema goes, and read a member first
-- fix: show the beginning of a value in a report
-- feat: tell a refused key from its value in a report
-- fix: compare two bounds only where every value orders them alike
-- fix: compare two validators by the constants a pool keeps apart
-- feat: ask a pair without the sets of other kinds
-- feat: ask a pair that holds a predicate by its finite sets' constants
-- feat: ask a difference as its pair, and a pair left open at its kinds
-- fix: read a negated class split at the surrogates as it is written
-- fix: find the match around a byte boundary inside a character
-- fix: walk a definition that runs code once at a value
-
--->
 
 ## [0.0.45] - 2026-12-27
 
@@ -6859,7 +6872,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.45...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.46...HEAD
+[0.0.46]: https://github.com/ppigazzini/valgebra/compare/v0.0.45...v0.0.46
 [0.0.45]: https://github.com/ppigazzini/valgebra/compare/v0.0.44...v0.0.45
 [0.0.44]: https://github.com/ppigazzini/valgebra/compare/v0.0.43...v0.0.44
 [0.0.43]: https://github.com/ppigazzini/valgebra/compare/v0.0.42...v0.0.43
