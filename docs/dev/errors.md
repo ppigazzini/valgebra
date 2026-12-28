@@ -21,17 +21,20 @@ reads `path`. Formatting is the last step and never the record.
 
 **`value_summary` is cut; a predicate's text is not.** A value's `repr` is the
 caller's data, and the summary keeps `SUMMARY_CHARS` characters of it.
-`expected` names the set, and a predicate in it by its callable's
-`__qualname__` (`predicate_name` in `check/walk/scalar.rs`): `a passing
+`expected` names the set, and a predicate in it by its callable's `__qualname__`
+(`predicate_name` in `check/walk/scalar.rs`): `a passing
 total_games_must_match`, `a passing <lambda>`, and a `functools.partial` or an
 instance with `__call__` by its type's. A union's branch label names it the same
 way (`constraint_label`), `str and a passing is_slug`, so a branch reads as it
-would alone. One that raised reads as a failed one with what it raised, `a passing
-total_games_must_match (raised ValueError: ...)`, the code telling the two apart and no
-article standing before a name, since no rule picks one right for `is_email`,
-`user_ok` and `<lambda>` alike. It carries the exception's text whole
-(`raised_text`), since that text is the predicate's author's account of what is
-wrong -- which numbers disagree, and by how much -- and is read only whole.
+would alone. One that raised reads as a failed one with what it raised, `a
+passing total_games_must_match (raised ValueError: ...)`, and one that returned
+a computation still to run as `(returned an unfinished coroutine, which is no
+answer)`, by the class of what it returned, the code telling a refusal from the
+other two and no article standing before a name, since no rule picks one right
+for `is_email`, `user_ok` and `<lambda>` alike. It carries the exception's text
+whole (`raised_text`), since that text is the predicate's author's account of
+what is wrong -- which numbers disagree, and by how much -- and is read only
+whole.
 
 **A quoted text is written a run at a time.** `quoted` writes a pattern, or a key
 that is no bare name, as `repr` spells a string, and the characters it writes as

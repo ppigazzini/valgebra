@@ -91,6 +91,18 @@ So `dataclasses.dataclass`, `abc.abstractmethod` and `typing.no_type_check` in
 metadata are called and refuse every value, and `typing.final` and
 `typing.override` refuse `0`. The refinements page states the limit.
 
+**A predicate answers when it is called.** A refinement is well formed where its
+predicate is a proposition [JV20, Fig. 3.3], and a function written `async def` or
+holding a `yield` is none: its call returns before its body runs, and what it
+returns is true of every value. So it is refused where it is written, as a marker
+class without its parentheses is, since each would widen the schema to its base in
+silence. `answers_when_called` in `build/refine.rs` reads the flags of the code a
+call runs first, through a `functools.partial`, `Not`, a method and the `__call__`
+of a class. It does not follow `__wrapped__`: `functools.wraps` puts an `async def`
+under a function that waits for it, which answers. A callable that hands such a
+computation back some other way is told by what it returns
+([the walk page](walk.md)).
+
 **A compiled validator narrows by its set**, and is read before any attribute:
 `build_refine` meets the refined base with every validator the metadata holds,
 grouped or not, so `Annotated[T, v]` is `intersection(T, v)`. It is this

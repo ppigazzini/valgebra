@@ -516,11 +516,13 @@ A predicate is named in its failure by its `__qualname__`: one that returns a
 falsy value reads `expected a passing total_games_must_match`, and one that
 raises reads the same with what it raised, `expected a passing
 total_games_must_match (raised ValueError: ...)`, the exception's text whole,
-since it is the predicate's own account of what is wrong. The code tells the two
-apart, and no article stands before a name, which no rule could pick for every
-one: `is_email`, `user_ok`, `<lambda>`. A lambda reads `<lambda>`, and a callable with no
-`__qualname__`, a `functools.partial` or an instance with `__call__`, its
-type's name.
+since it is the predicate's own account of what is wrong. One that returned a
+coroutine, a generator or another computation still to run has not answered
+either, and reads `(returned an unfinished coroutine, which is no answer)` under
+the same `predicate_error`. The code tells the two apart, and no article stands
+before a name, which no rule could pick for every one: `is_email`, `user_ok`,
+`<lambda>`. A lambda reads `<lambda>`, and a callable with no `__qualname__`, a
+`functools.partial` or an instance with `__call__`, its type's name.
 
 ```python
 from typing import Annotated

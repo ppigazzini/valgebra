@@ -12,8 +12,8 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyBool, PyBytes, PyComplex, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PySet, PyString,
-    PyTuple, PyType,
+    PyBool, PyBytes, PyComplex, PyDict, PyFloat, PyFrozenSet, PyFunction, PyInt, PyList, PySet,
+    PyString, PyTuple, PyType,
 };
 use valgebra_core::{
     Carries, Constraint, Kind, LONGEST, OperandIx, OrderGroup, Schema, StepGroup, carries_division,
@@ -1283,11 +1283,19 @@ fn parse_constraint_within<'py>(
         if is_typing_form(marker)? {
             return read_a_typing_form(marker);
         }
+        // `Not` negates the callable it carries, so its answer is that one's.
+        let negated = if probes.of_vocabulary() {
+            probes.get(marker, Probe::Func)?
+        } else {
+            None
+        };
+        answers_when_called(negated.as_ref().unwrap_or(marker))?;
         out.push(Constraint::Predicate(lits.intern_predicate(marker)));
     } else if probes.of_vocabulary()
         && let Some(func) = probes.get(marker, Probe::Func)?
         && func.is_callable()
     {
+        answers_when_called(&func)?;
         out.push(Constraint::Predicate(lits.intern_predicate(&func)));
     } else if !probes.of_vocabulary() && super::is_type_alias(marker)? {
         // `typing`'s alias is not callable, where `typing_extensions`' is and
@@ -1307,6 +1315,65 @@ fn parse_constraint_within<'py>(
         )));
     }
     Ok(())
+}
+
+/// `functools.partial` and `types.MethodType`, resolved once per process.
+static PARTIAL: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+static METHOD: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+
+/// Refuse a predicate whose call starts a computation and runs none of it: a
+/// function written `async def`, or holding a `yield`.
+///
+/// What such a call returns is true whatever the value is, so the refinement
+/// would be its base in silence. A refinement is well formed where its predicate
+/// is a proposition [JV20, Fig. 3.3], and this one is none. The function is read
+/// through a `functools.partial`, a method, and the `__call__` of a class. One
+/// reached any other way, through a lambda or a cache, is told by what it returns
+/// (`has_still_to_run` in `check/walk/scalar.rs`).
+fn answers_when_called(predicate: &Bound<'_, PyAny>) -> PyResult<()> {
+    let py = predicate.py();
+    let Some(code) = function_called(predicate)?.getattr_opt(intern!(py, "__code__"))? else {
+        return Ok(());
+    };
+    let flags: u32 = code.getattr(intern!(py, "co_flags"))?.extract()?;
+    // `CO_COROUTINE`, `CO_ASYNC_GENERATOR` and `CO_GENERATOR`, the bits `inspect`
+    // documents for a call that returns before its body runs. One is set.
+    for (bit, written, returned) in [
+        (0x80, "async def", "a coroutine"),
+        (0x200, "async def with a yield", "an async generator"),
+        (0x20, "a def with a yield", "a generator"),
+    ] {
+        if flags & bit != 0 {
+            return Err(not_implemented(format!(
+                "{} is written as {written}, so calling it returns {returned} and asks \
+                 nothing of the value: every value would pass. Write the predicate as a \
+                 plain def that returns whether the value passes",
+                summarize(predicate)?
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The function a call of `predicate` runs first: itself, or the one a
+/// `functools.partial`, a method or the class of an instance holds.
+fn function_called<'py>(predicate: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let py = predicate.py();
+    let mut called = predicate.clone();
+    let partial = PARTIAL.import(py, "functools", "partial")?;
+    if called.get_type().is(partial) {
+        called = called.getattr(intern!(py, "func"))?;
+    }
+    let method = METHOD.import(py, "types", "MethodType")?;
+    if called.get_type().is(method) {
+        called = called.getattr(intern!(py, "__func__"))?;
+    }
+    if called.is_exact_instance_of::<PyFunction>() {
+        return Ok(called);
+    }
+    // Asked of the class, as the call asks it, so no `__getattr__` runs.
+    let call = called.get_type().getattr_opt(intern!(py, "__call__"))?;
+    Ok(call.unwrap_or(called))
 }
 
 /// Read the constraints a marker of the vocabulary carries as attributes: the

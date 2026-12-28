@@ -20,8 +20,10 @@ use pyo3::basic::CompareOp;
 use pyo3::exceptions::PyBaseException;
 use pyo3::intern;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PySet, PyString, PyTuple,
+    PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyIterator, PyList, PySet, PyString,
+    PyTuple, PyType,
 };
 use valgebra_core::{
     CollKind, ConstIx, Constraint, Kind, OperandIx, PredIx, Schema, SeqKind, Violation, quoted,
@@ -696,19 +698,74 @@ fn multiple_as_held(value: &Bound<'_, PyAny>, operand: &Bound<'_, PyAny>) -> PyR
     held.as_ref().unwrap_or(value).rem(operand)?.eq(0)
 }
 
-/// Run a user predicate and report whether it returned a truthy result,
+/// What a predicate says of a value.
+enum Said<'py> {
+    /// Whether what it returned is true.
+    Passes(bool),
+    /// Nothing yet: it returned a computation that has still to run, which is
+    /// carried here ([`has_still_to_run`]).
+    Unfinished(Bound<'py, PyAny>),
+}
+
+/// Run a user predicate and read what it says off the truth of what it returned,
 /// where the thread's stack has room for the Python it runs: before 3.14, off
 /// musl, `WalkState::room_for_python` asks.
-fn predicate_passes(
-    value: &Bound<'_, PyAny>,
-    predicate: &Bound<'_, PyAny>,
+fn ask<'py>(
+    value: &Bound<'py, PyAny>,
+    predicate: &Bound<'py, PyAny>,
     state: &WalkState,
-) -> PyResult<bool> {
+) -> PyResult<Said<'py>> {
     #[cfg(all(not(PyPy), not(Py_3_14), not(target_env = "musl")))]
     state.room_for_python()?;
     #[cfg(any(PyPy, Py_3_14, target_env = "musl"))]
     let _ = state;
-    predicate.call1((value,))?.is_truthy()
+    let returned = predicate.call1((value,))?;
+    if let Ok(answer) = returned.cast_exact::<PyBool>() {
+        return Ok(Said::Passes(answer.is_true()));
+    }
+    let passes = returned.is_truthy()?;
+    if passes && has_still_to_run(&returned)? {
+        return Ok(Said::Unfinished(returned));
+    }
+    Ok(Said::Passes(passes))
+}
+
+/// `types.AsyncGeneratorType`, resolved once per process.
+static ASYNC_GENERATOR: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+
+/// Whether `returned`, a true value, is a computation that has still to run: a
+/// generator, an async generator, or an awaitable with no truth of its own, as a
+/// coroutine and a `Future` are. Each is true whatever it goes on to say, so its
+/// truth is no answer, and a refinement is well formed where its predicate is a
+/// proposition [JV20, Fig. 3.3].
+///
+/// A number, a text and a container each have a truth of their own, and are told
+/// by a flag of their type before any name is looked up: asking a type for a name
+/// it has not is a tenth of the call. A generator is told by its frame, the
+/// attribute `inspect` documents, so one a compiled module makes is told too, and
+/// only an iterator is asked for it. An iterator that is no generator, a file or a
+/// `map`, is what the call computed, and its truth is read as any object's is.
+#[inline(never)]
+fn has_still_to_run(returned: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if returned.is_instance_of::<PyInt>()
+        || returned.is_instance_of::<PyString>()
+        || returned.is_instance_of::<PyList>()
+        || returned.is_instance_of::<PyTuple>()
+        || returned.is_instance_of::<PyDict>()
+    {
+        return Ok(false);
+    }
+    let py = returned.py();
+    let ty = returned.get_type();
+    if returned.cast::<PyIterator>().is_ok() {
+        return ty.hasattr(intern!(py, "gi_frame"));
+    }
+    if ty.is(ASYNC_GENERATOR.import(py, "types", "AsyncGeneratorType")?) {
+        return Ok(true);
+    }
+    Ok(ty.hasattr(intern!(py, "__await__"))?
+        && !ty.hasattr(intern!(py, "__bool__"))?
+        && !ty.hasattr(intern!(py, "__len__"))?)
 }
 
 /// Membership for a refinement: the base, and every constraint on a member of
@@ -1532,6 +1589,9 @@ enum Expected<'py> {
     /// violation is recorded: its text is the exception's own `__str__`, code
     /// the deciding walk has no reason to run.
     Raised(&'py Bound<'py, PyAny>, Bound<'py, PyBaseException>),
+    /// A predicate that returned a computation still to run
+    /// ([`has_still_to_run`]), carrying the callable and what it returned.
+    Unfinished(&'py Bound<'py, PyAny>, Bound<'py, PyAny>),
 }
 
 impl Expected<'_> {
@@ -1548,6 +1608,13 @@ impl Expected<'_> {
                     "a passing {} (raised {})",
                     predicate_name(predicate, ctx),
                     raised_text(error, ctx)
+                )
+            }
+            Self::Unfinished(predicate, returned) => {
+                format!(
+                    "a passing {} (returned an unfinished {}, which is no answer)",
+                    predicate_name(predicate, ctx),
+                    type_name(returned, ctx)
                 )
             }
         }
@@ -1964,8 +2031,13 @@ fn refused(err: PyErr, py: Python<'_>, ctx: &Ctx<'_>) -> bool {
 
 /// A predicate constraint: the user's callable, run at the boundary -- the
 /// slow path, out of line so the constraints the walk decides in Rust keep
-/// the loop they share small. A raising predicate is surfaced as a distinct
-/// `predicate_error` rather than masked as an ordinary failed match.
+/// the loop they share small. A predicate that raises, or returns a computation
+/// still to run, is surfaced as a distinct `predicate_error` rather than masked
+/// as an ordinary failed match.
+///
+/// What it returned is dropped as it is, neither run nor closed: a coroutine no
+/// one awaited says so in the interpreter's own warning, which is the one account
+/// `is_valid` leaves of it, and a `Future` is the caller's.
 #[inline(never)]
 fn check_predicate(index: PredIx, value: &Bound<'_, PyAny>, frame: &mut Frame<'_, '_>) -> bool {
     let ctx = frame.ctx;
@@ -1973,8 +2045,13 @@ fn check_predicate(index: PredIx, value: &Bound<'_, PyAny>, frame: &mut Frame<'_
     let Some(predicate) = predicate_at(ctx, index, py) else {
         return false;
     };
-    let (ok, code, expected) = match predicate_passes(value, predicate, ctx.state) {
-        Ok(passed) => (passed, PREDICATE_FAILED, Expected::Passing(predicate)),
+    let (ok, code, expected) = match ask(value, predicate, ctx.state) {
+        Ok(Said::Passes(passes)) => (passes, PREDICATE_FAILED, Expected::Passing(predicate)),
+        Ok(Said::Unfinished(returned)) => {
+            record_stop(PREDICATE_ERROR, ctx);
+            let expected = Expected::Unfinished(predicate, returned);
+            (stopped(ctx.mode), PREDICATE_ERROR, expected)
+        }
         Err(err) => match predicate_raised(predicate, err, py, ctx) {
             Some(expected) => {
                 record_stop(PREDICATE_ERROR, ctx);
@@ -2041,11 +2118,17 @@ fn predicate_name(predicate: &Bound<'_, PyAny>, ctx: Ctx<'_>) -> String {
         }
         Err(err) => record_if_fatal(err, py, ctx),
     }
-    match predicate.get_type().qualname() {
+    type_name(predicate, ctx)
+}
+
+/// The `__qualname__` of the class of `object`, a signal the read raises recorded
+/// as [`raised_text`] records one.
+fn type_name(object: &Bound<'_, PyAny>, ctx: Ctx<'_>) -> String {
+    match object.get_type().qualname() {
         Ok(name) => stored(&name),
         Err(err) => {
-            record_if_fatal(err, py, ctx);
-            "predicate".to_owned()
+            record_if_fatal(err, object.py(), ctx);
+            "object".to_owned()
         }
     }
 }

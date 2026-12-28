@@ -834,6 +834,50 @@ than an ordinary failure, so a buggy predicate is not mistaken for a rejected
 value. Either failure names the predicate by its `__qualname__`, and a raised
 one keeps the exception's text whole.
 
+**A predicate answers when it is called.** A call of a function written `async
+def`, or holding a `yield`, runs none of its body, and the coroutine or generator
+it returns is true whatever the value is. As a predicate it would admit every
+value of the base, so it is refused where the schema is built, and so is one a
+`functools.partial`, a method, a `__call__` or `Not` holds. Where a lambda or a
+cache hands one back, the value is refused with `predicate_error`, as it is for any
+awaitable that defines neither `__bool__` nor `__len__`. A rule that has to await
+is awaited beside the validator, on the value the validator admits:
+
+```python
+from typing import Annotated
+
+import annotated_types as at
+
+from valgebra import ValidationError, Validator
+
+
+async def is_free(name: str) -> bool:
+    return name != "root"
+
+
+refused = False
+try:
+    Validator(Annotated[str, at.Predicate(is_free)])
+except NotImplementedError as error:
+    refused = "is written as async def" in str(error)
+assert refused
+
+starts = Validator(Annotated[str, at.Predicate(lambda name: (c in "ab" for c in name))])
+try:
+    starts.validate("abc")
+except ValidationError as error:
+    assert error.code == "predicate_error"
+    assert error.errors[0]["expected"] == (
+        "a passing <lambda> (returned an unfinished generator, which is no answer)"
+    )
+else:
+    raise AssertionError
+```
+
+An iterator that is no generator is an answer as any object is, and it is true
+however little it yields: `lambda items: map(f, items)` passes every list, and
+`lambda items: all(map(f, items))` is the rule it was meant for.
+
 `__qualname__` is the name `repr` prints, so a check a factory returns is named
 with the factory before it, `keys_in.<locals>.undeclared_keys_belong`: a
 refusal carries no file and no line, and the factory is where a reader finds the

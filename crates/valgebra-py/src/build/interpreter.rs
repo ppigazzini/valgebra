@@ -621,6 +621,96 @@ fn a_constraint_is_read_off_its_vocabulary_alone() {
     });
 }
 
+/// A predicate whose call runs none of its body is refused where it is written: a
+/// function written `async def` or holding a `yield`, itself, under a
+/// `functools.partial` or `Not`, as a method, and as the `__call__` of a class.
+/// Any other callable builds, and one that is handed such a function some other
+/// way with it.
+// THEORY: a-refinement-narrows-its-base
+#[test]
+fn a_predicate_that_answers_later_is_refused() {
+    Python::attach(|py| {
+        let source = r#"
+import functools, types
+class Predicate:
+    def __init__(self, func): self.func = func
+class Not(Predicate):
+    def __call__(self, value): return not self.func(value)
+Predicate.__module__ = Not.__module__ = "annotated_types"
+async def coroutine(value): return False
+async def stream(value): yield False
+def generator(value): yield False
+@types.coroutine
+def marked(value): yield False
+def plain(value): return False
+class Later:
+    async def __call__(self, value): return False
+    async def method(self, value): return False
+    @classmethod
+    async def of_class(cls, value): return False
+    @staticmethod
+    async def of_none(value): return False
+class Yields:
+    def __call__(self, value): yield False
+class Plain:
+    def __call__(self, value): return False
+    def method(self, value): return False
+class Raises:
+    def __getattr__(self, name): raise ValueError(name)
+    def __call__(self, value): return False
+@functools.wraps(coroutine)
+def waited(value): return False
+refused = {
+    "async def, so calling it returns a coroutine": [
+        coroutine, Later(), Later().method, Later.of_class, Later.of_none,
+        functools.partial(coroutine), functools.partial(Later().method),
+        functools.partial(Later()), functools.partial(functools.partial(coroutine)),
+        Predicate(coroutine), Predicate(functools.partial(coroutine)), Not(coroutine),
+        Not(functools.partial(Later())),
+    ],
+    "async def with a yield, so calling it returns an async generator": [stream, Predicate(stream)],
+    "a def with a yield, so calling it returns a generator": [generator, marked, Yields()],
+}
+built = [
+    plain, Plain(), Plain().method, functools.partial(plain), functools.partial(Plain()), waited,
+    functools.lru_cache(plain), lambda value: coroutine(value), Raises(), str.isdigit, abs,
+    "".__contains__, functools.partial(abs), Predicate(plain), Not(plain), Not(abs),
+]
+"#;
+        let source = CString::new(source).expect("no interior nul");
+        let module = PyModule::from_code(py, &source, c"answers_later.py", c"answers_later")
+            .expect("the module compiles");
+        let annotated = py
+            .import("typing")
+            .and_then(|typing| typing.getattr("Annotated"))
+            .expect("typing.Annotated");
+        let build = |marker: &Bound<'_, PyAny>| {
+            let int = py.get_type::<pyo3::types::PyInt>();
+            let annotation = annotated.get_item((int, marker)).expect("an annotation");
+            build_schema(&annotation, &mut Pool::default(), &mut Vec::new())
+        };
+        let refused = module.getattr("refused").expect("defined");
+        for (written, markers) in refused.cast::<PyDict>().expect("a dict") {
+            for marker in markers.try_iter().expect("a list") {
+                let marker = marker.expect("a marker");
+                let error = build(&marker).expect_err("every value would pass");
+                assert!(error.is_instance_of::<pyo3::exceptions::PyNotImplementedError>(py));
+                assert!(
+                    error
+                        .to_string()
+                        .contains(&format!(" is written as {written} and asks nothing")),
+                    "{marker}: {error}"
+                );
+            }
+        }
+        let taken = module.getattr("built").expect("defined");
+        for marker in taken.try_iter().expect("a list") {
+            let marker = marker.expect("a marker");
+            build(&marker).unwrap_or_else(|error| panic!("{marker} did not build: {error}"));
+        }
+    });
+}
+
 /// A typing form in `Annotated` metadata is not a predicate: every one is
 /// callable, and calling one builds a value rather than answering whether the
 /// value belongs. An `Annotated` alias carrying a marker this frontend reads is

@@ -96,6 +96,11 @@ _VALIDATOR_IN_A_TYPE = (
     "a validator inside `list[...]`, this library's extension of the spelling; "
     "mypy reads a variable there as no type, and passes a float `Literal`"
 )
+_NO_ANSWER = (
+    "the block shows two predicates that hand back no answer, one written `async "
+    "def` and a lambda returning a generator, which a checker refuses for the "
+    "reason the page gives"
+)
 
 #: Every diagnostic the pages draw on purpose.
 EXPECTED: tuple[Expected, ...] = (
@@ -148,7 +153,15 @@ EXPECTED: tuple[Expected, ...] = (
     Expected(
         "ty", "docs/explanation/boundaries.md", "missing-attribute", 1, _UNDECLARED
     ),
+    Expected(
+        "ty", "docs/guides/refinements.md", "invalid-argument-type", 2, _NO_ANSWER
+    ),
     Expected("mypy", "CHANGELOG.md", "valid-type", 2, _VALIDATOR_IN_A_TYPE),
+    Expected("mypy", "docs/guides/refinements.md", "arg-type", 2, _NO_ANSWER),
+    Expected("mypy", "docs/guides/refinements.md", "return-value", 1, _NO_ANSWER),
+    Expected(
+        "pyright", "docs/guides/refinements.md", "reportArgumentType", 2, _NO_ANSWER
+    ),
     Expected("mypy", "README.md", "assignment", 1, _MUTATION),
     Expected("mypy", "docs/guides/schema-language.md", "arg-type", 1, _WRONG_POINT),
     Expected("mypy", "docs/guides/schema-language.md", "misc", 1, _SHORT_TUPLE),

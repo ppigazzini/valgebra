@@ -1,6 +1,7 @@
 import copy
 import enum
 import functools
+import inspect
 import json
 import math
 import operator
@@ -10,7 +11,7 @@ import subprocess
 import sys
 import types
 import typing
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Annotated, Literal
@@ -559,6 +560,76 @@ def test_raising_predicate_is_surfaced_as_predicate_error() -> None:
     with pytest.raises(ValidationError) as info:
         schema.validate(1)
     assert info.value.code == "predicate_error"
+
+
+async def _awaits(_value: object) -> bool:
+    return False
+
+
+async def _streams(_value: object) -> AsyncIterator[bool]:
+    yield False
+
+
+def _yields(_value: object) -> Iterator[bool]:
+    yield False
+
+
+class _AwaitsWhenCalled:
+    async def __call__(self, _value: object) -> bool:
+        return False
+
+
+@pytest.mark.parametrize(
+    ("predicate", "written"),
+    [
+        (_awaits, "async def"),
+        (functools.partial(_awaits), "async def"),
+        (_AwaitsWhenCalled(), "async def"),
+        (_AwaitsWhenCalled().__call__, "async def"),
+        (_streams, "async def with a yield"),
+        (_yields, "a def with a yield"),
+    ],
+    ids=["async", "partial", "instance", "method", "async generator", "generator"],
+)
+def test_a_predicate_that_runs_nothing_when_called_is_refused(
+    predicate: Callable[[object], object], written: str
+) -> None:
+    # What the call returns is true of every value, so the refinement would be
+    # its base in silence.
+    for marker in (predicate, at.Predicate(predicate), at.Not(predicate)):  # ty: ignore[invalid-argument-type]
+        with pytest.raises(NotImplementedError, match=f"is written as {written}, so"):
+            Validator(Annotated[int, marker])
+
+
+def test_a_coroutine_a_predicate_returns_is_no_answer() -> None:
+    """A lambda round an `async def` is told by what it returns, at every entry.
+
+    The coroutine is left as it was handed over, neither run nor closed, and the
+    value is a member of neither the schema nor its complement.
+    """
+    made: list[Coroutine[object, object, bool]] = []
+
+    def passes_on(value: object) -> bool:
+        made.append(_awaits(value))
+        return made[-1]  # ty: ignore[invalid-explicit-return]
+
+    rule = Annotated[int, at.Predicate(passes_on)]
+    schema = Validator(rule)
+    assert not schema.is_valid(1)
+    assert not schema.is_valid_json("1")
+    assert not Validator(complement(rule)).is_valid(1)
+    assert not Validator(Literal[1]).is_subtype_of(rule)
+    with pytest.raises(ValidationError) as info:
+        schema.validate(1)
+    assert info.value.code == "predicate_error"
+    assert info.value.errors[0]["expected"] == (
+        f"a passing {passes_on.__qualname__}"
+        " (returned an unfinished coroutine, which is no answer)"
+    )
+    assert made
+    for coroutine in made:
+        assert inspect.getcoroutinestate(coroutine) == inspect.CORO_CREATED
+        coroutine.close()
 
 
 def test_unrecognized_metadata_is_ignored() -> None:

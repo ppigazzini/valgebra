@@ -607,6 +607,9 @@
     "importlib": {
       "since": "3.11"
     },
+    "inspect": {
+      "since": "3.11"
+    },
     "io": {
       "since": "3.11"
     },

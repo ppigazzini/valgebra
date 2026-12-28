@@ -95,6 +95,15 @@ The one carve-out is a **user predicate**, whose raised error surfaces as a
 distinct `predicate_error` rather than folding, so a buggy predicate is visible
 instead of silently rejecting everything.
 
+A predicate's answer is the truth of what it returns, and a computation still to
+run has none: a coroutine, a generator or a `Future` is true whatever it goes on to
+say, so the walk stops there with `predicate_error` (`has_still_to_run` in
+`check/walk/scalar.rs`). An awaitable whose class defines `__bool__` or `__len__`
+does answer, and so does an iterator that is no generator: `open` in a predicate's
+place says that the path opens. What was returned is neither run, closed nor
+awaited, since it may be the caller's, and since the interpreter's own warning about
+a coroutine nobody awaited is the one word `is_valid` leaves on the cause.
+
 ## The one error never folded
 
 A **fatal interpreter signal** is not an answer to "are you in this set?" — the

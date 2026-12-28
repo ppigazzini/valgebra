@@ -100,23 +100,24 @@ constructor lies between the two, so the assumption is one about a smaller value
 (see [recursion](../guides/recursion.md)).
 
 **A stop is not a verdict.** Each guard ends the walk without deciding
-membership, as a predicate that raises (`predicate_error`), a container
-changed under the walk (`mutated_during_validation`) and a `recursive`
-placeholder met inside its builder (`unresolved_recursion`) do, and the walk reports
-the stop as a refusal. That is sound in the direction that matters, since no
-stop admits a value, and it is where the walk is not exact: a list nested past
-the bound is a member of a recursive `S` and refused by it. `complement(S)`
-refuses it too, because the `Complement` row above reads *the walk of `A`
-finished and refused*, and a stopped walk did not. So the walk computes
-`x ∈ ⟦S⟧` on every value it finishes, and a value on which it decides nothing,
-only stopping, is refused by a schema and its complement alike: a part that
-refuses, or a branch that admits, decides the walk whatever a part beside it
-stopped on ([the error model](../guides/error-model.md#unions-report-the-closest-branch)).
-A relation reads a walk the same way where it puts a value to one -- a
-literal's constant, an enumeration's members, `None`, the texts of a pattern
-too large to build: a value the walk stopped on is neither in the set nor out
-of it, so it proves and refutes nothing. `Literal[5]` is not refuted below
-`T | ~T` for a `T` whose predicate raises on `5`.
+membership, as a predicate that raises or returns a computation still to run
+(`predicate_error`), a container changed under the walk
+(`mutated_during_validation`) and a `recursive` placeholder met inside its
+builder (`unresolved_recursion`) do, and the walk reports the stop as a refusal.
+That is sound in the direction that matters, since no stop admits a value, and
+it is where the walk is not exact: a list nested past the bound is a member of a
+recursive `S` and refused by it. `complement(S)` refuses it too, because the
+`Complement` row above reads *the walk of `A` finished and refused*, and a
+stopped walk did not. So the walk computes `x ∈ ⟦S⟧` on every value it finishes,
+and a value on which it decides nothing, only stopping, is refused by a schema
+and its complement alike: a part that refuses, or a branch that admits, decides
+the walk whatever a part beside it stopped on ([the error
+model](../guides/error-model.md#unions-report-the-closest-branch)). A relation
+reads a walk the same way where it puts a value to one -- a literal's constant,
+an enumeration's members, `None`, the texts of a pattern too large to build: a
+value the walk stopped on is neither in the set nor out of it, so it proves and
+refutes nothing. `Literal[5]` is not refuted below `T | ~T` for a `T` whose
+predicate raises on `5`.
 
 ## Why construction preserves meaning
 

@@ -5829,6 +5829,124 @@ fn a_union_reports_a_branch_whose_walk_stopped_rather_than_a_summary() {
     });
 }
 
+/// What a predicate returns that has still to run, and what it returns as an answer.
+const UNFINISHED: &str = r#"
+class Pending:
+    def __await__(self): yield
+class Weighed(Pending):
+    def __bool__(self): return True
+class Counted(Pending):
+    def __len__(self): return 1
+class Emptied(Pending):
+    def __len__(self): return 0
+class Awaited(float, Pending):
+    pass
+class Stepped:
+    gi_frame = None
+    def __iter__(self): return self
+    def __next__(self): raise StopIteration
+def stepped(value): return type("Row", (Stepped, type(value)), {})(value)
+async def coroutine(): return False
+async def stream(): yield False
+kept = coroutine()
+unfinished = [
+    (kept, "coroutine"),
+    (stream(), "async_generator"),
+    ((x for x in ()), "generator"),
+    (Pending(), "Pending"),
+    (Stepped(), "Stepped"),
+]
+passing = [
+    *map(stepped, [1, "x", [0], (0,), {0: 0}]),
+    True, 1, -1.5, "x", b"x", [0], (0,), {0: 0}, {0}, 1j, object(), Pending, coroutine,
+    map(int, ()), iter(()), iter([]), Weighed(), Counted(), Awaited(1),
+]
+failing = [False, 0, 0.0, "", b"", [], (), {}, set(), None, Emptied(), Awaited(0)]
+def returning(answer):
+    def check(value): return answer
+    check.__qualname__ = "check"
+    return check
+"#;
+
+/// A predicate says what the truth of its answer says, and one that returned a
+/// computation still to run has said nothing: a coroutine, a generator, an async
+/// generator and a `Future` are true of every value, so the walk stops there and
+/// admits the value in neither the schema nor its complement. An awaitable with a
+/// truth of its own and an iterator that is no generator are answers.
+// THEORY: a-refinement-narrows-its-base
+#[test]
+fn a_computation_still_to_run_is_no_answer_of_a_predicate() {
+    Python::attach(|py| {
+        let module = helpers(py, UNFINISHED, "unfinished");
+        let returning = module.getattr("returning").expect("defined");
+        let value = PyInt::new(py, 1).into_any();
+        let asked = |answer: &Bound<'_, PyAny>| {
+            let predicate = returning.call1((answer,)).expect("a predicate");
+            let pool = vec![predicate.unbind()];
+            let schema = Schema::Refine {
+                base: Arc::new(Schema::Int),
+                constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
+            };
+            let outside = Schema::Complement(Arc::new(schema.clone()));
+            let (ok, violations) = explain(py, &schema, &value, &pool, &[]);
+            assert_eq!(ok, decide(py, &schema, &value, &pool, &[]), "{answer}");
+            let outside = decide(py, &outside, &value, &pool, &[]);
+            (ok, outside, violations)
+        };
+        let list = |name: &str| {
+            module
+                .getattr(name)
+                .expect("defined")
+                .cast_into::<PyList>()
+                .expect("a list")
+        };
+        for pair in &list("unfinished") {
+            let (answer, name): (Bound<'_, PyAny>, String) = pair.extract().expect("a pair");
+            let (ok, outside, violations) = asked(&answer);
+            assert!(!ok && !outside, "{answer}");
+            assert_eq!(violations.len(), 1);
+            assert_eq!(violations[0].code, "predicate_error");
+            assert_eq!(
+                violations[0].expected,
+                format!("a passing check (returned an unfinished {name}, which is no answer)")
+            );
+        }
+        // Of a union, a branch that stopped is reported over one that refused.
+        let predicate = returning.call1((&module
+            .getattr("Pending")
+            .expect("defined")
+            .call0()
+            .expect("made"),));
+        let pool = vec![predicate.expect("a predicate").unbind()];
+        let rule = Schema::Refine {
+            base: Arc::new(Schema::Int),
+            constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
+        };
+        let union = Schema::Union(vec![rule, Schema::Str].into());
+        let (ok, violations) = explain(py, &union, &value, &pool, &[]);
+        assert!(!ok);
+        assert_eq!(violations.len(), 1);
+        assert_eq!(violations[0].code, "predicate_error");
+        for (name, passes) in [("passing", true), ("failing", false)] {
+            for answer in &list(name) {
+                let (ok, outside, violations) = asked(&answer);
+                assert_eq!((ok, outside), (passes, !passes), "{answer}");
+                let codes: Vec<_> = violations.iter().map(|violation| violation.code).collect();
+                let wanted: &[&str] = if passes { &[] } else { &["predicate_failed"] };
+                assert_eq!(codes, wanted, "{answer}");
+            }
+        }
+        // The walk neither ran nor closed what it was handed.
+        let kept = module.getattr("kept").expect("defined");
+        let state = py
+            .import("inspect")
+            .and_then(|inspect| inspect.call_method1("getcoroutinestate", (&kept,)))
+            .expect("a coroutine has a state");
+        assert_eq!(state.to_string(), "CORO_CREATED");
+        kept.call_method0("close").expect("a coroutine closes");
+    });
+}
+
 /// A branch is measured by where its first failure lies, which a walk stopped
 /// there has measured. So each branch is walked in the caller's mode, and a
 /// fail-fast report costs a fail-fast walk of each branch rather than the size

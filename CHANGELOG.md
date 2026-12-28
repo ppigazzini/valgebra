@@ -44,6 +44,13 @@ All notable changes to valgebra are recorded here. The format follows
   `Holds` are generic in one `TypeVar` whose default is `str`, the field `x: Def` of `Holds[int]`
   holds a `Def[str]`, as PEP 696 reads `Def`. Releases 0.0.21 to 0.0.45 read it as `Def[int]`. A bare
   class whose parameter has no default is refused there, as it is everywhere else.
+- **A predicate written `async def` admits nothing.** A call of an `async def`, or of a function
+  holding a `yield`, returns a coroutine or a generator and runs none of its body. Each is true, so
+  releases 0.0.1 to 0.0.45 admit every `int` under `Annotated[int, Predicate(within_reach)]` for an
+  `async def within_reach`, and answer that `Literal[1]` is a subset of it. Such a predicate raises
+  `NotImplementedError` as the validator is built, bare, under a `functools.partial` or `Not`, as a
+  method, and as the `__call__` of a class. One a lambda hands back refuses the value with
+  `predicate_error`, as any awaitable with no `__bool__` or `__len__` does.
 
 ### Fixed
 
@@ -84,6 +91,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: meet two mappings by every clause that holds a key
 - fix: refuse a value a union refused and then admits
 - fix: read a TypedDict's names in the class that declares them
+- fix: refuse a predicate that answers only when awaited
 
 -->
 
