@@ -2350,7 +2350,8 @@ fn the_interpreters_archive_is_named_for_its_version_and_its_threads() {
 fn the_standard_library_is_the_module_the_interpreter_ships() {
     Python::attach(|py| {
         let ships = |module: &Bound<'_, PyAny>| {
-            ships_with_the_interpreter("fractions", module).expect("a module is placed")
+            ships_with_the_interpreter(&PyString::intern(py, "fractions"), module)
+                .expect("a module is placed")
         };
         let shipped = py
             .import("fractions")

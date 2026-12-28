@@ -735,14 +735,34 @@ lits.intern_predicate(func) // a user callback
 ```
 
 Each returns its own index type. The private `intern` beneath them deduplicates
-through a hashed map keyed by what the object is as a constant -- an exact
-builtin scalar by its type and value, an exact `Fraction` or `Decimal` equal to
-itself by its `repr`, anything else by its address -- so compiling a wide
-`Literal[...]` or merging many validators stays linear rather than quadratic. The
-`repr` holds a `Decimal`'s exponent, which `%` reads and `==` does not, so
-`Decimal("1.0")` and `Decimal("1.00")` stay two constants; a `nan`, a signaling one
-whose `==` raises, and a subclass, whose `==` is its own, keep their addresses. The
-address key is stable because every interned value is kept alive by the pool.
+through a hashed map keyed by what the object is as a constant (`Constant` in
+`constant.rs`), so compiling a wide `Literal[...]` or merging many validators stays
+linear rather than quadratic:
+
+| Object | Its key |
+|---|---|
+| an exact builtin scalar | its type and value, `0.0` and `-0.0` being one, which the pool holds as `0.0` |
+| a value type of the standard library: `Decimal`, `Fraction`, a date type, `UUID`, an address, a path; `complex` and `range` | its `repr` |
+| a `datetime` or a `time` of a zone other than a `timezone` | the zone's address, and the `repr` of the rest |
+| a `tuple` or a `frozenset` | its items' keys |
+| a bound method | its object and its function |
+| `annotated_types.Not` | its callable's key |
+| anything else | its address |
+
+A key joins two objects only where every question asked of the one is answered as
+of the other. The `repr` holds what an `==` does not read and a bound or a step
+does: a `Decimal`'s exponent, so `Decimal("1.0")` and `Decimal("1.00")` stay two
+constants, and a `datetime`'s `fold`. A class of the program's own is not asked for
+its `==`, which may call two instances equal that call two functions, and a list, a
+set or a `bytearray` can differ from its equal a line later. A `nan` equals nothing,
+and a subclass writes its own `==`. Each of these keeps its address, which is stable
+because the pool keeps every interned object alive.
+
+**`==` and `hash` read the same constants.** `same_constant` is two objects of one
+key, asked without the key where a type's own `==` reads all its `repr` writes, and
+`hash_constant` agrees with it. So composing a validator with one equal to it folds,
+two equal validators print one text, and neither question runs code of the
+program's.
 
 **A relation reads each validator's keys once.** Relating two validators pools
 the other side's constants into a pool seeded with the subject's, and reading a

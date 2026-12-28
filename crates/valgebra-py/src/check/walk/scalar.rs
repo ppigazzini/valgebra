@@ -45,7 +45,7 @@ use crate::codes::{
     Code, GREATER_THAN, GREATER_THAN_EQUAL, LESS_THAN, LESS_THAN_EQUAL, LITERAL_ERROR, MULTIPLE_OF,
     PREDICATE_ERROR, PREDICATE_FAILED, STRING_PATTERN_MISMATCH, TOO_LONG, TOO_SHORT,
 };
-use crate::errors::stored;
+use crate::errors::{qualname_of, stored};
 use crate::input::Value;
 use crate::oracle::{is_the_decimal_class, kind_beneath, writes};
 
@@ -2124,7 +2124,7 @@ fn predicate_name(predicate: &Bound<'_, PyAny>, ctx: Ctx<'_>) -> String {
 /// The `__qualname__` of the class of `object`, a signal the read raises recorded
 /// as [`raised_text`] records one.
 fn type_name(object: &Bound<'_, PyAny>, ctx: Ctx<'_>) -> String {
-    match object.get_type().qualname() {
+    match qualname_of(&object.get_type()) {
         Ok(name) => stored(&name),
         Err(err) => {
             record_if_fatal(err, object.py(), ctx);
@@ -2146,7 +2146,7 @@ fn type_name(object: &Bound<'_, PyAny>, ctx: Ctx<'_>) -> String {
 /// [`SUMMARY_CHARS`](valgebra_core::SUMMARY_CHARS).
 fn raised_text(error: &Bound<'_, PyBaseException>, ctx: Ctx<'_>) -> String {
     let py = error.py();
-    let name = match error.get_type().qualname() {
+    let name = match qualname_of(&error.get_type()) {
         Ok(name) => stored(&name),
         Err(err) => {
             record_if_fatal(err, py, ctx);

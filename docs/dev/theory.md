@@ -52,7 +52,7 @@ preprint and the published version can number a result apart.
 |---|---|---|---|---|
 | `ABC+22` | Attouche, Baazizi, Colazzo, Ghelli, Sartiani & Scherzinger, "Witness Generation for JSON Schema", *PVLDB* 15(13), 2022 | a value outside a schema built by pushing its negation through each operator | the published article | [doi:10.14778/3565838.3565852](https://doi.org/10.14778/3565838.3565852) |
 | `AC93` | Amadio & Cardelli, "Subtyping Recursive Types", *TOPLAS* 15(4), 1993 | the trail of recursive subtyping, the unfolding of a reference, the least system of equations a schema is | the published article | [doi:10.1145/155183.155231](https://doi.org/10.1145/155183.155231) |
-| `Alu21` | Aluffi, *Algebra: Notes from the Underground*, Cambridge University Press, 2021 | the integers: a residue and a quotient, the common multiples, a congruence solved | the published book | [doi:10.1017/9781108955911](https://doi.org/10.1017/9781108955911) |
+| `Alu21` | Aluffi, *Algebra: Notes from the Underground*, Cambridge University Press, 2021 | the integers: a residue and a quotient, the common multiples, a congruence solved; and what an equality must join for a question to be one of its classes | the published book | [doi:10.1017/9781108955911](https://doi.org/10.1017/9781108955911) |
 | `BBC+26` | Baazizi, Ben Ali, Colazzo, Ghelli, Klessinger, Sartiani & Scherzinger, "JSON Schema Inclusion through Refutational Normalization" | the rules of a structural inclusion: the uninhabited subject, the unions on either side, the arrays | the preprint, v4 of 10 August 2026 | [arXiv:2603.25306v4](https://arxiv.org/abs/2603.25306v4) |
 | `BH98` | Brandt & Henglein, "Coinductive Axiomatization of Recursive Type Equality and Subtyping", *Fundamenta Informaticae* 33(4), 1998 | inclusion between recursive types as the greatest fixpoint of its rules, and assuming the goal as its proof principle | the authors' version | [doi:10.3233/FI-1998-33401](https://doi.org/10.3233/FI-1998-33401) |
 | `Cas23` | Castagna, "Typing Records, Maps, and Structs", *PACMPL* 7(ICFP), Article 196, 2023 | records and maps: the atoms, their operations, the backtrack-free rules | the published article, with its appendices | [doi:10.1145/3607838](https://doi.org/10.1145/3607838) |
@@ -1362,6 +1362,24 @@ SOURCE: §13.6 "**Hash consing.** Hosoya-Vouillon-Pierce"
 IMPLEMENTED-BY: ir/intern.rs, ir/intern.rs::node, ir/intern.rs::members, ir/intern.rs::fields, ir/intern.rs::attributes, ir/intern.rs::clauses, ir.rs::Schema::union_within, ir.rs::<Schema as Ord>::cmp
 
 HELD-BY: a_node_built_twice_is_one_node_in_every_family, sharing_a_child_shares_the_parent_over_it, a_list_built_twice_is_one_list_holding_what_was_built, two_handles_of_one_node_compare_equal_at_once
+
+**Equal validators are one key.** The set a validator denotes, its text, its
+digest and what it composes to are questions of a validator, and a table keyed by
+`==` asks them of a class of equal ones. A function of the members of a set is one
+of their classes exactly where equal members have one image [Alu21, App. A.9, p. 399],
+and an equality joining two that answer apart makes the answer whichever was asked
+first, as Aluffi's sum of two classes is whichever representatives it is written
+with [Alu21, §2.3, p. 28]. A class of the program's own writes its `==` as
+it likes, so `==` between two validators asks none: two constants are one where a
+pool holds them in one slot, by their exact type and their state where nothing can
+change it, and by identity otherwise. Two validators of one set may be unequal, as
+the normal form is not canonical, and two equal ones are one set, but where a
+predicate answers one value two ways.
+**[LOAD-BEARING: equal-validators-denote-one-set]**
+
+IMPLEMENTED-BY: valgebra-py/src/constant.rs::Constant, valgebra-py/src/constant.rs::same_constant, valgebra-py/src/oracle.rs::Told
+
+HELD-BY: a_slot_a_comparison_and_a_digest_name_the_same_constants, test_equality_is_a_congruence, test_two_checks_their_class_calls_equal_are_two_schemas, test_a_bound_in_the_hour_a_zone_repeats_is_the_bound_of_its_fold
 
 ### Obligations
 

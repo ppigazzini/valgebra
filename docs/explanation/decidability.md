@@ -1832,8 +1832,8 @@ message or treats them opaquely — it never guesses.
   is inferred from it and two refinements relate through a predicate only when
   they carry the same one: one object, or one method of one object, which Python
   builds anew each time it is read. Two instances a class of your own calls equal
-  are two predicates, since a class may leave out of its `==` a part its answer
-  reads. Name such an annotation once and use the name.
+  are two predicates, and two schemas, since a class may leave out of its `==` a
+  part its answer reads. Name such an annotation once and use the name.
 
     ```python
     import dataclasses
@@ -1855,7 +1855,7 @@ message or treats them opaquely — it never guesses.
     assert listed.relation_to(Annotated[list[int | str], allowed.issuperset]) == "subset"
 
     first = Validator(Annotated[int, Below(5)])
-    assert first == Validator(Annotated[int, Below(5)])
+    assert first != Validator(Annotated[int, Below(5)])
     assert first.relation_to(Annotated[int, Below(5)]) == "undecided"
     ```
 

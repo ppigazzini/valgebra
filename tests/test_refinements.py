@@ -1321,7 +1321,7 @@ def test_two_equal_instances_are_two_predicates() -> None:
 
     some = _read_anew(int, Check("length", bool))
     none = _read_anew(int, Check("length", lambda value: not value))
-    assert some == none
+    assert some != none
     assert some.is_valid([1])
     assert not none.is_valid([1])
     assert some.relation_to(none) == "undecided"

@@ -625,8 +625,11 @@ and the set question is `is_equivalent`.
 The code that decides it is `crates/valgebra-py/src/equality.rs`, which reads
 two validators through their constant pools rather than slot for slot: a pool
 index means nothing outside the validator holding it, so two schemas spelled
-alike from different pools compare equal only if what the indices *name* is
-equal. A definition index is read the same way: a reference is compared through
+alike from different pools compare equal only if the indices *name* one
+constant: two objects a pool would hold in one slot
+([Where an index acquires its meaning](frontend.md#where-an-index-acquires-its-meaning)),
+so `==`, a fold and a composition read one constant alike, and none asks a
+constant's own `==`. A definition index is read the same way: a reference is compared through
 the definition it names, and the two tables' definitions are paired one to one
 as the comparison meets them, so two tables numbering one set of definitions in
 two orders hold one schema -- equality up to a renaming of the binders, the

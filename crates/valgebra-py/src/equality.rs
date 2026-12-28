@@ -26,10 +26,10 @@
 //! question for that. This is the syntactic equality the constructors settle,
 //! read modulo an accident of construction order.
 //!
-//! A constant is compared and hashed by its own `__eq__` and `__hash__`. One
-//! raising an ordinary exception reads as unequal and adds nothing to the
-//! digest; a fatal signal propagates, as it does from every other question
-//! valgebra asks of user code.
+//! A constant is compared and hashed by the key a pool deduplicates it under
+//! ([`same_constant`]), so two validators are equal exactly where composing them
+//! gives one constant one slot, and neither runs a constant's own `__eq__` or
+//! `__hash__`.
 
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
@@ -39,7 +39,7 @@ use pyo3::prelude::*;
 use rustc_hash::FxHashMap;
 use valgebra_core::{Attribute, Constraint, Field, MapClause, Schema};
 
-use crate::errors::unless_fatal;
+use crate::constant::{hash_constant, same_constant};
 
 /// One side of a comparison: the schema's definitions and the pool it indexes.
 pub(crate) struct Side<'a> {
@@ -298,9 +298,13 @@ impl Comparison<'_, '_> {
     /// constant.
     fn same_constant(&self, a: usize, b: usize) -> PyResult<bool> {
         match self.constants {
-            Constants::ByValue(py) => {
-                objects_equal(py, self.left.pool.get(a), self.right.pool.get(b))
-            }
+            Constants::ByValue(py) => match (self.left.pool.get(a), self.right.pool.get(b)) {
+                (Some(a), Some(b)) => same_constant(a.bind(py), b.bind(py)),
+                // A slot that is not in the pool is a schema the frontend could not
+                // have built. Two of them are not evidence of anything, so they are
+                // not equal.
+                _ => Ok(false),
+            },
             Constants::BySlot => Ok(a == b),
         }
     }
@@ -469,29 +473,6 @@ fn every<T>(
         }
     }
     Ok(true)
-}
-
-/// Whether two pooled objects are one constant.
-///
-/// Identity first, so a validator equals itself even when it pools a value that
-/// is not equal to itself -- a `nan` literal is the case, and comparing it by
-/// `==` alone would make `v == v` false. Type then value after that, because the
-/// literal rule is typed: `1` and `True` are equal in Python and name different
-/// singletons here.
-fn objects_equal(
-    py: Python<'_>,
-    left: Option<&Py<PyAny>>,
-    right: Option<&Py<PyAny>>,
-) -> PyResult<bool> {
-    match (left, right) {
-        (Some(a), Some(b)) => {
-            let (a, b) = (a.bind(py), b.bind(py));
-            Ok(a.is(b) || (a.get_type().is(b.get_type()) && unless_fatal(a.eq(b), py, false)?))
-        }
-        // A slot that is not in the pool is a schema the frontend could not have
-        // built. Two of them are not evidence of anything, so they are not equal.
-        _ => Ok(false),
-    }
 }
 
 /// Whether every member of one list matches a distinct member of the other.
@@ -790,32 +771,18 @@ fn equal(cx: &Comparison<'_, '_>, left_schema: &Schema, right_schema: &Schema) -
 /// through `Literal[1000]` would be one hash, and a dictionary keyed by
 /// validators -- the reason `__hash__` exists -- would degenerate into a list.
 ///
-/// [`objects_equal`] is `a is b`, or `type(a) is type(b)` and `a == b`, so
-/// folding the constant's own hash beside its type's keeps the two consistent
-/// for every type whose `__eq__` and `__hash__` agree -- which is the contract
-/// Python's own dictionaries already require.
-///
-/// A constant with no hash contributes nothing and the shape stands alone,
-/// which is what the one case needing it asks for: a validator is usable as a
-/// key whatever it pools, and refusing to hash would be worse than a
-/// collision.
-fn hash_constant<H: Hasher>(
+/// What [`hash_constant`] feeds is what [`same_constant`] compares, so equal
+/// constants hash alike.
+fn hash_slot<H: Hasher>(
     py: Python<'_>,
     slot: usize,
     pool: &[Py<PyAny>],
     hasher: &mut H,
 ) -> PyResult<()> {
-    let Some(object) = pool.get(slot) else {
-        return Ok(());
-    };
-    let bound = object.bind(py);
-    if let Some(hash) = unless_fatal(bound.hash().map(Some), py, None)? {
-        hash.hash(hasher);
-        if let Some(kind) = unless_fatal(bound.get_type().hash().map(Some), py, None)? {
-            kind.hash(hasher);
-        }
+    match pool.get(slot) {
+        Some(object) => hash_constant(object.bind(py), hasher),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Digest a schema, reading the constants its pool slots name.
@@ -883,8 +850,8 @@ pub(crate) fn hash_shape<H: Hasher>(
                     | Constraint::Gt(i)
                     | Constraint::Le(i)
                     | Constraint::Lt(i)
-                    | Constraint::MultipleOf(i) => hash_constant(py, i.get(), pool, one)?,
-                    Constraint::Predicate(i) => hash_constant(py, i.get(), pool, one)?,
+                    | Constraint::MultipleOf(i) => hash_slot(py, i.get(), pool, one)?,
+                    Constraint::Predicate(i) => hash_slot(py, i.get(), pool, one)?,
                 }
                 Ok(())
             })?;
@@ -902,8 +869,8 @@ pub(crate) fn hash_shape<H: Hasher>(
             }
         }
         // The pooled leaves: the constant behind the slot, not the slot.
-        Schema::Literal(index) => hash_constant(py, index.get(), pool, hasher)?,
-        Schema::Instance(index) => hash_constant(py, index.get(), pool, hasher)?,
+        Schema::Literal(index) => hash_slot(py, index.get(), pool, hasher)?,
+        Schema::Instance(index) => hash_slot(py, index.get(), pool, hasher)?,
         // The scalars, the two bounds and the build-time marker: the
         // discriminant above is the whole of their shape. Named rather than
         // caught by `_`, so a variant that carries a slot or a child is a

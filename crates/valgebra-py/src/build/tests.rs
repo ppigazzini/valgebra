@@ -114,21 +114,21 @@ fn intern_deduplicates_by_identity() {
         let a = PyString::new(py, "x").into_any();
 
         // The same object interns to one slot.
-        let first = pool.intern(&a);
-        let again = pool.intern(&a);
+        let first = pool.intern(&a).expect("the constant is read");
+        let again = pool.intern(&a).expect("the constant is read");
         assert_eq!(first, again);
         assert_eq!(pool.items().len(), 1);
 
         // A distinct object takes a new slot.
         let b = PyList::empty(py).into_any();
-        let second = pool.intern(&b);
+        let second = pool.intern(&b).expect("the constant is read");
         assert_ne!(first, second);
         assert_eq!(pool.items().len(), 2);
 
         // Dedup is by identity, not value: a fresh equal-but-distinct object
         // gets its own slot rather than collapsing onto the first.
         let c = PyList::empty(py).into_any();
-        let third = pool.intern(&c);
+        let third = pool.intern(&c).expect("the constant is read");
         assert_ne!(second, third);
         assert_eq!(pool.items().len(), 3);
     });
@@ -154,19 +154,54 @@ fn a_method_read_twice_is_one_constant() {
             (&logger, "isEnabledFor", "getChild"),
         ] {
             let mut pool = Pool::default();
-            let slot = pool.intern(&method(owner, name));
-            assert_eq!(pool.intern(&method(owner, name)), slot, "{name}");
-            assert_ne!(pool.intern(&method(owner, other)), slot, "{other}");
-            assert_eq!(pool.intern(&method(owner, name)), slot, "{name}");
+            let slot = pool
+                .intern(&method(owner, name))
+                .expect("the constant is read");
+            assert_eq!(
+                pool.intern(&method(owner, name))
+                    .expect("the constant is read"),
+                slot,
+                "{name}"
+            );
+            assert_ne!(
+                pool.intern(&method(owner, other))
+                    .expect("the constant is read"),
+                slot,
+                "{other}"
+            );
+            assert_eq!(
+                pool.intern(&method(owner, name))
+                    .expect("the constant is read"),
+                slot,
+                "{name}"
+            );
             let items = vec![method(owner, name).unbind()];
-            let keys = Arc::new(PoolKeys::of(py, &items));
+            let keys = Arc::new(PoolKeys::of(py, &items).expect("the constants are read"));
             let mut seeded = Pool::seeded_by(items, keys);
-            assert_eq!(seeded.intern(&method(owner, name)), 0, "{name}");
-            assert_eq!(seeded.intern(&method(owner, other)), 1, "{other}");
+            assert_eq!(
+                seeded
+                    .intern(&method(owner, name))
+                    .expect("the constant is read"),
+                0,
+                "{name}"
+            );
+            assert_eq!(
+                seeded
+                    .intern(&method(owner, other))
+                    .expect("the constant is read"),
+                1,
+                "{other}"
+            );
         }
         let mut pool = Pool::default();
-        let slot = pool.intern(&method(&one, "__contains__"));
-        assert_ne!(pool.intern(&method(&two, "__contains__")), slot);
+        let slot = pool
+            .intern(&method(&one, "__contains__"))
+            .expect("the constant is read");
+        assert_ne!(
+            pool.intern(&method(&two, "__contains__"))
+                .expect("the constant is read"),
+            slot
+        );
 
         // Two methods under one key are told apart by their `==`, each time they are read.
         let key = || Constant::Method(0, 0);
@@ -221,19 +256,19 @@ fn a_composed_operand_is_kept_only_where_no_index_moves() {
         let body = inner.definitions.first().expect("a definition");
 
         let (mut pool, mut defs) = (Pool::default(), Vec::new());
-        let (kept, nodes) = compose(py, &inner, &mut pool, &mut defs);
+        let (kept, nodes) = compose(py, &inner, &mut pool, &mut defs).expect("composes");
         assert_eq!(nodes, kept.node_count());
         assert_eq!((&kept, &defs), (&inner.schema, &inner.definitions));
 
         let (mut pool, mut defs) = (Pool::default(), Vec::new());
-        pool.intern(&other);
-        let (moved, nodes) = compose(py, &inner, &mut pool, &mut defs);
+        pool.intern(&other).expect("the constant is read");
+        let (moved, nodes) = compose(py, &inner, &mut pool, &mut defs).expect("composes");
         assert_eq!(nodes, moved.node_count());
         assert_eq!((moved, defs), (at_one(&inner.schema), vec![at_one(body)]));
 
         let (mut pool, mut defs) = (Pool::default(), vec![at_one(body)]);
-        pool.intern(&other);
-        let (moved, nodes) = compose(py, &inner, &mut pool, &mut defs);
+        pool.intern(&other).expect("the constant is read");
+        let (moved, nodes) = compose(py, &inner, &mut pool, &mut defs).expect("composes");
         assert_eq!(nodes, moved.node_count());
         assert_eq!((moved, defs), (at_one(&inner.schema), vec![at_one(body)]));
     });

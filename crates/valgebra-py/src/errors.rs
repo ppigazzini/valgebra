@@ -6,7 +6,7 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyException, PyMemoryError, PyRecursionError};
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyCode, PyCodeInput, PyCodeMethods, PyDict, PyString, PyTuple};
+use pyo3::types::{PyCode, PyCodeInput, PyCodeMethods, PyDict, PyString, PyTuple, PyType};
 use valgebra_core::{PathSegment, Violation};
 
 use crate::codes::{EXTRA_FORBIDDEN, JSON_INVALID, VALIDATION_ERROR};
@@ -16,6 +16,25 @@ use crate::panics::a_refused_allocation;
 mod summary;
 
 pub(crate) use summary::{UNREPRESENTABLE, summarize};
+
+/// The `__name__` of `ty`. `PyPy`'s `PyType_GetName` reads a field its own types leave
+/// empty and crashes, so the attribute is read there.
+#[expect(clippy::disallowed_methods, reason = "read where it does not crash")]
+pub(crate) fn name_of<'py>(ty: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyString>> {
+    if cfg!(PyPy) {
+        return Ok(ty.getattr(intern!(ty.py(), "__name__"))?.cast_into()?);
+    }
+    ty.name()
+}
+
+/// The `__qualname__` of `ty`, read as [`name_of`] reads its name.
+#[expect(clippy::disallowed_methods, reason = "read where it does not crash")]
+pub(crate) fn qualname_of<'py>(ty: &Bound<'py, PyType>) -> PyResult<Bound<'py, PyString>> {
+    if cfg!(PyPy) {
+        return Ok(ty.getattr(intern!(ty.py(), "__qualname__"))?.cast_into()?);
+    }
+    ty.qualname()
+}
 
 /// The class name for an error label, falling back to its repr.
 ///
@@ -166,7 +185,7 @@ pub(crate) fn validation_error_getattr<'py>(
         if !LAZY_ATTRIBUTES.contains(&name) {
             return Err(pyo3::exceptions::PyAttributeError::new_err(format!(
                 "'{}' object has no attribute '{name}'",
-                instance.get_type().name()?
+                name_of(&instance.get_type())?
             )));
         }
         // An error built by hand reports no failures, and the model describes

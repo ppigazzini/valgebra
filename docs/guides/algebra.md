@@ -239,6 +239,7 @@ markers and a union's members are sets, so the order they were written in is not
 part of what they name.
 
 ```python
+import datetime as dt
 from typing import Annotated, Literal
 
 import annotated_types as at
@@ -269,6 +270,12 @@ assert union(
     Validator(Annotated[int, at.Ge(3), at.Ge(5)]),
 ) == Validator(Annotated[int, at.Ge(3), at.Ge(5)])
 
+# A constant is what the object is, whoever built it: a date, a `Decimal`, a UUID,
+# a path or a tuple built twice is one constant.
+cutoff = Validator(Annotated[dt.date, at.Ge(dt.date(2026, 1, 1))])
+assert cutoff == Validator(Annotated[dt.date, at.Ge(dt.date(2026, 1, 1))])
+assert cutoff | Annotated[dt.date, at.Ge(dt.date(2026, 1, 1))] == cutoff
+
 # And one schema prints one way: within a set, the members of one kind print in
 # the order their renderings sort in, not by the slot construction happened to
 # give a constant or a class.
@@ -293,6 +300,35 @@ assert Validator(bool).is_equivalent(Literal[True, False])
 assert Validator(bool) != Validator(Literal[True, False])
 assert intersection(int, str).is_equivalent(nothing)
 assert intersection(int, str) != Validator(nothing)
+```
+
+**`==` asks a constant nothing.** Two constants are one where nothing tells them
+apart: a builtin scalar, a tuple or a value of the standard library by its type, its
+value and its text, and any other object by being the same object. An instance of a
+class of your own, a function and a list are each one constant with themselves
+alone, since a class's `==` may leave out what a check reads, and a list may change.
+So `==` can answer no for two schemas of one set, and never yes for two of two.
+
+```python
+from dataclasses import dataclass
+from decimal import Decimal
+
+from valgebra import Validator
+
+
+@dataclass(frozen=True)
+class Point:
+    x: int
+
+
+origin = Point(0)
+assert Point(0) == origin
+assert Validator(origin) == Validator(origin)
+assert Validator(Point(0)) != Validator(origin)
+
+# `Decimal(2)` and `Decimal("2.0")` print two texts, and name one set.
+assert Validator(Decimal(2)) != Validator(Decimal("2.0"))
+assert Validator(Decimal(2)).is_equivalent(Decimal("2.0"))
 ```
 
 **What a decision proves of a validator holds of every validator equal to it.**

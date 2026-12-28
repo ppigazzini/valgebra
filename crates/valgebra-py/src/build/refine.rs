@@ -52,7 +52,7 @@ fn is_a_number(operand: &Bound<'_, PyAny>) -> PyResult<bool> {
     let number = NUMBER.import(operand.py(), "numbers", "Number")?;
     operand.is_instance(number)
 }
-use crate::errors::{is_fatal, summarize, unless_fatal};
+use crate::errors::{is_fatal, name_of, summarize, unless_fatal};
 use crate::oracle::kind_of;
 
 /// `numbers.Complex` and `numbers.Real`, the two registers that tell a complex
@@ -625,7 +625,7 @@ fn read_a_class(class: &Bound<'_, PyType>) -> PyResult<()> {
     if !is_a_marker_class(class)? {
         return Ok(());
     }
-    let name = class.name()?;
+    let name = name_of(class)?;
     Err(not_implemented(format!(
         "{name} is a marker class, not a marker: an instance carries the \
          constraint, so write {name}(...)"
@@ -1330,13 +1330,13 @@ fn parse_constraint_within<'py>(
             None
         };
         answers_when_called(negated.as_ref().unwrap_or(marker))?;
-        out.push(Constraint::Predicate(lits.intern_predicate(marker)));
+        out.push(Constraint::Predicate(lits.intern_predicate(marker)?));
     } else if probes.of_vocabulary()
         && let Some(func) = probes.get(marker, Probe::Func)?
         && func.is_callable()
     {
         answers_when_called(&func)?;
-        out.push(Constraint::Predicate(lits.intern_predicate(&func)));
+        out.push(Constraint::Predicate(lits.intern_predicate(&func)?));
     } else if !probes.of_vocabulary() && super::is_type_alias(marker)? {
         // `typing`'s alias is not callable, where `typing_extensions`' is and
         // an applied one is, so it reaches the typing-form reading here.
@@ -1442,7 +1442,7 @@ fn read_vocabulary<'py>(
             && !bound.is_none()
         {
             refuse_unordered_bound(&probe.name(py).to_string_lossy(), &bound)?;
-            out.push(make(lits.intern_operand(&bound)));
+            out.push(make(lits.intern_operand(&bound)?));
         }
     }
     // Length bounds. A bound no length can be compared against -- negative, or
@@ -1494,7 +1494,7 @@ fn read_vocabulary<'py>(
         }
         refuse_unnumbered_step(&multiple)?;
         refuse_complex_step(&multiple)?;
-        out.push(Constraint::MultipleOf(lits.intern_operand(&multiple)));
+        out.push(Constraint::MultipleOf(lits.intern_operand(&multiple)?));
     }
     Ok(())
 }

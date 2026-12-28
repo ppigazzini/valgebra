@@ -38,7 +38,7 @@ use crate::check::{
     Ctx, Unwritten, ValidatorIndex, WalkMode, WalkState, build_index, forget_unindexed, member,
 };
 use crate::codes::Code;
-use crate::errors::is_fatal;
+use crate::errors::{is_fatal, name_of};
 use crate::input::Value;
 
 /// A [`LeafRelations`] oracle backed by a validator's constant pool. It decides
@@ -391,7 +391,7 @@ impl Line {
 pub(crate) fn is_exact_rational(ty: &Bound<'_, PyType>) -> PyResult<bool> {
     let py = ty.py();
     let (module, class) = (intern!(py, "fractions"), intern!(py, "Fraction"));
-    Ok(is_stdlib_class(ty, "fractions", module, class)? || is_the_decimal_class(ty)?)
+    Ok(is_stdlib_class(ty, module, class)? || is_the_decimal_class(ty)?)
 }
 
 /// `operand` as the walk orders it beside `other`: the `Decimal` an exact float
@@ -414,12 +414,7 @@ fn as_the_walk_orders<'py>(
 /// Whether `ty` is exactly the standard library's `Decimal` ([`is_stdlib_class`]).
 pub(crate) fn is_the_decimal_class(ty: &Bound<'_, PyType>) -> PyResult<bool> {
     let py = ty.py();
-    is_stdlib_class(
-        ty,
-        "decimal",
-        intern!(py, "decimal"),
-        intern!(py, "Decimal"),
-    )
+    is_stdlib_class(ty, intern!(py, "decimal"), intern!(py, "Decimal"))
 }
 
 /// Whether `ty` is exactly the class `name` the standard-library `module`
@@ -437,20 +432,38 @@ pub(crate) fn is_the_decimal_class(ty: &Bound<'_, PyType>) -> PyResult<bool> {
 /// neither question makes a string.
 fn is_stdlib_class(
     ty: &Bound<'_, PyType>,
-    module: &'static str,
-    key: &Bound<'_, PyString>,
+    module: &Bound<'_, PyString>,
     name: &Bound<'_, PyString>,
 ) -> PyResult<bool> {
+    match bound_by(ty, module, name)? {
+        Some(bound) => ships_with_the_interpreter(module, &bound),
+        None => Ok(false),
+    }
+}
+
+/// Whether the imported module `module` binds `ty` to `name`.
+pub(crate) fn binds(
+    ty: &Bound<'_, PyType>,
+    module: &Bound<'_, PyString>,
+    name: &Bound<'_, PyString>,
+) -> PyResult<bool> {
+    Ok(bound_by(ty, module, name)?.is_some())
+}
+
+/// The imported module `module`, where it binds `ty` to `name`.
+fn bound_by<'py>(
+    ty: &Bound<'py, PyType>,
+    module: &Bound<'py, PyString>,
+    name: &Bound<'py, PyString>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     let modules = SYS_MODULES
         .import(ty.py(), "sys", "modules")?
         .cast::<PyDict>()?;
-    let Some(bound) = modules.get_item(key)? else {
-        return Ok(false);
+    let Some(bound) = modules.get_item(module)? else {
+        return Ok(None);
     };
-    if !bound.getattr_opt(name)?.is_some_and(|class| class.is(ty)) {
-        return Ok(false);
-    }
-    ships_with_the_interpreter(module, &bound)
+    let is_it = bound.getattr_opt(name)?.is_some_and(|class| class.is(ty));
+    Ok(is_it.then_some(bound))
 }
 
 /// Whether `module`, the module `sys.modules` binds to `name`, is the one the
@@ -480,16 +493,19 @@ fn is_stdlib_class(
 /// `sys.modules` entry replaced is read again, and the names being those of
 /// [`STDLIB_VALUE_TYPES`] and `zoneinfo`, the record holds seven at most. It is a dict, so a
 /// module the record lets go of is released with no lock held.
-fn ships_with_the_interpreter(name: &'static str, module: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn ships_with_the_interpreter(
+    name: &Bound<'_, PyString>,
+    module: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
     static READ: PyOnceLock<Py<PyDict>> = PyOnceLock::new();
     let py = module.py();
     let read = READ
         .get_or_try_init(py, || Ok::<_, PyErr>(PyDict::new(py).unbind()))?
         .bind(py);
     if let Some(held) = read.get_item(name)? {
-        let (kept, verdict): (Bound<'_, PyAny>, bool) = held.extract()?;
-        if kept.is(module) {
-            return Ok(verdict);
+        let held = held.cast_into::<PyTuple>()?;
+        if held.get_borrowed_item(0)?.is(module) {
+            return held.get_borrowed_item(1)?.is_truthy();
         }
     }
     let verdict = placed_in_the_standard_library(module)?;
@@ -615,21 +631,78 @@ fn value_type(ty: &Bound<'_, PyType>) -> PyResult<Option<Line>> {
     if builtins.iter().any(|builtin| ty.is(builtin)) {
         return Ok(Some(Line::One));
     }
-    let named = ty.name()?;
-    let named = named.to_cow()?;
-    for (name, classes) in STDLIB_VALUE_TYPES {
-        if classes.contains(&&*named) {
-            let modules = SYS_MODULES.import(py, "sys", "modules")?;
-            let Ok(module) = modules.get_item(*name) else {
-                return Ok(None);
-            };
-            let bound = module.getattr_opt(&*named)?;
-            let is_it = bound.is_some_and(|class| class.is(ty))
-                && ships_with_the_interpreter(name, &module)?;
-            return Ok(is_it.then(|| Line::of(&named)));
+    Ok(library_class(ty)?.map(Line::of))
+}
+
+/// The name of the class of [`STDLIB_VALUE_TYPES`] that `ty` exactly is.
+fn library_class(ty: &Bound<'_, PyType>) -> PyResult<Option<&'static str>> {
+    static MODULES: PyOnceLock<Vec<Py<PyString>>> = PyOnceLock::new();
+    let py = ty.py();
+    let named = name_of(ty)?;
+    let name = named.to_cow()?;
+    let listed = STDLIB_VALUE_TYPES
+        .iter()
+        .zip(0..)
+        .find_map(|((_, classes), at)| {
+            let class = classes.iter().find(|class| **class == name)?;
+            Some((at, *class))
+        });
+    let Some((at, class)) = listed else {
+        return Ok(None);
+    };
+    let modules = MODULES.get_or_init(py, || {
+        STDLIB_VALUE_TYPES
+            .iter()
+            .map(|(module, _)| PyString::intern(py, module).unbind())
+            .collect()
+    });
+    let Some(module) = modules.get::<usize>(at) else {
+        return Ok(None);
+    };
+    Ok(is_stdlib_class(ty, module.bind(py), &named)?.then_some(class))
+}
+
+/// What tells two values of one library type apart, each of them a value nothing
+/// changes and its `repr` writes whole: what every question asked of one reads, so
+/// two it does not tell apart are one [Alu21, App. A.9, p. 399].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Told {
+    /// Its `==`: two equal ones are one value under one `repr`.
+    Equality,
+    /// Its `repr`, which writes what its `==` does not read: a `Decimal`'s exponent,
+    /// the sign of a `complex`'s zero, the stop of an empty `range`, and the case of
+    /// a Windows path. One may equal nothing, as a `nan` does.
+    Text,
+    /// Its `repr`, which writes the `fold` its `==` does not read, and its zone
+    /// ([`zone_named_by_address`]).
+    Zone,
+}
+
+impl Told {
+    /// What tells two values of `ty` apart, `None` for a type whose values change or
+    /// whose `==` is a program's own.
+    pub(crate) fn of(ty: &Bound<'_, PyType>) -> PyResult<Option<Told>> {
+        let py = ty.py();
+        if ty.is(PyComplex::type_object(py)) || ty.is(PyRange::type_object(py)) {
+            return Ok(Some(Told::Text));
         }
+        Ok(library_class(ty)?.map(|class| match class {
+            "datetime" | "time" => Told::Zone,
+            "Decimal" | "PurePath" | "PureWindowsPath" | "Path" | "WindowsPath" => Told::Text,
+            _ => Told::Equality,
+        }))
     }
-    Ok(None)
+}
+
+/// The zone of a `datetime` or a `time` whose `repr` does not say which zone it is:
+/// any but a `timezone`, whose `repr` is its offset and its name. A `ZoneInfo` read
+/// from a file prints the file, and a zone of the program's own prints what it likes.
+pub(crate) fn zone_named_by_address<'py>(
+    value: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = value.py();
+    let zone = value.getattr(intern!(py, "tzinfo"))?;
+    Ok((!zone.is_none() && !is_the_fixed_zone_class(&zone.get_type())?).then_some(zone))
 }
 
 /// Whether the values `==` joins to `value` read alike to a pattern, a length,
@@ -723,11 +796,42 @@ fn has_one_offset(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 /// date, one Python holds strictly between a day before UTC and a day after.
 fn is_a_library_zone(ty: &Bound<'_, PyType>) -> PyResult<bool> {
     let py = ty.py();
-    let (fixed, named) = (intern!(py, "timezone"), intern!(py, "ZoneInfo"));
-    Ok(
-        is_stdlib_class(ty, "datetime", intern!(py, "datetime"), fixed)?
-            || is_stdlib_class(ty, "zoneinfo", intern!(py, "zoneinfo"), named)?,
-    )
+    let (module, name) = (intern!(py, "zoneinfo"), intern!(py, "ZoneInfo"));
+    Ok(is_the_fixed_zone_class(ty)? || is_stdlib_class(ty, module, name)?)
+}
+
+/// Whether two values of one library type are one: under one `repr`, and a `datetime`'s
+/// or a `time`'s zones one zone.
+///
+/// `==` is asked first, since two values written alike are equal, and it compares two
+/// `datetime`s of one zone object by their fields, running nothing of the zone's.
+pub(crate) fn one_library_value(
+    told: Told,
+    left: &Bound<'_, PyAny>,
+    right: &Bound<'_, PyAny>,
+) -> PyResult<bool> {
+    let py = left.py();
+    let written_alike = || left.repr()?.as_any().eq(right.repr()?);
+    match told {
+        Told::Equality => left.eq(right),
+        Told::Text => Ok(left.eq(right)? && written_alike()?),
+        Told::Zone => {
+            let zone = intern!(py, "tzinfo");
+            if left.getattr(zone)?.is(&right.getattr(zone)?) {
+                let fold = intern!(py, "fold");
+                return Ok(left.eq(right)? && left.getattr(fold)?.eq(right.getattr(fold)?)?);
+            }
+            let named = |value| Ok::<_, PyErr>(zone_named_by_address(value)?.is_some());
+            Ok(!named(left)? && !named(right)? && written_alike()?)
+        }
+    }
+}
+
+/// Whether `ty` is exactly the standard library's `timezone` ([`is_stdlib_class`]).
+fn is_the_fixed_zone_class(ty: &Bound<'_, PyType>) -> PyResult<bool> {
+    let py = ty.py();
+    let (module, name) = (intern!(py, "datetime"), intern!(py, "timezone"));
+    is_stdlib_class(ty, module, name)
 }
 
 /// Whether every value reads two operands of `order` by that order, so one bound

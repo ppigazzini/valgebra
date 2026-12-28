@@ -1,0 +1,7 @@
+# The two reads of a class's name crash on PyPy for a type of the interpreter's own, whose
+# C structure leaves the names empty. `errors::name_of` and `errors::qualname_of` read the
+# attribute there.
+disallowed-methods = [
+    { path = "pyo3::types::PyTypeMethods::name", reason = "PyPy crashes on its own types: read it with errors::name_of" },
+    { path = "pyo3::types::PyTypeMethods::qualname", reason = "PyPy crashes on its own types: read it with errors::qualname_of" },
+]

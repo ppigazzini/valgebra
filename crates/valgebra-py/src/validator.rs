@@ -226,11 +226,10 @@ impl Validator {
     }
 
     /// The keys of this validator's pool, read once and shared after.
-    pub(crate) fn pool_keys(&self, py: Python<'_>) -> Arc<PoolKeys> {
-        Arc::clone(
-            self.keys
-                .get_or_init(py, || Arc::new(PoolKeys::of(py, &self.literals))),
-        )
+    pub(crate) fn pool_keys(&self, py: Python<'_>) -> PyResult<Arc<PoolKeys>> {
+        self.keys
+            .get_or_try_init(py, || PoolKeys::of(py, &self.literals).map(Arc::new))
+            .map(Arc::clone)
     }
 
     /// The pool a relation with `other` builds in: this validator's constants,
@@ -239,20 +238,20 @@ impl Validator {
     /// Where `other` is a validator its keys are read now, and kept, so the
     /// build that pools its constants reads them from the cache: a pair asked
     /// about twice pays the interpreter for its keys once.
-    fn relation_pool(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> Pool {
+    fn relation_pool(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<Pool> {
         if let Ok(other) = other.cast::<Validator>() {
-            other.get().pool_keys(py);
+            other.get().pool_keys(py)?;
         }
-        Pool::seeded_by(
+        Ok(Pool::seeded_by(
             self.literals.iter().map(|o| o.clone_ref(py)).collect(),
-            self.pool_keys(py),
-        )
+            self.pool_keys(py)?,
+        ))
     }
 
     /// The inclusion of this schema in `other`, in three answers
     /// ([`relation_between`]).
     fn relation_with(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<Relation> {
-        let mut literals = self.relation_pool(py, other);
+        let mut literals = self.relation_pool(py, other)?;
         let mut definitions = self.definitions.clone();
         let other = build_root_inside(other, &mut literals, &mut definitions)?;
         let oracle = PoolRelations::new(py, literals.items(), &definitions);
@@ -410,7 +409,7 @@ impl Validator {
     fn union_with(&self, other: &Bound<'_, PyAny>, side: Operand) -> PyResult<Validator> {
         let py = other.py();
         let mut literals =
-            Pool::seeded(py, self.literals.iter().map(|o| o.clone_ref(py)).collect());
+            Pool::seeded(py, self.literals.iter().map(|o| o.clone_ref(py)).collect())?;
         let mut definitions = self.definitions.clone();
         let other_schema = build_root(other, &mut literals, &mut definitions)?;
         let members = if side == Operand::Left {
@@ -924,7 +923,7 @@ impl Validator {
     #[pyo3(signature = (other, /))]
     fn is_equivalent(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
         refused_memory_is_memory_error(|| {
-            let mut literals = self.relation_pool(py, other);
+            let mut literals = self.relation_pool(py, other)?;
             let mut definitions = self.definitions.clone();
             let other = build_root_inside(other, &mut literals, &mut definitions)?;
             let oracle = PoolRelations::new(py, literals.items(), &definitions);
@@ -1029,11 +1028,11 @@ impl Validator {
     /// the other and no law does. `is_equivalent` compares the sets two schemas
     /// denote, whatever their shape.
     ///
-    /// A pooled constant is compared the way a literal reads one: same type and
-    /// equal. Python's `==` runs across types, so equality alone makes
-    /// `Literal[1]` and `Literal[True]` the same validator while `is_equivalent`
-    /// reports them disjoint — two answers about one pair. The type test is what
-    /// `Literal` already means, so equality says what the schema says.
+    /// Two pooled constants are one where a pool holds them in one slot
+    /// ([`crate::constant::same_constant`]), so `Literal[1]` and `Literal[True]` are two
+    /// schemas although `1 == True`, and two checks a class of the program's calls
+    /// equal are two as well. No constant's own `==` or `hash` is asked, but for the
+    /// interpreter's of a value of its own.
     ///
     /// A non-validator gets `NotImplemented` rather than `False`: the data model
     /// asks the other operand next, and it may know something about validators
@@ -1073,9 +1072,8 @@ impl Validator {
     /// the reason this method exists -- into a linear scan.
     ///
     /// A union's members are folded commutatively, since their order is not
-    /// part of the schema, and a constant with no hash contributes nothing:
-    /// that is a collision, so a validator stays usable as a key whatever it
-    /// pools.
+    /// part of the schema, and a constant with no hash of its own contributes its
+    /// key, so a validator is usable as a key whatever it pools.
     ///
     /// The digest is kept once computed, the way a `frozenset` keeps its own:
     /// a registry keyed by validators hashes a key on every lookup, and the

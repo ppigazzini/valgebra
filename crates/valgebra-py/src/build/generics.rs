@@ -113,11 +113,26 @@ pub(super) fn build_parametrized(
         }
         return Ok(Schema::union(members));
     }
+    build_named_form(alias, origin, args, lits, defs)
+}
+
+/// [`build_parametrized`] past the containers, a union and a `Literal`: `Callable`, a
+/// field's qualifier, and an alias, a class or numpy's array applied to its arguments. A
+/// call of its own, since what an arm holds is stack each level of `list[list[...]]` takes.
+#[inline(never)]
+fn build_named_form(
+    alias: &Bound<'_, PyAny>,
+    origin: &Bound<'_, PyAny>,
+    args: &Bound<'_, PyTuple>,
+    lits: &mut Pool,
+    defs: &mut Vec<Schema>,
+) -> PyResult<Schema> {
+    let py = origin.py();
     if origin.is(forms(py)?.callable.bind(py)) {
         // Callable[...] checks only callability at runtime; the argument and
         // return types cannot be inspected, so the parameters are ignored and
         // the schema is the opaque `isinstance(x, Callable)` test.
-        return Ok(Schema::Instance(lits.intern_class(origin)));
+        return Ok(Schema::Instance(lits.intern_class(origin)?));
     }
     if origin.is(py.get_type::<Validator>()) {
         return Err(not_implemented(format!(
@@ -224,7 +239,7 @@ fn build_array(
             schema: dtype,
         });
     }
-    let instance = Schema::Instance(lits.intern_class(class));
+    let instance = Schema::Instance(lits.intern_class(class)?);
     if attributes.is_empty() {
         return Ok(instance);
     }
@@ -288,7 +303,7 @@ fn dtype_record(argument: &Bound<'_, PyAny>, lits: &mut Pool) -> PyResult<Option
     let read = |name: &Bound<'_, PyString>, lits: &mut Pool| -> PyResult<Attribute> {
         Ok(Attribute {
             name: name.to_str()?.into(),
-            schema: Schema::Literal(lits.intern_const(&dtype.getattr(name)?)),
+            schema: Schema::Literal(lits.intern_const(&dtype.getattr(name)?)?),
         })
     };
     let mut attributes = vec![read(intern!(py, "kind"), lits)?];
@@ -308,7 +323,7 @@ fn build_literal_argument(
     defs: &mut Vec<Schema>,
 ) -> PyResult<Schema> {
     if is_constant(arg)? {
-        return Ok(hold_constant(arg, lits));
+        return hold_constant(arg, lits);
     }
     refuse_unhashable_literal(arg)?;
     refuse_literal_form(arg)?;

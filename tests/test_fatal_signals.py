@@ -547,44 +547,57 @@ class _Loud(int):
         return int.__repr__(self)
 
 
-_ASKED: dict[str, Callable[[Validator, Validator], object]] = {
-    "==": lambda left, right: left == right,
-    "hash": lambda left, _: hash(left),
-    "repr": lambda left, _: repr(left),
-}
-
-
-@pytest.mark.parametrize("question", list(_ASKED))
 @pytest.mark.parametrize("signal", FATAL)
-def test_a_fatal_signal_from_a_constant_propagates_from_eq_hash_and_repr(
-    signal: type[BaseException], question: str
+def test_a_fatal_signal_from_a_constants_repr_propagates(
+    signal: type[BaseException],
 ) -> None:
-    """Comparing, hashing and printing a validator read each constant it pools."""
-    left, right = _Loud(0), _Loud(0)
-    built = Validator(Annotated[int, at.Ge(left)])
-    _forget_annotated()
-    other = Validator(Annotated[int, at.Ge(right)])
-    left.raised = right.raised = signal()
+    """Printing a validator reads each constant it pools."""
+    constant = _Loud(0)
+    built = Validator(Annotated[int, at.Ge(constant)])
+    constant.raised = signal()
     with pytest.raises(signal):
-        _ASKED[question](built, other)
+        repr(built)
 
 
-def test_an_ordinary_exception_from_a_constant_folds_in_eq_hash_and_repr() -> None:
-    """A constant that cannot answer is unequal, hashless, and unrepresentable.
+@pytest.mark.parametrize("signal", FATAL)
+@pytest.mark.parametrize(
+    "asked",
+    [
+        lambda form, _: Validator(form),
+        lambda _, two: two[0] == two[1],
+        lambda _, two: hash(two[0]),
+    ],
+    ids=["build", "==", "hash"],
+)
+def test_a_fatal_signal_while_a_library_constant_is_read_propagates(
+    signal: type[BaseException],
+    asked: Callable[[object, list[Validator]], object],
+) -> None:
+    """A `Fraction` is read by its own methods, which are Python's and take signals."""
+    form = Annotated[object, at.Ge(Fraction(1, 2))]
+    built = [Validator(form)]
+    _forget_annotated()
+    built.append(Validator(Annotated[object, at.Ge(Fraction(1, 2))]))
+    sys.setprofile(_raising_in_fractions(signal))
+    try:
+        with pytest.raises(signal):
+            asked(form, built)
+    finally:
+        sys.setprofile(None)
 
-    Each check is one the answering constants would fail: two zeros are equal,
-    and a zero and a one hash apart.
-    """
-    constants = _Loud(0), _Loud(0), _Loud(1)
+
+def test_a_constant_that_cannot_answer_is_compared_hashed_and_printed() -> None:
+    """Comparing and hashing ask a constant nothing, and an ordinary error prints."""
+    constants = _Loud(0), _Loud(0)
     validators = []
     for constant in constants:
         _forget_annotated()
         validators.append(Validator(Annotated[int, at.Ge(constant)]))
-    built, same, apart = validators
+    built, other = validators
     for constant in constants:
         constant.raised = ValueError("boom")
-    assert built != same
-    assert hash(built) == hash(apart)
+    assert built != other
+    assert len({built, other}) == 2
     assert repr(built) == "Annotated[int, Ge(<unrepresentable>)]"
 
 

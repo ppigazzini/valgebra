@@ -16,6 +16,7 @@
 mod build;
 mod check;
 mod codes;
+mod constant;
 mod difference;
 mod equality;
 mod errors;

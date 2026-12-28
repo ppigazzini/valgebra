@@ -72,6 +72,14 @@ All notable changes to valgebra are recorded here. The format follows
   subclass `b` whose own `__le__` refuses `-0.0`, and releases from 0.0.10 below `MultipleOf(b)` for
   one with its own `__rmod__`. They prove the literal of a `datetime` in a repeated hour below a
   bound that one of its two instants fails.
+- **Two validators of two sets are not equal.** `==` reads a constant by what it is and never by the
+  `==` of its class. Releases 0.0.1 to 0.0.45 ask the class, so for a frozen dataclass `Limit` that
+  leaves its callback out of its comparison, `Predicate(Limit(3, below))` and `Predicate(Limit(3,
+  above))` make two equal validators, one admitting `2` and one refusing it, and a table keyed by
+  validators gives one the other's answer. So for two bounds that are one time of a repeated hour in
+  its two folds. An instance of a class of your own, a function, a list, a set and a `bytearray` are
+  each one constant with themselves alone, so two validators over two equal instances are unequal,
+  and `Ge(Decimal("2"))` and `Ge(Decimal("2.0"))` are two schemas of one set.
 
 ### Added
 
@@ -96,6 +104,11 @@ All notable changes to valgebra are recorded here. The format follows
   items, which holds a plain list or dict its enumeration refuses, and one with a `__call__` is
   refused.
 
+- **A validator composes with its equal to itself.** For a bound, a step or a literal of a date, a
+  `timedelta`, a UUID, an address, a path, a `complex`, a `range` or a tuple, `a == b` gives `union(a,
+  b) == a`, `intersection(a, b) == a` and `intersection(a, complement(b)) == nothing`, where 0.0.45
+  builds two members of two equal constants. Equal validators print one text: `Literal[-0.0]` prints
+  `Literal[0.0]`, the constant it is. `Not(f)` written twice is one check.
 - **A message writes at most eighty characters of an integer key.** In 0.0.45 a dict keyed by
   `10**4000` writes 4,001 digits into the message of each failure under the key. The path holds the
   key whole.
@@ -116,6 +129,10 @@ All notable changes to valgebra are recorded here. The format follows
 - **A `Literal` of enumeration members compiles in less.** One of three members reads 55% fewer
   instructions than in 0.0.45 and one of fifty 69% fewer; one of fifty strings reads 11% fewer, and
   a list literal of two scalars 19% fewer.
+- **A bound of a date, a `Decimal` or a `Fraction` is related in less.** Asking whether one bound is
+  below another reads 47% fewer instructions than 0.0.45 for a `date`, 40% fewer for a `datetime` in
+  UTC, and 27% fewer for a `Decimal` or a `Fraction`. A bound of a date or a `datetime` compiles in
+  about 1 us more, which writes the text it is one constant by.
 - **A class whose annotations are postponed compiles in less.** Under `from __future__ import
   annotations`, a name that is a class is looked up where `typing` compiles its text and runs it. A
   `TypedDict` of four scalar fields compiles in 2 us where 0.0.45 takes 12, one of four fields two of
@@ -152,6 +169,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: show the beginning of a value in a report
 - feat: tell a refused key from its value in a report
 - fix: compare two bounds only where every value orders them alike
+- fix: compare two validators by the constants a pool keeps apart
 
 -->
 

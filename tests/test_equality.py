@@ -31,16 +31,25 @@ that asserts it stays separate is the one that says so.
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
+import ipaddress
 import math
-from typing import TYPE_CHECKING, Annotated, Literal
+import typing
+import uuid
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import PurePosixPath, PureWindowsPath
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import annotated_types as at
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from _zones import NEW_YORK
+
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
 from valgebra import (
     Regex,
@@ -488,8 +497,7 @@ def test_an_unhashable_constant_leaves_the_schema_hashable() -> None:
     """A validator must be usable as a key whatever its schema names.
 
     A class defining `__eq__` without `__hash__` is unhashable, and a schema may
-    name one. The constant then contributes nothing and the shape stands alone,
-    which is a collision rather than a refusal.
+    name an instance of one, which it is keyed by.
     """
 
     class Unhashable:
@@ -576,72 +584,298 @@ def test_the_rendered_order_still_rebuilds_the_schema() -> None:
         assert Validator(eval(repr(validator), environment)) == validator  # noqa: S307
 
 
-def test_a_validator_hashes_its_constants_once() -> None:
+def test_comparing_validators_runs_no_code_of_a_constants_class() -> None:
+    """Whether two schemas are one is read off the constants, not asked of them.
+
+    A class of the program's own may answer `==` as it likes, and one answering for
+    a value its set does not hold would make two sets one key of a table.
+    """
+    asked: list[str] = []
+
+    class Loud:
+        def __eq__(self, other: object) -> bool:
+            asked.append("==")
+            return True
+
+        def __hash__(self) -> int:
+            asked.append("hash")
+            return 7
+
+    constants = [Loud(), Loud()]
+    left, right = (_built(_at_least, each) for each in constants)
+    assert left is not None
+    assert right is not None
+    again = left | right
+    asked.clear()
+    assert left != right
+    assert left == Validator(left)
+    assert again != left
+    assert len({left, right, again}) == 3
+    assert asked == []
+
+
+# THEORY: equal-validators-denote-one-set
+def test_two_checks_their_class_calls_equal_are_two_schemas() -> None:
+    """Two callables are one check where they are one object, whatever `==` says.
+
+    The two admit two sets, so a table of answers keyed by the validator holds an
+    answer for each.
+    """
+    below = _Within(3, lambda value, limit: value < limit)
+    above = _Within(3, lambda value, limit: value > limit)
+    assert below == above
+    under, over = _built(_checked, below), _built(_checked, above)
+    assert under is not None
+    assert over is not None
+    assert under.is_valid(2)
+    assert not over.is_valid(2)
+    assert under != over
+    assert over not in {under: "an answer"}
+    assert under == _built(_checked, below)
+
+
+# THEORY: equal-validators-denote-one-set
+def test_a_bound_in_the_hour_a_zone_repeats_is_the_bound_of_its_fold() -> None:
+    """`==` does not read `fold`, and a value of another zone is ordered by it."""
+    first, second = _FALL, _FALL.replace(fold=1)
+    assert first == second
+    early, late = _built(_at_least, first), _built(_at_least, second)
+    assert early is not None
+    assert late is not None
+    between = first.astimezone(dt.UTC) + dt.timedelta(minutes=30)
+    assert early.is_valid(between)
+    assert not late.is_valid(between)
+    assert early != late
+
+
+def test_a_validator_hashes_its_constants_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """The digest is kept, as a `frozenset` keeps its hash.
 
     A registry keyed by validators hashes a key on every lookup, and the digest
     reads every pooled constant. Kept, the constants are asked once.
     """
     asked: list[int] = []
+    digest = uuid.UUID.__hash__
 
-    class Counted:
-        def __hash__(self) -> int:
-            asked.append(1)
-            return 7
+    def counted(self: uuid.UUID) -> int:
+        asked.append(1)
+        return digest(self)
 
-    validator = Validator(Literal[Counted()])  # ty: ignore[invalid-type-form]
-    asked.clear()  # `typing` hashes a `Literal`'s arguments to cache the form
+    validator = Validator(Literal[uuid.UUID(int=5)])  # ty: ignore[invalid-type-form]
+    monkeypatch.setattr(uuid.UUID, "__hash__", counted)
     first = hash(validator)
     assert hash(validator) == first
     assert {validator: 1}[validator] == 1
     assert len(asked) == 1
 
 
-def test_validators_built_alike_ask_each_constant_once() -> None:
+def _tables(monkeypatch: pytest.MonkeyPatch, *orders: Iterable[int]) -> list[Any]:
+    """Build a union of UUIDs in each order, then the list each `==` of two adds to."""
+    # Built through `union` rather than one `Literal`, whose cache would hand
+    # both sides the same constants and answer every pair by identity.
+    tables: list[Any] = [
+        union(*[Validator(uuid.UUID(int=i)) for i in order]) for order in orders
+    ]
+    asked: list[int] = []
+    equal = uuid.UUID.__eq__
+
+    def counted(self: uuid.UUID, other: object) -> bool:
+        asked.append(1)
+        return equal(self, other)
+
+    monkeypatch.setattr(uuid.UUID, "__eq__", counted)
+    return [*tables, asked]
+
+
+def test_validators_built_alike_ask_each_constant_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Two tables built the same way match member for member, in order.
 
     Equality matches members as sets, and a search that skips the members
-    already matched asks a constant's `__eq__` only of a candidate: built
-    alike, each member meets its match first and is asked once.
+    already matched compares a constant only with a candidate: built alike,
+    each member meets its match first and is compared once.
     """
-    asked: list[int] = []
-
-    class Counted(int):
-        def __eq__(self, other: object) -> bool:
-            asked.append(1)
-            return int.__eq__(self, other)
-
-        __hash__ = int.__hash__
-
-    # Built through `union` rather than one `Literal`, whose cache would hand
-    # both sides the same constants and answer every pair by identity.
-    left = union(*[Validator(Counted(i)) for i in range(200)])
-    right = union(*[Validator(Counted(i)) for i in range(200)])
-    asked.clear()
+    left, right, asked = _tables(monkeypatch, range(200), range(200))
     assert left == right
     assert len(asked) == 200
 
 
-def test_two_orders_of_a_table_are_matched_in_one_pass() -> None:
+def test_two_orders_of_a_table_are_matched_in_one_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Two orders of one table match by digest, member for member.
 
     A member is looked for only among the other side's members that hash
-    alike, so a table written backwards asks each constant's `__eq__` once,
-    beside the first pair, which the match in place asks before it finds the
-    orders differ. A search from the front asks it of every member left:
-    twenty thousand questions for two hundred members, quadratic in the width.
+    alike, so a table written backwards compares each constant once, beside the
+    first pair, which the match in place compares before it finds the orders
+    differ. A search from the front compares it with every member left: twenty
+    thousand comparisons for two hundred members, quadratic in the width.
     """
-    asked: list[int] = []
-
-    class Counted(int):
-        def __eq__(self, other: object) -> bool:
-            asked.append(1)
-            return int.__eq__(self, other)
-
-        __hash__ = int.__hash__
-
-    left = union(*[Validator(Counted(i)) for i in range(200)])
-    right = union(*[Validator(Counted(i)) for i in reversed(range(200))])
-    asked.clear()
+    left, right, asked = _tables(monkeypatch, range(200), reversed(range(200)))
     assert left == right
     assert len(asked) == 200 + 1
+
+
+class _OwnZone(dt.tzinfo):
+    """A zone of the program's own, an hour ahead."""
+
+    def utcoffset(self, when: dt.datetime | None, /) -> dt.timedelta:
+        del when
+        return dt.timedelta(hours=1)
+
+    def tzname(self, when: dt.datetime | None, /) -> str:
+        del when
+        return "own"
+
+    def dst(self, when: dt.datetime | None, /) -> dt.timedelta:
+        del when
+        return dt.timedelta(0)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Within:
+    """A check equal to another of one limit, whichever way each reads it."""
+
+    limit: int
+    reads: Callable[[int, int], bool] = dataclasses.field(compare=False)
+
+    def __call__(self, value: object) -> bool:
+        return isinstance(value, int) and self.reads(value, self.limit)
+
+
+_FALL = dt.datetime(2026, 11, 1, 1, 30, tzinfo=NEW_YORK)
+_NOON = dt.datetime(2024, 1, 1, 12, tzinfo=dt.UTC)
+_EAST = dt.timezone(dt.timedelta(hours=1))
+_OWN = _OwnZone()
+_WORDS = {"a", "b"}
+_SMALL = _Within(3, lambda value, limit: value < limit)
+
+# Each a call that builds the value again, so two drawn from one row are equal and
+# are two objects, but for what the interpreter keeps one of.
+_VALUES: list[Callable[[], Any]] = [
+    lambda: None,
+    lambda: True,
+    lambda: 1,
+    lambda: int("1" + "0" * 30),
+    lambda: 0.0,
+    lambda: -0.0,
+    lambda: float("1.5"),
+    lambda: str(b"ab", "ascii"),
+    lambda: "a" + chr(0xD800),
+    lambda: bytes([1, 2]),
+    lambda: complex(0.0, 0.0),
+    lambda: complex(0.0, -0.0),
+    lambda: Decimal(2),
+    lambda: Decimal("2.0"),
+    lambda: Fraction(1, 2),
+    lambda: dt.date(2024, 1, 1),
+    lambda: dt.timedelta(hours=1),
+    lambda: dt.time(1, 30),
+    lambda: dt.time(1, 30, fold=1),
+    lambda: dt.time(1, 30, tzinfo=_OWN),
+    lambda: dt.datetime(2024, 1, 1, 12),  # noqa: DTZ001 - the naive one
+    lambda: _NOON.replace(second=0),
+    lambda: _NOON.astimezone(_EAST),
+    lambda: _NOON.astimezone(_OWN),
+    lambda: _FALL.replace(second=0),
+    lambda: _FALL.replace(fold=1),
+    lambda: uuid.UUID(int=1),
+    lambda: ipaddress.IPv4Address("127.0.0.1"),
+    lambda: ipaddress.IPv6Address("fe80::1%1"),
+    lambda: ipaddress.IPv6Address("fe80::1%2"),
+    lambda: ipaddress.IPv4Network("10.0.0.0/8"),
+    lambda: ipaddress.IPv6Interface("fe80::1/64"),
+    lambda: PurePosixPath("a"),
+    lambda: PureWindowsPath("a"),
+    lambda: PureWindowsPath("A"),
+    lambda: range(0),
+    lambda: range(3, 3),
+    lambda: (1, "a"),
+    lambda: (1.0, "a"),
+    lambda: (0.0, (dt.date(2024, 1, 1),)),
+    lambda: (-0.0, (dt.date(2024, 1, 1),)),
+    lambda: frozenset([1, "a"]),
+    lambda: frozenset([1.0, "a"]),
+    lambda: _WORDS.__contains__,
+    lambda: _SMALL.__call__,
+    lambda: at.Not(callable),
+    lambda: at.Not(at.Not(_SMALL)),
+    lambda: at.Not(_SMALL.__call__),
+]
+
+# Two of these stay two constants however alike: each is equal to the next now, and
+# may differ from it later or call something else.
+_BY_IDENTITY: list[Callable[[], Any]] = [
+    lambda: [1],
+    lambda: {1},
+    lambda: bytearray(b"a"),
+    lambda: ([1],),
+    lambda: _Within(3, lambda value, limit: value < limit),
+    lambda: _Within(3, lambda value, limit: value > limit),
+]
+
+
+def _literal(value: object) -> Any:
+    return Literal.__getitem__((value,))
+
+
+def _checked(value: Any) -> Any:
+    if not callable(value):
+        raise TypeError(value)
+    return Annotated[object, at.Predicate(value)]
+
+
+def _at_least(value: object) -> Any:
+    return Annotated[object, at.Ge(value)]  # ty: ignore[invalid-argument-type]
+
+
+def _built(form: Callable[[Any], Any], value: object) -> Validator | None:
+    """Build the validator of `form(value)`, `None` where the frontend refuses it.
+
+    Built past `typing`'s memo, which keeps one form of two equal constants: two
+    validators of two constants are the subject.
+    """
+    for cleanup in getattr(typing, "_cleanups", ()):
+        cleanup()
+    try:
+        return Validator(form(value))
+    except (TypeError, ValueError, NotImplementedError):
+        return None
+
+
+# THEORY: equal-validators-denote-one-set
+@given(
+    st.sampled_from(_VALUES + _BY_IDENTITY),
+    st.sampled_from(_VALUES + _BY_IDENTITY),
+    st.sampled_from([_literal, _at_least, _checked]),
+    st.data(),
+)
+def test_equality_is_a_congruence(
+    left: Callable[[], Any],
+    right: Callable[[], Any],
+    form: Callable[[Any], Any],
+    data: st.DataObject,
+) -> None:
+    """Equal validators compose to equal validators, print alike, and are one set."""
+    if data.draw(st.booleans(), label="of one row"):
+        right = left
+    a, b = _built(form, left()), _built(form, right())
+    if a is None or b is None:
+        return
+    same = a == b
+    assert (b == a) == same
+    if left is right:
+        assert same == (left in _VALUES)
+    assert (union(a, b) == a) == same
+    assert (intersection(a, b) == a) == same
+    if form is not _checked:  # a check's two calls may answer apart
+        assert (intersection(a, complement(b)) == Validator(nothing)) == same
+        assert (union(a, complement(b)) == Validator(anything)) == same
+    assert (Validator({"k": a}) == Validator({"k": b})) == same
+    assert (Validator([a]) == Validator([b])) == same
+    if same:
+        assert hash(a) == hash(b)
+        assert repr(a) == repr(b)
+        for value in (make() for make in _VALUES + _BY_IDENTITY):
+            assert a.is_valid(value) == b.is_valid(value)

@@ -8,7 +8,6 @@ admits invalid values, so every constraint is checked in both directions.
 from __future__ import annotations
 
 import datetime as dt
-import io
 import ipaddress
 import itertools
 import math
@@ -16,7 +15,6 @@ import numbers
 import operator
 import sys
 import typing
-import zoneinfo
 from decimal import Decimal, FloatOperation, localcontext
 from fractions import Fraction
 from typing import TYPE_CHECKING, Annotated, Any, Literal
@@ -27,6 +25,7 @@ import typing_extensions
 from hypothesis import given
 from hypothesis import strategies as st
 
+from _zones import NEW_YORK, zone
 from valgebra import (
     Regex,
     ValidationError,
@@ -1314,18 +1313,10 @@ def test_a_bound_of_a_builtin_subclass_keeping_its_order_is_compared() -> None:
     assert _fresh(lambda: Annotated[int, at.Gt(_Kept(3)), at.Lt(4)]).is_empty()
 
 
-def _zone(rule: bytes) -> zoneinfo.ZoneInfo:
-    """Build the zone of a POSIX rule, reading no zone database."""
-    header = b"TZif2" + bytes(15) + bytes([0] * 19 + [1] + [0] * 3 + [4])
-    block = header + bytes(6) + b"ZON\0"
-    return zoneinfo.ZoneInfo.from_file(io.BytesIO(block * 2 + b"\n" + rule + b"\n"))
-
-
-_NEW_YORK = _zone(b"EST5EDT,J67,J305")
 _ZONES = (
-    _NEW_YORK,
-    _zone(b"CET-1CEST,J88,J298/3"),
-    _zone(b"ZON0"),
+    NEW_YORK,
+    zone(b"CET-1CEST,J88,J298/3"),
+    zone(b"ZON0"),
     dt.UTC,
     dt.timezone(dt.timedelta(hours=23, minutes=59)),
     dt.timezone(dt.timedelta(hours=-23, minutes=-59)),
@@ -1339,7 +1330,7 @@ def _past(marker: object) -> Validator:
 
 def _repeated(hour: int, minute: int, fold: int = 0) -> dt.datetime:
     """Name a time of the night New York's clock goes back, 2026-11-01."""
-    return dt.datetime(2026, 11, 1, hour, minute, tzinfo=_NEW_YORK, fold=fold)
+    return dt.datetime(2026, 11, 1, hour, minute, tzinfo=NEW_YORK, fold=fold)
 
 
 # From the night New York's clock goes back to the one it went forward.

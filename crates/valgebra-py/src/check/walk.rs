@@ -51,7 +51,7 @@ use valgebra_core::{
     Violation,
 };
 
-use crate::build::{declares_of_kind, is_builtin_scalar};
+use crate::build::declares_of_kind;
 use crate::check::ctx::{Ctx, Entered, MAX_RECURSION_DEPTH, MAX_WALK_DEPTH, WalkMode};
 use crate::check::index::{Tagged, TaggedPlan};
 use crate::check::memo::{Answer, Room};
@@ -60,6 +60,7 @@ use crate::codes::{
     Code, INSTANCE_TYPE, MUTATED_DURING_VALIDATION, PREDICATE_ERROR, RECURSION_LIMIT,
     RECURSION_LOOP, UNEXPECTED_MATCH, UNION_ERROR, UNRESOLVED_RECURSION,
 };
+use crate::constant::is_builtin_scalar;
 use crate::input::Value;
 use crate::oracle::special_lookup;
 

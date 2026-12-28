@@ -125,7 +125,7 @@ pub(crate) fn build_instances(
         )));
     }
     if declares_fields(ty)? {
-        return Ok(Schema::Instance(lits.intern_class(ty.as_any())));
+        return Ok(Schema::Instance(lits.intern_class(ty.as_any())?));
     }
     build_type_object(ty, lits, defs)
 }
@@ -213,7 +213,7 @@ pub(super) fn build_type_object(
     }
     // Enum: an instance of the enumeration class (any of its members).
     if ty.is_subclass(forms.enum_class.bind(py))? {
-        return Ok(Schema::Instance(lits.intern_class(ty.as_any())));
+        return Ok(Schema::Instance(lits.intern_class(ty.as_any())?));
     }
     // dataclass / NamedTuple: isinstance plus a deep check of each field.
     if declares_fields(ty)? {
@@ -235,7 +235,7 @@ pub(super) fn build_type_object(
     // This covers the remaining builtins (complex, bytearray, memoryview, range,
     // the `collections.abc` ABCs including Callable, ...) and arbitrary user
     // classes uniformly.
-    Ok(Schema::Instance(lits.intern_class(ty.as_any())))
+    Ok(Schema::Instance(lits.intern_class(ty.as_any())?))
 }
 
 /// What a protocol declares one of its members as.
@@ -2196,7 +2196,7 @@ pub(super) fn build_object<'py>(
     let _open = ClassScope::enter(ty, applied)?;
     let hints = bound_hints(ty, applied)?;
     let hints = &hints;
-    let instance = Schema::Instance(lits.intern_class(ty.as_any()));
+    let instance = Schema::Instance(lits.intern_class(ty.as_any())?);
     // A named tuple's positions are its attributes, so the record of them is
     // not built beside the positions: it would say the same of the same values
     // (see `named_tuple_positions`), and a record built and dropped is still

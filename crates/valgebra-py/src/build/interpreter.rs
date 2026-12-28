@@ -3,10 +3,13 @@ use std::sync::Arc;
 use super::classes::*;
 use super::refine::*;
 use super::*;
+use crate::constant::{MAX_CONSTANT_DEPTH, hash_constant, same_constant};
 use crate::render::render;
 use pyo3::exceptions::PyKeyboardInterrupt;
+use pyo3::types::PyBytes;
 use rusty_fork::rusty_fork_test;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
+use std::hash::Hasher as _;
 use valgebra_core::{
     Carries, Constraint, LONGEST, MapClause, SeqKind, SeqShape, StepGroup, carries_division,
     carries_length, carries_pattern, carries_through,
@@ -2024,30 +2027,49 @@ fn a_constant_pools_by_value_only_where_equality_is_pythons() {
                 .expect("the expression evaluates")
         };
         // Equal values, two objects: one slot.
-        let first = pool.intern_const(&eval("1000000"));
-        let again = pool.intern_const(&eval("10 ** 6"));
+        let first = pool
+            .intern_const(&eval("1000000"))
+            .expect("the constant is read");
+        let again = pool
+            .intern_const(&eval("10 ** 6"))
+            .expect("the constant is read");
         assert_eq!(first, again, "two spellings of one int");
         // As are two of an `int` past the key's 64 bits.
-        let wide = pool.intern_const(&eval("2 ** 63"));
-        let wide_again = pool.intern_const(&eval("9223372036854775808"));
+        let wide = pool
+            .intern_const(&eval("2 ** 63"))
+            .expect("the constant is read");
+        let wide_again = pool
+            .intern_const(&eval("9223372036854775808"))
+            .expect("the constant is read");
         assert_eq!(wide, wide_again, "two spellings of a wide int");
         assert_ne!(
             wide,
-            pool.intern_const(&eval("2 ** 63 + 1")),
+            pool.intern_const(&eval("2 ** 63 + 1"))
+                .expect("the constant is read"),
             "and not of another"
         );
         // The signed zeros are one constant, because they are one value.
-        let zero = pool.intern_const(&eval("0.0"));
-        let minus = pool.intern_const(&eval("-0.0"));
+        let zero = pool
+            .intern_const(&eval("0.0"))
+            .expect("the constant is read");
+        let minus = pool
+            .intern_const(&eval("-0.0"))
+            .expect("the constant is read");
         assert_eq!(zero, minus, "0.0 == -0.0");
         // Two nans are two slots: nothing is equal to a nan, so nothing is
         // pooled with one.
-        let nan = pool.intern_const(&eval("float('nan')"));
-        let other = pool.intern_const(&eval("float('nan')"));
+        let nan = pool
+            .intern_const(&eval("float('nan')"))
+            .expect("the constant is read");
+        let other = pool
+            .intern_const(&eval("float('nan')"))
+            .expect("the constant is read");
         assert_ne!(nan, other, "a nan is not equal to a nan");
         // A `bool` is not the `int` it equals, because a literal is typed.
-        let one = pool.intern_const(&eval("1"));
-        let true_ = pool.intern_const(&eval("True"));
+        let one = pool.intern_const(&eval("1")).expect("the constant is read");
+        let true_ = pool
+            .intern_const(&eval("True"))
+            .expect("the constant is read");
         assert_ne!(one, true_, "Literal[1] is not Literal[True]");
     });
 }
@@ -2076,7 +2098,10 @@ fn an_exact_rational_pools_by_its_repr() {
                 .expect("the expression evaluates")
         };
         let mut pool = Pool::default();
-        let mut slot = |source: &str| pool.intern_const(&eval(source));
+        let mut slot = |source: &str| {
+            pool.intern_const(&eval(source))
+                .expect("the constant is read")
+        };
         assert_eq!(
             slot("Decimal('1.5')"),
             slot("Decimal('1.5')"),
@@ -2139,7 +2164,7 @@ fn an_exact_builtin_scalar_is_its_own_constant() {
         };
         let mut pool = Pool::default();
         for scalar in listed("SCALARS") {
-            let read = builtin_constant(&scalar, &mut pool);
+            let read = builtin_constant(&scalar, &mut pool).expect("the constant is read");
             assert!(
                 matches!(read, Some(Schema::Literal(_))),
                 "{scalar} is its own constant, not {read:?}"
@@ -2147,7 +2172,9 @@ fn an_exact_builtin_scalar_is_its_own_constant() {
         }
         for other in listed("OTHERS") {
             assert!(
-                builtin_constant(&other, &mut pool).is_none(),
+                builtin_constant(&other, &mut pool)
+                    .expect("the constant is read")
+                    .is_none(),
                 "{other} takes the walk"
             );
         }
@@ -2163,17 +2190,226 @@ fn a_pool_makes_room_for_what_it_is_told_is_coming() {
     assert!(pool.index.capacity() >= 100);
 }
 
+/// Rows of `(group, constant)`: two are one constant where they are of one group, and a
+/// row of no group is a constant no other object is.
+const CONSTANTS_IN_GROUPS: &CStr = cr#"
+import datetime as dt, decimal, fractions, ipaddress, pathlib, sys, types, uuid
+
+class Zone(dt.tzinfo):
+    def refuses(self, *_): raise KeyboardInterrupt
+    utcoffset = __eq__ = __hash__ = __repr__ = refuses
+
+class Same:
+    def __eq__(self, other): return True
+    def __hash__(self): return 0
+    def answers(self, value): return True
+
+class Not:
+    def __init__(self, func): self.func = func
+    def __call__(self, value): return not self.func(value)
+
+class Lookalike(Not): pass
+Lookalike.__name__ = "Not"
+
+vocabulary = types.ModuleType("annotated_types")
+vocabulary.Not = Not
+OWN, OTHER, HELD, ALIKE, WORDS = Zone(), Zone(), Same(), Same(), {"a"}
+D, F = decimal.Decimal, fractions.Fraction
+
+def rows():
+    noon = dt.datetime(2024, 1, 1, 12)
+    UTC, EAST = dt.timezone.utc, dt.timezone(dt.timedelta(hours=1))
+    wide = int("1" + "0" * 30)
+    half = dt.time(1, 30)
+    alone = [[1], {1}, {"a": 1}, bytearray(b"a"), Same(), ([1],), frozenset([Same()]),
+             float("nan"), D("nan"), D("snan"), complex("nan"), (D("nan"),),
+             lambda value: True, Not(Same()), Lookalike(repr), (WORDS.__contains__,)]
+    values = [None, True, False, 0, 1, 2**62, 2**63, wide, -wide, "a", "1", "", b"a", b"",
+              "a" + chr(0xD800), "'a'", 0.0, 1.0, 1.5, (0.0,), (-0.0,), (1,), (1.0,), (True,),
+              ((1,),), (), frozenset(), frozenset([1, "a"]), frozenset([1.0, "a"]),
+              frozenset([0, 8]), complex(0.0, 0.0), complex(0.0, -0.0), range(0), range(3, 3), range(0, 3, 2),
+              D(2), D("2.0"), D(0), D("-0"), D("inf"), F(1, 2), F(2),
+              dt.date(2024, 1, 1), noon, noon.replace(hour=13), noon.replace(fold=1), noon.replace(tzinfo=UTC),
+              noon.replace(tzinfo=EAST), noon.replace(hour=13, tzinfo=EAST),
+              noon.replace(tzinfo=OWN), noon.replace(tzinfo=OWN, fold=1), noon.replace(tzinfo=OTHER),
+              half, half.replace(fold=1), half.replace(tzinfo=UTC), half.replace(tzinfo=OWN),
+              dt.timedelta(hours=1), uuid.UUID(int=1), uuid.UUID(int=2),
+              ipaddress.IPv4Address(1), ipaddress.IPv6Address(1),
+              ipaddress.IPv6Address("fe80::1%1"), ipaddress.IPv6Address("fe80::1%2"),
+              ipaddress.IPv4Network("10.0.0.0/8"), ipaddress.IPv6Interface("fe80::1/64"),
+              pathlib.PurePosixPath("a"), pathlib.PureWindowsPath("a"), pathlib.PureWindowsPath("A"),
+              int, str, Same, len, HELD, HELD.answers, ALIKE.answers, WORDS.__contains__, WORDS.isdisjoint,
+              (5).__lt__ if sys.implementation.name == "cpython" else 5,
+              Not(repr), Not(len), Not(HELD.answers), Not(Not(repr)), (HELD.answers,)]
+    return ([(at, value) for at, value in enumerate(values)]
+            + [(values.index(0.0, 15), -0.0), (values.index(frozenset([0, 8])), frozenset([8, 0]))]
+            + [(None, value) for value in alone])
+"#;
+
+/// The slot, the comparison and the digest name the same constants.
+///
+/// Every row of [`CONSTANTS_IN_GROUPS`] is built twice: a value of another type, of
+/// another text or in another zone is of its own group.
+// THEORY: equal-validators-denote-one-set
+#[test]
+fn a_slot_a_comparison_and_a_digest_name_the_same_constants() {
+    Python::attach(|py| {
+        let module = PyModule::from_code(
+            py,
+            CONSTANTS_IN_GROUPS,
+            c"constants_in_groups.py",
+            c"constants_in_groups",
+        )
+        .expect("the module compiles");
+        let modules = py
+            .import("sys")
+            .and_then(|sys| sys.getattr("modules"))
+            .expect("the modules");
+        let kept = modules.get_item("annotated_types").ok();
+        let held = module.getattr("vocabulary").expect("the vocabulary");
+        modules
+            .set_item("annotated_types", held)
+            .expect("the vocabulary is bound");
+        let rows = || -> Vec<(Option<usize>, Bound<'_, PyAny>)> {
+            let rows = module.getattr("rows").and_then(|rows| rows.call0());
+            rows.and_then(|rows| rows.extract()).expect("the rows")
+        };
+        let digest = |constant: &Bound<'_, PyAny>| {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            hash_constant(constant, &mut hasher).expect("the constant is read");
+            hasher.finish()
+        };
+        let (ones, others) = (rows(), rows());
+        for (group, one) in &ones {
+            for (other_group, other) in &others {
+                let one_constant = group.is_some() && group == other_group;
+                let same = same_constant(one, other).expect("the constants are read");
+                assert_eq!(same, one_constant, "{group:?} and {other_group:?}");
+                let mut pool = Pool::default();
+                let slots = [one, other].map(|each| pool.intern(each).expect("it is read"));
+                assert_eq!(
+                    slots[0] == slots[1],
+                    one_constant,
+                    "{group:?}, {other_group:?}"
+                );
+                // Two constants share a digest only where Python calls them equal.
+                let alike = digest(one) == digest(other);
+                assert!(alike || !one_constant, "{group:?} and {other_group:?}");
+                if alike && !one_constant {
+                    let equal = one.eq(other).unwrap_or(false);
+                    assert!(equal, "{group:?} and {other_group:?} share a digest");
+                }
+            }
+            assert!(same_constant(one, one).expect("the constant is read"));
+            assert_eq!(digest(one), digest(one), "{group:?}");
+        }
+        match kept {
+            Some(kept) => modules.set_item("annotated_types", kept),
+            None => modules.del_item("annotated_types"),
+        }
+        .expect("the vocabulary is let go");
+    });
+}
+
+/// Two values their `==` tells apart are compared and digested without a text of
+/// either, and a `-0.0` is pooled as the `0.0` it is one constant with.
+#[test]
+fn a_comparison_writes_no_text_where_equality_reads_the_value() {
+    Python::attach(|py| {
+        let module = PyModule::from_code(
+            py,
+            c"
+import fractions, uuid
+
+def refuses(self): raise KeyboardInterrupt
+
+kept = uuid.UUID.__repr__
+def refuse(): uuid.UUID.__repr__ = refuses
+def restore(): uuid.UUID.__repr__ = kept
+def one(): return uuid.UUID(int=1)
+def half(): return fractions.Fraction(1, 2)
+
+class Raises:
+    def __init__(self, signal): self.signal = signal
+    def __pow__(self, other, modulus=None): raise self.signal
+",
+            c"no_text_is_written.py",
+            c"no_text_is_written",
+        )
+        .expect("the module compiles");
+        let call = |name: &str| {
+            let made = module.getattr(name).and_then(|made| made.call0());
+            made.expect("the function answers")
+        };
+        call("refuse");
+        let (left, right) = (call("one"), call("one"));
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let (same, digested) = (
+            same_constant(&left, &right),
+            hash_constant(&left, &mut hasher),
+        );
+        call("restore");
+        assert!(same.expect("no text is written"));
+        digested.expect("no text is written");
+
+        // A signal the hash of a value raises is the digest's.
+        for (signal, propagates) in [("KeyboardInterrupt", true), ("ValueError", false)] {
+            let half = call("half");
+            let signal = py.import("builtins").and_then(|all| all.getattr(signal));
+            half.setattr(
+                "_denominator",
+                module
+                    .getattr("Raises")
+                    .unwrap()
+                    .call1((signal.unwrap(),))
+                    .unwrap(),
+            )
+            .expect("a Fraction written in Python holds its parts");
+            let digested = hash_constant(&half, &mut hasher);
+            assert_eq!(digested.is_err(), propagates, "{digested:?}");
+        }
+
+        let mut pool = Pool::default();
+        let zero = PyFloat::new(py, -0.0).into_any();
+        pool.intern(&zero).expect("the constant is read");
+        let held = pool.items()[0].bind(py).repr().expect("a float prints");
+        assert_eq!(held.to_string(), "0.0");
+    });
+}
+
+/// A tuple nested past the bound is keyed by its address, and read no deeper: two of
+/// them are two constants, where two at the bound are one.
+#[test]
+fn a_tuple_nested_past_the_bound_is_keyed_by_address() {
+    Python::attach(|py| {
+        let nested = |deep: usize| {
+            let empty = PyTuple::empty(py).into_any();
+            (1..deep).fold(empty, |held, _| {
+                PyTuple::new(py, [held]).expect("a tuple").into_any()
+            })
+        };
+        let one =
+            |deep| same_constant(&nested(deep), &nested(deep)).expect("the constants are read");
+        let bound = MAX_CONSTANT_DEPTH;
+        assert_eq!(
+            (one(bound), one(bound + 2), one(20_000)),
+            (true, false, false)
+        );
+    });
+}
+
 /// A seeded pool carries the constants it was given, and yields them back.
 #[test]
 fn a_seeded_pool_holds_what_it_was_seeded_with() {
     Python::attach(|py| {
         let held = vec![PyString::new(py, "x").into_any().unbind()];
-        let mut pool = Pool::seeded(py, held);
+        let mut pool = Pool::seeded(py, held).expect("the constants are read");
         assert_eq!(pool.items().len(), 1, "the seed is in the pool");
         // A constant equal to the seed joins its slot rather than taking a
         // new one, which is what seeding is for when two validators merge.
         assert_eq!(
-            pool.intern_const(&PyString::new(py, "x").into_any()),
+            pool.intern_const(&PyString::new(py, "x").into_any())
+                .expect("the constant is read"),
             ConstIx::new(0),
             "an equal constant joins the seeded slot"
         );
@@ -2208,13 +2444,16 @@ fn a_pool_seeded_by_shared_keys_pools_as_one_seeded_by_rebuilding() {
         .collect();
         let copy = |items: &[Py<PyAny>]| items.iter().map(|o| o.clone_ref(py)).collect::<Vec<_>>();
         let slots = |mut pool: Pool| {
-            let found: Vec<usize> = asked.iter().map(|obj| pool.intern(obj.bind(py))).collect();
+            let found: Vec<usize> = asked
+                .iter()
+                .map(|obj| pool.intern(obj.bind(py)).expect("the constant is read"))
+                .collect();
             (found, pool.items().len())
         };
-        let rebuilt = slots(Pool::seeded(py, copy(&seed)));
+        let rebuilt = slots(Pool::seeded(py, copy(&seed)).expect("the constants are read"));
         let shared = slots(Pool::seeded_by(
             copy(&seed),
-            Arc::new(PoolKeys::of(py, &seed)),
+            Arc::new(PoolKeys::of(py, &seed).expect("the constants are read")),
         ));
         assert_eq!(
             shared, rebuilt,
@@ -2230,7 +2469,7 @@ fn a_pool_seeded_by_shared_keys_pools_as_one_seeded_by_rebuilding() {
         let validator =
             Bound::new(py, Validator::new(schema, copy(&seed), Vec::new())).expect("a validator");
         let pooled = || {
-            let mut pool = Pool::seeded(py, copy(&asked));
+            let mut pool = Pool::seeded(py, copy(&asked)).expect("the constants are read");
             let schema = build_schema(validator.as_any(), &mut pool, &mut Vec::new())
                 .expect("a validator builds");
             let items: Vec<usize> = pool.items().iter().map(|o| o.as_ptr() as usize).collect();
@@ -2238,7 +2477,7 @@ fn a_pool_seeded_by_shared_keys_pools_as_one_seeded_by_rebuilding() {
         };
         let fresh = pooled();
         assert!(validator.get().keys.get(py).is_none(), "nothing read yet");
-        validator.get().pool_keys(py);
+        validator.get().pool_keys(py).expect("the keys are read");
         assert!(
             validator.get().keys.get(py).is_some(),
             "read once, and kept"

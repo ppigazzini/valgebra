@@ -2,17 +2,17 @@
 //! native container forms, and already-compiled validators.
 
 use std::cell::{Cell, RefCell};
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use pyo3::PyTypeInfo;
 use pyo3::exceptions::{PyImportError, PyNotImplementedError, PyValueError};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyIterator, PyList, PyModule, PySet,
-    PyString, PyTuple, PyType,
+    PyDict, PyFloat, PyFrozenSet, PyInt, PyIterator, PyList, PyModule, PySet, PyString, PyTuple,
+    PyType,
 };
 use valgebra_core::descr::lower::reads_as_words;
 use valgebra_core::{
@@ -20,6 +20,7 @@ use valgebra_core::{
     fresh_self_token,
 };
 
+use crate::constant::{Constant, constant_of, is_builtin_scalar};
 use crate::errors::{refused_memory_is_memory_error, summarize};
 use crate::validator::{MAX_SCHEMA_DEPTH, MAX_SCHEMA_NODES, Validator};
 
@@ -1316,15 +1317,13 @@ fn read_annotation(
     // tests, which would be most of compiling a wide `Literal`. A validator
     // composes in, and a validator has no subclass and matches no arm below
     // before its own.
-    if let Some(constant) = builtin_constant(obj, lits) {
+    if let Some(constant) = builtin_constant(obj, lits)? {
         return Ok(constant);
     }
     // Asked exactly, which a class with no subclass answers as `cast` would,
     // without the walk of the object's `__mro__` a subclass test takes.
     if let Ok(compiled) = obj.cast_exact::<Validator>() {
-        let (schema, nodes) = compose(py, compiled.get(), lits, defs);
-        hold_whole(nodes);
-        return Ok(schema);
+        return hold_composed(py, compiled.get(), lits, defs);
     }
     // An exact `dict` is the dict literal and an exact `list` the list literal,
     // each read by an arm at the end of this dispatch, and every arm between lets
@@ -1352,7 +1351,7 @@ fn read_annotation(
     // list, and read as the list literal it would be a set its own enumeration
     // does not hold.
     if is_enum_member(obj, forms)? {
-        return Ok(Schema::Literal(lits.intern_const(obj)));
+        return hold_constant(obj, lits);
     }
 
     // Annotated[T, m1, ...]: the base type T with refinement metadata.
@@ -1474,18 +1473,25 @@ fn read_annotation(
 /// for any other object: a value [`build_schema`] can only read as the constant
 /// it is. A subclass is not one -- an `IntEnum` member is an `int` -- and takes
 /// the walk every other object takes.
-fn builtin_constant(obj: &Bound<'_, PyAny>, lits: &mut Pool) -> Option<Schema> {
-    is_builtin_scalar(obj).then(|| Schema::Literal(lits.intern_const(obj)))
+fn builtin_constant(obj: &Bound<'_, PyAny>, lits: &mut Pool) -> PyResult<Option<Schema>> {
+    if !is_builtin_scalar(obj) {
+        return Ok(None);
+    }
+    Ok(Some(Schema::Literal(lits.intern_const(obj)?)))
 }
 
-/// Whether `obj` is an exact `bool`, `int`, `float`, `str` or `bytes`: a value
-/// and never a typing form, whichever reading asks.
-pub(crate) fn is_builtin_scalar(obj: &Bound<'_, PyAny>) -> bool {
-    obj.is_exact_instance_of::<PyInt>()
-        || obj.is_exact_instance_of::<PyString>()
-        || obj.is_exact_instance_of::<PyBool>()
-        || obj.is_exact_instance_of::<PyFloat>()
-        || obj.is_exact_instance_of::<PyBytes>()
+/// [`compose`], its nodes held by the descent. A call of its own, since what an arm of the
+/// dispatch holds is stack every level of a nested annotation takes.
+#[inline(never)]
+fn hold_composed(
+    py: Python<'_>,
+    inner: &Validator,
+    lits: &mut Pool,
+    defs: &mut Vec<Schema>,
+) -> PyResult<Schema> {
+    let (schema, nodes) = compose(py, inner, lits, defs)?;
+    hold_whole(nodes);
+    Ok(schema)
 }
 
 /// An already-compiled validator, composed into the schema being built: its
@@ -1504,7 +1510,7 @@ fn compose(
     inner: &Validator,
     lits: &mut Pool,
     defs: &mut Vec<Schema>,
-) -> (Schema, usize) {
+) -> PyResult<(Schema, usize)> {
     // Keys a relation already read for this validator are read again from the
     // cache rather than from the interpreter; composing validators reads them
     // fresh and caches nothing.
@@ -1519,14 +1525,14 @@ fn compose(
             .literals
             .iter()
             .map(|o| lits.intern(o.bind(py)))
-            .collect(),
+            .collect::<PyResult<_>>()?,
     };
     // An operand whose constants keep their slots, and whose definitions keep
     // their places, is the handle it holds, where a remap would walk each of
     // its nodes to find that none moves.
     let kept = lit_map.iter().enumerate().all(|(at, &to)| at == to);
     let moved = match place_definitions(&inner.definitions, &lit_map, kept, defs) {
-        Placed::Kept => return (inner.schema.clone(), inner.root_nodes()),
+        Placed::Kept => return Ok((inner.schema.clone(), inner.root_nodes())),
         Placed::Shifted(offset) => inner.schema.reindexed(&lit_map, DefShift::new(offset)),
         Placed::Renamed(table) => inner
             .schema
@@ -1534,7 +1540,7 @@ fn compose(
             .renumbered(&table),
     };
     let nodes = moved.node_count();
-    (moved, nodes)
+    Ok((moved, nodes))
 }
 
 /// Where a merged validator's definitions went.
@@ -1634,7 +1640,7 @@ fn build_unrecognized(
         )));
     }
 
-    Ok(Schema::Literal(lits.intern_const(obj)))
+    Ok(Schema::Literal(lits.intern_const(obj)?))
 }
 
 /// A `Literal` argument the spec's own constants do not cover: the one object
@@ -1655,7 +1661,7 @@ pub(super) fn build_constant(
     if (obj.is_callable() && !is_class_factory(obj)? && !is_typing_construct(obj)?)
         || refine::is_marker(obj)?
     {
-        return Ok(hold_constant(obj, lits));
+        return hold_constant(obj, lits);
     }
     build_schema(obj, lits, defs)
 }
@@ -1667,10 +1673,10 @@ pub(super) fn build_constant(
 /// compiles to little else. A second caller of the guard's entry costs every
 /// descent of a build its inlining: the fifty-field record build of
 /// `scripts/perf_gate.py --binding-build` read +1.77% with one, +0.00% without.
-pub(super) fn hold_constant(obj: &Bound<'_, PyAny>, lits: &mut Pool) -> Schema {
-    let constant = Schema::Literal(lits.intern_const(obj));
+pub(super) fn hold_constant(obj: &Bound<'_, PyAny>, lits: &mut Pool) -> PyResult<Schema> {
+    let constant = Schema::Literal(lits.intern_const(obj)?);
     hold_whole(constant.node_count());
-    constant
+    Ok(constant)
 }
 
 /// Whether `obj` is a constant whichever reading asks: an exact builtin scalar,
@@ -1858,143 +1864,6 @@ fn place_definitions(
     Placed::Shifted(start)
 }
 
-/// What two pooled objects have to agree on to be one constant.
-///
-/// A builtin scalar is keyed by its exact type and its value, which is the rule
-/// a literal is read by everywhere else: `Literal[1]` and `Literal[True]` name
-/// different singletons although `1 == True`, and two equal strings name one
-/// however they were built. A bound method is keyed by what the interpreter
-/// compares one by, since each reading of `rules.allowed` builds another. Anything
-/// else is keyed by address, because `==` on it is the object's own and an object
-/// that answers it inconsistently would merge two constants that are not one: a
-/// dataclass that leaves a callback out of its comparison is equal to one that
-/// calls another.
-#[derive(Clone, PartialEq, Eq, Hash)]
-enum Constant {
-    /// An object this cannot read by value: a class, a callable, a container, a
-    /// scalar too wide for the key below.
-    Address(usize),
-    NoneType,
-    Bool(bool),
-    Int(i64),
-    /// A value by a text its type spells exactly. An `int` past the key above, by its
-    /// hexadecimal digits, which take no time a value's size does not and read no
-    /// limit on a conversion's digits; and an exact `Fraction` or `Decimal` equal to
-    /// itself, by its `repr`: its type, its value, and a `Decimal`'s exponent, which
-    /// `Decimal("1.0") == Decimal("1.00")` does not read and `%` does. The two texts
-    /// never meet, a `repr` holding a capital and a parenthesis and the digits
-    /// neither.
-    Text(Arc<str>),
-    /// A float by its bits, with the one value whose bits are not its identity
-    /// folded: `0.0 == -0.0`, so the two are one constant. A `nan` never reaches
-    /// here -- it equals nothing, itself included, so it is keyed by address.
-    Float(u64),
-    /// Shared rather than owned, so a key a [`PoolKeys`] holds is handed to a
-    /// second pool for a reference count rather than a copy.
-    Str(Arc<str>),
-    Bytes(Arc<[u8]>),
-    /// A bound method: the address of the object it is bound to, and its
-    /// function's, or for a method of the interpreter's own the hash, which
-    /// digests the two. A digest is no proof, so [`Pool::intern_method`] asks the
-    /// methods' `==` as well, the interpreter's for each of these types.
-    Method(usize, isize),
-}
-
-/// The key an object interns under.
-fn constant_of(obj: &Bound<'_, PyAny>) -> Constant {
-    let py = obj.py();
-    let address = Constant::Address(obj.as_ptr() as usize);
-    if obj.is_none() {
-        return Constant::NoneType;
-    }
-    // Exact types only. A subclass carries its own `__eq__`, so two of its
-    // instances comparing equal is not the literal rule holding of them.
-    let ty = obj.get_type();
-    let is = |exact: Bound<'_, PyType>| ty.is(&exact);
-    if is(PyBool::type_object(py)) {
-        return obj.extract::<bool>().map_or(address, Constant::Bool);
-    }
-    if is(PyInt::type_object(py)) {
-        return obj.extract::<i64>().map_or_else(
-            |_| {
-                obj.call_method1(intern!(py, "__format__"), (intern!(py, "x"),))
-                    .ok()
-                    .and_then(|digits| {
-                        digits
-                            .cast_exact::<PyString>()
-                            .ok()
-                            .and_then(|text| text.to_str().ok().map(Arc::from))
-                    })
-                    .map_or_else(|| Constant::Address(obj.as_ptr() as usize), Constant::Text)
-            },
-            Constant::Int,
-        );
-    }
-    if is(PyFloat::type_object(py)) {
-        return match obj.extract::<f64>() {
-            Ok(value) if !value.is_nan() => Constant::Float((value + 0.0).to_bits()),
-            _ => address,
-        };
-    }
-    if let Ok(text) = obj.cast_exact::<PyString>() {
-        return text
-            .to_str()
-            .map_or(address, |text| Constant::Str(Arc::from(text)));
-    }
-    if let Ok(raw) = obj.cast_exact::<PyBytes>() {
-        return Constant::Bytes(Arc::from(raw.as_bytes()));
-    }
-    // A class or a callable, which a build pools by the thousand, is no number: read
-    // off its type's slot before the modules are asked for the two classes.
-    let keyed = if obj.is_callable() {
-        method_key(obj, &ty)
-    } else {
-        rational_key(obj, &ty)
-    };
-    keyed.unwrap_or(address)
-}
-
-/// The key of a bound method, `None` for any other callable: a function's method, one
-/// of a builtin type (`ALLOWED.__contains__`, `PATTERN.fullmatch`) and one behind a
-/// slot (`(5).__lt__`).
-fn method_key(obj: &Bound<'_, PyAny>, ty: &Bound<'_, PyType>) -> Option<Constant> {
-    static METHODS: PyOnceLock<[Py<PyAny>; 3]> = PyOnceLock::new();
-    let py = obj.py();
-    let [method, builtin, slot] = METHODS
-        .get_or_try_init(py, || {
-            let types = py.import("types")?;
-            Ok::<_, PyErr>([
-                types.getattr("MethodType")?.unbind(),
-                types.getattr("BuiltinMethodType")?.unbind(),
-                types.getattr("MethodWrapperType")?.unbind(),
-            ])
-        })
-        .ok()?;
-    let function = if ty.is(method) {
-        let function = obj.getattr(intern!(py, "__func__")).ok()?;
-        (function.as_ptr() as usize).cast_signed()
-    } else if ty.is(builtin) || ty.is(slot) {
-        obj.hash().ok()?
-    } else {
-        return None;
-    };
-    let bound_to = obj.getattr(intern!(py, "__self__")).ok()?;
-    Some(Constant::Method(bound_to.as_ptr() as usize, function))
-}
-
-/// The key of an exact `Fraction` or `Decimal` equal to itself, its `repr`: its
-/// type, its value and a `Decimal`'s exponent. `None` for any other object, and for
-/// a `nan` or a signaling one, which equals nothing. Out of line: rare beside the
-/// scalars [`constant_of`] reads first, and every build reads that.
-#[inline(never)]
-fn rational_key(obj: &Bound<'_, PyAny>, ty: &Bound<'_, PyType>) -> Option<Constant> {
-    if !(crate::oracle::is_exact_rational(ty).unwrap_or(false) && obj.eq(obj).unwrap_or(false)) {
-        return None;
-    }
-    let text = obj.repr().ok()?;
-    Some(Constant::Text(Arc::from(text.to_str().ok()?)))
-}
-
 /// The items of an iterable a class or a marker supplies, refused past as many
 /// as a schema holds nodes: the frontend holds what it reads, so one that does
 /// not end would be read until memory does.
@@ -2062,10 +1931,12 @@ pub(crate) struct PoolKeys {
 impl PoolKeys {
     /// The keys of `items`, the later of two slots under one key winning it, as
     /// [`Pool::seeded`] has it.
-    pub(crate) fn of(py: Python<'_>, items: &[Py<PyAny>]) -> Self {
-        let keys: Vec<Constant> = items.iter().map(|obj| constant_of(obj.bind(py))).collect();
+    pub(crate) fn of(py: Python<'_>, items: &[Py<PyAny>]) -> PyResult<Self> {
+        let keys: PyResult<Vec<Constant>> =
+            items.iter().map(|obj| constant_of(obj.bind(py))).collect();
+        let keys = keys?;
         let index = keys.iter().cloned().zip(0..).collect();
-        PoolKeys { keys, index }
+        Ok(PoolKeys { keys, index })
     }
 }
 
@@ -2095,17 +1966,17 @@ impl Pool {
     /// different pool -- and the later slot wins the key. Both stay in `items`,
     /// because a compiled schema already names the earlier one; what the key
     /// decides is only which slot a *new* occurrence joins.
-    pub(crate) fn seeded(py: Python<'_>, items: Vec<Py<PyAny>>) -> Self {
+    pub(crate) fn seeded(py: Python<'_>, items: Vec<Py<PyAny>>) -> PyResult<Self> {
         let index = items
             .iter()
             .enumerate()
-            .map(|(at, obj)| (constant_of(obj.bind(py)), at))
-            .collect();
-        Pool {
+            .map(|(at, obj)| Ok((constant_of(obj.bind(py))?, at)))
+            .collect::<PyResult<_>>()?;
+        Ok(Pool {
             items,
             index,
             seed: None,
-        }
+        })
     }
 
     /// Seed a pool with a validator's constants and the keys it already holds
@@ -2125,8 +1996,8 @@ impl Pool {
     /// line that decides what the object is being pooled *as*. Two occurrences
     /// of one constant land in one slot whichever space they arrive through,
     /// which is what makes two spellings of a literal one schema node.
-    fn intern(&mut self, obj: &Bound<'_, PyAny>) -> usize {
-        self.intern_keyed(obj, constant_of(obj))
+    fn intern(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<usize> {
+        Ok(self.intern_keyed(obj, constant_of(obj)?))
     }
 
     /// [`intern`](Self::intern), with the key already read.
@@ -2138,11 +2009,25 @@ impl Pool {
         if matches!(key, Constant::Method(..)) {
             return self.intern_method(obj, key);
         }
-        let seeded = self.seed.as_ref().and_then(|seed| seed.index.get(&key));
-        if let Some(&index) = seeded.or_else(|| self.index.get(&key)) {
+        if let Some(seed) = &self.seed
+            && let Some(&index) = seed.index.get(&key)
+        {
             return index;
         }
-        self.push_keyed(obj, key)
+        // The entry digests a key once, where a look and an insertion digest it twice.
+        let next = self.items.len();
+        match self.index.entry(key) {
+            Entry::Occupied(held) => *held.get(),
+            Entry::Vacant(room) => {
+                // `0.0` for a `-0.0`: the two are one constant, and one constant
+                // prints one way.
+                self.items.push(match room.key() {
+                    Constant::Float(0) => PyFloat::new(obj.py(), 0.0).into_any().unbind(),
+                    _ => obj.clone().unbind(),
+                });
+                *room.insert(next)
+            }
+        }
     }
 
     /// [`intern_keyed`](Self::intern_keyed) for a bound method, whose key is a
@@ -2161,11 +2046,6 @@ impl Pool {
         {
             return index;
         }
-        self.push_keyed(obj, key)
-    }
-
-    /// Pool `obj` in a new slot under `key`.
-    fn push_keyed(&mut self, obj: &Bound<'_, PyAny>, key: Constant) -> usize {
         let index = self.items.len();
         self.items.push(obj.clone().unbind());
         self.index.insert(key, index);
@@ -2180,23 +2060,23 @@ impl Pool {
     }
 
     /// Pool `obj` as a literal's constant.
-    fn intern_const(&mut self, obj: &Bound<'_, PyAny>) -> ConstIx {
-        ConstIx::new(self.intern(obj))
+    fn intern_const(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<ConstIx> {
+        self.intern(obj).map(ConstIx::new)
     }
 
     /// Pool `obj` as the class of an `isinstance` atom or an attribute record.
-    fn intern_class(&mut self, obj: &Bound<'_, PyAny>) -> ClassIx {
-        ClassIx::new(self.intern(obj))
+    fn intern_class(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<ClassIx> {
+        self.intern(obj).map(ClassIx::new)
     }
 
     /// Pool `obj` as a comparison or multiple-of operand.
-    fn intern_operand(&mut self, obj: &Bound<'_, PyAny>) -> OperandIx {
-        OperandIx::new(self.intern(obj))
+    fn intern_operand(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<OperandIx> {
+        self.intern(obj).map(OperandIx::new)
     }
 
     /// Pool `obj` as a user predicate's callable.
-    fn intern_predicate(&mut self, obj: &Bound<'_, PyAny>) -> PredIx {
-        PredIx::new(self.intern(obj))
+    fn intern_predicate(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<PredIx> {
+        self.intern(obj).map(PredIx::new)
     }
 
     /// The pooled constants, for reading against a compiled schema.
