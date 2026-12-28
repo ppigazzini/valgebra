@@ -64,10 +64,11 @@ answers `"undecided"`.
   float, its relation to a schema is the membership of each value: `"not_subset"` on a
   value outside, `"subset"` where every value is inside, and `"undecided"` where the
   walk of a value stopped -- at the depth bound, say -- and none is outside, since a
-  stop is no verdict ([soundness](soundness.md)). Every value inside is no proof where
-  the other schema holds a predicate, an attribute or a class whose metaclass answers
-  `isinstance`, since its code may answer two calls differently, nor where it holds a
-  constant whose class `==` widens past itself. Nor is a tuple, a list or a dict inside
+  stop is no verdict ([soundness](soundness.md)). Every value inside is no proof by this
+  reading where the other schema holds a predicate, an attribute or a class whose metaclass
+  answers `isinstance`, since its code may answer two calls differently, nor where it holds
+  a constant whose class `==` widens past itself. A rule that reaches a predicate with a
+  constant asks it there ([predicates](#undecidable-at-runtime)). Nor is a tuple, a list or a dict inside
   one where the other schema names a class, or a constant as a mapping's key, since
   `tuple[None]` holds the instances of every `tuple` subclass: the readings below answer
   such a pair, `"not_subset"` of the complement of one. It is the shape JSON Schema means by
@@ -1879,10 +1880,11 @@ message or treats them opaquely — it never guesses.
     a type query pays for. A relation the rules leave open asks it of every
     constant the pair names that its base admits, where they are 64 at most, to
     learn where the pair turns on it, and asks a class whose metaclass answers
-    `isinstance` so too. The constant speaks for its literal only where it is
-    the literal's one value: `Literal[0.0]` also holds `-0.0`, and
-    `Literal[Decimal("1.00")]` holds `Decimal("1.0")`, which a predicate can
-    tell apart, so such a literal below a predicate is not proven.
+    `isinstance` so too. `bool` names `True` and `False`, and an enumeration compared
+    by identity its members, so each is asked for as its `Literal` is. A constant
+    speaks for its literal only where it is the literal's one value: `Literal[0.0]`
+    also holds `-0.0`, and `Literal[Decimal("1.00")]` holds `Decimal("1.0")`, which
+    a predicate can tell apart, so such a literal below a predicate is not proven.
 
     ```python
     import math
@@ -1896,6 +1898,27 @@ message or treats them opaquely — it never guesses.
     assert Validator(Literal[0.0]).relation_to(positive) == "undecided"  # -0.0
     two_places = Annotated[Decimal, lambda d: d.as_tuple().exponent == -2]
     assert Validator(Literal[Decimal("1.00")]).relation_to(two_places) == "undecided"
+    ```
+
+    A proof reached so is what the predicate answered at that constant, and holds
+    while it answers so. `{"c": bool}` is a subtype of `{"c": P}` where `P` takes
+    `True` and `False`, and of the union of `{"c": P}` and `{"c": complement(P)}`
+    whichever half takes each. `{"c": int}` is `"undecided"` below that union: it
+    names no value to ask of, and a predicate that answers two calls apart puts an
+    integer in neither half.
+
+    ```python
+    from typing import Annotated, Any
+
+    from valgebra import Validator, complement, union
+
+    known = Annotated[Any, lambda value: value in (0, 1)]
+    unknown = complement(known)
+    split = union({"c": known}, {"c": unknown})
+    assert Validator({"c": bool}).relation_to({"c": known}) == "subset"
+    assert Validator({"c": bool}).relation_to({"c": unknown}) == "not_subset"
+    assert Validator({"c": bool}).relation_to(split) == "subset"
+    assert Validator({"c": int}).relation_to(split) == "undecided"
     ```
 - **Typing qualifiers.** `Final` and `ClassVar` are rejected as schemas; they
   qualify a declaration and carry no value-membership meaning. On a class they

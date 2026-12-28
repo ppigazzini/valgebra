@@ -620,6 +620,74 @@ fn a_class_that_answers_for_itself_is_bounded_as_a_predicate_is() {
 }
 
 // THEORY: a-predicate-is-a-variable
+/// Beside a predicate, `bool` and an enumeration of identities are written as the union of
+/// their constants on both sides and under a complement, a constant the pool holds taking its
+/// slot, and `...`'s type as its one. A pair with none of them, or whose every atom a walk
+/// reads as a proof does, is asked nothing, and so is one whose finite sets list too many.
+#[test]
+fn a_pair_is_written_by_the_constants_of_its_finite_sets() {
+    Python::attach(|py| {
+        let literals = pool(
+            py,
+            &format!(
+                "[lambda value: True, True, (e := __import__('enum').Enum)('Hue', 'RED TEAL'), \
+                 *(e('Many', [f'M{{n}}' for n in range({FINITE_VALUES} + past)]) for past in (0, 1)), \
+                 type(...), type('Plain', (), {{}})]"
+            ),
+        );
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let ruled = Schema::refine(
+            Schema::ANYTHING,
+            vec![Constraint::Predicate(PredIx::new(0))],
+        );
+        let [hue, most, past, dots, plain] = [2, 3, 4, 5, 6].map(class);
+        let written = |below: &Schema, above: &Schema| {
+            let mut asked = None;
+            let ask = |pair: [&Schema; 2], pool: &[Py<PyAny>]| {
+                let added = &pool[literals.len()..];
+                let added = added
+                    .iter()
+                    .map(|one| one.bind(py).repr().unwrap().to_string());
+                asked = Some((pair.map(Schema::clone), added.collect::<Vec<_>>()));
+                Ok(Relation::Unknown)
+            };
+            let read =
+                read_by_the_constants_of(py, &oracle, [below, above], &literals, &[], ask).unwrap();
+            assert_eq!(read.is_some(), asked.is_some());
+            asked
+        };
+        // `False` is new to the pool, at slot 7, and `True` stands at 1.
+        let truths = Schema::union([literal(7), literal(1)]);
+        let falsehood = || vec!["False".to_owned()];
+        assert_eq!(
+            written(&list_of(Schema::Bool), &ruled),
+            Some(([list_of(truths.clone()), ruled.clone()], falsehood()))
+        );
+        let without = |set: &Schema| Schema::meet([ruled.clone(), set.clone().complement()]);
+        assert_eq!(
+            written(&ruled, &without(&Schema::Bool)),
+            Some(([ruled.clone(), without(&truths)], falsehood()))
+        );
+        let hues = Schema::union([literal(7), literal(8)]);
+        let (_, added) = written(&hue, &ruled).unwrap();
+        assert!(added[0].starts_with("<Hue.RED") && added[1].starts_with("<Hue.TEAL"));
+        assert_eq!(written(&hue, &ruled).unwrap().0, [hues, ruled.clone()]);
+        let dotted = Some(([literal(7), ruled.clone()], vec!["Ellipsis".to_owned()]));
+        assert_eq!(written(&dots, &ruled), dotted);
+        assert_eq!(written(&most, &ruled).unwrap().1.len(), FINITE_VALUES);
+        for (below, above) in [
+            (Schema::Int, &ruled),
+            (plain, &ruled),
+            (past, &ruled),
+            (Schema::Bool, &Schema::Int),
+            (hue, &Schema::Bool),
+        ] {
+            assert_eq!(written(&below, above), None, "{below:?} below {above:?}");
+        }
+    });
+}
+
+// THEORY: a-predicate-is-a-variable
 /// A predicate is left out where its answers at a constant are no set of values: where it
 /// raises, where it tells two values of one set apart or two calls apart, and where a
 /// refusal may be another's. A definition's constants are named as the pair's are, and its
@@ -1025,10 +1093,27 @@ fn a_pair_is_read_at_the_bounds_of_each_place_its_predicates_stand_in() {
             (&hooked, hooked.clone(), None),
             (&Schema::ANYTHING, either, Some(Relation::Unknown)),
             (&hooked, Schema::union([hooked.clone(), Schema::Int]), None),
-            // One answer of its code parts a pair and decides none, which is left to a decider
-            // that asks for it.
+            // One answer of its code proves no pair, which is left to a decider that asks for it.
             (&constant(0), hooked.clone(), None),
-            (&ruled(constant(1)), Schema::Int, None),
+            // It refutes one a value is outside of: a text it takes, and in a pair the number it
+            // refuses, which no set beside it names.
+            (&ruled(constant(1)), Schema::Int, Some(Relation::Fails)),
+            (
+                &pair_of(constant(0), Schema::Int),
+                pair_of(constant(0), ruled_by(4, Schema::Int)),
+                Some(Relation::Fails),
+            ),
+            (
+                &pair_of(constant(0), Schema::Str),
+                pair_of(constant(0), ruled_by(4, Schema::Str)),
+                Some(Relation::Unknown),
+            ),
+            // The value is outside with a place both sides hold at two bounds, not at one set.
+            (
+                &Schema::union([Schema::Str, ruled(Schema::Int)]),
+                ruled(Schema::union([Schema::Str, Schema::Int])),
+                Some(Relation::Unknown),
+            ),
             (&ruled(constant(2)), Schema::Int, None),
             (&with_a_number(ruled(constant(2))), Schema::Int, None),
             (

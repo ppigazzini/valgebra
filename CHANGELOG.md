@@ -149,6 +149,14 @@ All notable changes to valgebra are recorded here. The format follows
   with the complement of one. A record of a predicate that no reading relates to another is left
   `"undecided"` beside 400 integers in 0.15 ms and beside 800 in 0.26, where 0.0.45 takes 0.6 s and
   7 s to leave it so.
+- **`bool` beside a predicate is related as its two constants.** `{"c": bool}` is a subtype of
+  `{"c": Annotated[Any, Predicate(f)]}` where `f` takes `True` and `False`, and outside it where `f`
+  refuses one, as `{"c": Literal[True, False]}` is, where 0.0.45 answers `"undecided"`; so is an
+  enumeration compared by identity, and `is_empty()` of a meet with either. A constant is asked of
+  the predicate itself, so `{"c": bool}` is below the union of `{"c": P}` and `{"c": complement(P)}`
+  too, by what `P` answers of each constant, where `{"c": int}` below its own is `"undecided"`. Of
+  50,000 drawn pairs that hold `bool` and predicates, 1,984 that 0.0.45 leaves open are decided. One
+  still open takes 4 us where it takes 1.
 - **A key is put to a pattern too large for a table.** `dict[K, int]` for the strings `K` of
   `.*e.{16}` holds no `"code"`, so it lies below the complement of the records requiring that key, and
   is answered in 0.04 ms where 0.0.45 gives `"undecided"` in 93.
@@ -185,6 +193,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: compare two bounds only where every value orders them alike
 - fix: compare two validators by the constants a pool keeps apart
 - feat: ask a pair without the sets of other kinds
+- feat: ask a pair that holds a predicate by its finite sets' constants
 
 -->
 

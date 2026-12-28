@@ -54,6 +54,7 @@ preprint and the published version can number a result apart.
 | `AC93` | Amadio & Cardelli, "Subtyping Recursive Types", *TOPLAS* 15(4), 1993 | the trail of recursive subtyping, the unfolding of a reference, the least system of equations a schema is | the published article | [doi:10.1145/155183.155231](https://doi.org/10.1145/155183.155231) |
 | `Alu21` | Aluffi, *Algebra: Notes from the Underground*, Cambridge University Press, 2021 | the integers: a residue and a quotient, the common multiples, a congruence solved; and what an equality must join for a question to be one of its classes | the published book | [doi:10.1017/9781108955911](https://doi.org/10.1017/9781108955911) |
 | `BBC+26` | Baazizi, Ben Ali, Colazzo, Ghelli, Klessinger, Sartiani & Scherzinger, "JSON Schema Inclusion through Refutational Normalization" | the rules of a structural inclusion: the uninhabited subject, the unions on either side, the arrays | the preprint, v4 of 10 August 2026 | [arXiv:2603.25306v4](https://arxiv.org/abs/2603.25306v4) |
+| `BGHL11` | Bierman, Gordon, Hriţcu & Langworthy, "Semantic Subtyping with an SMT Solver" | a predicate asked at a value: the tests whose answer there is the set's | the report MSR-TR-2010-99, revised December 2011, of the *JFP* 22(1) paper | [doi:10.1017/S0956796812000032](https://doi.org/10.1017/S0956796812000032) |
 | `BH98` | Brandt & Henglein, "Coinductive Axiomatization of Recursive Type Equality and Subtyping", *Fundamenta Informaticae* 33(4), 1998 | inclusion between recursive types as the greatest fixpoint of its rules, and assuming the goal as its proof principle | the authors' version | [doi:10.3233/FI-1998-33401](https://doi.org/10.3233/FI-1998-33401) |
 | `Cas23` | Castagna, "Typing Records, Maps, and Structs", *PACMPL* 7(ICFP), Article 196, 2023 | records and maps: the atoms, their operations, the backtrack-free rules | the published article, with its appendices | [doi:10.1145/3607838](https://doi.org/10.1145/3607838) |
 | `Cas24` | Castagna, "Programming with Union, Intersection, and Negation Types", *The French School of Programming*, Springer, 2024, pp. 309-378 | subtyping as inclusion, the membership predicate, a union of products with one component in common | the preprint, v4 of 27 March 2024 (arXiv:2111.03354v4) | [doi:10.1007/978-3-031-34518-0_12](https://doi.org/10.1007/978-3-031-34518-0_12) |
@@ -750,8 +751,9 @@ one's complement, whatever the opaque parts are, so `list[nothing] ∧ ¬list[C]
 for any class `C`. `Φ` splits a part of a product or a record the same way: past a branch it
 leaves the part less the least the branch holds there, a predicate the part carries too
 left out of the branch, since it admits the part's values as it stands. So a record is
-proved below its split by a set beside a predicate, and never below its split by the
-predicate, whose two answers no split joins. And a set empty at the most it holds is empty:
+proved below its split by a set beside a predicate, and below its split by the predicate
+only at a part of constants, each asked of it: no split joins its two answers at a value no
+schema names. And a set empty at the most it holds is empty:
 a type is empty under every assignment of sets to its variables only where it is under the
 one that gives each its most [LN26, §5.1], and that one names no predicate, so the sets read
 it where they decline the set itself (`is_empty_at_the_most`).
@@ -781,14 +783,21 @@ and given a set for each side it stands at the bounds again. A predicate a decid
 a constant the pair names is known there, so the sets that part a pair lie between the
 constants it takes and every value but the ones it refuses, and an answer is given with
 that predicate as it stands. One it may ask of a text of a pattern is given no assignment.
-A class whose metaclass answers `isinstance` is a predicate over every value. The work goes
+A class whose metaclass answers `isinstance` is a predicate over every value. An answer at
+a constant is membership of it where the predicate ends with one result, as a pure
+expression does [BGHL11, §2.3], since what it evaluates to there is what the set it denotes
+says there [BGHL11, Lem. 1]. No reading tells a pure callable from another, so a proof at a constant
+stands on the answer given, below `P` and below the split `P | ~P` alike, and one that
+names no constant rests on no answer. Each constant has a type of its own [FCB08, §4.2], so
+a type of finitely many is the union of theirs. Beside a predicate `bool` is asked as
+`Literal[True, False]` and an enumeration as its members, and one set has one answer. The work goes
 on to decide the pairs with variables, in a model where every type with a value has
 infinitely many; here such a pair stays undecided where the readings leave it.
 **[LOAD-BEARING: a-predicate-is-a-variable]**
 
-IMPLEMENTED-BY: ir/transform.rs::Schema::assigned, valgebra-py/src/finite.rs::read_at_the_bounds_of_its_code
+IMPLEMENTED-BY: ir/transform.rs::Schema::assigned, valgebra-py/src/finite.rs::read_at_the_bounds_of_its_code, valgebra-py/src/finite.rs::read_by_the_constants_of
 
-HELD-BY: an_answer_stands_under_every_assignment_of_the_predicates, a_set_less_itself_is_undecided_at_its_bounds, test_a_meet_is_empty_whatever_its_function_answers, test_a_set_less_itself_is_open_where_a_function_answers_two_ways, an_answer_stands_where_a_predicate_answers_a_set_and_its_complement_apart, an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands, a_predicate_is_bounded_by_the_constants_it_is_asked_of, a_class_that_answers_for_itself_is_bounded_as_a_predicate_is, a_predicate_whose_answers_are_no_set_is_left_out, an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment, a_pair_is_read_at_the_bounds_of_each_place_its_predicates_stand_in, a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there, a_pair_is_asked_again_only_where_its_answer_stands_on_another, test_a_predicate_asked_of_a_value_decides_its_pair, test_a_pair_is_decided_where_its_predicates_bound_the_difference
+HELD-BY: an_answer_stands_under_every_assignment_of_the_predicates, a_set_less_itself_is_undecided_at_its_bounds, test_a_meet_is_empty_whatever_its_function_answers, test_a_set_less_itself_is_open_where_a_function_answers_two_ways, an_answer_stands_where_a_predicate_answers_a_set_and_its_complement_apart, an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands, a_predicate_is_bounded_by_the_constants_it_is_asked_of, a_class_that_answers_for_itself_is_bounded_as_a_predicate_is, a_predicate_whose_answers_are_no_set_is_left_out, an_answer_at_the_bounds_of_its_predicates_stands_under_every_assignment, a_pair_is_read_at_the_bounds_of_each_place_its_predicates_stand_in, a_pair_open_to_the_rules_at_its_bounds_is_read_past_them_there, a_pair_is_asked_again_only_where_its_answer_stands_on_another, test_a_predicate_asked_of_a_value_decides_its_pair, test_a_pair_is_decided_where_its_predicates_bound_the_difference, a_pair_is_written_by_the_constants_of_its_finite_sets, test_a_finite_set_is_related_as_the_union_of_its_constants, test_a_constant_named_in_one_part_refutes_another, test_a_pair_answers_alike_however_a_finite_set_in_it_is_written, test_a_proof_by_a_constant_stands_on_what_its_predicate_answered
 
 ## Refinement types
 

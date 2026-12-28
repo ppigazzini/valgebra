@@ -1933,7 +1933,10 @@ as a list against a length-bounded list of the same element.
   is (`bounds_of_code`). With each one asked of a constant left as it stands from the
   start, the same pairs take 53% more instructions with no answer moved. An answer the
   narrower bounds give is asked again with the predicate as it stands, since it may
-  answer the next call apart.
+  answer the next call apart. One that refutes stands on a value of the difference at those
+  bounds as well: `{"on": bool, "n": int}` below `{"on": bool, "n": P}` is refuted by
+  `{"on": True, "n": True}` in 8 us for a `P` that refuses `True`, where the readings past
+  the rules decline the pair in 50.
 - **A half is asked only for the answer it can give.** Where a pair holds at the least
   and the rules leave it open at the most, a refutation there ends the question, so the
   readings that may give one are asked and the ones that only prove a pair are not. Over

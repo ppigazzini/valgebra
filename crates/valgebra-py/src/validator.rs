@@ -25,7 +25,7 @@ use crate::check::{
     compile_patterns, member, root_scalar,
 };
 use crate::errors::{into_pyerr, refused_memory_is_memory_error};
-use crate::finite::read_at_the_bounds_of_its_code;
+use crate::finite::{read_at_the_bounds_of_its_code, read_by_the_constants_of};
 use crate::input::{JsonInput, Value, decode_json_input, parse_json};
 use crate::oracle::PoolRelations;
 use crate::render::render;
@@ -1130,16 +1130,23 @@ fn relation_between(
     let mut raised = None;
     let relation = subject.subtype_relation_beside(supertype, oracle, definitions, || {
         let read = read_by_values(py, oracle, subject, supertype, literals, definitions);
-        read.and_then(|read| match read {
-            Relation::Unknown => read_at_the_bounds_of_its_code(
-                py,
-                oracle,
-                [subject, supertype],
-                literals,
-                definitions,
-                |below, above| read_by_values(py, oracle, below, above, literals, definitions),
-            ),
-            read => Ok(Some(read)),
+        read.and_then(|read| {
+            if read != Relation::Unknown {
+                return Ok(Some(read));
+            }
+            let pair = [subject, supertype];
+            let ask = |[below, above]: [&Schema; 2], pool: &[Py<PyAny>]| {
+                let oracle = PoolRelations::new(py, pool, definitions);
+                relation_between(py, &oracle, below, above, pool, definitions)
+            };
+            let read = read_by_the_constants_of(py, oracle, pair, literals, definitions, ask)?;
+            if read.is_some() {
+                return Ok(read);
+            }
+            let values = |below: &_, above: &_| {
+                read_by_values(py, oracle, below, above, literals, definitions)
+            };
+            read_at_the_bounds_of_its_code(py, oracle, pair, literals, definitions, values)
         })
         .unwrap_or_else(|err| {
             raised = Some(err);

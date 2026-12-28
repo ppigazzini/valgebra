@@ -1085,12 +1085,30 @@ where the sets its answers allow part it. Code may answer two calls apart ([the 
 base](../explanation/soundness.md#what-this-argument-assumes)), so an answer given at
 those sets is asked again with that predicate as it stands, for a decider to ask at the
 place it reads: a record of `Literal["b"]` under a `P` that refuses `"b"` is left open
-below `nothing`. A refusal is read where nothing else in the refinement runs code, and a
+below `nothing`. A refutation stands on a value as well: one inside the subject at its
+least and outside the supertype at its most is outside whatever else the predicate takes.
+`{"on": True, "n": True}` refutes `{"on": bool, "n": int}` below `{"on": bool, "n": P}` for a
+`P` that refuses `True`, where no decider asks `P` of an `int`, which names no constant, and
+the readings past the rules decline the pair in 50 us to the value's 8. Of 84,000 drawn pairs
+holding predicates 28,219 are open without the value, and 22,549 with it.
+`a_pair_is_read_at_the_bounds_of_each_place_its_predicates_stand_in` and
+`test_a_constant_named_in_one_part_refutes_another` hold it. A refusal is read where nothing else in the refinement runs code, and a
 predicate is left as it stands from the start where its answer says nothing of a set:
 beside a pattern whose texts its base holds, in a definition, at a constant equal to
 other objects, at the member of an enumeration, where it raises, and past
 `FINITE_VALUES` constants. With each one asked of a constant left as it stands from the
 start, the 9,600 pairs take 53% more instructions, and no answer moves.
+
+**Beside code, a finite set is written as its constants.** `bool` names no constant, and
+`Literal[True, False]` names two. So a pair holding a predicate that the rules leave open is
+asked again with `bool`, each enumeration compared by identity and the type of `...` written
+as the union of their constants [FCB08, §4.2] (`read_by_the_constants_of` in `finite.rs`),
+and that answer is the pair's: a set has one answer however it is written. The pair as
+written is not asked at its bounds as well, so a pair decided this way costs what one
+reading does: `{"on": bool}` below its split by `P` takes 6% more instructions than
+leaving it undecided takes. A pair still open takes the rules twice, 5 us where the pair as written takes 2.
+Writing it so from the start costs every pair a walk of its two trees, and the rules decide
+most without one.
 
 Each pair is asked the rules and the values, and a meet these leave open is asked them
 again with each set it leaves out on the other side, `R & ~I` below `C` as `R` below

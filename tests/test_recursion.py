@@ -7,6 +7,7 @@ import math
 import sys
 import threading
 from collections.abc import Callable
+from types import GenericAlias
 from typing import Annotated, Any, Literal, Never, Protocol
 
 import annotated_types as at
@@ -531,7 +532,8 @@ def test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers(
     hold the value, or may leave the subject empty, the pair is open, and a
     predicate under a complement is read the other way round. A class whose
     metaclass answers `isinstance` is read as a predicate is, and a constant of an
-    `Enum` as the member it is. No question asks the predicate.
+    `Enum` as the member it is. The predicate is asked of the two constants `bool`
+    is, which `count` names, and of no other value.
     """
     asked: list[object] = []
 
@@ -574,7 +576,7 @@ def test_a_pair_holding_a_predicate_is_refuted_whatever_it_answers(
     for subject, supertype, relation in pairs:
         left, right = Validator(subject), Validator(supertype)
         assert left.relation_to(right) == relation, (left, right)
-    assert not asked
+    assert {id(value) for value in asked} <= {id(True), id(False)}
 
 
 # THEORY: an-opaque-part-has-two-bounds
@@ -652,6 +654,150 @@ def test_a_predicate_asked_of_a_value_decides_its_pair(
     the last three name no value to ask it of.
     """
     assert Validator(subject).relation_to(supertype) == relation
+
+
+class _Hue(enum.Enum):
+    RED = 1
+    TEAL = 2
+
+
+# THEORY: a-predicate-is-a-variable
+@pytest.mark.parametrize("named", [bool, Literal[True, False], Literal[1, 2]])
+@pytest.mark.parametrize(
+    "of",
+    [
+        lambda named, part: {"on": named, "n": part},
+        lambda named, part: GenericAlias(tuple, (named, part)),
+        lambda named, part: [{"on": named, "n": part}],
+    ],
+    ids=["a record", "a tuple", "a list of records"],
+)
+def test_a_constant_named_in_one_part_refutes_another(
+    named: object, of: Callable[[object, object], object]
+) -> None:
+    """A rule asked of a constant one part names refutes a pair at another part.
+
+    `True` and `1` are both an `int`, and a rule that refuses them has a value of
+    `{"on": named, "n": int}` outside `{"on": named, "n": rule}`. A text is neither, so
+    beside `str` the answers name no value and the pair is open, and a rule that takes
+    them leaves it to the integers no part names.
+    """
+    refuses = Annotated[Any, at.Predicate(lambda value: value == 7)]
+    takes = Annotated[Any, at.Predicate(lambda value: value in {0, 1, 2})]
+    for part, rule, relation in (
+        (int, refuses, "not_subset"),
+        (str, refuses, "undecided"),
+        (int, takes, "undecided"),
+    ):
+        whole = Validator(of(named, part))
+        assert whole.relation_to(of(named, rule)) == relation, (whole, relation)
+
+
+# THEORY: a-predicate-is-a-variable
+@pytest.mark.parametrize(
+    ("finite", "constants", "values"),
+    [
+        (bool, Literal[True, False], [True, False]),
+        (_Hue, Literal[_Hue.RED, _Hue.TEAL], [_Hue.RED, _Hue.TEAL]),
+        (type(...), Literal[...], [...]),  # ty: ignore[invalid-type-form]
+    ],
+    ids=["bool", "an enumeration", "the type of ..."],
+)
+@pytest.mark.parametrize("many", [0, 1, 2], ids=["none", "the first", "every"])
+def test_a_finite_set_is_related_as_the_union_of_its_constants(
+    finite: object, constants: object, values: list[object], many: int
+) -> None:
+    """`bool` answers as `Literal[True, False]` does beside a predicate.
+
+    The predicate takes none of the constants, the first, or every one. The pair is
+    decided below it, outside it, below its split by it and met with it, alone and as a
+    part of each container, whichever way the set is written.
+    """
+    taken = values[:many]
+    rule = Annotated[
+        Any, at.Predicate(lambda value: any(value is one for one in taken))
+    ]
+    answer = {True: "subset", False: "not_subset"}
+    for held in (finite, constants):
+        for of in (
+            lambda part: part,
+            lambda part: {"c": part, "n": float},
+            lambda part: {str: part},
+            lambda part: [part],
+            lambda part: GenericAlias(tuple, (part, float)),
+        ):
+            whole = Validator(of(held))
+            assert whole.relation_to(of(rule)) == answer[taken == values]
+            assert whole.relation_to(of(complement(rule))) == answer[not taken]
+        for of in (lambda part: part, lambda part: {"c": part, "n": float}):
+            split = union(of(rule), of(complement(rule)))
+            assert Validator(of(held)).relation_to(split) == "subset"
+            assert intersection(of(held), of(rule)).is_empty() == (not taken)
+        assert intersection(held, complement(rule)).is_empty() == (taken == values)
+
+
+def _in_a_shape(
+    part: st.SearchStrategy[Callable[[object], object]],
+) -> st.SearchStrategy[Callable[[object], object]]:
+    """Draw a schema built of `part`, each a function of the set that stands in it."""
+    return st.one_of(
+        st.builds(lambda f, g: lambda held: {"a": f(held), "b?": g(held)}, part, part),
+        part.map(lambda f: lambda held: [f(held)]),
+        part.map(lambda f: lambda held: GenericAlias(tuple, (f(held), None))),
+        st.builds(lambda f, g: lambda held: union(f(held), g(held)), part, part),
+        st.builds(lambda f, g: lambda held: intersection(f(held), g(held)), part, part),
+        part.map(lambda f: lambda held: complement(f(held))),
+    )
+
+
+_ruled = [
+    Annotated[Any, at.Predicate(lambda value: value is True)],
+    Annotated[Any, at.Predicate(lambda value: isinstance(value, bool))],
+    Annotated[Any, at.Predicate(lambda value: value == {"a": True})],
+]
+_holding_a_set = st.recursive(
+    st.just(lambda held: held)
+    | st.sampled_from([*_ruled, int, str, None, Literal[True]]).map(
+        lambda leaf: lambda _held: leaf
+    ),
+    _in_a_shape,
+    max_leaves=5,
+)
+
+
+# THEORY: a-predicate-is-a-variable
+@given(below=_holding_a_set, above=_holding_a_set)
+def test_a_pair_answers_alike_however_a_finite_set_in_it_is_written(
+    below: Callable[[object], object], above: Callable[[object], object]
+) -> None:
+    """A pair holding `bool` answers as the pair holding its two constants."""
+    pairs = [(below(held), above(held)) for held in (bool, Literal[True, False])]
+    relations = [Validator(one).relation_to(other) for one, other in pairs]
+    assert relations[0] == relations[1], pairs[0]
+    empties = [Validator(one).is_empty() for one, _ in pairs]
+    assert empties[0] == empties[1], pairs[0]
+
+
+# THEORY: a-predicate-is-a-variable
+def test_a_proof_by_a_constant_stands_on_what_its_predicate_answered() -> None:
+    """A predicate that changes its answer is trusted at a constant as it last gave it.
+
+    A constant below a predicate, below its split by one and in a container is proved by
+    membership, `bool` as its two constants. An `int` names no value to ask of, and is
+    left open below the split.
+    """
+    answers = iter([True] * 20)
+    rule = Annotated[Any, at.Predicate(lambda _value: next(answers, False))]
+    split = union(rule, complement(rule))
+    for held in (Literal[1], bool):
+        assert Validator(held).relation_to(rule) == "subset"
+        assert Validator(held).relation_to(split) == "subset"
+        of_both = union({"c": rule}, {"c": complement(rule)})
+        assert Validator({"c": held}).relation_to(of_both) == "subset"
+    assert Validator(int).relation_to(split) == "undecided"
+    for _ in answers:
+        pass
+    assert not Validator(rule).is_valid(1)
 
 
 # THEORY: a-predicate-is-a-variable

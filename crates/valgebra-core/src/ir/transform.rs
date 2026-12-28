@@ -27,7 +27,7 @@ use super::{
 /// schema makes up, or one constraint of a refinement ([`Schema::materialized`]).
 #[derive(Debug, Clone, Copy)]
 pub enum Atom<'a> {
-    /// A constant, a class, an attribute record or a reference.
+    /// A constant, `bool`, which is its two, a class, an attribute record or a reference.
     Node(&'a Schema),
     /// One constraint of a refinement.
     Constraint(&'a Constraint),
@@ -604,7 +604,8 @@ impl Schema {
     ) -> Option<Schema> {
         let read = |child: &Schema| child.cut_at_the_unknown(under_a_complement, cut);
         match self {
-            Schema::Literal(_)
+            Schema::Bool
+            | Schema::Literal(_)
             | Schema::Instance(_)
             | Schema::AttrRecord { .. }
             | Schema::Ref(_)

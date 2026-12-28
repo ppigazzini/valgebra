@@ -1615,6 +1615,13 @@ fn an_assignment_gives_an_unknown_atom_one_set_wherever_it_stands() {
     }
 
     let constant = Schema::Literal(ConstIx::new(0));
+    let constants = |atom: Atom<'_>, _| match atom {
+        Atom::Node(Schema::Bool) => Some(constant.clone()),
+        _ => None,
+    };
+    let of_a_flag = list_of(Schema::Bool.complement());
+    let written = Some(list_of(constant.clone().complement()));
+    assert_eq!(of_a_flag.assigned(&constants), written);
     let apart = |schema: &Schema| {
         schema.assigned(&|atom, inside| match atom {
             Atom::Constraint(Constraint::Predicate(at)) if at.get() == 0 => Some(if inside {

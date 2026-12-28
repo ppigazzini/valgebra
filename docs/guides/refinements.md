@@ -54,8 +54,10 @@ it — its satisfiability is undecidable in general, so two refinements relate
 through a predicate only when they carry the same one. A decision query may
 still call it: asking whether a literal is a subtype of a refinement asks
 whether that literal's value belongs to it, which runs the predicate, and a
-relation left open asks it of the constants the two schemas name. A slow or
-side-effecting predicate is one `is_subtype_of` pays for. The answer stands for
+relation left open asks it of the constants the two schemas name, `bool` naming
+`True` and `False` and an enumeration its members. A proof made so rests on the
+answers the predicate gave at those constants, and holds while it answers so. A
+slow or side-effecting predicate is one `is_subtype_of` pays for. The answer stands for
 the literal only where its constant is its one value: `Literal[0.0]` also holds
 `-0.0` and `Literal[Decimal("1.00")]` holds `Decimal("1.0")`, which a predicate
 can tell apart, so such a literal below a predicate is not proven.
