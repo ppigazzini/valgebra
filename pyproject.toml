@@ -12,7 +12,7 @@ description = "Fast runtime validation via a closed Boolean algebra of sets of v
 readme = "README.md"
 # PEP 639 SPDX expression; the standard Rust-ecosystem dual license.
 license = "MIT OR Apache-2.0"
-license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+license-files = ["LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-NOTICES"]
 keywords = ["validation", "schema", "typing", "rust"]
 urls.Homepage = "https://github.com/ppigazzini/valgebra"
 urls.Documentation = "https://ppigazzini.github.io/valgebra/"

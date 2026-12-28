@@ -90,6 +90,9 @@ All notable changes to valgebra are recorded here. The format follows
   `error.errors[0]["path"]` as a `tuple[str | int, ...]` where 0.0.45 gives it an `object`, and
   `Validator(tuple[ErrorItem, ...])` admits every report. It is built when it is first imported, so
   `import valgebra` loads what it did.
+- **The wheel carries the notices of the crates compiled into it.** `THIRD-PARTY-NOTICES`, beside
+  valgebra's own license texts, holds the copyright and permission notice of each, as the MIT license
+  asks of every copy. In 0.0.45 the bill of materials names the crates and no notice is there.
 
 ### Fixed
 
@@ -103,7 +106,6 @@ All notable changes to valgebra are recorded here. The format follows
   a `frozenset`. Written bare, one over a `list` or a `dict` reads in 0.0.45 as the literal of its
   items, which holds a plain list or dict its enumeration refuses, and one with a `__call__` is
   refused.
-
 - **A validator composes with its equal to itself.** For a bound, a step or a literal of a date, a
   `timedelta`, a UUID, an address, a path, a `complex`, a `range` or a tuple, `a == b` gives `union(a,
   b) == a`, `intersection(a, b) == a` and `intersection(a, complement(b)) == nothing`, where 0.0.45

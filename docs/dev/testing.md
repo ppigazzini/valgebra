@@ -190,6 +190,7 @@ for and misses the other. The ledgers:
 | `tests/test_release_smoke.py` | every wheel the release builds is loaded, its ends tested; PyPy's is plain |
 | `tests/test_release_matrix.py` | every classified release has a wheel or a named gap, and what ships has a lane |
 | `tests/test_sdist.py` | the source distribution carries every build input and nothing else |
+| `tests/test_notices.py` | every crate linked into a wheel has its notice in the wheel |
 | `tests/test_oracle_ledger.py` | every question the core asks the oracle is on the decision page, and every reading that refutes |
 | `tests/test_module_direction.py` | the definition, the term and the membership walk import nothing from the structural procedure |
 | `tests/test_refusals_ledger.py` | every refusal on the architecture page names a test that holds it, every holder beside them is named by one, and the modules that import each other are the cycles it admits |

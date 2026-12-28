@@ -431,5 +431,7 @@ uv run --no-sync maturin develop --uv  # build the Rust extension into the venv
 ## License
 
 Licensed under either of [Apache License, Version 2.0](https://github.com/ppigazzini/valgebra/blob/main/LICENSE-APACHE) or
-[MIT license](https://github.com/ppigazzini/valgebra/blob/main/LICENSE-MIT) at your option. Contributions are dual-licensed as
+[MIT license](https://github.com/ppigazzini/valgebra/blob/main/LICENSE-MIT) at your option. The wheel holds compiled crates of
+others, whose notices it carries in
+[`THIRD-PARTY-NOTICES`](https://github.com/ppigazzini/valgebra/blob/main/THIRD-PARTY-NOTICES). Contributions are dual-licensed as
 above unless you state otherwise.

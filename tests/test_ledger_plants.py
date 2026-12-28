@@ -3567,6 +3567,26 @@ PLANTS = (
         trips=("test_the_sdist_carries_nothing_else",),
     ),
     Plant(
+        # A holder's line lost from the notices, as a bump that names a new one
+        # and leaves the file leaves it.
+        "tests/test_notices.py",
+        ("THIRD-PARTY-NOTICES",),
+        lambda tree: _edit(
+            tree,
+            "THIRD-PARTY-NOTICES",
+            "Copyright (c) 2022 to present Samuel Colvin\n",
+            "",
+        ),
+        trips=("test_every_linked_crate_has_its_notice",),
+    ),
+    Plant(
+        # The file kept in the tree and out of the wheel.
+        "tests/test_notices.py",
+        ("pyproject.toml",),
+        lambda tree: _edit(tree, "pyproject.toml", ', "THIRD-PARTY-NOTICES"]', "]"),
+        trips=("test_the_wheel_is_given_the_notices",),
+    ),
+    Plant(
         # A job every push runs, accepted by the gate as `skipped`.
         "tests/test_required_jobs.py",
         (".github/workflows/ci.yml",),
