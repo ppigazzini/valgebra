@@ -147,7 +147,17 @@ handed to an oracle, which proves, refutes, or declines. Every rule preserves
 "the conclusion holds whenever the premises do", so a `True` from the rules is a
 proof.
 
-Where the rules decline, `is_subtype_of` asks the **set
+Where the rules decline and the subject is built of constants, the relation walks each
+of its values through the other schema: one outside refutes, and every one inside is a
+proof where the values built are all the subject holds. A scalar's are. A container's
+are not: beside `(None,)`, `tuple[None]` holds an instance of every `tuple` subclass
+whose one item is `None`, a `NamedTuple`'s among them, and `{"a": None}` holds the dict
+whose key is an instance of a `str` subclass. Each of those shares its items, its length
+and its bounds with the value built, so the proof is made where the other schema reads
+nothing else, and is not where it names a class or a constant as a mapping's key:
+`tuple[None]` is `"not_subset"` of `complement(C)` for a `tuple` subclass `C`.
+
+Where that decides nothing, `is_subtype_of` asks the **set
 representation** (`crates/valgebra-core/src/descr/`): it lowers each side to the
 set it denotes and decides `A ⊆ B` as the emptiness of `A ∧ ¬B`. A recursive
 reference is unfolded once and cut to a bound — the top on the side read

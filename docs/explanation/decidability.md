@@ -67,7 +67,10 @@ answers `"undecided"`.
   stop is no verdict ([soundness](soundness.md)). Every value inside is no proof where
   the other schema holds a predicate, an attribute or a class whose metaclass answers
   `isinstance`, since its code may answer two calls differently, nor where it holds a
-  constant whose class `==` widens past itself. It is the shape JSON Schema means by
+  constant whose class `==` widens past itself. Nor is a tuple, a list or a dict inside
+  one where the other schema names a class, or a constant as a mapping's key, since
+  `tuple[None]` holds the instances of every `tuple` subclass: the readings below answer
+  such a pair, `"not_subset"` of the complement of one. It is the shape JSON Schema means by
   `const` and `enum`.
 - **A value found outside the other schema.** Where the rules do not decide a pair, the
   relation searches for a value the subject admits and the other schema refuses, before

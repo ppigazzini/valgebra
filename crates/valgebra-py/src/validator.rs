@@ -1193,8 +1193,11 @@ pub(crate) fn read_by_values(
     if let Some(values) = crate::finite::values_of(py, subject, literals)? {
         let admitted = oracle.admits_every(above, &values);
         oracle.answer(())?;
+        let proves = || {
+            widened.is_none() && crate::finite::stand_for_their_shapes(&values, above, definitions)
+        };
         return Ok(match admitted {
-            Some(true) if widened.is_none() => Relation::Holds,
+            Some(true) if proves() => Relation::Holds,
             Some(false) => Relation::Fails,
             _ => Relation::Unknown,
         });

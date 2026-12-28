@@ -1745,6 +1745,7 @@ jobs:
           tests/test_denotation.py
           tests/test_laws.py
           tests/test_subtyping.py
+          tests/test_subclass_relations.py
           tests/test_recursion.py
           tests/test_real_world_corpus.py
           tests/test_equivalence.py

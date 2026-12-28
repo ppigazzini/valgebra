@@ -6,6 +6,18 @@ All notable changes to valgebra are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- **No tuple, list or record is proved below a set that leaves a subclass's instance out.** For
+  `Refusal`, a `NamedTuple` of two fields, `tuple[Literal["refused"], None]` holds
+  `Refusal("refused", None)`, so it is `"not_subset"` of `complement(Refusal)`. Releases 0.0.42 to
+  0.0.45 answer `"subset"`: they relate a tuple, a list or a record of constants by the values they
+  build of it, which are instances of `tuple`, `list` and `dict` alone. The record `{"a?": None}`
+  holds a dict keyed by an instance of a `str` subclass, which `dict[Literal["a"], None]` refuses,
+  and no record is proved below a mapping by such a key either; 0.0.26 to 0.0.40 and 0.0.42 to
+  0.0.45 prove some of these. A caller that skips a check on such a proof accepts a value the check
+  refuses. No other answer moves.
+
 <!-- changelog-roll
 
 Every feat/fix commit this section accounts for, oldest first; held to
@@ -13,6 +25,7 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- fix: prove no container below a set that leaves a subclass out
 
 -->
 

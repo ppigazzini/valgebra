@@ -2,11 +2,11 @@
 //!
 //! `t ⊆ s` holds exactly where no value of `t` lies outside `s` [FCB08, §4.1],
 //! so a subject of finitely many values is related by the membership of each:
-//! a value outside refutes the pair, and every value inside proves it. The
-//! relation asks this where the rules decline, before the readings past them,
-//! of a subject built from constants -- a literal, `None`, `bool`, and fixed
-//! sequences, closed records and unions of them -- the shape JSON Schema means
-//! by `const` and `enum`.
+//! a value outside refutes the pair, and every value inside proves it where the
+//! values walked stand for all the subject holds. The relation asks this where
+//! the rules decline, before the readings past them, of a subject built from
+//! constants -- a literal, `None`, `bool`, and fixed sequences, closed records and
+//! unions of them -- the shape JSON Schema means by `const` and `enum`.
 //!
 //! A value stands for its literal's whole set only where the constant is that
 //! set alone (`docs/explanation/soundness.md`, "A literal is its constant's class under
@@ -17,6 +17,11 @@
 //! attribute, no constant past those types, and no bound or step but an exact
 //! `int`, `bool` or `float` or the standard library's `Fraction` or `Decimal`,
 //! since another number's comparison runs code of its own ([`walked_alike`]).
+//!
+//! A container built here is not its shape's whole set. `tuple[None]` holds every
+//! instance of a `tuple` subclass whose one item is `None`, and a closed record the
+//! dict whose key is an instance of a `str` subclass. Containers inside prove the pair
+//! only where the supertype reads no type ([`stand_for_their_shapes`]).
 //!
 //! A refutation asks less. A value of `t` outside `s` is one whatever a predicate
 //! of either answers, where it is in `t` with that predicate refusing every value
@@ -364,6 +369,51 @@ pub(crate) fn walked_alike(
     holds_no_other(schema, definitions, &|atom| {
         an_atom_read_alike(py, oracle, atom, literals)
     })
+}
+
+/// Whether what `supertype` answers of `values` it answers of every value the shapes they
+/// were built from denote, `supertype` being one a walk reads alike ([`walked_alike`]).
+///
+/// The basic type of a constant is a singleton [FCB08, p. 17], and a container's shape is
+/// not one: it holds the instances of the container's subclasses, and a field's name every
+/// key equal to it. A walk reads an item, a length and a bound off what a value holds, so
+/// two atoms alone tell those from the value built: a class, and a constant where a clause
+/// reads a key.
+pub(crate) fn stand_for_their_shapes(
+    values: &[Bound<'_, PyAny>],
+    supertype: &Schema,
+    definitions: &[Schema],
+) -> bool {
+    let is_a_container = |value: &Bound<'_, PyAny>| {
+        value.is_instance_of::<PyTuple>()
+            || value.is_instance_of::<PyList>()
+            || value.is_instance_of::<PyDict>()
+    };
+    !values.iter().any(is_a_container) || !reads_a_type(supertype, definitions)
+}
+
+/// Whether a class stands in `schema`, or a constant in the key of a clause, through every
+/// definition a reference reaches.
+fn reads_a_type(schema: &Schema, definitions: &[Schema]) -> bool {
+    let mut pending = vec![(schema, false)];
+    let mut seen = FxHashSet::default();
+    let mut parts = Vec::new();
+    while let Some((node, in_a_key)) = pending.pop() {
+        match node {
+            Schema::Instance(_) => return true,
+            Schema::Literal(_) if in_a_key => return true,
+            Schema::Ref(at) if seen.insert((*at, in_a_key)) => {
+                parts.extend(definitions.get(at.get()));
+            }
+            Schema::KeyedMap { defaults, .. } => {
+                pending.extend(defaults.iter().map(|clause| (&clause.key, true)));
+            }
+            _ => {}
+        }
+        pushed_children(node, &mut parts);
+        pending.extend(parts.drain(..).map(|part| (part, in_a_key)));
+    }
+    false
 }
 
 /// The bound of `schema` on the side a pair read for a refuting value takes it: its atoms

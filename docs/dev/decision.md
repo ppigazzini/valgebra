@@ -914,7 +914,13 @@ atom of it runs code a second call may answer differently, so a predicate, an
 attribute, a class whose metaclass answers `isinstance`, or a constant `==`
 widens, anywhere in it, leaves a pair every value passes to the deciders
 (`walked_alike`). The relation of such a subject is then the walk's: the two are
-one procedure there, not two held to each other. Each value is asked in three
+one procedure there, not two held to each other. A container is built of its own
+type and its keys of `str`, where the shape holds the instances of their
+subclasses as well, and the constants it is built of are singletons as the model
+asks [FCB08, p. 17]. The rest of the shape is told from the values built by a
+class, and by a constant in the key of a mapping's clause, so a container inside a
+supertype that holds either proves nothing (`stand_for_their_shapes`), and one
+outside refutes as any value does. Each value is asked in three
 answers, as a literal's membership is (`PoolRelations::admits_every`): a refusal
 of one refutes, and a walk that stopped on one -- past the depth bound --
 decides nothing, so a stop read as a refusal would refute an inclusion that

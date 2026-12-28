@@ -304,6 +304,94 @@ fn a_supertype_with_code_of_its_own_is_not_walked() {
     });
 }
 
+// THEORY: semantic-subtyping
+/// A container built of its own type stands for its shape beside every atom but a class,
+/// and a constant in the key of a clause, wherever a supertype holds one; a value of no
+/// container stands for its shape beside those too.
+#[test]
+fn a_container_stands_for_its_shape_where_no_type_is_read() {
+    Python::attach(|py| {
+        let class = || Schema::Instance(ClassIx::new(2));
+        let clause = |key: Schema, value: Schema| {
+            Schema::keyed_map(vec![], vec![valgebra_core::MapClause { key, value }])
+        };
+        let list_of = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+        let field = |schema: Schema| {
+            Schema::keyed_map(
+                vec![Field {
+                    name: "a".into(),
+                    schema,
+                    required: true,
+                }],
+                vec![],
+            )
+        };
+        let values = |code: &str| -> Vec<Bound<'_, PyAny>> {
+            pool(py, code)
+                .into_iter()
+                .map(|one| one.into_bound(py))
+                .collect()
+        };
+        let containers = ["[(None,)]", "[[None]]", "[{'a': None}]", "[1, ()]"].map(values);
+        let scalars = values("[1, 'a', None, 0.5]");
+        let reference = || Schema::Ref(DefIx::new(0));
+        let refined = Schema::Refine {
+            base: Arc::new(list_of(class())),
+            constraints: vec![Constraint::MinLen(1)].into(),
+        };
+        let reads_a_type: [(Schema, Vec<Schema>); 11] = [
+            (class(), vec![]),
+            (Schema::Complement(Arc::new(class())), vec![]),
+            (list_of(class()), vec![]),
+            (refined, vec![]),
+            (field(class()), vec![]),
+            (clause(Schema::Str, class()), vec![]),
+            (clause(literal(1), Schema::Int), vec![]),
+            (
+                clause(Schema::Complement(Arc::new(literal(1))), Schema::Int),
+                vec![],
+            ),
+            (list_of(reference()), vec![class()]),
+            (clause(reference(), Schema::Int), vec![literal(1)]),
+            // The definition is read as a value first and as a key after it.
+            (
+                Schema::Union(vec![clause(reference(), Schema::Int), reference()].into()),
+                vec![literal(1)],
+            ),
+        ];
+        for (supertype, definitions) in &reads_a_type {
+            for built in &containers {
+                assert!(
+                    !stand_for_their_shapes(built, supertype, definitions),
+                    "{built:?} below {supertype:?}"
+                );
+            }
+            assert!(
+                stand_for_their_shapes(&scalars, supertype, definitions),
+                "no container below {supertype:?}"
+            );
+        }
+        let at_least_one = Schema::refine(Schema::Int, vec![Constraint::Ge(OperandIx::new(0))]);
+        let recursive = Schema::Union(vec![Schema::NoneType, list_of(reference())].into());
+        let reads_none: [(Schema, Vec<Schema>); 6] = [
+            (list_of(literal(1)), vec![]),
+            (field(literal(1)), vec![]),
+            (clause(Schema::Str, literal(1)), vec![]),
+            (clause(Schema::Str, at_least_one), vec![]),
+            (reference(), vec![recursive]),
+            (reference(), vec![literal(1)]),
+        ];
+        for (supertype, definitions) in &reads_none {
+            for built in &containers {
+                assert!(
+                    stand_for_their_shapes(built, supertype, definitions),
+                    "{built:?} below {supertype:?}"
+                );
+            }
+        }
+    });
+}
+
 // THEORY: an-opaque-part-has-two-bounds
 /// A schema is bounded by its atoms whose answer is a fact about a value: a constant past
 /// the whole sets, a bound of a class of the program's own, a class that denotes a set and an
