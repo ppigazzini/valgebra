@@ -2173,6 +2173,23 @@ def test_a_branch_of_another_kind_changes_no_answer(
     assert Validator(subject).relation_to(supertype) == answer
 
 
+# THEORY: semantic-subtyping
+def test_a_finite_subject_is_proved_by_its_values() -> None:
+    """A subject of two values lies in a union that takes one of them each.
+
+    The mappings' keys and values are read by patterns of more states than a table
+    holds, and neither mapping holds the whole subject, so the inclusion is proved by
+    asking the union of each of the two dicts. A constant no mapping takes refutes it.
+    """
+
+    def beside(word: str) -> object:
+        return _word(f"{word}|.*e.{{16}}")
+
+    split = union({beside("a"): beside("x")}, {beside("a"): beside("y")})
+    assert Validator({"a": Literal["x", "y"]}).relation_to(split) == "subset"
+    assert Validator({"a": Literal["x", "z"]}).relation_to(split) == "not_subset"
+
+
 _NODE = recursive(lambda t: {"v": int, "k?": [t]})
 _SOME_NODES = Validator(Annotated[GenericAlias(list, (_NODE,)), at.MinLen(1)])  # ty: ignore[invalid-type-form]
 _MAPS = GenericAlias(list, (GenericAlias(dict, (str, _NODE)),))

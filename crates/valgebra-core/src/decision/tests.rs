@@ -379,6 +379,37 @@ fn a_union_is_asked_as_its_difference_a_member_at_a_time() {
     assert!(!whole.is_empty_with(&NoLeafRelations, &defs));
 }
 
+// THEORY: semantic-subtyping
+/// A meet is asked as the supertype of a difference a conjunct at a time, `a ∧ ¬(c ∧ d)`
+/// being the union of `a ∧ ¬c` and `a ∧ ¬d` [FCB08, Lem. 6.2]. Over the lists above,
+/// `list[int]` is read below the complement of each of the two, where the difference with
+/// both holds the union of them and a union each beside it.
+#[test]
+fn a_meet_is_asked_as_the_difference_of_a_pair_a_conjunct_at_a_time() {
+    let list = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let nested = || list(Schema::Ref(DefIx::new(0)));
+    let either = |a: Schema, b: Schema| Schema::Union(vec![a, b].into());
+    let one_text = Schema::list(SeqShape::fixed([Schema::Str]));
+    let defs = [Schema::union([
+        Schema::NoneType,
+        Schema::Int,
+        Schema::Str,
+        nested(),
+    ])];
+    let lists = Schema::Intersection(
+        vec![
+            either(list(Schema::Int), nested()),
+            either(nested().complement(), one_text.clone()),
+        ]
+        .into(),
+    );
+    let subject = list(Schema::Int);
+    let other = Schema::Intersection(vec![one_text.complement(), lists.complement()].into());
+    assert!(subject.below_by_its_difference(&other, &NoLeafRelations, &defs));
+    let whole = Schema::meet_within([subject, other.complement()], &defs);
+    assert!(!whole.is_empty_with(&NoLeafRelations, &defs));
+}
+
 /// The pair asked a clause at a time where the subject is a meet holding a
 /// union: `(int ∪ str) ∧ ¬str` below `int` is each clause below it. And a clause
 /// refutes a pair whose difference holds the complement of a predicate's
@@ -9542,6 +9573,29 @@ fn a_member_apart_at_an_optional_label_is_dropped() {
         subject.subtype_relation(&corners, &NoLeafRelations, &[], &budget),
         Relation::Holds
     );
+}
+
+// THEORY: a-sequence-splits-across-a-union
+/// A product splits over the branches of its own container alone: a tuple of one `int` is
+/// in no list, so a list of one `int` covers none of it, and the split over that list is a
+/// refutation as the split over no branch is.
+#[test]
+fn a_product_splits_over_no_branch_of_another_container() {
+    let one = || SeqShape::fixed([Schema::Int]);
+    let subject = Schema::tuple(one());
+    for (members, answer) in [
+        (vec![Schema::tuple(one())], Relation::Holds),
+        (vec![Schema::list(one())], Relation::Fails),
+        (
+            vec![Schema::list(one()), Schema::tuple(one())],
+            Relation::Holds,
+        ),
+    ] {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+        let read = seq_splits_across_union(&subject, &members, &mut cx);
+        assert_eq!(read, answer, "below {members:?}");
+    }
 }
 
 // THEORY: a-record-splits-across-a-union
