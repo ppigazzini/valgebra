@@ -1056,13 +1056,14 @@ impl Dfa {
         // A class for each byte some word holds, and one for the rest, whose every step
         // is to the sink.
         let mut classes: Vec<Class> = vec![0; 256];
-        let mut read: Vec<u8> = words.iter().flatten().copied().collect();
-        read.sort_unstable();
-        read.dedup();
-        for (class, byte) in (1..).zip(&read) {
-            *classes.get_mut(usize::from(*byte))? = class;
+        for byte in words.iter().flatten() {
+            *classes.get_mut(usize::from(*byte))? = 1;
         }
-        let class_count = read.len() + 1;
+        let mut class_count = 1;
+        for class in classes.iter_mut().filter(|class| **class == 1) {
+            *class = Class::try_from(class_count).ok()?;
+            class_count += 1;
+        }
         // State zero is the start, so the sink, which was named first, takes its name. No
         // step leads to the start of words that end, so none is renamed the other way.
         let place = |state: u32| if state == sink { start } else { state };

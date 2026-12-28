@@ -141,6 +141,47 @@ impl<'a> Goal<'a> {
     }
 }
 
+/// The goals a reading has read, in order, with a bit for each side of each schema, so
+/// that asking for one takes no longer beside ten thousand constants than beside one.
+#[derive(Clone, Default)]
+struct Goals<'a> {
+    listed: Vec<Goal<'a>>,
+    /// Two bits a schema's number, its inside's and its outside's.
+    held: Vec<u64>,
+}
+
+impl<'a> Goals<'a> {
+    /// The word and the bit of `goal`, or `None` for one constraint of a refinement, of which
+    /// a reading has few.
+    const fn place(goal: &Goal<'_>) -> Option<(usize, u64)> {
+        let side = match goal.side {
+            Side::Inside => 0,
+            Side::Outside => 1,
+            Side::Breaks(_) => return None,
+        };
+        Some((goal.number / 32, 1 << (goal.number % 32 * 2 + side)))
+    }
+
+    fn contains(&self, goal: &Goal<'a>) -> bool {
+        match Self::place(goal) {
+            Some((word, bit)) => self.held.get(word).is_some_and(|held| held & bit != 0),
+            None => self.listed.contains(goal),
+        }
+    }
+
+    fn push(&mut self, goal: Goal<'a>) {
+        if let Some((word, bit)) = Self::place(&goal) {
+            if self.held.len() <= word {
+                self.held.resize(word + 1, 0);
+            }
+            if let Some(held) = self.held.get_mut(word) {
+                *held |= bit;
+            }
+        }
+        self.listed.push(goal);
+    }
+}
+
 /// One way to settle a choice: the goals it adds, the kinds a value of it can have, the
 /// kinds holding a value outside it, and the constants it pins required keys to.
 #[derive(Clone)]
@@ -253,7 +294,7 @@ impl Kinds {
 #[derive(Clone)]
 struct Reading<'a> {
     pending: Vec<Goal<'a>>,
-    read: Vec<Goal<'a>>,
+    read: Goals<'a>,
     choices: Vec<Choice<'a>>,
     kinds: Kinds,
     pinned: Vec<Pin<'a>>,
@@ -424,7 +465,7 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         let mut taken: Vec<(Reading<'s>, Choice<'s>, usize)> = Vec::new();
         let mut reading = Reading {
             pending: goals,
-            read: Vec::new(),
+            read: Goals::default(),
             choices: Vec::new(),
             kinds: Kinds::EVERY,
             pinned: Vec::new(),
@@ -449,7 +490,7 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                     continue;
                 };
                 *next += 1;
-                if !self.pays(1 + from.read.len() + from.choices.len()) {
+                if !self.pays(1 + from.read.listed.len() + from.choices.len()) {
                     return Ok(None);
                 }
                 let mut taking = from.clone();
@@ -763,7 +804,7 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
         apart: &[Bound<'py, PyAny>],
         depth: usize,
     ) -> Built<'py> {
-        let goals = &reading.read;
+        let goals = &reading.read.listed;
         for kind in Kinds::EACH {
             if !reading.kinds.meets(kind) {
                 continue;

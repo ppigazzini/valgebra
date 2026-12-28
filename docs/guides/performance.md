@@ -1987,6 +1987,16 @@ as a list against a length-bounded list of the same element.
   field by field. The order reads the address first (`Descr` in `descr/mod.rs`):
   `--decision-unions` reads 1.12% fewer instructions, and a relation an undecided
   meet of a recursive schema reads in 13 ms takes 6.7.
+- **A search asks what it has read by a number.** The search for a value outside a set
+  reads a goal for each constant beside it, and asks of each whether it or its opposite was
+  read. Every schema has a number there, so a reading keeps two bits a number (`Goals` in
+  `difference.rs`) and the question is one look. With the goals scanned in its place, a
+  record of a `Literal` of 8,000 words, left open below one with a predicate, takes 19 ms
+  where it takes 4.9.
+- **The bytes a list of words holds are marked, not sorted.** The table of an enumeration
+  has a class for each byte some word holds, and a mark in 256 places finds them in order
+  (`Dfa::of_words` in `descr/regular.rs`). With every byte of the list sorted to find
+  them, that relation over 1,000 words reads 8% more instructions.
 - **A language is empty where no state accepts.** Every table a set holds is minimal
   or the complement of one, so a word reaches every state, and whether the language
   holds a word is a scan of the accepting flags (`RegularSet::is_empty` in

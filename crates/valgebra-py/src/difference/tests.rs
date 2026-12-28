@@ -91,6 +91,48 @@ fn holds(rows: &[(&str, &str, Option<&str>)]) {
     });
 }
 
+/// A reading says of each goal whether it was read, on the side it was read on and for the
+/// constraint it was read of, whatever else was read and in whatever order.
+#[test]
+fn a_reading_tells_the_goals_it_has_read() {
+    let schema = Schema::Int;
+    let goal = |(number, side)| Goal {
+        number,
+        schema: &schema,
+        side,
+    };
+    let every: Vec<_> = [0, 1, 31, 32, 33, 64, 300]
+        .into_iter()
+        .flat_map(|number| {
+            [
+                Side::Inside,
+                Side::Outside,
+                Side::Breaks(0),
+                Side::Breaks(1),
+            ]
+            .map(|side| (number, side))
+        })
+        .collect();
+    for order in [every.clone(), every.iter().rev().copied().collect()] {
+        let mut read = Goals::default();
+        for (at, one) in order.iter().enumerate() {
+            read.push(goal(*one));
+            for (place, other) in order.iter().enumerate() {
+                let held = read.contains(&goal(*other));
+                assert_eq!(held, place <= at, "{} beside {}", other.0, one.0);
+            }
+        }
+        let listed: Vec<_> = read.listed.iter().map(Goal::key).collect();
+        assert!(listed == order, "the goals are kept in the order read");
+        let bits: u32 = read.held.iter().map(|word| word.count_ones()).sum();
+        assert_eq!(
+            (read.held.len(), bits),
+            (300 / 32 + 1, 2 * 7),
+            "a word holds both sides of thirty-two schemas"
+        );
+    }
+}
+
 // THEORY: semantic-subtyping
 /// A scalar is found of each kind the supertype lacks, and at or beside what the
 /// supertype's constants, bounds, steps, lengths and patterns name.
