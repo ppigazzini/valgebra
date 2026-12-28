@@ -1123,6 +1123,15 @@ Budget an hour a shard: a mutant costs a rebuild and a suite run, a minute or
 two each, against the seconds an ordinary mutant takes. The lane shards it
 (`nightly-mutants-pytest` in `ci.yml`) and is scheduled only.
 
+**A sweep's cost is the suite's, once a mutant.** So the dev profile builds the
+dependencies at `opt-level = 3` and this tree's crates at none
+(`[profile.dev.package."*"]` in `Cargo.toml`): a mutant rebuilds the tree's alone, and the
+suite it runs spends most of its time in `regex-automata`. Unoptimized, one test that
+compiles patterns is a quarter of the binding's corpus, and the corpus takes twice the
+time. A test that makes the corpus slower is paid for once a mutant too, so read a new
+one's time with the harness's `--report-time`, which
+`RUSTC_BOOTSTRAP=1 <test binary> -Z unstable-options --report-time` prints on stable.
+
 **The walk sweep links one interpreter.** `cargo test` for the binding embeds
 the interpreter `ci.yml` names for that lane (CPython 3.13), and a survivor's
 note in `scripts/mutation_baseline_walk.json` is an argument about *that*

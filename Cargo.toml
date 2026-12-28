@@ -102,6 +102,16 @@ debug = 0
 # somebody meant.
 overflow-checks = true
 
+# The crates this tree depends on, optimized in the builds the suites run. A test
+# spends more of its time in them than in the code it tests, `regex-automata`
+# building a table most of all, and a mutation sweep runs a suite once a mutant:
+# the binding's corpus takes 17 seconds of one thread where it takes 37 with them
+# unoptimized, and the core's 417 where it takes 545. A cold build takes 66
+# seconds on four cores for 34, and a lane keeps it in its cache. This tree's own
+# crates stay unoptimized, which is what a mutant rebuilds.
+[profile.dev.package."*"]
+opt-level = 3
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

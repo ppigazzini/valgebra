@@ -14,8 +14,8 @@ fn pooled_over(literals: Vec<Py<PyAny>>) -> Validator {
 /// rather than aborting the process. With `PyO3`'s reference pool compiled out,
 /// `pyo3_leak_on_drop_without_reference_pool` decides a drop the interpreter
 /// cannot take (`.cargo/config.toml`), and a `PyO3` that reads the flag by
-/// dropping the reference a second time recurses until the stack overflows:
-/// this row is the one that says so.
+/// dropping the reference a second time recurses without end: the test overflows
+/// the stack, or never returns where the recursion is compiled to a loop.
 #[test]
 fn a_validator_dropped_while_detached_leaks_its_pool() {
     let held = Python::attach(|py| {

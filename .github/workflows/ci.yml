@@ -2337,10 +2337,11 @@ jobs:
     # tests a mutant at half the speed of the other, and an eighth of the
     # binding's mutants was 34 to 59 minutes there, at the ceiling, and a
     # sixteenth read 30 to 60 on 2026-11-29 and 30, one cut at the ceiling
-    # with its sweep done: the binding grew to 308 mutants a sixteenth. The
-    # matrix's cut, a thirty-second, is half that a shard, beside one baseline
-    # build apiece, which leaves the ceiling twice a shard's reading with room
-    # for the binding to grow.
+    # with its sweep done: the binding grew to 308 mutants a sixteenth. A
+    # thirty-second read 36 to 60 on 2026-12-28, 14 of them cut there, at 191
+    # mutants and a corpus of 37 seconds, half of it the dependencies run
+    # unoptimized. The dev profile optimizes them, which halves the corpus and
+    # leaves the shard its room.
     timeout-minutes: 60
     # One seed for the baseline and every mutant of this sweep, drawn from the
     # run id as the core's nightly draws it; see `mutants-diff-core` for why
