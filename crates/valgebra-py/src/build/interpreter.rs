@@ -3412,6 +3412,317 @@ fn a_typed_dict_inherits_the_tail_its_base_states() {
     });
 }
 
+/// Two modules that bind `Id` and `Later` apart, the second deriving its
+/// `TypedDict`s from the first's.
+///
+/// `base` writes the merged annotations and the bases a runtime from 3.12
+/// records, so a row reads alike on 3.11, whose `typing` records none for a
+/// class with no generic base.
+const DECLARED_ELSEWHERE: &str = r#"
+import sys, types, typing
+
+def module(name, source):
+    made = types.ModuleType(name)
+    sys.modules[name] = made
+    exec(compile(source, name, 'exec', dont_inherit=True), made.__dict__)
+    return made
+
+HEAD = '''
+import typing
+from typing import Annotated, Generic, Literal, NotRequired, Optional, TypedDict, TypeVar
+T = TypeVar('T')
+'''
+
+rows = module('corpus_rows', HEAD + '''
+Id = int
+
+class Row(TypedDict):
+    id: 'Id'
+    ids: list['Id']
+    maybe: Annotated[list['Id'], 'meta']
+    word: Literal['Id']
+    n: None
+
+class Box(TypedDict, Generic[T]):
+    item: T
+    items: 'list[T]'
+    id: 'Id'
+
+class IntBox(Box[int]):
+    own: 'Id'
+
+class Extra(TypedDict):
+    a: int
+Extra.__extra_items__ = list['Later']
+
+class Bag(TypedDict, Generic[T]):
+    a: int
+Bag.__extra_items__ = T
+
+class IntBag(Bag[int]):
+    pass
+
+Later = bytes
+
+if __import__('sys').version_info >= (3, 12):
+    exec("class Own[T](TypedDict):\\n    id: 'T'\\n    ids: list['T']")
+''')
+
+users = module('corpus_users', HEAD + '''
+import corpus_rows as rows
+Id = str
+Later = str
+
+def based(cls, *bases):
+    cls.__orig_bases__ = bases
+    return cls
+
+User = based(type(rows.Row)('User', (rows.Row,), {'__annotations__': {'name': 'Id'}, '__module__': __name__}), rows.Row)
+Again = based(type(rows.Row)('Again', (User,), {'__annotations__': {'id': 'Id', 'ids': list['Id']}, '__module__': __name__}), User)
+
+class Named(rows.Box[list[T]], Generic[T]):
+    name: T
+    word: 'Id'
+
+Below = based(type(rows.Row)('Below', (rows.IntBox,), {'__annotations__': {'word': 'Id'}, '__module__': __name__}), rows.IntBox)
+More = based(type(rows.Row)('More', (rows.Extra,), {'__annotations__': {'b': 'Later'}, '__module__': __name__}), rows.Extra)
+Other = TypedDict('Other', {'id': 'Id', 'only': 'Id'})
+Two = based(type(rows.Row)('Two', (rows.IntBox, Other), {'__annotations__': {}, '__module__': __name__}), rows.IntBox, Other)
+Round = based(type(rows.Row)('Round', (Other,), {'__annotations__': {}, '__module__': __name__}))
+Round.__orig_bases__ = (Round,)
+Refs = TypedDict('Refs', {
+    'here': 'Id',
+    'there': typing.ForwardRef('Id', module='corpus_rows'),
+    'nowhere': typing.ForwardRef('Id', module='corpus_unloaded'),
+    'texts': 'list[Id]',
+    'borrowed': typing.ForwardRef('list[Id]', module='corpus_rows'),
+})
+Refs.__extra_items__ = typing.ForwardRef('Later', module='corpus_rows')
+
+if __import__('sys').version_info >= (3, 12):
+    exec("class Lent[T](rows.Own[int]):\\n    name: 'T'")
+''')
+"#;
+
+/// A name in a `TypedDict`'s annotation is what it means where the class that
+/// declares the field is written: a name of that class's module, or one of its
+/// type parameters, bound to what the class deriving from it gives.
+#[test]
+fn an_inherited_field_is_read_where_its_class_is_written() {
+    Python::attach(|py| {
+        let namespace = PyDict::new(py);
+        let source = CString::new(DECLARED_ELSEWHERE).expect("no interior nul");
+        py.run(&source, Some(&namespace), None)
+            .expect("the two modules run");
+        let mut rows = vec![
+            (
+                "users.User",
+                "{'id': int, 'ids': list[int], 'maybe': list[int], 'n': None, 'name': str, \
+                 'word': Literal['Id'], str: anything}",
+            ),
+            // An override is the class's own, whole and inside a form.
+            (
+                "users.Again",
+                "{'id': str, 'ids': list[str], 'maybe': list[int], 'n': None, 'name': str, \
+                 'word': Literal['Id'], str: anything}",
+            ),
+            // `T` is two parameters: `Box`'s is `list[int]` and `Named`'s `int`.
+            (
+                "users.Named[int]",
+                "{'id': int, 'item': list[int], 'items': list[list[int]], 'name': int, \
+                 'word': str, str: anything}",
+            ),
+            (
+                "users.Below",
+                "{'id': int, 'item': int, 'items': list[int], 'own': int, 'word': str, \
+                 str: anything}",
+            ),
+            // The extra keys' type is written in the class that gives it.
+            ("rows.Extra", "{'a': int, str: list[bytes]}"),
+            ("users.More", "{'a': int, 'b': str, str: list[bytes]}"),
+            ("rows.Bag[str]", "{'a': int, str: str}"),
+            ("rows.IntBag", "{'a': int, str: int}"),
+            // A class said to derive from itself ends where it began.
+            ("users.Round", "{'id': str, 'only': str, str: anything}"),
+            // The last base that has a name gives it, whatever the first says.
+            (
+                "users.Two",
+                "{'id': str, 'item': int, 'items': list[int], 'only': str, 'own': int, \
+                 str: anything}",
+            ),
+            // A reference that names a loaded module is read in it, and apart from the
+            // texts of the class that hold it.
+            (
+                "users.Refs",
+                "{'borrowed': list[int], 'here': str, 'nowhere': str, 'texts': list[str], \
+                 'there': int, str: bytes}",
+            ),
+        ];
+        if Since(12).met(py) {
+            // `class Own[T]` lends its `T` to its own body and no other.
+            rows.push((
+                "users.Lent[str]",
+                "{'id': int, 'ids': list[int], 'name': str, str: anything}",
+            ));
+        }
+        for (name, wanted) in rows {
+            let class = py
+                .eval(
+                    &CString::new(name).expect("no interior nul"),
+                    Some(&namespace),
+                    None,
+                )
+                .expect("the class is there");
+            let (mut pool, mut defs) = (Pool::default(), Vec::new());
+            let schema = build_schema(&class, &mut pool, &mut defs)
+                .unwrap_or_else(|error| panic!("{name} did not build: {error}"));
+            assert_eq!(
+                render(py, &schema, pool.items(), &defs).expect("it renders"),
+                wanted,
+                "{name}"
+            );
+        }
+        // The parameter nothing binds is refused in the item that names it.
+        let bag = py
+            .eval(c"rows.Bag", Some(&namespace), None)
+            .expect("the class is there");
+        let refusal = build_schema(&bag, &mut Pool::default(), &mut Vec::new())
+            .expect_err("a class written bare names no one type")
+            .to_string();
+        assert!(
+            refusal.contains("and its extra_items is declared with it"),
+            "{refusal}"
+        );
+    });
+}
+
+/// A class's own annotations are the ones its `__annotate__` is closed over,
+/// where the runtime makes one, and else the ones no base holds.
+///
+/// `Said` says it writes `id` again; `Unsaid` holds the base's object, and
+/// `Other` an object of its own.
+#[test]
+fn a_class_writes_the_annotations_the_runtime_says_it_does() {
+    Python::attach(|py| {
+        let namespace = PyDict::new(py);
+        let source = CString::new(format!(
+            "{DECLARED_ELSEWHERE}\n{}",
+            r"
+class Meta(type):
+    pass
+
+def record(name, held, annotate=None):
+    made = Meta(name, (), {'__required_keys__': frozenset(held), '__annotations__': held})
+    made.__module__ = users.__name__
+    made.__orig_bases__ = (rows.Row,)
+    made.__annotate__ = annotate or (lambda format: held)
+    return made
+
+def closed_over(own_checked_annotations, other):
+    return lambda format: (other, own_checked_annotations) and held
+
+row = rows.Row.__annotations__
+held = {'ids': row['ids']}
+Said = record('Said', held, closed_over(dict(held), {}))
+Says = record('Says', {'ids': list['Id']}, closed_over({}, dict(held)))
+Unsaid = record('Unsaid', held)
+Other = record('Other', {'ids': list['Id'] | None})
+"
+        ))
+        .expect("no interior nul");
+        py.run(&source, Some(&namespace), None)
+            .expect("the classes are made");
+        for (name, wanted) in [
+            ("Said", "{'ids': list[str], str: anything}"),
+            ("Says", "{'ids': list[int], str: anything}"),
+            ("Unsaid", "{'ids': list[int], str: anything}"),
+            ("Other", "{'ids': None | list[str], str: anything}"),
+        ] {
+            let class = namespace
+                .get_item(name)
+                .expect("the namespace answers")
+                .expect("the class is in it");
+            let (mut pool, mut defs) = (Pool::default(), Vec::new());
+            let schema = build_schema(&class, &mut pool, &mut defs)
+                .unwrap_or_else(|error| panic!("{name} did not build: {error}"));
+            assert_eq!(
+                render(py, &schema, pool.items(), &defs).expect("it renders"),
+                wanted,
+                "{name}"
+            );
+        }
+    });
+}
+
+/// A generic class written bare is itself with its own defaults, whatever
+/// parameters the class or the alias naming it binds: a module's classes share
+/// one `TypeVar`, and each has it for its own.
+#[test]
+fn a_class_written_bare_takes_no_argument_of_the_class_that_names_it() {
+    Python::attach(|py| {
+        let namespace = namespace(py).expect("the corpus namespace builds");
+        py.run(
+            c"import typing\n\
+              T = typing.TypeVar('T')\n\
+              class Box(typing.TypedDict, typing.Generic[T]):\n\
+              \x20   a: T\n\
+              class Holds(typing.TypedDict, typing.Generic[T]):\n\
+              \x20   x: Box\n\
+              class Applies(typing.TypedDict, typing.Generic[T]):\n\
+              \x20   x: Box[T]\n",
+            Some(&namespace),
+            None,
+        )
+        .expect("the corpus classes define");
+        let read = |expression: &str| {
+            let class = py
+                .eval(
+                    &CString::new(expression).expect("no interior nul"),
+                    Some(&namespace),
+                    None,
+                )
+                .expect("the class is there");
+            let (mut pool, mut defs) = (Pool::default(), Vec::new());
+            build_schema(&class, &mut pool, &mut defs)
+                .map(|schema| render(py, &schema, pool.items(), &defs).expect("it renders"))
+                .map_err(|refusal| refusal.to_string())
+        };
+        assert_eq!(
+            read("Applies[int]").as_deref(),
+            Ok("{'x': {'a': int, str: anything}, str: anything}")
+        );
+        let refusal = read("Holds[int]").expect_err("a bare generic class names no one type");
+        assert!(refusal.contains("Box is generic in T"), "{refusal}");
+        // Unapplied, it is still `Box` that lacks its argument; and an argument
+        // naming a variable is one, though nothing says what it stands for.
+        for (expression, unsaid) in [("Holds", "Holds is"), ("Applies[list[T]]", "Applies is")] {
+            let refusal = read(expression).expect_err("a type variable names no one type");
+            assert!(!refusal.contains(unsaid), "{expression}: {refusal}");
+        }
+        if Since(13).met(py) {
+            py.run(
+                c"D = typing.TypeVar('D', default=str)\n\
+                  class Plain(typing.TypedDict, typing.Generic[D]):\n\
+                  \x20   a: D\n\
+                  class Defaults(typing.TypedDict, typing.Generic[D]):\n\
+                  \x20   x: Plain\n\
+                  Alias = typing.TypeAliasType('Alias', Plain, type_params=(D,))\n",
+                Some(&namespace),
+                None,
+            )
+            .expect("the defaults define");
+            assert_eq!(
+                read("Defaults[int]").as_deref(),
+                Ok("{'x': {'a': str, str: anything}, str: anything}")
+            );
+            assert_eq!(
+                read("Alias[int]").as_deref(),
+                Ok("{'a': str, str: anything}")
+            );
+        }
+    });
+}
+
 /// A class is read through its declared fields, and what it declares is not
 /// every annotation on it.
 #[test]

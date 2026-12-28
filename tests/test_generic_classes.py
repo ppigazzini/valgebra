@@ -189,6 +189,47 @@ def test_a_parameter_left_out_takes_its_default() -> None:
 @pytest.mark.skipif(
     sys.version_info < (3, 13), reason="a type parameter's default is 3.13"
 )
+def test_a_class_written_bare_keeps_its_own_default() -> None:
+    """A bare generic class takes no argument of the class whose field names it.
+
+    A type variable is its class's own (PEP 696 reads a bare `Plain` as `Plain`
+    with its default), and the classes of a module share one object for it. Read
+    by the object, `Holds[int]`'s field `x: Plain` was `Plain[int]`, where a
+    `list[Plain]` beside it was a list of `Plain[str]`.
+    """
+    extensions = pytest.importorskip("typing_extensions")
+    default = extensions.TypeVar("default", default=str)
+
+    class Plain(typing.TypedDict, typing.Generic[default]):
+        a: default
+
+    class Holds(typing.TypedDict, typing.Generic[default]):
+        x: Plain
+        many: list[Plain]
+        own: Plain[default]
+
+    @dataclasses.dataclass
+    class Data(typing.Generic[default]):
+        x: Plain
+
+    holds = Validator(Holds[int])
+    assert holds.is_valid({"x": {"a": "s"}, "many": [{"a": "s"}], "own": {"a": 1}})
+    assert not holds.is_valid({"x": {"a": 1}, "many": [], "own": {"a": 1}})
+    assert not holds.is_valid({"x": {"a": "s"}, "many": [], "own": {"a": "s"}})
+    assert Validator(Data[int]).is_valid(Data({"a": "s"}))
+    refused: typing.Any = {"a": 1}
+    assert not Validator(Data[int]).is_valid(Data(refused))
+
+    class Box(typing.TypedDict, typing.Generic[T]):
+        a: T
+
+    class Names(typing.TypedDict, typing.Generic[T]):
+        x: Box
+
+    with pytest.raises(NotImplementedError, match="Box is generic in T"):
+        Validator(Names[int])
+
+
 def test_a_default_written_as_a_string_is_refused() -> None:
     """A string default is a forward reference: PEP 696 makes it a type expression.
 

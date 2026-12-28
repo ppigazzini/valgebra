@@ -8,14 +8,17 @@
 //! `isinstance` atom. The section "What a class declares" in
 //! `docs/dev/frontend.md` is this module.
 
+use std::cell::OnceCell;
+use std::rc::Rc;
+
 use pyo3::PyTypeInfo;
 use pyo3::exceptions::{PyBaseException, PyException, PyTypeError, PyValueError};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    IntoPyDict, PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PyMapping, PyNone,
-    PySet, PyString, PyTuple, PyType,
+    PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PyMapping, PyNone, PySet,
+    PyString, PyTuple, PyType,
 };
 use valgebra_core::{Attribute, Field, MapClause, Schema, SeqKind, SeqShape};
 
@@ -576,55 +579,55 @@ pub(super) fn resolve_type_hints<'py>(ty: &Bound<'py, PyType>) -> PyResult<Bound
 /// the hint back as `T`: the base's arguments are the one place `T` is said to
 /// be `int`. They are read off what each class was written deriving from
 /// ([`Scopes::of`]), and each field's hint in the scope of the class that
-/// declares it ([`declarers`]). Every class the walk reaches is generic or
-/// derives from one, so a class with no `Generic` on its `__mro__` binds
-/// nothing and pays one scan of the order for it.
+/// declares it ([`declarers`]). A `TypedDict`, whose bases are not on its
+/// `__mro__`, is read by [`record_hints`].
 pub(super) fn bound_hints<'py>(
     ty: &Bound<'py, PyType>,
     applied: Option<&Bound<'py, PyTuple>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let py = ty.py();
     let hints = resolve_type_hints(ty)?.cast_into::<PyDict>()?;
-    let generic = forms(py)?.generic.bind(py);
-    if applied.is_none() && !ty.mro().iter_borrowed().any(|base| base.is(generic)) {
+    let Some(scopes) = Scopes::where_generic(ty, applied)? else {
         return Ok(hints);
-    }
-    let scopes = Scopes::of(ty, applied)?;
-    let declarers = declarers(ty, &hints, &scopes)?;
+    };
+    let mut declared = None;
     let bound = PyDict::new(py);
     for (name, hint) in hints.iter() {
-        let scope = match declarers.get_item(&name)? {
-            Some(class) => scopes.of_class(&class),
-            None => &scopes.read,
-        };
-        let hint = super::substitute(&hint, &scope.parameters, &scope.arguments)?;
-        // A parameter of the class's own that nothing bound is the class
-        // written bare, and a field declared with it names no one type.
-        let read = &scopes.read;
-        for (parameter, argument) in read.parameters.iter().zip(&read.arguments) {
-            if !argument.is(&parameter) {
-                continue;
-            }
-            let names = hint.is(&parameter)
-                || hint
-                    .getattr_opt(intern!(py, "__parameters__"))?
-                    .and_then(|named| named.cast_into::<PyTuple>().ok())
-                    .is_some_and(|named| named.iter().any(|variable| variable.is(&parameter)));
-            if names {
-                let (class, variable) = (
-                    super::declared_name(ty.as_any())?,
-                    super::declared_name(&parameter)?,
-                );
-                return Err(not_implemented(format!(
-                    "{class} is generic in {variable}, and its field {} is declared \
-                     with it: write {class}[...] with the type {variable} stands for",
-                    summarize(&name)?
-                )));
-            }
+        if parameters_named(&hint)?.is_empty() {
+            bound.set_item(name, hint)?;
+            continue;
         }
+        let declared = match &declared {
+            Some(declared) => declared,
+            None => declared.insert(declarers(ty, &hints)?),
+        };
+        let class = declared.get_item(&name)?;
+        let hint = scopes.bind(class.as_ref(), &hint, || {
+            Ok(format!("its field {}", summarize(&name)?))
+        })?;
         bound.set_item(&name, hint)?;
     }
     Ok(bound)
+}
+
+/// The type parameters `hint` names: itself where it is one, and else those a
+/// form collects from its arguments.
+///
+/// A class names none, whatever it declares: `Box`, written bare, is `Box` with
+/// its own defaults, and its `__parameters__` are its own.
+fn parameters_named<'py>(hint: &Bound<'py, PyAny>) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let py = hint.py();
+    if hint.is_instance_of::<PyType>() {
+        return Ok(Vec::new());
+    }
+    if hint.get_type().is(forms(py)?.type_var.bind(py)) {
+        return Ok(vec![hint.clone()]);
+    }
+    Ok(hint
+        .getattr_opt(intern!(py, "__parameters__"))?
+        .and_then(|named| named.cast_into::<PyTuple>().ok())
+        .map(|named| named.iter().collect())
+        .unwrap_or_default())
 }
 
 /// Refuse binding `class`'s parameters where one of them is no `TypeVar`.
@@ -742,16 +745,59 @@ struct Scopes<'py> {
     bases: Vec<Scope<'py>>,
 }
 
-/// One class's parameters and what each stands for in the class read, and the
-/// classes it was written deriving from.
+/// One class's parameters and what each stands for in the class read.
 struct Scope<'py> {
     class: Bound<'py, PyType>,
     parameters: Bound<'py, PyTuple>,
     arguments: Vec<Bound<'py, PyAny>>,
-    written: Vec<Bound<'py, PyType>>,
 }
 
 impl<'py> Scopes<'py> {
+    /// [`Self::of`], or `None` where there is nothing to bind: every class the
+    /// walk reaches is generic or derives from one, so a class applied to
+    /// nothing with no `Generic` on its `__mro__` binds no parameter, and pays
+    /// one scan of the order for it.
+    fn where_generic(
+        ty: &Bound<'py, PyType>,
+        applied: Option<&Bound<'py, PyTuple>>,
+    ) -> PyResult<Option<Self>> {
+        let generic = forms(ty.py())?.generic.bind(ty.py());
+        if applied.is_none() && !ty.mro().iter_borrowed().any(|base| base.is(generic)) {
+            return Ok(None);
+        }
+        Self::of(ty, applied).map(Some)
+    }
+
+    /// `hint`, written in the body of `class`, as the class read holds it: each
+    /// parameter in the scope of the class that wrote it.
+    ///
+    /// A parameter of the class read that nothing bound is that class written
+    /// bare, and an item declared with it names no one type: refused, with
+    /// `item` naming what declares it.
+    fn bind(
+        &self,
+        class: Option<&Bound<'py, PyAny>>,
+        hint: &Bound<'py, PyAny>,
+        item: impl FnOnce() -> PyResult<String>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let read = &self.read;
+        let scope = class.map_or(read, |class| self.of_class(class));
+        let hint = super::substitute(hint, &scope.parameters, &scope.arguments)?;
+        let named = parameters_named(&hint)?;
+        for (parameter, argument) in read.parameters.iter().zip(&read.arguments) {
+            if argument.is(&parameter) && named.iter().any(|variable| variable.is(&parameter)) {
+                return Err(not_implemented(format!(
+                    "{class} is generic in {variable}, and {item} is declared with it: \
+                     write {class}[...] with the type {variable} stands for",
+                    class = super::declared_name(read.class.as_any())?,
+                    variable = super::declared_name(&parameter)?,
+                    item = item()?,
+                )));
+            }
+        }
+        Ok(hint)
+    }
+
     /// The scopes `ty`, applied to `applied` or written bare, reaches through
     /// every class it was written deriving from. A parameter nothing binds
     /// stands for itself.
@@ -792,7 +838,6 @@ impl<'py> Scopes<'py> {
                 class: ty.clone(),
                 parameters,
                 arguments,
-                written: Vec::new(),
             },
             bases: Vec::new(),
         };
@@ -828,14 +873,10 @@ impl<'py> Scopes<'py> {
                 };
                 reached.push((base, arguments));
             }
-            let written = reached.iter().map(|(base, _)| base.clone()).collect();
             for (base, arguments) in reached {
                 if scopes.reach(ty, &base, arguments)? {
                     pending.push(base);
                 }
-            }
-            if let Some(scope) = scopes.find_mut(&class) {
-                scope.written = written;
             }
         }
         Ok(scopes)
@@ -844,21 +885,10 @@ impl<'py> Scopes<'py> {
     /// The scope of `class`, or the class read's where the walk did not reach
     /// it.
     fn of_class(&self, class: &Bound<'py, PyAny>) -> &Scope<'py> {
-        self.find(class).unwrap_or(&self.read)
-    }
-
-    /// The scope of `class`, where the walk reached it.
-    fn find(&self, class: &Bound<'py, PyAny>) -> Option<&Scope<'py>> {
-        core::iter::once(&self.read)
-            .chain(&self.bases)
+        self.bases
+            .iter()
             .find(|scope| scope.class.is(class))
-    }
-
-    /// [`Self::find`], to be written to.
-    fn find_mut(&mut self, class: &Bound<'py, PyAny>) -> Option<&mut Scope<'py>> {
-        core::iter::once(&mut self.read)
-            .chain(&mut self.bases)
-            .find(|scope| scope.class.is(class))
+            .unwrap_or(&self.read)
     }
 
     /// Hold `class` under `arguments`, and say whether it is new. Reached
@@ -900,7 +930,6 @@ impl<'py> Scopes<'py> {
             class: class.clone(),
             parameters,
             arguments,
-            written: Vec::new(),
         });
         Ok(true)
     }
@@ -981,65 +1010,329 @@ fn written_bases<'py>(class: &Bound<'py, PyType>) -> PyResult<Vec<Written<'py>>>
     Ok(found)
 }
 
-/// The class that declares each field of `ty`, by the field's name.
-///
-/// The first class on its `__mro__` whose own body annotates the field, which
-/// is the class `get_type_hints` takes the hint from; the order is read until
-/// every field is placed. A `TypedDict` is the exception: its bases are not on
-/// its `__mro__`, and its annotations are its bases' merged with its body's,
-/// so a field is a base's where the base holds it under the hint the class
-/// read holds, down the bases each was written deriving from (`scopes`). Each
-/// class's annotations are read once.
+/// The class that declares each field of `ty`, by the field's name: the first
+/// on its `__mro__` whose own body annotates the field, which is the class
+/// `get_type_hints` takes the hint from. The order is read until every field
+/// is placed.
 fn declarers<'py>(
     ty: &Bound<'py, PyType>,
     hints: &Bound<'py, PyDict>,
-    scopes: &Scopes<'py>,
 ) -> PyResult<Bound<'py, PyDict>> {
-    let py = ty.py();
-    let found = PyDict::new(py);
-    if !ty.hasattr(intern!(py, "__required_keys__"))? {
-        for class in ty.mro().iter() {
-            if found.len() >= hints.len() {
-                break;
-            }
-            let Some(own) = own_body(&class)? else {
-                continue;
-            };
-            for name in each_within_the_bound(&own)? {
-                let name = name?;
-                if !found.contains(&name)? {
-                    found.set_item(name, &class)?;
-                }
-            }
-        }
-        return Ok(found);
-    }
-    let mut read: Vec<(&Bound<'py, PyType>, Bound<'py, PyDict>)> = Vec::new();
-    for (name, hint) in hints.iter() {
-        let mut at = &scopes.read;
-        'down: loop {
-            for base in &at.written {
-                let held = if let Some((_, hints)) = read.iter().find(|(class, _)| class.is(base)) {
-                    hints.get_item(&name)?
-                } else {
-                    let hints = resolve_type_hints(base)?.cast_into::<PyDict>()?;
-                    let held = hints.get_item(&name)?;
-                    read.push((base, hints));
-                    held
-                };
-                if let Some(held) = held
-                    && held.eq(&hint)?
-                    && let Some(scope) = scopes.find(base)
-                {
-                    at = scope;
-                    continue 'down;
-                }
-            }
+    let found = PyDict::new(ty.py());
+    for class in ty.mro().iter() {
+        if found.len() >= hints.len() {
             break;
         }
-        found.set_item(name, &at.class)?;
+        let Some(own) = own_body(&class)? else {
+            continue;
+        };
+        for name in each_within_the_bound(&own)? {
+            let name = name?;
+            if !found.contains(&name)? {
+                found.set_item(name, &class)?;
+            }
+        }
     }
     Ok(found)
+}
+
+/// A `TypedDict`'s hints, each read where the class that declares it is
+/// written, with the type variables `scopes` binds in place.
+///
+/// **A name in an annotation is the declaring class's**: its type parameter, a
+/// name of the module that defines it, or one of its namespace, which is what a
+/// checker resolves it to and what `get_type_hints` answers for every class
+/// whose bases are on its `__mro__`. A `TypedDict`'s are not. The runtime
+/// copies the annotations of its bases into its own, and `get_type_hints` reads
+/// them all in the module of the class it is asked about, so a field a base
+/// quotes or postpones resolves there to whatever the name means there, or to
+/// nothing. The bases are read back from what each class was written deriving
+/// from ([`Bodies::declarer`]), and each class's annotations evaluated as that
+/// class's own ([`evaluated_in`]).
+///
+/// Where no annotation needs evaluating and no parameter binding, the merged
+/// annotations are the answer and no base is read.
+fn record_hints<'py>(
+    ty: &Bound<'py, PyType>,
+    scopes: Option<&Scopes<'py>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let py = ty.py();
+    // As in [`resolve_type_hints`], a failure inside the reading is a decline.
+    if scopes.is_none()
+        && let Ok(Some(hints)) = annotations_as_written(ty)
+    {
+        return Ok(hints);
+    }
+    let hints = PyDict::new(py);
+    // `get_type_hints` answers `{}` for a class so marked.
+    if let Some(flag) = optional_attribute(ty, intern!(py, "__no_type_check__"))?
+        && flag.is_truthy()?
+    {
+        return Ok(hints);
+    }
+    let reading = evaluation(py)?;
+    let mut bodies = Bodies::default();
+    let mut written: Vec<(Bound<'py, PyType>, Bound<'py, PyAny>, Bound<'py, PyDict>)> = Vec::new();
+    let merged = bodies.of(ty)?.annotations.clone();
+    for (name, value) in merged.iter() {
+        let text = value.is_instance_of::<PyString>() || evaluates(&value, reading, 0)?;
+        if !text {
+            // An annotation that holds no text and names no parameter is one type
+            // wherever it is written, so its class is not asked for.
+            let parameters = scopes.map(|_| parameters_named(&value)).transpose()?;
+            let hint = match parameters.as_deref() {
+                None | Some([]) => value,
+                Some(_) => {
+                    let (class, value) = bodies.declarer(ty, &name, value)?;
+                    bound_field(scopes, &class, &name, value)?
+                }
+            };
+            hints.set_item(name, hint)?;
+            continue;
+        }
+        let (class, value) = bodies.declarer(ty, &name, value)?;
+        let module = module_naming(&class, &value)?;
+        // The name's place, which its hint takes below.
+        hints.set_item(&name, py.None())?;
+        let at = written
+            .iter()
+            .position(|(held, from, _)| held.is(&class) && from.is(&module));
+        if let Some((_, _, body)) = at.and_then(|at| written.get(at)) {
+            body.set_item(name, value)?;
+        } else {
+            let body = PyDict::new(py);
+            body.set_item(name, value)?;
+            written.push((class, module, body));
+        }
+    }
+    for (class, module, body) in written {
+        for (name, hint) in evaluated_in(&class, &module, &body)?.iter() {
+            let hint = bound_field(scopes, &class, &name, hint)?;
+            hints.set_item(name, hint)?;
+        }
+    }
+    Ok(hints)
+}
+
+/// `hint`, the field `name` a `TypedDict`'s base or itself, `class`, declares,
+/// with the type variables `scopes` binds in place.
+fn bound_field<'py>(
+    scopes: Option<&Scopes<'py>>,
+    class: &Bound<'py, PyType>,
+    name: &Bound<'py, PyAny>,
+    hint: Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    match scopes {
+        Some(scopes) => scopes.bind(Some(class.as_any()), &hint, || {
+            Ok(format!("its field {}", summarize(name)?))
+        }),
+        None => Ok(hint),
+    }
+}
+
+/// The annotations of the `TypedDict`s one is written over, and the classes
+/// each derives from, read once a class.
+#[derive(Default)]
+struct Bodies<'py> {
+    read: Vec<Rc<Body<'py>>>,
+}
+
+/// One class's annotations, its bases' among them, and the classes it was
+/// written deriving from.
+struct Body<'py> {
+    class: Bound<'py, PyType>,
+    annotations: Bound<'py, PyDict>,
+    written: Vec<Bound<'py, PyType>>,
+    /// The annotations its own body writes ([`written_here`]), once asked.
+    own: OnceCell<Option<Bound<'py, PyDict>>>,
+}
+
+impl<'py> Bodies<'py> {
+    /// What the runtime says of `class`, read once.
+    fn of(&mut self, class: &Bound<'py, PyType>) -> PyResult<Rc<Body<'py>>> {
+        if let Some(body) = self.read.iter().find(|body| body.class.is(class)) {
+            return Ok(Rc::clone(body));
+        }
+        let annotations = PyDict::new(class.py());
+        if let Some(own) = own_body(class.as_any())? {
+            annotations.update(own.cast::<PyMapping>()?)?;
+        }
+        let body = Rc::new(Body {
+            class: class.clone(),
+            annotations,
+            written: written_bases(class)?
+                .into_iter()
+                .map(|(base, _)| base)
+                .filter(|base| !annotates_nothing(base.as_any()))
+                .collect(),
+            own: OnceCell::new(),
+        });
+        self.read.push(Rc::clone(&body));
+        Ok(body)
+    }
+
+    /// The class whose body writes the annotation `ty` holds as `name`, and the
+    /// annotation as that class holds it.
+    ///
+    /// The runtime fills a class's annotations from its bases in the order they
+    /// are written, a later one replacing an earlier, and then from its own
+    /// body. So the annotation is the last base's that has the name where the
+    /// class took it from there ([`Body::took`]), and else the class's own.
+    fn declarer(
+        &mut self,
+        ty: &Bound<'py, PyType>,
+        name: &Bound<'py, PyAny>,
+        value: Bound<'py, PyAny>,
+    ) -> PyResult<(Bound<'py, PyType>, Bound<'py, PyAny>)> {
+        let mut at = self.of(ty)?;
+        let mut value = value;
+        // A class is met once on the way down: `__orig_bases__` is an attribute
+        // a caller can write, and a cycle in it ends here.
+        let mut met = vec![Rc::clone(&at)];
+        'down: loop {
+            for base in at.written.iter().rev() {
+                let base = self.of(base)?;
+                let Some(held) = base.annotations.get_item(name)? else {
+                    continue;
+                };
+                if !at.took(name, &held, &value)? || met.iter().any(|body| Rc::ptr_eq(body, &base))
+                {
+                    break;
+                }
+                met.push(Rc::clone(&base));
+                (at, value) = (base, held);
+                continue 'down;
+            }
+            return Ok((at.class.clone(), value));
+        }
+    }
+}
+
+impl<'py> Body<'py> {
+    /// Whether the class took `value`, its annotation `name`, from a base that
+    /// holds `held` under that name, rather than writing it in its own body.
+    ///
+    /// Where the runtime does not say which it writes ([`written_here`]), the
+    /// two annotations are compared. Below 3.14 the runtime copies the base's
+    /// object, so they are one object, and an override written as the very
+    /// object the base holds -- a class, a `TypeVar`, a form `typing` keeps by
+    /// its arguments -- is read as the base's. From 3.14 it runs the base's body
+    /// again for the class that derives from it, so they are equal.
+    fn took(
+        &self,
+        name: &Bound<'py, PyAny>,
+        held: &Bound<'py, PyAny>,
+        value: &Bound<'py, PyAny>,
+    ) -> PyResult<bool> {
+        let own = if let Some(own) = self.own.get() {
+            own
+        } else {
+            let own = written_here(&self.class)?;
+            self.own.get_or_init(|| own)
+        };
+        Ok(match own {
+            Some(own) => !own.contains(name)?,
+            None => held.is(value) || (cfg!(Py_3_14) && held.eq(value).unwrap_or(false)),
+        })
+    }
+}
+
+/// The annotations a `TypedDict`'s own body writes, or `None` where the runtime
+/// does not say which they are.
+///
+/// From 3.14 a `TypedDict`'s `__annotate__` is a function closed over them,
+/// beside the bases whose annotations it adds, in `typing` and in
+/// `typing_extensions`. An earlier release has no such function, and an
+/// implementation may keep them under another name.
+fn written_here<'py>(class: &Bound<'py, PyType>) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let py = class.py();
+    let Some(annotate) = optional_attribute(class, intern!(py, "__annotate__"))? else {
+        return Ok(None);
+    };
+    let Some(cells) = annotate.getattr_opt(intern!(py, "__closure__"))? else {
+        return Ok(None);
+    };
+    let Ok(cells) = cells.cast_into::<PyTuple>() else {
+        return Ok(None);
+    };
+    let names = annotate
+        .getattr(intern!(py, "__code__"))?
+        .getattr(intern!(py, "co_freevars"))?
+        .cast_into::<PyTuple>()?;
+    let own = intern!(py, "own_checked_annotations");
+    for (name, cell) in names.iter().zip(cells.iter()) {
+        if name.eq(own)? {
+            let held = cell.getattr(intern!(py, "cell_contents"))?;
+            return Ok(held.cast_into::<PyDict>().ok());
+        }
+    }
+    Ok(None)
+}
+
+/// The name of the module `value`, an annotation in the body of `class`, is
+/// written in: the class's own, or the one a forward reference records.
+///
+/// `typing.ForwardRef` keeps the module its text was written in, and a
+/// `TypedDict` makes one of every annotation it is given as text. It is the one
+/// record left where the runtime keeps no bases -- 3.11's `typing`, for a class
+/// none of whose bases is generic -- and a caller's own word where they made
+/// the reference. A module no longer loaded names nothing.
+fn module_naming<'py>(
+    class: &Bound<'py, PyType>,
+    value: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = class.py();
+    let own = class.getattr(intern!(py, "__module__"))?;
+    if let Some(forward_ref) = &forms(py)?.forward_ref
+        && value.is_instance(forward_ref.bind(py))?
+        && let Some(module) = value.getattr_opt(intern!(py, "__forward_module__"))?
+        && module.is_instance_of::<PyString>()
+        && !module.eq(&own)?
+        && loaded_modules(py)?.contains(&module)?
+    {
+        return Ok(module);
+    }
+    Ok(own)
+}
+
+/// `annotations`, evaluated as the body of `class`, written in `module`, holds
+/// them.
+///
+/// `typing.get_type_hints` evaluates them, off an object holding them and the
+/// class's type parameters, in the order it reads a class: the parameters, the
+/// module's names, the class's namespace.
+fn evaluated_in<'py>(
+    class: &Bound<'py, PyType>,
+    module: &Bound<'py, PyAny>,
+    annotations: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let py = class.py();
+    let holds = PyDict::new(py);
+    holds.set_item(intern!(py, "__annotations__"), annotations)?;
+    let type_params = intern!(py, "__type_params__");
+    if let Some(parameters) = class.getattr_opt(type_params)? {
+        holds.set_item(type_params, parameters)?;
+    }
+    let holder = evaluation(py)?.namespace.bind(py).call((), Some(&holds))?;
+    let module_namespace = match loaded_modules(py)?.get_item(module)? {
+        Some(module) => module.getattr(intern!(py, "__dict__"))?,
+        None => PyDict::new(py).into_any(),
+    };
+    let class_namespace = PyDict::new(py);
+    class_namespace.update(
+        class
+            .getattr(intern!(py, "__dict__"))?
+            .cast::<PyMapping>()?,
+    )?;
+    let options = PyDict::new(py);
+    options.set_item(intern!(py, "globalns"), class_namespace)?;
+    options.set_item(intern!(py, "localns"), module_namespace)?;
+    options.set_item(intern!(py, "include_extras"), true)?;
+    Ok(forms(py)?
+        .get_type_hints
+        .bind(py)
+        .call((holder,), Some(&options))?
+        .cast_into::<PyDict>()?)
 }
 
 /// What `class` annotates in its own body, read as [`annotations_as_written`]
@@ -1074,6 +1367,9 @@ struct Evaluation {
     /// `types.GenericAlias`, the one alias `_eval_type` rebuilds whatever its
     /// arguments are.
     generic_alias: Py<PyAny>,
+    /// `types.SimpleNamespace`, which holds the annotations [`evaluated_in`]
+    /// evaluates.
+    namespace: Py<PyAny>,
     /// `types.GetSetDescriptorType`, which `get_type_hints` reads as a class
     /// with no annotations of its own, below 3.14, where a class's namespace
     /// holds them.
@@ -1113,6 +1409,7 @@ fn evaluation(py: Python<'_>) -> PyResult<&'static Evaluation> {
         Ok(Evaluation {
             aliases: aliases.unbind(),
             generic_alias: generic_alias.unbind(),
+            namespace: types.getattr("SimpleNamespace")?.unbind(),
             #[cfg(not(Py_3_14))]
             getset_descriptor: types.getattr("GetSetDescriptorType")?.unbind(),
             #[cfg(Py_3_14)]
@@ -1362,7 +1659,8 @@ pub(super) fn build_typed_dict<'py>(
     defs: &mut Vec<Schema>,
 ) -> PyResult<Schema> {
     let _open = ClassScope::enter(ty, applied)?;
-    let hints = bound_hints(ty, applied)?;
+    let scopes = Scopes::where_generic(ty, applied)?;
+    let hints = record_hints(ty, scopes.as_ref())?;
     // CPython writes a `frozenset`, which answers `in` itself. Anything else
     // is read once, within the bound: `in` asks an iterable for a name it does
     // not hold to its end, and one that does not end never answers.
@@ -1396,7 +1694,10 @@ pub(super) fn build_typed_dict<'py>(
             },
         });
     }
-    Ok(Schema::keyed_map(fields, unnamed_keys(ty, lits, defs)?))
+    Ok(Schema::keyed_map(
+        fields,
+        unnamed_keys(ty, scopes.as_ref(), lits, defs)?,
+    ))
 }
 
 /// Whether a resolved hint states its own required-ness, and which.
@@ -1534,12 +1835,13 @@ fn no_extra_items<'py>(ty: &Bound<'py, PyType>) -> PyResult<Option<Bound<'py, Py
 /// says neither: the spec's open default holds "except when inheriting from
 /// another `TypedDict` that is not open". A `TypedDict` built without PEP 728
 /// cannot have said either, and the spec's default is what is left.
-pub(super) fn unnamed_keys(
-    ty: &Bound<'_, PyType>,
+fn unnamed_keys<'py>(
+    ty: &Bound<'py, PyType>,
+    scopes: Option<&Scopes<'py>>,
     lits: &mut Pool,
     defs: &mut Vec<Schema>,
 ) -> PyResult<Vec<MapClause>> {
-    Ok(match inherited_tail(ty)? {
+    Ok(match inherited_tail(ty, scopes)? {
         Tail::Closed => Vec::new(),
         // A `TypedDict`'s keys are strings, so the type it gives the extra ones
         // governs the string keys and leaves no other kind admitted.
@@ -1572,7 +1874,10 @@ enum Tail<'py> {
 /// The runtime writes both attributes on every class, with the class's own
 /// keywords: `__closed__` is `None` and `__extra_items__` the `NoExtraItems`
 /// sentinel where the class gave neither, whatever its bases gave.
-fn stated_tail<'py>(ty: &Bound<'py, PyType>) -> PyResult<Option<Tail<'py>>> {
+fn stated_tail<'py>(
+    ty: &Bound<'py, PyType>,
+    scopes: Option<&Scopes<'py>>,
+) -> PyResult<Option<Tail<'py>>> {
     let py = ty.py();
     if let Some(flag) = optional_attribute(ty, intern!(py, "__closed__"))?
         && !flag.is_none()
@@ -1599,56 +1904,41 @@ fn stated_tail<'py>(ty: &Bound<'py, PyType>) -> PyResult<Option<Tail<'py>>> {
                 super::declared_name(ty.as_any())?
             )));
         }
+        let extra = match scopes {
+            Some(scopes) => scopes.bind(Some(ty.as_any()), &extra, || {
+                Ok("its extra_items".to_owned())
+            })?,
+            None => extra,
+        };
         return Ok(Some(Tail::Typed(extra)));
     }
     Ok(None)
 }
 
-/// `extra` as the type expression PEP 728 takes for `extra_items`: a string
-/// resolved as `ty`'s own annotations are, and anything else as it is.
+/// `extra` as the type expression PEP 728 takes for `extra_items`: evaluated as
+/// an annotation in the body of `ty`, which gives it, is.
 ///
 /// The typing spec reads a string where a type expression goes as a string
-/// annotation, and the runtime keeps it as written in `__extra_items__`. Read
-/// as the value it is, it is the literal of its text, which admits the word
-/// and refuses what the annotation admits. A class whose extra items are its
-/// own type has this spelling alone: it cannot name itself before its
-/// statement ends. `get_type_hints` reads a class's annotations in the module
-/// that defines it first and in its namespace after, and the string is read so,
-/// as the one annotation of a namespace holding it.
+/// annotation, whole or inside a form, and the runtime keeps it as written in
+/// `__extra_items__`. Read as the value it is, it is the literal of its text,
+/// which admits the word and refuses what the annotation admits. A class whose
+/// extra items are its own type has this spelling alone: it cannot name itself
+/// before its statement ends.
 fn annotation_of<'py>(
     ty: &Bound<'py, PyType>,
     extra: Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    if !extra.is_instance_of::<PyString>() {
+    let py = ty.py();
+    if !extra.is_instance_of::<PyString>() && !evaluates(&extra, evaluation(py)?, 0)? {
         return Ok(extra);
     }
-    let py = ty.py();
     let key = intern!(py, "extra_items");
+    let module = module_naming(ty, &extra)?;
     let annotations = PyDict::new(py);
     annotations.set_item(key, &extra)?;
-    let holder = py
-        .import(intern!(py, "types"))?
-        .getattr(intern!(py, "SimpleNamespace"))?
-        .call(
-            (),
-            Some(&[(intern!(py, "__annotations__"), annotations)].into_py_dict(py)?),
-        )?;
-    let module = ty.getattr(intern!(py, "__module__"))?;
-    let module_namespace = match loaded_modules(py)?.get_item(&module)? {
-        Some(module) => module.getattr(intern!(py, "__dict__"))?,
-        None => PyDict::new(py).into_any(),
-    };
-    let class_namespace = PyDict::new(py);
-    class_namespace.update(ty.getattr(intern!(py, "__dict__"))?.cast::<PyMapping>()?)?;
-    let options = PyDict::new(py);
-    options.set_item(intern!(py, "globalns"), class_namespace)?;
-    options.set_item(intern!(py, "localns"), module_namespace)?;
-    options.set_item(intern!(py, "include_extras"), true)?;
-    forms(py)?
-        .get_type_hints
-        .bind(py)
-        .call((holder,), Some(&options))?
+    evaluated_in(ty, &module, &annotations)?
         .get_item(key)
+        .map(|hint| hint.unwrap_or(extra))
 }
 
 /// What `ty` has for its unnamed keys: its own, or the first a `TypedDict` base
@@ -1657,14 +1947,17 @@ fn annotation_of<'py>(
 /// The bases are `__orig_bases__`, since a `TypedDict`'s `__bases__` is `dict`
 /// alone. A base written generic, `Base[int]`, is read through its origin. The
 /// walk is bounded like the build, so a hierarchy past the bound reads open.
-fn inherited_tail<'py>(ty: &Bound<'py, PyType>) -> PyResult<Tail<'py>> {
+fn inherited_tail<'py>(
+    ty: &Bound<'py, PyType>,
+    scopes: Option<&Scopes<'py>>,
+) -> PyResult<Tail<'py>> {
     let py = ty.py();
     let mut pending = vec![ty.clone()];
     for _ in 0..MAX_BUILD_DEPTH {
         let Some(class) = pending.pop() else {
             break;
         };
-        if let Some(tail) = stated_tail(&class)? {
+        if let Some(tail) = stated_tail(&class, scopes)? {
             return Ok(tail);
         }
         let Some(bases) = class.getattr_opt(intern!(py, "__orig_bases__"))? else {

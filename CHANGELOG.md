@@ -31,6 +31,26 @@ All notable changes to valgebra are recorded here. The format follows
   `ensure` and `load` admit `[1]`, where `is_valid` refuses it. The value answers two ways and is
   refused, with `mutated_during_validation` where no branch refuses it further in, as a record's
   is. A predicate that answers from its value alone reads as it did.
+- **An inherited `TypedDict` field is read where it is declared.** A field quoted, or postponed by
+  `from __future__ import annotations`, names a type of the module its class is written in. For
+  `class Row(TypedDict)` with `id: "Id"` and `Id = int`, and `class User(rows.Row)` in a module where
+  `Id = str`, `Validator(User)` holds `{"id": 1}`; releases 0.0.1 to 0.0.45 resolve the name in the
+  subclass's module, admit `{"id": "x"}`, and raise `NameError` where that module binds none. A type
+  parameter resolves in its own class too: a class derived from `Box[int]` and generic in a `T` of
+  its own gives `Box` the `int`, where releases from 0.0.21 give a quoted or postponed `item: T` of
+  `Box` the subclass's argument. Dataclasses, named tuples and protocols are read so in every
+  release.
+- **A generic class written bare takes no argument of the class that names it.** Where `Def` and
+  `Holds` are generic in one `TypeVar` whose default is `str`, the field `x: Def` of `Holds[int]`
+  holds a `Def[str]`, as PEP 696 reads `Def`. Releases 0.0.21 to 0.0.45 read it as `Def[int]`. A bare
+  class whose parameter has no default is refused there, as it is everywhere else.
+
+### Fixed
+
+- **`extra_items` takes a parameter and a quoted name inside a form.** Of a `TypedDict` generic in
+  `T` and written with `extra_items=T`, `Bag[int]` holds an `int` under every other key, and so does a
+  class derived from it. `extra_items=list["Later"]` is the list of what `Later` names in the module
+  of the class that writes it. Each is refused in 0.0.45.
 
 ### Changed
 
@@ -58,6 +78,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: prove no container below a set that leaves a subclass out
 - fix: meet two mappings by every clause that holds a key
 - fix: refuse a value a union refused and then admits
+- fix: read a TypedDict's names in the class that declares them
 
 -->
 

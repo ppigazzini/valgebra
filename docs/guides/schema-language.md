@@ -303,14 +303,20 @@ assert Validator(list[int]).is_valid([1])
 assert Validator(["active"]).is_valid(["active"])  # a list of that literal
 ```
 
-A class's own annotations are a different matter: `Validator(SomeClass)` resolves
-their strings for you (see [classes](#classes)), and a `TypedDict`'s
-`extra_items` given as a string alike, in the module that defines the class:
-PEP 728 takes a type expression there. A type parameter's default is
+A class's own annotations are a different matter: `Validator(SomeClass)`
+resolves their strings for you (see [classes](#classes)), a string whole or
+inside a form of a `TypedDict`'s `extra_items` among them, since PEP 728 takes a
+type expression there. A name is resolved where the class that declares it is
+written, in its type parameters and then its module, so an inherited field means
+in every subclass what it means in its own class. On Python 3.11
+`typing.TypedDict` keeps no record of a class's bases, and a name quoted inside
+a form of an inherited field, `list["Id"]`, is resolved in the subclass's
+module: quote the whole annotation, or derive from
+`typing_extensions.TypedDict`, which keeps one. A type parameter's default is
 not one of them: PEP 696 makes it a type expression, and the runtime keeps a
-string default as written, so a field that is the parameter alone is refused
-as a forward reference where its default is a string, as the same string
-written as the argument is.
+string default as written, so a field that is the parameter alone is refused as
+a forward reference where its default is a string, as the same string written as
+the argument is.
 
 ### Anything unrecognized is a literal
 
@@ -860,18 +866,20 @@ assert not Validator(IntBox).is_valid(IntBox(**wrong))
 
 A type variable is its class's own: a class that binds a base's parameter and
 declares its own with the same `TypeVar` object reads each field in the scope of
-the class that declares it, as the type checkers do. A default may name a
-parameter before it, which the same application binds, as PEP 696 reads it: with
-`U = TypeVar("U", default=list[T])`, `Pairs[int]` reads `U` as `list[int]`, and
-so does a base applied short, which Python hands back with the default as
-written. A parameter with no default is refused where the class is written bare
-and a field names it, and so is a class two bases reach under two arguments,
-since a field it declares would name two types. So is a class applied to more
-arguments than it declares parameters: `Point[str]`, for a `NamedTuple`
-declaring none, is an alias `tuple`'s own subscription makes whatever the class
-declares, and no field of `Point` has a place for `str`. A generic class whose fields are
-not read -- one `isinstance` alone answers -- gains nothing from an argument,
-and is refused applied
+the class that declares it, as the type checkers do. A generic class written
+bare is itself with its own defaults, and takes nothing from the class whose
+field it is: a field `x: Box` in a class of the same `TypeVar` is no `Box[T]`. A
+default may name a parameter before it, which the same application binds, as PEP
+696 reads it: with `U = TypeVar("U", default=list[T])`, `Pairs[int]` reads `U`
+as `list[int]`, and so does a base applied short, which Python hands back with
+the default as written. A parameter with no default is refused where the class
+is written bare and a field names it, and so is a class two bases reach under
+two arguments, since a field it declares would name two types. So is a class
+applied to more arguments than it declares parameters: `Point[str]`, for a
+`NamedTuple` declaring none, is an alias `tuple`'s own subscription makes
+whatever the class declares, and no field of `Point` has a place for `str`. A
+generic class whose fields are not read -- one `isinstance` alone answers --
+gains nothing from an argument, and is refused applied
 ([above](#the-forms-that-are-refused-rather-than-read-as-a-literal)).
 
 ### A `TypedDict` is open, a dict literal is closed

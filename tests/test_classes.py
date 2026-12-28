@@ -208,6 +208,199 @@ def test_a_string_given_as_extra_items_is_the_type_it_names(
 
 
 @pytest.mark.parametrize("implementation", ["typing", "typing_extensions"])
+def test_extra_items_is_read_where_its_class_is_written(
+    monkeypatch: pytest.MonkeyPatch, implementation: str
+) -> None:
+    """`extra_items` is an annotation of the class that gives it, as a field is.
+
+    A name quoted inside a form is a string annotation as a name quoted whole is,
+    and a parameter of the class takes its argument there as it does in a field:
+    applied, given by the class deriving from it, or by its default. A class
+    written bare over a parameter with none names no one type.
+    """
+    module = pytest.importorskip(implementation)
+    if not hasattr(module, "NoExtraItems"):
+        pytest.skip(f"{implementation} has no PEP 728 on this release")
+    head = f"import {implementation} as m\nfrom typing import Generic\n"
+    rows = _module(
+        monkeypatch,
+        "extra_rows",
+        f"{head}T = m.TypeVar('T')\nD = m.TypeVar('D', default=int)\n"
+        "class Ids(m.TypedDict, extra_items=list['Later']):\n    a: int\n"
+        "class Kept(m.TypedDict, extra_items=m.ReadOnly['Later']):\n    a: int\n"
+        "class Bag(m.TypedDict, Generic[T], extra_items=T):\n    a: int\n"
+        "class Quoted(m.TypedDict, Generic[T], extra_items='T'):\n    a: int\n"
+        "class Ints(Bag[int]):\n    pass\n"
+        "class Lists(m.TypedDict, Generic[D], extra_items=list[D]):\n    a: int\n"
+        "Later = bytes\n",
+    )
+    users = _module(
+        monkeypatch,
+        "extra_users",
+        f"{head}import extra_rows\nT = m.TypeVar('T')\nLater = str\n"
+        "class Below(extra_rows.Ids):\n    b: 'Later'\n"
+        "class Holds(extra_rows.Bag[list[T]], Generic[T]):\n    b: T\n",
+    )
+    for record, extra in [
+        (rows.Ids, list[bytes]),
+        (rows.Kept, bytes),
+        (rows.Bag[int], int),
+        (rows.Quoted[int], int),
+        (rows.Ints, int),
+        (rows.Lists, list[int]),
+        (rows.Lists[str], list[str]),
+    ]:
+        assert Validator(record) == Validator({"a": int, str: extra}), record
+    assert Validator(users.Below) == Validator({"a": int, "b": str, str: list[bytes]})
+    assert Validator(users.Holds[str]) == Validator(
+        {"a": int, "b": str, str: list[str]}
+    )
+    with pytest.raises(NotImplementedError, match="its extra_items is declared with"):
+        Validator(rows.Bag)
+
+
+def _module(
+    monkeypatch: pytest.MonkeyPatch, name: str, source: str
+) -> types.ModuleType:
+    """Load `source` as the module `name` until the test ends."""
+    made = types.ModuleType(name)
+    monkeypatch.setitem(sys.modules, name, made)
+    exec(  # noqa: S102 -- the source is a literal of this file
+        compile(source, name, "exec", dont_inherit=True), made.__dict__
+    )
+    return made
+
+
+#: Each way a field names `Id`, and what the field holds where `Id` is `int`.
+_FIELDS_NAMING_ID: dict[str, tuple[str, object]] = {
+    "Id": ("Id", int),
+    "'Id'": ("'Id'", int),
+    "'list[Id]'": ("'list[Id]'", list[int]),
+    "'Id | None'": ("'Id | None'", int | None),
+    "list['Id']": ("list['Id']", list[int]),
+    "dict[str, 'Id']": ("dict[str, 'Id']", dict[str, int]),
+    "Optional['Id']": ("Optional['Id']", int | None),
+    "Annotated['Id', lambda x: x > 0]": (
+        "Annotated['Id', lambda x: x > 0]",
+        Annotated[int, lambda x: x > 0],
+    ),
+}
+
+
+@pytest.mark.parametrize("implementation", ["typing", "typing_extensions"])
+@pytest.mark.parametrize("postponed", ["", "from __future__ import annotations\n"])
+@pytest.mark.parametrize("field", _FIELDS_NAMING_ID)
+def test_an_inherited_field_is_read_in_the_module_that_declares_it(
+    monkeypatch: pytest.MonkeyPatch, implementation: str, postponed: str, field: str
+) -> None:
+    """A `TypedDict`'s inherited field means what it means in its own module.
+
+    The runtime copies the base's annotations into the class that derives from
+    it, text and all, and `typing.get_type_hints` reads the text in that class's
+    module: a record of two modules that bind `Id` apart asked the base's
+    identifier for a string. A child that writes the field itself is read in its
+    own module.
+    """
+    pytest.importorskip(implementation)
+    if (
+        sys.version_info < (3, 12)
+        and implementation == "typing"
+        and not postponed
+        and not field.startswith(("Id", "'"))
+    ):
+        pytest.skip("3.11's typing records neither the bases nor the module")
+    written, held = _FIELDS_NAMING_ID[field]
+    head = (
+        f"{postponed}from typing import Annotated, Optional\n"
+        f"from {implementation} import TypedDict\n"
+    )
+    rows = _module(
+        monkeypatch,
+        "fields_rows",
+        f"{head}Id = int\nclass Row(TypedDict):\n    field: {written}\n",
+    )
+    users = _module(
+        monkeypatch,
+        "fields_users",
+        f"{head}import fields_rows\nId = str\n"
+        "class User(fields_rows.Row):\n    name: Id\n"
+        "class Below(User):\n    other: 'Id'\n"
+        "class Again(Below):\n    field: 'Id'\n",
+    )
+    values = [1, 0, "s", None, [1], ["s"], {"k": 1}, {"k": "s"}]
+    for value in values:
+        admitted = Validator(held).is_valid(value)
+        assert Validator(rows.Row).is_valid({"field": value}) is admitted, value
+        for child in (users.User, users.Below):
+            record = {"field": value, "name": "ada", "other": "o"}
+            assert Validator(child).is_valid(record) is admitted, (child, value)
+    again = {"field": "s", "name": "ada", "other": "o"}
+    assert Validator(users.Again).is_valid(again)
+    assert not Validator(users.Again).is_valid(again | {"field": 1})
+
+
+@pytest.mark.parametrize("implementation", ["typing", "typing_extensions"])
+@pytest.mark.parametrize("postponed", ["", "from __future__ import annotations\n"])
+def test_an_inherited_field_names_the_parameter_of_its_own_class(
+    monkeypatch: pytest.MonkeyPatch, implementation: str, postponed: str
+) -> None:
+    """A base's `T` is the base's, whatever the class deriving from it calls `T`.
+
+    A name of a type parameter resolves in the class that declares it, so a
+    child declaring a `T` of its own gives the base's the argument it was
+    written with, and a child declaring none still finds it.
+    """
+    pytest.importorskip(implementation)
+    head = (
+        f"{postponed}from typing import Generic, TypeVar\n"
+        f"from {implementation} import TypedDict\n"
+        "T = TypeVar('T')\n"
+    )
+    _module(
+        monkeypatch,
+        "parameter_rows",
+        f"{head}class Box(TypedDict, Generic[T]):\n"
+        "    item: 'T'\n    items: 'list[T]'\n",
+    )
+    users = _module(
+        monkeypatch,
+        "parameter_users",
+        f"{head}import parameter_rows\ndel T\nU = TypeVar('T')\n"
+        "class Plain(parameter_rows.Box[int]):\n    name: str\n"
+        "class Named(parameter_rows.Box[int], Generic[U]):\n    name: 'U'\n",
+    )
+    for record in (users.Plain, users.Named[str]):
+        assert Validator(record) == Validator(
+            {"item": int, "items": list[int], "name": str, str: anything}
+        )
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="a class with type parameters")
+@pytest.mark.parametrize("postponed", ["", "from __future__ import annotations\n"])
+def test_a_class_with_type_parameters_lends_no_scope_to_the_class_below(
+    monkeypatch: pytest.MonkeyPatch, postponed: str
+) -> None:
+    """`class Box[T]` binds `T` in its own body alone, quoted or postponed."""
+    _module(
+        monkeypatch,
+        "scope_rows",
+        f"{postponed}from typing import TypedDict\n"
+        "class Box[T](TypedDict):\n    item: 'T'\n    items: list['T']\n",
+    )
+    users = _module(
+        monkeypatch,
+        "scope_users",
+        f"{postponed}import scope_rows\n"
+        "class Plain(scope_rows.Box[int]):\n    name: str\n"
+        "class Named[T](scope_rows.Box[int]):\n    name: 'T'\n",
+    )
+    for record in (users.Plain, users.Named[str]):
+        assert Validator(record) == Validator(
+            {"item": int, "items": list[int], "name": str, str: anything}
+        )
+
+
+@pytest.mark.parametrize("implementation", ["typing", "typing_extensions"])
 def test_a_typeddict_inherits_the_keys_its_base_does_not_name(
     implementation: str,
 ) -> None:

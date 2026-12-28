@@ -351,10 +351,25 @@ order of the questions, and each is asked of an attribute the runtime fills in:
    the annotation grammar has no production for it, and read as a class it
    would be the instances of every generic class.
 4. **A `TypedDict`** declares itself by carrying `__required_keys__`, and
-   becomes a keyed map. Its fields are what `get_type_hints` returns, with the
-   type variables its generic bases bind put in place (`bound_hints`: the
-   arguments it is applied to, each base's arguments read off the original bases
-   depth first since a `TypedDict`'s bases are not on its `__mro__`, a default
+   becomes a keyed map. A name in a field's annotation is what it means where
+   the class that declares the field is written: a type parameter of that class,
+   then a name of its module. `get_type_hints` answers so for a class whose
+   bases are on its `__mro__`, and a `TypedDict`'s are not: the runtime copies
+   its bases' annotations into its own, text and all, and the call reads the
+   text in the module of the class it is handed. So `record_hints` finds the
+   class that declares each field, down the bases each was written deriving
+   from, and has the call evaluate each class's annotations as that class's own
+   (`test_an_inherited_field_is_read_in_the_module_that_declares_it` in
+   `tests/test_classes.py`). From 3.14 a class's `__annotate__` is closed over
+   the annotations its own body writes, which tells a field written again from
+   one inherited; below, an inherited annotation is the base's own object.
+   3.11's `typing` records no bases for a class none of whose bases is generic,
+   and a forward reference that is the whole annotation still names its module:
+   a name quoted inside a form, `list["Id"]`, is read there in the module of the
+   class compiled. `typing_extensions.TypedDict` records the bases on 3.11 too.
+   The type variables the generic bases bind are put in place (`bound_hints`,
+   and `Scopes::bind` for a `TypedDict`: the arguments the class is applied to,
+   each base's arguments read off the original bases depth first, a default
    where nothing binds one; a class with no `Generic` on its `__mro__` binds
    nothing). A default written as a string is the forward reference PEP 696
    makes it, which the runtime keeps as written, so a field that is the
@@ -362,14 +377,17 @@ order of the questions, and each is asked of an attribute the runtime fills in:
    (`test_a_default_written_as_a_string_is_refused` in
    `tests/test_generic_classes.py`). Each class keeps a scope of its own, its
    parameters bound to what the class deriving from it gives them, and a field
-   is substituted in the scope of the class that declares it -- here, whose
-   annotations merge its bases', the base that holds it under the same hint; for
-   a dataclass or a named tuple, the first class on the `__mro__` whose own body
-   annotates it, the one `get_type_hints` takes the hint from -- so a `TypeVar`
-   a subclass reuses for its own parameter is two parameters, as `typing` and
-   mypy read it. A class two bases reach under two arguments is refused. The
-   fields are not the raw `__annotations__` (see the reading below): under
-   `from __future__ import annotations` those are strings, so a
+   is substituted in the scope of the class that declares it -- for a dataclass
+   or a named tuple, the first class on the `__mro__` whose own body annotates
+   it, the one `get_type_hints` takes the hint from -- so a `TypeVar` a subclass
+   reuses for its own parameter is two parameters, as `typing` and mypy read it.
+   A generic class written bare names none of them, whatever `TypeVar` objects
+   it shares with the class whose field it is: it is itself with its own
+   defaults, whole (`substitute` in `build.rs`) as inside a form
+   (`test_a_class_written_bare_keeps_its_own_default` in
+   `tests/test_generic_classes.py`). A class two bases reach under two arguments
+   is refused. The fields are not the raw `__annotations__` (see the reading
+   below): under `from __future__ import annotations` those are strings, so a
    `NotRequired[...]` is invisible to the class's own key sets, which read every
    such key as required. A qualifier on the resolved hint wins over the key
    sets, and a qualifier may wrap another. `qualified_required` reads on below
@@ -388,12 +406,13 @@ order of the questions, and each is asked of an attribute the runtime fills in:
    sentinel of the implementation that built the class, the one in its
    metaclass's module -- `typing`'s and `typing_extensions`' are two objects
    before 3.15. An implementation older than the sentinel writes `None` for it;
-   with one, `None` is the type the extra values have. A string given as
-   `extra_items` is the string annotation the spec reads where a type expression
-   goes, which the runtime keeps as written, so `annotation_of` resolves it as
-   the class's own annotations are, in the module that defines the class first
-   and in its namespace after
-   (`test_a_string_given_as_extra_items_is_the_type_it_names` in
+   with one, `None` is the type the extra values have. `extra_items` is an
+   annotation of the class that gives it, as a field is: a string, whole or
+   inside a form, is the string annotation the spec reads where a type
+   expression goes, which the runtime keeps as written, so `annotation_of`
+   evaluates it as that class's own annotations are, and a parameter of the
+   class takes its argument there
+   (`test_extra_items_is_read_where_its_class_is_written` in
    `tests/test_classes.py`). An inheritance the spec calls an error -- a child
    of a closed base written `closed=False` or with an `extra_items`, a
    `closed=True` child of a base with `extra_items` -- names one set under the

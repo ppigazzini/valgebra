@@ -456,8 +456,10 @@ fn default_of<'py>(parameter: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, 
 ///
 /// A parameter is replaced outright, and a form naming one is indexed by its
 /// own `__parameters__`, each replaced by its argument. A form naming none of
-/// them is left as written: a generic class has `__parameters__` of its own,
-/// and indexing it would turn the class into an application of it.
+/// them is left as written, and so is a class: the `__parameters__` of a
+/// generic one are its own, the same `TypeVar` objects where the two share a
+/// module, and indexing it by them would read `Box`, written bare for `Box`
+/// with its defaults, as an application of it.
 ///
 /// A string a parameter stands for is a forward reference, and is refused
 /// where it is substituted, whole or into a form. Only a default is one: an
@@ -482,6 +484,9 @@ fn substitute<'py>(
             return Err(forward_reference(argument)?);
         }
         return Ok(argument.clone());
+    }
+    if value.is_instance_of::<PyType>() {
+        return Ok(value.clone());
     }
     let Some(variables) = value.getattr_opt(intern!(value.py(), "__parameters__"))? else {
         return Ok(value.clone());
