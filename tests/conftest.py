@@ -1,4 +1,4 @@
-"""Shared pytest configuration: hypothesis example budgets.
+"""Shared pytest configuration: hypothesis example budgets, and `typing`'s memo.
 
 Four property-test profiles select the example budget by the
 ``HYPOTHESIS_PROFILE`` environment variable, defaulting to ``dev``:
@@ -40,7 +40,10 @@ budget so they cannot run unbounded; a genuine hang is caught by the job timeout
 """
 
 import os
+import typing
+from collections.abc import Iterator
 
+import pytest
 from hypothesis import HealthCheck, settings
 from hypothesis.database import DirectoryBasedExampleDatabase
 
@@ -71,3 +74,19 @@ settings.register_profile(
 )
 
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dev"))
+
+
+@pytest.fixture(autouse=True)
+def _a_memo_of_its_own() -> Iterator[None]:
+    """Give each test `typing`'s memo of the forms it builds empty.
+
+    `typing` memoizes `Annotated[...]` and `Literal[...]` by equality, and a test
+    of a hostile operand writes one equal to the ordinary one another spells:
+    `Ge(Loud("a"))` is `Ge("a")` to the memo. Left there, it is handed to
+    whichever test that worker runs next.
+    """
+    for cleanup in getattr(typing, "_cleanups", ()):
+        cleanup()
+    yield
+    for cleanup in getattr(typing, "_cleanups", ()):
+        cleanup()

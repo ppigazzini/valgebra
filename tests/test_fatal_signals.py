@@ -297,22 +297,12 @@ def test_a_repr_returning_a_str_subclass_is_read_from_its_storage() -> None:
 
 
 def _forget_annotated() -> None:
+    """Forget `typing`'s memo between two forms one test builds.
+
+    `Ge(B(0))` is `Ge(0)` to the memo, so the second would be the first.
+    """
     for cleanup in getattr(typing, "_cleanups", ()):
         cleanup()
-
-
-@pytest.fixture
-def forgetting_annotated() -> Iterator[None]:
-    """Forget `typing`'s memo of `Annotated` before the test and after it.
-
-    `typing` memoizes `Annotated[...]` by equality, and a hostile operand here
-    equals the ordinary one another test spells: `Ge(B(0))` is `Ge(0)`. Left in
-    the memo, it is handed to that test, and before this one it hands back the
-    previous signal's operand.
-    """
-    _forget_annotated()
-    yield
-    _forget_annotated()
 
 
 def _raising_in_fractions(signal: type[BaseException]) -> Callable[..., None]:
@@ -332,7 +322,6 @@ def _raising_in_fractions(signal: type[BaseException]) -> Callable[..., None]:
     return hook
 
 
-@pytest.mark.usefixtures("forgetting_annotated")
 @pytest.mark.parametrize("signal", FATAL)
 def test_a_fatal_signal_in_a_relation_query_propagates(
     signal: type[BaseException],
@@ -511,7 +500,6 @@ _BUILT: dict[str, Callable[[Callable[..., object]], object]] = {
 }
 
 
-@pytest.mark.usefixtures("forgetting_annotated")
 @pytest.mark.parametrize("question", list(_BUILT))
 @pytest.mark.parametrize("signal", FATAL)
 def test_a_fatal_signal_while_a_validator_is_built_propagates(
@@ -566,7 +554,6 @@ _ASKED: dict[str, Callable[[Validator, Validator], object]] = {
 }
 
 
-@pytest.mark.usefixtures("forgetting_annotated")
 @pytest.mark.parametrize("question", list(_ASKED))
 @pytest.mark.parametrize("signal", FATAL)
 def test_a_fatal_signal_from_a_constant_propagates_from_eq_hash_and_repr(
@@ -582,7 +569,6 @@ def test_a_fatal_signal_from_a_constant_propagates_from_eq_hash_and_repr(
         _ASKED[question](built, other)
 
 
-@pytest.mark.usefixtures("forgetting_annotated")
 def test_an_ordinary_exception_from_a_constant_folds_in_eq_hash_and_repr() -> None:
     """A constant that cannot answer is unequal, hashless, and unrepresentable.
 
@@ -625,7 +611,6 @@ class _Repr:
         raise self.raised
 
 
-@pytest.mark.usefixtures("forgetting_annotated")
 @pytest.mark.parametrize("signal", FATAL)
 @pytest.mark.parametrize("carrier", [_Index, _Repr])
 def test_a_fatal_signal_while_a_refusal_is_written_propagates(
