@@ -8,12 +8,15 @@ admits invalid values, so every constraint is checked in both directions.
 from __future__ import annotations
 
 import datetime as dt
+import io
+import ipaddress
 import itertools
 import math
 import numbers
 import operator
 import sys
 import typing
+import zoneinfo
 from decimal import Decimal, FloatOperation, localcontext
 from fractions import Fraction
 from typing import TYPE_CHECKING, Annotated, Any, Literal
@@ -1309,6 +1312,163 @@ def test_a_bound_of_a_builtin_subclass_keeping_its_order_is_compared() -> None:
     kept = _fresh(lambda: Annotated[int, at.Ge(_Kept(1))])
     assert kept.relation_to(_fresh(lambda: Annotated[int, at.Ge(0)])) == "subset"
     assert _fresh(lambda: Annotated[int, at.Gt(_Kept(3)), at.Lt(4)]).is_empty()
+
+
+def _zone(rule: bytes) -> zoneinfo.ZoneInfo:
+    """Build the zone of a POSIX rule, reading no zone database."""
+    header = b"TZif2" + bytes(15) + bytes([0] * 19 + [1] + [0] * 3 + [4])
+    block = header + bytes(6) + b"ZON\0"
+    return zoneinfo.ZoneInfo.from_file(io.BytesIO(block * 2 + b"\n" + rule + b"\n"))
+
+
+_NEW_YORK = _zone(b"EST5EDT,J67,J305")
+_ZONES = (
+    _NEW_YORK,
+    _zone(b"CET-1CEST,J88,J298/3"),
+    _zone(b"ZON0"),
+    dt.UTC,
+    dt.timezone(dt.timedelta(hours=23, minutes=59)),
+    dt.timezone(dt.timedelta(hours=-23, minutes=-59)),
+)
+
+
+def _past(marker: object) -> Validator:
+    """Build the set of the objects ``marker`` accepts."""
+    return _fresh(lambda: Annotated[object, marker])
+
+
+def _repeated(hour: int, minute: int, fold: int = 0) -> dt.datetime:
+    """Name a time of the night New York's clock goes back, 2026-11-01."""
+    return dt.datetime(2026, 11, 1, hour, minute, tzinfo=_NEW_YORK, fold=fold)
+
+
+# From the night New York's clock goes back to the one it went forward.
+_FALL = dt.timedelta(days=238)
+
+
+# THEORY: a-refinement-narrows-its-base
+def test_two_bounds_a_clock_change_parts_are_not_compared() -> None:
+    """A value reads a bound of its own zone by the clock and any other by the instant.
+
+    01:00 of the second hour New York repeats is 06:00 UTC: at or after 05:45
+    UTC, and before 01:30 on a New York clock, though 01:30 is 05:30 UTC.
+    """
+    value = _repeated(1, 0, fold=1)
+    instant = dt.datetime(2026, 11, 1, 5, 45, tzinfo=dt.UTC)
+    later, clock = _past(at.Ge(instant)), _past(at.Ge(_repeated(1, 30)))
+    assert later.is_valid(value)
+    assert not clock.is_valid(value)
+    assert later.relation_to(clock) != "subset"
+
+    before = _past(at.Lt(_repeated(1, 30)))
+    assert before.is_valid(value)
+    assert not Validator(intersection(later, before)).is_empty()
+
+
+def _around(change: dt.datetime) -> list[dt.datetime]:
+    """List each quarter of an hour near ``change`` on every zone's clock."""
+    return [
+        (change.astimezone(zone) + quarter * dt.timedelta(minutes=15)).replace(
+            fold=fold
+        )
+        for quarter in range(-10, 11)
+        for zone in _ZONES
+        for fold in (0, 1)
+    ]
+
+
+# THEORY: a-refinement-narrows-its-base
+@given(
+    values=st.sampled_from(
+        [_around(_repeated(2, 0)), _around(_repeated(2, 0) - _FALL)]
+    ),
+    data=st.data(),
+)
+def test_a_proof_between_two_dated_bounds_holds_of_every_zones_values(
+    values: list[dt.datetime], data: st.DataObject
+) -> None:
+    """A subset is one, and an empty meet holds nothing, whatever a value's zone."""
+    orders, bounds = st.sampled_from(list(_ORDERS)), st.sampled_from(values)
+    sets = [_past(data.draw(orders)(data.draw(bounds))) for _ in range(6)]
+    admitted = [{n for n, v in enumerate(values) if s.is_valid(v)} for s in sets]
+    for (left, a), (right, b) in itertools.permutations(
+        zip(sets, admitted, strict=True), 2
+    ):
+        assert left.relation_to(right) != "subset" or a <= b
+        assert a.isdisjoint(b) or not Validator(intersection(left, right)).is_empty()
+
+
+# THEORY: a-refinement-narrows-its-base
+def test_two_bounds_two_days_apart_are_compared_whatever_the_zones() -> None:
+    """The clock and the instant differ by two offsets, each under a day."""
+    day = dt.timedelta(days=1)
+    for here, there in itertools.product(_ZONES, repeat=2):
+        first = dt.datetime(2026, 10, 31, 12, tzinfo=here)
+        third = first.astimezone(dt.UTC) + 2 * day
+        late = _past(at.Ge(third.astimezone(there)))
+        assert late.relation_to(_past(at.Ge(first))) == "subset"
+        assert Validator(intersection(late, _past(at.Lt(first)))).is_empty()
+
+
+# THEORY: a-refinement-narrows-its-base
+def test_two_bounds_each_past_the_other_are_not_compared() -> None:
+    """An ``IPv6Address`` reads its scope in ``==`` and not in ``<``."""
+    plain, scoped = ipaddress.ip_address("::"), ipaddress.ip_address("::%a")
+    assert plain > scoped
+    assert scoped > plain
+    onward, after = _past(at.Ge(plain)), _past(at.Gt(scoped))
+    assert onward.is_valid(scoped)
+    assert not after.is_valid(scoped)
+    assert onward.relation_to(after) != "subset"
+
+    both = Validator(intersection(_past(at.Ge(scoped)), _past(at.Le(plain))))
+    assert both.is_valid(plain)
+    assert not both.is_empty()
+    assert _past(at.Ge(ipaddress.ip_address("::1"))).is_subtype_of(onward)
+
+
+class _SignedStep(float):
+    """A ``float`` whose own methods tell ``-0.0`` from ``0.0``."""
+
+    __slots__ = ()
+
+    def __le__(self, other: float) -> bool:
+        return math.copysign(1, other) > 0
+
+    def __rmod__(self, other: float) -> float:
+        return 0.0 if math.copysign(1, other) > 0 else 1.0
+
+
+# THEORY: a-constant-is-the-values-equal-to-it
+@pytest.mark.parametrize("marker", [at.Ge, at.MultipleOf])
+def test_a_literal_is_not_proved_past_an_operand_that_tells_equal_values_apart(
+    marker: Callable[[Any], object],
+) -> None:
+    """``Literal[0.0]`` holds ``-0.0``, which such an operand may refuse."""
+    zero = Validator(0.0)
+    own = _fresh(lambda: Annotated[float, marker(_SignedStep(-1))])
+    plain = _fresh(lambda: Annotated[float, marker(-1.0)])
+    assert zero.is_valid(-0.0)
+    assert own.is_valid(0.0)
+    assert not own.is_valid(-0.0)
+    assert zero.relation_to(own) != "subset"
+    assert zero.is_subtype_of(plain)
+
+
+# THEORY: a-constant-is-the-values-equal-to-it
+def test_a_literal_datetime_is_proved_by_its_constant_where_one_instant_is_its() -> (
+    None
+):
+    """01:30 of the hour a clock repeats equals itself in both of its hours."""
+    first, second = _repeated(1, 30), _repeated(1, 30, fold=1)
+    instant = dt.datetime(2026, 11, 1, 6, tzinfo=dt.UTC)
+    before = _past(at.Lt(instant))
+    literal = Validator(first)
+    assert literal.is_valid(second)
+    assert before.is_valid(first)
+    assert not before.is_valid(second)
+    assert literal.relation_to(before) != "subset"
+    assert Validator(instant).is_subtype_of(_past(at.Ge(instant)))
 
 
 class _OwnNumber:

@@ -15,7 +15,7 @@ use std::borrow::Cow;
 use std::slice;
 use std::sync::Arc;
 
-use crate::ir::{ConstIx, Schema};
+use crate::ir::{ConstIx, Constraint, Schema};
 use crate::oracle::{asks_no_callback, every_node_within};
 use crate::verdict::{Relation, Verdict};
 
@@ -347,10 +347,12 @@ fn apart_from(index: ConstIx, table: &[Schema], oracle: &dyn LeafRelations) -> b
 /// length, a bound and a step read the builtin's storage, which that equality
 /// need not respect. Every value of the literal has the constant's exact type,
 /// so a node reading the type alone ([`reads_the_type_alone`]) answers them as
-/// it answers the constant, whatever their equality. So the constant speaks
+/// it answers the constant, whatever their equality. A bound and a step ask
+/// their operand too, whose own method may tell equal values apart
+/// ([`LeafRelations::answers_equal_values_alike`]). So the constant speaks
 /// for the literal where it is the only value, or where each node `other`
 /// reaches reads the type alone or, under an equality read through, is neither
-/// a callback nor an attribute record.
+/// a callback nor an attribute record nor a bound or a step on such an operand.
 ///
 /// Out of line, behind the discriminant test its caller makes, so the leaf
 /// proofs of every other subject pay nothing for it.
@@ -369,7 +371,28 @@ pub(super) fn the_constant_speaks_for_the_literal(
         reads_the_type_alone(node, oracle)
             || (!matches!(node, Schema::AttrRecord { .. })
                 && asks_no_callback(node, oracle)
+                && operands_answer_alike(node, oracle)
                 && *alike.get_or_insert_with(|| oracle.equal_values_read_alike(constant)))
+    })
+}
+
+/// Whether each operand `node` compares a value with, or divides one by,
+/// answers alike the values of a literal, which is its constant's type refined
+/// by `==` [JV20, §3.2] ([`LeafRelations::answers_equal_values_alike`]).
+fn operands_answer_alike(node: &Schema, oracle: &dyn LeafRelations) -> bool {
+    let Schema::Refine { constraints, .. } = node else {
+        return true;
+    };
+    constraints.iter().all(|constraint| match constraint {
+        Constraint::Ge(operand)
+        | Constraint::Gt(operand)
+        | Constraint::Le(operand)
+        | Constraint::Lt(operand)
+        | Constraint::MultipleOf(operand) => oracle.answers_equal_values_alike(*operand),
+        Constraint::MinLen(_)
+        | Constraint::MaxLen(_)
+        | Constraint::Predicate(_)
+        | Constraint::Regex(_) => true,
     })
 }
 

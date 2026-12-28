@@ -613,6 +613,9 @@
     "io": {
       "since": "3.11"
     },
+    "ipaddress": {
+      "since": "3.11"
+    },
     "itertools": {
       "since": "3.11"
     },
@@ -722,6 +725,9 @@
       "since": "3.11"
     },
     "zipfile": {
+      "since": "3.11"
+    },
+    "zoneinfo": {
       "since": "3.11"
     }
   }

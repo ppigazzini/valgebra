@@ -316,6 +316,21 @@ pub trait LeafRelations: Constants {
     fn equal_values_read_alike(&self, _constant: ConstIx) -> bool {
         false
     }
+
+    /// Whether a bound or a step on the pooled `operand` answers alike for any
+    /// two values the literal of a constant holds, where
+    /// [`Self::equal_values_read_alike`] says so of the constant; `false` where
+    /// the bindings cannot say.
+    ///
+    /// `x >= b` and `x % b` run the operand's reflected method too, and a class
+    /// writing its own may tell `0.0` from `-0.0`, or `Decimal("1")` from
+    /// `Decimal("1.0")`, each one value to `==`. A `datetime` whose zone changes
+    /// its clock is read by the clock beside a value of that zone and by the
+    /// instant beside any other, and an instant named in both is one value to
+    /// `==`.
+    fn answers_equal_values_alike(&self, _operand: OperandIx) -> bool {
+        false
+    }
 }
 
 /// The trivial [`LeafRelations`] that decides nothing — the core default, under

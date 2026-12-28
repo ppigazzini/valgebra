@@ -369,6 +369,22 @@ The soundness is relative to a small, explicit trust base:
   its builtin's comparisons. A class of no builtin orders as unknown, since
   Python implies no relationship among a class's comparison operators and the
   walk reads `>=` alone, unless it is exactly one of the value types below.
+
+  **Two of the value types order on more than one line.** Python orders two
+  datetimes of one zone by the clock and two of different zones by the instant,
+  and the two disagree in the hour a clock change repeats or skips: 01:30 in New
+  York on 2026-11-01 is both 05:30 and 06:30 UTC. A bound there is read by the
+  clock beside a value of its zone and by the instant beside any other, so
+  `Ge(05:45 UTC)` is `"undecided"` below `Ge(01:30 New York)`, and the second
+  01:00 in New York, 06:00 UTC, is in the first and outside the second. Two such
+  bounds are compared where neither zone changes its clock, a `timezone` or a
+  `ZoneInfo` such as `UTC`; where they are two days apart, which no difference
+  of two offsets reaches; or where the clock and the instant order them alike in
+  the one zone both have. A zone of a class of the program's own can answer any
+  offset, so two of its bounds are not compared. An `IPv6Address` reads its scope
+  in `==` and not in `<`, so each of `::` and `::%a` is greater than the other,
+  and the two are not compared; two addresses that differ are, whatever the
+  scopes.
 - **A class whose metaclass leaves `isinstance` alone holds an object.** A
   refutation about a class stands on a value of it, and nothing here can build
   one: reporting `A` not below `B` for two unrelated classes reads the
@@ -445,7 +461,12 @@ The soundness is relative to a small, explicit trust base:
   class their module binds, `complex`, `bytearray`, `range`, the builtin
   containers, `Decimal`, `Fraction`, the `datetime` types, `UUID`, the
   `ipaddress` addresses, networks and interfaces, and the `pathlib` paths: each
-  orders, divides and measures, where it does, as its `==` says. A class stating
+  orders, divides and measures, where it does, as its `==` says, but for a
+  `datetime` of a zone that changes its clock, whose `==` joins the two instants
+  of a repeated hour. A bound and a step ask their operand's method too, so such
+  a proof stands past an operand whose comparisons and `%` are its builtin's or a
+  value type's, and past no other: `Literal[0.0]` holds `-0.0`, which a `float`
+  subclass writing its own `__le__` may refuse. A class stating
   one of their modules is none of them, and a module of the program's own
   imported under one of those names is its own, and so are its classes: the
   module is the interpreter's where the import system loaded it from the

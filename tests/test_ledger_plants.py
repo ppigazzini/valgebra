@@ -4597,7 +4597,7 @@ PLANTS = (
             tree,
             "tests/test_enums.py",
             "import enum\n",
-            "import enum\nimport zoneinfo\n",
+            "import enum\nimport colorsys\n",
         ),
         trips=("test_every_stdlib_module_imported_is_one_the_table_dates",),
     ),

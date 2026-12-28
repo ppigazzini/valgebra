@@ -1292,8 +1292,16 @@ corpus of its own driving every question below
   builtin's storage, so a builtin subclass whose `__eq__` is its own -- a
   case-insensitive `str` -- joins values they read apart, while an exact
   builtin, a subclass keeping the builtin's `__eq__`, a standard-library value
-  type and a type comparing by identity read alike. The default answers no, which
-  keeps the proof only where the constant is alone;
+  type and a type comparing by identity read alike. A `datetime` of a zone that
+  changes its clock does not: the two instants of a repeated 01:30 are one value to
+  its `==`. The default answers no, which keeps the proof only where the constant is
+  alone;
+- `answers_equal_values_alike` — does a bound or a step on this operand answer those
+  equal values alike. `x >= b` and `x % b` run the operand's reflected method too, so
+  an operand writing its own may tell `0.0` from `-0.0`, both of which `Literal[0.0]`
+  holds. A builtin, a subclass keeping its builtin's comparisons and `__rmod__`, and a
+  value type read what `==` reads, but for a `datetime` of such a zone. The default
+  answers no;
 - `strings_admitted` — which of these texts, each a `str`, does this schema
   admit, by the walk a validator of it runs: the question `leaf_subtype` asks
   of a literal's constant, asked of the texts a string subject is read by
@@ -1308,7 +1316,13 @@ corpus of its own driving every question below
   comparison operators, and the walk reads `>=` alone. A list or a tuple
   operand declines too: it orders item by item, and a value's item equal to
   one bound's and ordered against nothing -- `2 + 0j` -- passes one bound and
-  raises against the other;
+  raises against the other. Two operands no line holds decline as well, since an
+  entailment between bounds is the order's transitivity (`stand_on_one_line`): of
+  `::` and `::%a`, one address in two scopes, each is greater than the other, and two
+  `datetime` bounds near a clock change are read by the clock beside a value of their
+  own zone and by the instant beside any other. Two datetimes stand on one line where
+  each zone keeps one offset, where they are two days apart, since an offset is under
+  a day either way, or where one zone's clock and the instant order them alike;
 - `no_int_between` — does the interval between two bounds admit no integer,
   declining on the same operands, which `floor` and `ceil` round as the builtin,
   and on a `Decimal` whose leading digit sits `ROUNDED_DIGITS` places up or
@@ -1382,8 +1396,9 @@ question above stands on a reading the trust base
 builtin's `==` and order, an enumeration as `EnumMeta` builds it, a class as
 Python lays it out when it makes it -- and an object of a neighboring case is
 declined rather than read as that one: a builtin subclass with an `__eq__` or
-an order of its own (`equal_values_read_alike`, `compare`), a sequence bound
-whose items a value's items may not order against, an enumeration whose
+an order of its own (`equal_values_read_alike`, `answers_equal_values_alike`,
+`compare`), a sequence bound whose items a value's items may not order against, two
+datetimes a clock change parts, an enumeration whose
 `_missing_` or metaclass hooks are its own, a class whose `__slots__` or `mro()`
 code writes after the class is made, and a class a module of the program's own
 binds under a standard-library name, which the value types are read by identity

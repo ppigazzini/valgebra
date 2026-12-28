@@ -59,6 +59,19 @@ All notable changes to valgebra are recorded here. The format follows
   `re` reads from the first `-`, and so for a first `]`; `[^&&a]` admits every character; and
   `[[:foo:]]`, whose name is no POSIX class, admits `"f"`. Two that `re` refuses are refused with
   it: a space between `(` and its `?`, and one inside `\x41`.
+- **Two bounds are compared where every value orders them alike.** Python orders two datetimes of
+  one zone by the clock and two of different zones by the instant. 01:30 in New York on 2026-11-01
+  is 05:30 UTC and again 06:30, and releases 0.0.1 to 0.0.45 prove `Ge(05:45 UTC)` below
+  `Ge(01:30 New York)`, and its meet with `Lt(01:30 New York)` empty, though the second 01:00 there,
+  06:00 UTC, is in the first and in the meet. They prove `Ge(::)` below `Gt(::%a)` too, where an
+  `IPv6Address` in two scopes is greater than itself each way. Each is `"undecided"`. Two datetimes
+  are compared where neither zone changes its clock, where they are two days apart, or where one
+  zone's clock and the instant order them alike.
+- **A literal is not proved past an operand that tells its values apart.** `Literal[0.0]` holds
+  `-0.0`. Releases 0.0.1 to 0.0.45 prove it below `Ge(b)` by asking `0.0` alone, for a `float`
+  subclass `b` whose own `__le__` refuses `-0.0`, and releases from 0.0.10 below `MultipleOf(b)` for
+  one with its own `__rmod__`. They prove the literal of a `datetime` in a repeated hour below a
+  bound that one of its two instants fails.
 
 ### Added
 
@@ -138,6 +151,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: refuse a marker where a schema goes, and read a member first
 - fix: show the beginning of a value in a report
 - feat: tell a refused key from its value in a report
+- fix: compare two bounds only where every value orders them alike
 
 -->
 

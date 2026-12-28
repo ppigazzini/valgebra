@@ -26,7 +26,7 @@ use pyo3::prelude::*;
 use pyo3::sync::{MutexExt, PyOnceLock};
 use pyo3::types::{
     PyBool, PyByteArray, PyBytes, PyComplex, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PyRange,
-    PySet, PyString, PyTuple, PyType,
+    PySet, PyString, PyTuple, PyType, PyTzInfo,
 };
 use rustc_hash::FxHashMap;
 use valgebra_core::descr::classes::{Attributes, Class, Hook, Member, Namespace, Reach};
@@ -330,7 +330,8 @@ fn is_heap_type(ty: &Bound<'_, PyType>) -> PyResult<bool> {
 
 /// The value types the standard library defines whose order, `%` and length
 /// are their equality's, by the module that defines each: two values equal by
-/// one's `==` answer a bound, a step and a length alike.
+/// one's `==` answer a bound, a step and a length alike, but for a `datetime`
+/// of a zone that changes its clock ([`has_one_offset`]).
 const STDLIB_VALUE_TYPES: &[(&str, &[&str])] = &[
     ("decimal", &["Decimal"]),
     ("fractions", &["Fraction"]),
@@ -359,6 +360,32 @@ const STDLIB_VALUE_TYPES: &[(&str, &[&str])] = &[
         ],
     ),
 ];
+
+/// How the values of a type stand to each other under `<`, where the walk's
+/// reading of a bound is the type's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    /// Every value on one line, or by inclusion as two sets order: a bound's order
+    /// is every value's.
+    One,
+    /// A `datetime`, by the clock beside one of its own zone and by the instant
+    /// beside any other ([`two_dates_stand_alike`]).
+    Dated,
+    /// An IPv6 address, whose scope `==` reads and `<` does not, so one address in
+    /// two scopes is greater than itself each way.
+    Scoped,
+}
+
+impl Line {
+    /// How the class `class` of [`STDLIB_VALUE_TYPES`] orders.
+    fn of(class: &str) -> Line {
+        match class {
+            "datetime" => Line::Dated,
+            "IPv6Address" | "IPv6Interface" => Line::Scoped,
+            _ => Line::One,
+        }
+    }
+}
 
 /// Whether `ty` is exactly `fractions.Fraction` or `decimal.Decimal`.
 pub(crate) fn is_exact_rational(ty: &Bound<'_, PyType>) -> PyResult<bool> {
@@ -396,7 +423,7 @@ pub(crate) fn is_the_decimal_class(ty: &Bound<'_, PyType>) -> PyResult<bool> {
 }
 
 /// Whether `ty` is exactly the class `name` the standard-library `module`
-/// binds, asked as [`is_a_value_type`] asks: by identity, among the modules
+/// binds, asked as [`value_type`] asks: by identity, among the modules
 /// imported so far, where the module is the interpreter's
 /// ([`ships_with_the_interpreter`]).
 ///
@@ -451,7 +478,7 @@ fn is_stdlib_class(
 ///
 /// Read once for each module object and kept under its name, so a
 /// `sys.modules` entry replaced is read again, and the names being those of
-/// [`STDLIB_VALUE_TYPES`], the record holds six at most. It is a dict, so a
+/// [`STDLIB_VALUE_TYPES`] and `zoneinfo`, the record holds seven at most. It is a dict, so a
 /// module the record lets go of is released with no lock held.
 fn ships_with_the_interpreter(name: &'static str, module: &Bound<'_, PyAny>) -> PyResult<bool> {
     static READ: PyOnceLock<Py<PyDict>> = PyOnceLock::new();
@@ -561,17 +588,19 @@ fn rounds_past_its_digits(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 /// `sys.modules`, the modules imported so far, read once.
 static SYS_MODULES: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
-/// Whether `ty` is exactly a value type whose order, `%` and length are its
-/// equality's: `complex`, `bytearray`, `range`, a builtin container, or one of
-/// [`STDLIB_VALUE_TYPES`].
+/// How the values of `ty` order, where it is exactly a value type, whose order,
+/// `%` and length are its equality's: `complex`, `bytearray`, `range`, a builtin
+/// container, or one of [`STDLIB_VALUE_TYPES`].
 ///
 /// Asked by identity with the class the module that defines it binds, never by
 /// the `__module__` or the name a class states: a class body can state any.
 /// And the module is the interpreter's ([`ships_with_the_interpreter`]): one of
 /// the program's own can take a standard-library name. A module not imported
 /// defines no class a value has, so it is looked up among the imported ones
-/// and never imported here. A subclass is none of these.
-fn is_a_value_type(ty: &Bound<'_, PyType>) -> PyResult<bool> {
+/// and never imported here. A subclass is none of these. The name the class
+/// states says which one module to ask, and it can only say no: a class of
+/// another name is none of them.
+fn value_type(ty: &Bound<'_, PyType>) -> PyResult<Option<Line>> {
     let py = ty.py();
     let builtins = [
         PyComplex::type_object(py),
@@ -584,23 +613,23 @@ fn is_a_value_type(ty: &Bound<'_, PyType>) -> PyResult<bool> {
         PyFrozenSet::type_object(py),
     ];
     if builtins.iter().any(|builtin| ty.is(builtin)) {
-        return Ok(true);
+        return Ok(Some(Line::One));
     }
-    let modules = SYS_MODULES.import(py, "sys", "modules")?;
+    let named = ty.name()?;
+    let named = named.to_cow()?;
     for (name, classes) in STDLIB_VALUE_TYPES {
-        let Some(module) = modules.get_item(*name).ok() else {
-            continue;
-        };
-        for class in *classes {
-            if module
-                .getattr_opt(*class)?
-                .is_some_and(|class| class.is(ty))
-            {
-                return ships_with_the_interpreter(name, &module);
-            }
+        if classes.contains(&&*named) {
+            let modules = SYS_MODULES.import(py, "sys", "modules")?;
+            let Ok(module) = modules.get_item(*name) else {
+                return Ok(None);
+            };
+            let bound = module.getattr_opt(&*named)?;
+            let is_it = bound.is_some_and(|class| class.is(ty))
+                && ships_with_the_interpreter(name, &module)?;
+            return Ok(is_it.then(|| Line::of(&named)));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// Whether the values `==` joins to `value` read alike to a pattern, a length,
@@ -611,9 +640,12 @@ fn is_a_value_type(ty: &Bound<'_, PyType>) -> PyResult<bool> {
 /// builtin's `__eq__` -- an `IntEnum` does -- and not where its `__eq__` is its
 /// own. Any other class reads alike where it compares by identity, the equal
 /// values being one, or where it is exactly one of the value types whose
-/// order, `%` and length are their equality's ([`is_a_value_type`]):
-/// `Decimal`, `Fraction`, the date types, `complex`. A user class with an
-/// `__eq__` of its own is read as unknown, whatever module it names.
+/// order, `%` and length are their equality's ([`value_type`]):
+/// `Decimal`, `Fraction`, the date types, `complex`. A `datetime` of a zone that
+/// changes its clock is the exception ([`has_one_offset`]): the hour an autumn
+/// repeats is one hour to its `==` and two instants to a bound in another zone.
+/// A user class with an `__eq__` of its own is read as unknown, whatever module
+/// it names.
 ///
 /// Asked of the class Python reports, through `issubclass` and attribute
 /// lookups a metaclass can answer, so it can raise, and the caller hears what
@@ -630,13 +662,135 @@ fn equal_values_read_alike(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     if compares_by_identity(&ty)? {
         return Ok(true);
     }
-    is_a_value_type(&ty)
+    answers_for_its_equals(value, value_type(&ty)?)
 }
 
-/// Whether a bound's operand orders as the walk reads it: an exact builtin, a
-/// builtin subclass keeping every comparison and rounding method of its
+/// Whether a bound or a step on `operand` answers equal values alike:
+/// [`LeafRelations::answers_equal_values_alike`] of its class.
+///
+/// It does where no method of the operand's own is asked: an exact builtin, one
+/// keeping its builtin's comparisons and `__rmod__`, or one of the value types,
+/// beside a `datetime` with one offset ([`has_one_offset`]).
+fn answers_equal_values_alike(operand: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if kind_of(operand).is_some() {
+        return Ok(true);
+    }
+    let ty = operand.get_type();
+    if let Some(builtin) = builtin_base(&ty)?
+        && !keeps(&ty, &builtin, &[intern!(operand.py(), "__rmod__")])?
+    {
+        return Ok(false);
+    }
+    answers_for_its_equals(operand, line_the_walk_reads(operand)?)
+}
+
+/// Whether `value`, of a type ordering as `line` says, reads as every value equal
+/// to it does: one of no known line does not, and a `datetime` does where its zone
+/// keeps one offset ([`has_one_offset`]).
+fn answers_for_its_equals(value: &Bound<'_, PyAny>, line: Option<Line>) -> PyResult<bool> {
+    match line {
+        None => Ok(false),
+        Some(Line::Dated) => has_one_offset(value),
+        Some(Line::One | Line::Scoped) => Ok(true),
+    }
+}
+
+/// Whether a `datetime` is of no zone that changes its clock: a naive one, or one
+/// whose zone keeps one offset at every date, a `timezone` or a `ZoneInfo` such as
+/// `UTC`'s.
+///
+/// Python orders two datetimes of one zone by the clock, without reading `fold`,
+/// and two of two zones by the instant. Where every offset is one, the clock and
+/// the instant order alike and the values stand on one line. Where a clock is
+/// put back, 01:30 names two instants, so a value of that zone and a value of
+/// another read a bound there by two orders.
+///
+/// A zone says it keeps one offset by giving it with no date asked,
+/// `utcoffset(None)`. A `tzinfo` of the program's own can say anything, so its
+/// word is not taken.
+fn has_one_offset(value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let py = value.py();
+    let zone = value.getattr(intern!(py, "tzinfo"))?;
+    if zone.is_none() {
+        return Ok(true);
+    }
+    let asked = intern!(py, "utcoffset");
+    Ok(is_a_library_zone(&zone.get_type())? && !zone.call_method1(asked, (py.None(),))?.is_none())
+}
+
+/// Whether `ty` is exactly one of the two zones the standard library defines,
+/// `timezone` and `ZoneInfo` ([`is_stdlib_class`]): each has an offset at every
+/// date, one Python holds strictly between a day before UTC and a day after.
+fn is_a_library_zone(ty: &Bound<'_, PyType>) -> PyResult<bool> {
+    let py = ty.py();
+    let (fixed, named) = (intern!(py, "timezone"), intern!(py, "ZoneInfo"));
+    Ok(
+        is_stdlib_class(ty, "datetime", intern!(py, "datetime"), fixed)?
+            || is_stdlib_class(ty, "zoneinfo", intern!(py, "zoneinfo"), named)?,
+    )
+}
+
+/// Whether every value reads two operands of `order` by that order, so one bound
+/// entails another, as Sub-Base asks of two refinements [JV20, Fig. 3.4], and two
+/// leave no value between them. The operands are ones [`line_the_walk_reads`]
+/// answers for, and `lines` is what it says of each.
+///
+/// Of two scopes of one IPv6 address each is greater than the other, so the greater
+/// is asked whether the other is less.
+fn stand_on_one_line(
+    left: &Bound<'_, PyAny>,
+    right: &Bound<'_, PyAny>,
+    lines: [Line; 2],
+    order: core::cmp::Ordering,
+) -> PyResult<bool> {
+    match lines {
+        [Line::Dated, _] => two_dates_stand_alike(left, right, order),
+        [Line::Scoped, _] => Ok(order.is_le() || right.lt(left)?),
+        _ => Ok(true),
+    }
+}
+
+/// Whether every `datetime` reads two others by `order`, theirs.
+///
+/// All do where each of the two has one offset ([`has_one_offset`]). A value is
+/// otherwise read by the clock beside one of its own zone and by the instant beside
+/// any other, and the two readings of one pair differ by the difference of two
+/// offsets, under two days. So two datetimes two days apart are ordered alike by
+/// every value, whatever the zones. Two nearer ones of one zone are where the clock
+/// and the instant order them alike, since a value reads both by the one or both by
+/// the other.
+fn two_dates_stand_alike(
+    left: &Bound<'_, PyAny>,
+    right: &Bound<'_, PyAny>,
+    order: core::cmp::Ordering,
+) -> PyResult<bool> {
+    if has_one_offset(left)? && has_one_offset(right)? {
+        return Ok(true);
+    }
+    let py = left.py();
+    let name = intern!(py, "tzinfo");
+    let (here, there) = (left.getattr(name)?, right.getattr(name)?);
+    if !(is_a_library_zone(&here.get_type())? && is_a_library_zone(&there.get_type())?) {
+        return Ok(false);
+    }
+    let apart = left.sub(right)?.abs()?;
+    if apart.getattr(intern!(py, "days"))?.extract::<i64>()? >= 2 {
+        return Ok(true);
+    }
+    if !here.is(&there) {
+        return Ok(false);
+    }
+    let utc = PyTzInfo::utc(py)?;
+    let left = left.call_method1(intern!(py, "astimezone"), (&utc,))?;
+    let right = right.call_method1(intern!(py, "astimezone"), (&utc,))?;
+    Ok(left.compare(right)? == order)
+}
+
+/// How a bound's operand orders, where that is as the walk reads it: an exact
+/// builtin, a builtin subclass keeping every comparison and rounding method of its
 /// builtin, or exactly one of the value types whose order is their equality's
-/// ([`is_a_value_type`]).
+/// ([`value_type`]). Whether two such operands stand on one line is a
+/// question of the pair ([`stand_on_one_line`]).
 ///
 /// The walk asks `x >= b` of a value `x`, which reads a builtin subclass's
 /// operand through the builtin's storage unless the subclass overrides the
@@ -647,16 +801,16 @@ fn equal_values_read_alike(value: &Bound<'_, PyAny>) -> PyResult<bool> {
 /// way round. Any other class orders as unknown: Python implies no
 /// relationship among a class's comparison operators (the data model, "Basic
 /// customization"), and the walk reads `>=` alone.
-fn orders_as_the_walk_reads(value: &Bound<'_, PyAny>) -> PyResult<bool> {
+fn line_the_walk_reads(value: &Bound<'_, PyAny>) -> PyResult<Option<Line>> {
     if kind_of(value).is_some() {
-        return Ok(true);
+        return Ok(Some(Line::One));
     }
     let py = value.py();
     let ty = value.get_type();
     let Some(builtin) = builtin_base(&ty)? else {
-        return is_a_value_type(&ty);
+        return value_type(&ty);
     };
-    keeps(
+    let kept = keeps(
         &ty,
         &builtin,
         &[
@@ -668,7 +822,8 @@ fn orders_as_the_walk_reads(value: &Bound<'_, PyAny>) -> PyResult<bool> {
             intern!(py, "__floor__"),
             intern!(py, "__ceil__"),
         ],
-    )
+    )?;
+    Ok(kept.then_some(Line::One))
 }
 
 /// The builtin whose storage the atoms read a value of `ty` through -- `int`,
@@ -2501,6 +2656,17 @@ impl LeafRelations for PoolRelations<'_, '_> {
         })
     }
 
+    /// Whether the values a literal holds, its constant's type refined by `==`
+    /// [JV20, §3.2], read alike to a bound or a step on the operand, as
+    /// [`answers_equal_values_alike`] reads its class. A check that raised has
+    /// answered nothing.
+    fn answers_equal_values_alike(&self, operand: OperandIx) -> bool {
+        self.literals.get(operand.get()).is_some_and(|value| {
+            self.heard(answers_equal_values_alike(value.bind(self.py)))
+                .unwrap_or(false)
+        })
+    }
+
     fn compare(&self, left: OperandIx, right: OperandIx) -> Option<core::cmp::Ordering> {
         // Order two refinement-bound values by Python's own comparison, so the
         // core can decide an unsatisfiable bound conjunction. An incomparable
@@ -2508,11 +2674,10 @@ impl LeafRelations for PoolRelations<'_, '_> {
         // the walk reads through another order than this one.
         let left = self.literals.get(left.get())?.bind(self.py);
         let right = self.literals.get(right.get())?.bind(self.py);
-        if !(self.heard(orders_as_the_walk_reads(left))?
-            && self.heard(orders_as_the_walk_reads(right))?)
-        {
-            return None;
-        }
+        let lines = [
+            self.heard(line_the_walk_reads(left))??,
+            self.heard(line_the_walk_reads(right))??,
+        ];
         // A list or a tuple orders item by item, stopping at the first pair
         // that differs, so a value orders against one bound and raises against
         // another: `[2 + 0j] >= [2]` holds, and `[2 + 0j] >= [1]` orders a
@@ -2528,7 +2693,9 @@ impl LeafRelations for PoolRelations<'_, '_> {
         // so the order does not read the thread's `Decimal` context.
         let left = self.heard(as_the_walk_orders(left, right))?;
         let right = self.heard(as_the_walk_orders(right, &left))?;
-        self.heard(left.compare(right))
+        let order = self.heard(left.compare(&right))?;
+        self.heard(stand_on_one_line(&left, &right, lines, order))?
+            .then_some(order)
     }
 
     fn divides(&self, step: OperandIx, multiple: OperandIx) -> Option<bool> {
@@ -2595,11 +2762,9 @@ impl PoolRelations<'_, '_> {
         // An operand the walk orders otherwise than `floor` and `ceil` round it
         // names no interval here, and nor does one rounding it would take time
         // quadratic in more digits than CPython converts.
-        if !(self.heard(orders_as_the_walk_reads(lo))?
-            && self.heard(orders_as_the_walk_reads(hi))?)
-            || self.heard(rounds_past_its_digits(lo))?
-            || self.heard(rounds_past_its_digits(hi))?
-        {
+        self.heard(line_the_walk_reads(lo))??;
+        self.heard(line_the_walk_reads(hi))??;
+        if self.heard(rounds_past_its_digits(lo))? || self.heard(rounds_past_its_digits(hi))? {
             return None;
         }
         // A non-real bound (`math.floor` raises a `TypeError`) or a non-finite one

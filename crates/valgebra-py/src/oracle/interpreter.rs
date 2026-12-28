@@ -745,6 +745,111 @@ fn a_bound_is_ordered_only_as_the_walk_reads_it() {
     });
 }
 
+/// The values the list `values` holds, written where `at(2026, 11, 1, zone=z)` is
+/// a `datetime`, `zone(rule)` the `ZoneInfo` of a POSIX rule, read from no zone
+/// database, and `Own` a `tzinfo` class of the program's own. The rule `ZON0` is
+/// the one a zone keeping one offset has.
+fn dated(py: Python<'_>, values: &str) -> Vec<Py<PyAny>> {
+    let names = PyDict::new(py);
+    let source = c"
+import datetime as dt, io, ipaddress as ip, zoneinfo
+
+utc = dt.timezone.utc
+
+def at(*when, zone=None, fold=0):
+    return dt.datetime(*when, tzinfo=zone, fold=fold)
+
+def zone(rule):
+    header = b'TZif2' + bytes(15) + bytes([0] * 19 + [1] + [0] * 3 + [4])
+    block = header + bytes(6) + b'ZON\\0'
+    return zoneinfo.ZoneInfo.from_file(io.BytesIO(block * 2 + b'\\n' + rule + b'\\n'))
+
+class Own(dt.tzinfo):
+    def utcoffset(self, when):
+        return dt.timedelta(0)
+
+new_york = zone(b'EST5EDT,J67,J305')
+rome = zone(b'CET-1CEST,J88,J298/3')
+";
+    py.run(source, Some(&names), None).expect("the names");
+    let values = CString::new(values).expect("no interior nul");
+    let values = py.eval(&values, Some(&names), None).expect("the values");
+    values.extract().expect("a list")
+}
+
+// THEORY: a-refinement-narrows-its-base
+#[test]
+fn two_datetimes_are_ordered_where_every_zone_orders_them_alike() {
+    // A value is read by the clock beside a bound of its own zone and by the
+    // instant beside any other. In New York the clock goes back at 02:00 on
+    // 2026-11-01: 01:30 is 05:30 UTC and an hour later 06:30 UTC.
+    Python::attach(|py| {
+        let values = dated(
+            py,
+            "[at(2026, 11, 1, 1, 30, zone=new_york),\
+              at(2026, 11, 1, 1, 30, zone=new_york, fold=1),\
+              at(2026, 11, 1, 1, 15, zone=new_york, fold=1),\
+              at(2026, 11, 1, 5, 45, zone=utc),\
+              at(2026, 11, 3, 5, 30, zone=utc),\
+              at(2026, 11, 3, 5, 29, zone=utc),\
+              *[at(2026, 11, 1, 5, minute, zone=zone(b'ZON0')) for minute in (45, 46)],\
+              at(2026, 11, 1, 5, 45), at(2026, 11, 1, 5, 46),\
+              *[at(year, 11, 1, zone=own) for own in [Own()] for year in (2026, 2030)],\
+              at(2026, 11, 2, zone=new_york), at(2026, 11, 2, zone=rome)]",
+        );
+        asking(py, values, |oracle| {
+            use core::cmp::Ordering::{Equal, Less};
+            let both = |a: usize, b: usize| {
+                let cmp = |a, b| oracle.compare(OperandIx::new(a), OperandIx::new(b));
+                let order = cmp(a, b);
+                assert_eq!(cmp(b, a), order.map(core::cmp::Ordering::reverse));
+                order
+            };
+            assert_eq!(both(0, 0), Some(Equal), "one bound");
+            assert_eq!(both(0, 1), None, "one clock time, two instants");
+            assert_eq!(both(0, 2), None, "the clock and the instant disagree");
+            assert_eq!(both(2, 1), Some(Less), "two of the second hour");
+            assert_eq!(both(0, 12), Some(Less), "one zone, past the change");
+            assert_eq!(both(0, 3), None, "a changing clock beside another zone");
+            assert_eq!(both(12, 13), None, "two changing clocks");
+            assert_eq!(both(0, 4), Some(Less), "two days apart");
+            assert_eq!(both(0, 5), None, "a minute under two days");
+            assert_eq!(both(3, 6), Some(Equal), "two zones of one offset each");
+            assert_eq!(both(3, 7), Some(Less));
+            assert_eq!(both(6, 7), Some(Less));
+            assert_eq!(both(8, 9), Some(Less), "two of no zone");
+            assert_eq!(both(8, 3), None, "one of no zone beside one of a zone");
+            assert_eq!(both(10, 11), None, "a zone of the program's own");
+            assert_eq!(both(3, 11), None);
+        });
+    });
+}
+
+// THEORY: a-refinement-narrows-its-base
+#[test]
+fn two_operands_each_past_the_other_are_not_ordered() {
+    // An `IPv6Address` reads its scope in `==` and not in `<`, so of one
+    // address in two scopes each is greater than the other.
+    Python::attach(|py| {
+        let values = dated(
+            py,
+            "[ip.ip_address(a) for a in ('::1', '::1%a', '::1%b', '::2%a')]\
+             + [ip.ip_interface(a) for a in ('::1/64', '::1%a/64', '::2/64')]",
+        );
+        asking(py, values, |oracle| {
+            use core::cmp::Ordering::{Equal, Greater, Less};
+            let cmp = |a, b| oracle.compare(OperandIx::new(a), OperandIx::new(b));
+            for (a, b) in [(0, 1), (1, 0), (1, 2), (2, 1), (4, 5), (5, 4)] {
+                assert_eq!(cmp(a, b), None, "{a} beside {b}");
+            }
+            assert_eq!(cmp(1, 1), Some(Equal));
+            assert_eq!(cmp(1, 3), Some(Less), "two addresses, whatever the scope");
+            assert_eq!(cmp(3, 0), Some(Greater));
+            assert_eq!(cmp(6, 5), Some(Greater));
+        });
+    });
+}
+
 #[test]
 fn a_list_or_a_tuple_bound_is_ordered_with_no_other() {
     // A sequence orders by its items, and a value's item may equal one bound's
@@ -1551,7 +1656,7 @@ fn equal_values_read_alike_where_the_atoms_read_their_equality() {
                                         '__hash__': lambda self: hash(str.lower(self))})('a'),\
                      type('ByX', (), {'__eq__': lambda self, other: True,\
                                       '__hash__': lambda self: 0})(),\
-                     type('Stated', (), {'__module__': 'fractions',\
+                     type('Fraction', (), {'__module__': 'fractions',\
                                          '__eq__': lambda self, other: True,\
                                          '__hash__': lambda self: 0})()],\
          )";
@@ -1580,8 +1685,81 @@ fn equal_values_read_alike_where_the_atoms_read_their_equality() {
             }
             assert!(!alike(10), "a str subclass whose == is its own");
             assert!(!alike(11), "a user class whose == is its own");
-            assert!(!alike(12), "a class stating a standard-library module");
+            assert!(
+                !alike(12),
+                "a class stating a standard-library module and name"
+            );
             assert!(!alike(13), "a slot the pool does not hold");
+        });
+    });
+}
+
+// THEORY: a-constant-is-the-values-equal-to-it
+#[test]
+fn a_datetime_of_a_changing_clock_joins_two_instants() {
+    // 01:30 in the hour New York repeats is one value to `==` and two instants
+    // to a bound in another zone, so neither the constant nor the operand there
+    // answers for its equal values; every zone of one offset does.
+    Python::attach(|py| {
+        let values = dated(
+            py,
+            "[at(2026, 11, 1, 1, 30), at(2026, 11, 1, 1, 30, zone=utc),\
+              at(2026, 11, 1, 1, 30, zone=zone(b'ZON0')), dt.time(1, 30, tzinfo=utc),\
+              dt.date(2026, 11, 1), dt.timedelta(1),\
+              at(2026, 11, 1, 1, 30, zone=new_york),\
+              at(2026, 11, 1, 1, 30, zone=Own())]",
+        );
+        asking(py, values, |oracle| {
+            for slot in 0..8 {
+                let one_offset = slot < 6;
+                let constant = oracle.equal_values_read_alike(ConstIx::new(slot));
+                assert_eq!(constant, one_offset, "constant {slot}");
+                let operand = oracle.answers_equal_values_alike(OperandIx::new(slot));
+                assert_eq!(operand, one_offset, "operand {slot}");
+            }
+        });
+    });
+}
+
+// THEORY: a-constant-is-the-values-equal-to-it
+#[test]
+fn an_operand_answers_equal_values_alike_where_no_method_of_its_own_is_asked() {
+    // `x >= b` and `x % b` ask the operand's reflected method, which may tell
+    // `0.0` from `-0.0`; a builtin's and a value type's read what `==` reads.
+    Python::attach(|py| {
+        let source = "types.SimpleNamespace(\
+             values=[1.5, 'a', __import__('decimal').Decimal(1), __import__('fractions').Fraction(1),\
+                     type('Kept', (float,), {})(1),\
+                     type('Step', (float,), {'__rmod__': lambda self, x: 0.0})(1),\
+                     type('Bound', (float,), {'__le__': lambda self, x: True})(1),\
+                     type('Own', (), {'__le__': lambda self, x: True})()],\
+         )";
+        let values: Vec<Py<PyAny>> = built(py, source)
+            .getattr("values")
+            .unwrap()
+            .try_iter()
+            .unwrap()
+            .map(|value| value.unwrap().unbind())
+            .collect();
+        asking(py, values, |oracle| {
+            for (slot, answers, what) in [
+                (0, true, "a float"),
+                (1, true, "a str"),
+                (2, true, "a Decimal"),
+                (3, true, "a Fraction"),
+                (4, true, "a float subclass keeping its methods"),
+                (5, false, "a float subclass dividing by its own rule"),
+                (6, false, "a float subclass ordering by its own rule"),
+                (7, false, "a class of its own"),
+                (8, false, "a slot the pool does not hold"),
+            ] {
+                let operand = OperandIx::new(slot);
+                assert_eq!(
+                    oracle.answers_equal_values_alike(operand),
+                    answers,
+                    "{what}"
+                );
+            }
         });
     });
 }
@@ -2243,11 +2421,11 @@ rusty_fork_test! {
             let own = own.cast::<PyType>().unwrap();
             modules.set_item("fractions", &shadow).unwrap();
             assert!(!is_exact_rational(own).unwrap());
-            assert!(!is_a_value_type(own).unwrap());
+            assert_eq!(value_type(own).unwrap(), None);
             assert!(!is_exact_rational(fraction).unwrap(), "the name binds the shadow");
             modules.set_item("fractions", &shipped).unwrap();
             assert!(is_exact_rational(fraction).unwrap());
-            assert!(is_a_value_type(fraction).unwrap());
+            assert_eq!(value_type(fraction).unwrap(), Some(Line::One));
         });
     }
 }

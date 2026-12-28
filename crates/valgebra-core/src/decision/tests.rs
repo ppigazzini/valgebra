@@ -5611,6 +5611,9 @@ fn a_constant_is_read_under_a_complement_through_its_inner_set() {
         fn equal_values_read_alike(&self, constant: ConstIx) -> bool {
             self.0.equal_values_read_alike(constant)
         }
+        fn answers_equal_values_alike(&self, operand: OperandIx) -> bool {
+            self.0.answers_equal_values_alike(operand)
+        }
     }
     let none = Schema::Literal(ConstIx::new(4));
     let meet = Schema::Intersection(
@@ -10098,6 +10101,10 @@ impl LeafRelations for EveryConstant {
     fn equal_values_read_alike(&self, _: ConstIx) -> bool {
         self.reads_alike
     }
+
+    fn answers_equal_values_alike(&self, operand: OperandIx) -> bool {
+        operand.get() == 1
+    }
 }
 
 /// The same oracle, where every constant is the only value of its literal.
@@ -10219,6 +10226,63 @@ fn a_constant_speaks_for_its_literal_where_nothing_tells_equal_values_apart() {
             assert_eq!(relation(refuting, sup), Relation::Fails, "{sup:?}");
         }
     }
+}
+
+// THEORY: a-constant-is-the-values-equal-to-it
+/// A constant speaks for its literal past a bound or a step whose operand
+/// answers equal values alike, and past no other.
+///
+/// `x >= b` and `x % b` run the operand's method too, so an operand telling
+/// `0.0` from `-0.0` refuses a value of the literal its constant is admitted
+/// by. The oracle answers for operand 1 and not for operand 2. A length, a
+/// pattern and a kind have no operand to ask, a constant alone in its literal
+/// needs none asked, and a refutation stands on the constant.
+#[test]
+fn a_constant_speaks_past_an_operand_that_answers_equal_values_alike() {
+    let literal = Schema::Literal(ConstIx::new(0));
+    let refined = |constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(Schema::ANYTHING),
+        constraints: constraints.into(),
+    };
+    let relation = |oracle: &dyn LeafRelations, sup: &Schema| {
+        let budget = Budget::new(DECISION_BUDGET);
+        literal.subtype_relation(sup, oracle, &[], &budget)
+    };
+    let every = |member| EveryConstant {
+        member,
+        reads_alike: true,
+    };
+    let of: [fn(OperandIx) -> Constraint; 5] = [
+        Constraint::Ge,
+        Constraint::Gt,
+        Constraint::Le,
+        Constraint::Lt,
+        Constraint::MultipleOf,
+    ];
+    let (alike, apart) = (OperandIx::new(1), OperandIx::new(2));
+    for constraint in of {
+        let holds = refined(vec![constraint(alike)]);
+        assert_eq!(relation(&every(true), &holds), Relation::Holds, "{holds:?}");
+        for unknown in [
+            refined(vec![constraint(apart)]),
+            refined(vec![constraint(alike), constraint(apart)]),
+            Schema::Intersection(vec![Schema::Int, refined(vec![constraint(apart)])].into()),
+        ] {
+            assert_eq!(
+                relation(&every(true), &unknown),
+                Relation::Unknown,
+                "{unknown:?}"
+            );
+            let alone = EveryConstantAlone { member: true };
+            assert_eq!(relation(&alone, &unknown), Relation::Holds, "{unknown:?}");
+        }
+        assert_eq!(
+            relation(&every(false), &refined(vec![constraint(apart)])),
+            Relation::Fails
+        );
+    }
+    let no_operand = refined(vec![Constraint::MinLen(1), Constraint::MaxLen(2)]);
+    assert_eq!(relation(&every(true), &no_operand), Relation::Holds);
 }
 
 /// A literal clause meets a record's field through the constant that is its
@@ -10354,6 +10418,9 @@ impl LeafRelations for Walked {
         constant.get() != 2
     }
     fn equal_values_read_alike(&self, _: ConstIx) -> bool {
+        true
+    }
+    fn answers_equal_values_alike(&self, _: OperandIx) -> bool {
         true
     }
 }
