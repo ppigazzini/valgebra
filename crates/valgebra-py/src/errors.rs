@@ -6,16 +6,16 @@ use std::sync::Arc;
 use pyo3::exceptions::{PyException, PyMemoryError, PyRecursionError};
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
-use pyo3::types::{
-    PyByteArray, PyBytes, PyCode, PyCodeInput, PyCodeMethods, PyDict, PyFrozenSet, PyList, PySet,
-    PySlice, PyString, PyTuple,
-};
+use pyo3::types::{PyCode, PyCodeInput, PyCodeMethods, PyDict, PyString, PyTuple};
 use valgebra_core::{PathSegment, Violation};
 
 use crate::codes::{JSON_INVALID, VALIDATION_ERROR};
 use crate::exception::ValidationError;
 use crate::panics::a_refused_allocation;
+
+mod summary;
+
+pub(crate) use summary::{UNREPRESENTABLE, summarize};
 
 /// The class name for an error label, falling back to its repr.
 ///
@@ -55,92 +55,6 @@ pub(crate) fn refused_memory_is_memory_error<T>(call: impl FnOnce() -> PyResult<
     }
 }
 
-/// What a message says of an object whose `__repr__` raises.
-pub(crate) const UNREPRESENTABLE: &str = "<unrepresentable>";
-
-/// The characters of a value a summary keeps, and of a key a location writes.
-pub(crate) use valgebra_core::SUMMARY_CHARS;
-
-/// A bounded renderer for containers, built once per interpreter.
-///
-/// `reprlib.Repr` cuts a container off by depth and by width *while* rendering,
-/// which is the whole point: `repr()` builds the string in full and only then is
-/// it cut, so through it a value whose repr is enormous is paid for in full and
-/// thrown away 80 characters later.
-static BOUNDED_REPR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-
-/// The limits are set well above anything a readable message shows, so a value
-/// small enough to print renders exactly as `repr` would and only a value that
-/// was going to be cut anyway takes a different path.
-///
-/// A subclass of `reprlib.Repr`, through the method its documentation names for
-/// one. The base class reads any `Exception` an element's `__repr__` raises as
-/// an element that cannot render, `MemoryError` and `RecursionError` among
-/// them, which the error model raises out of the call. The element's `repr`
-/// runs once, in the subclass: the two signals raise, another exception reads
-/// as [`UNREPRESENTABLE`], as it does for a value outside a container, and a
-/// text past `maxother` goes back through the base class, which cuts it. One
-/// within it is the text, as the base class leaves it, since through the base
-/// class it would cost two Python calls an element: a summary of 32 floats in
-/// 17 µs where it takes 11. Compiled into a namespace, as the error hooks are,
-/// so no module stands in `sys.modules` without a file behind it.
-///
-/// An error building it is the caller's, a signal among them: the cell stays
-/// empty, and the next summary builds it again.
-fn bounded_repr(py: Python<'_>) -> PyResult<&Py<PyAny>> {
-    BOUNDED_REPR.get_or_try_init(py, || {
-        let namespace = PyDict::new(py);
-        namespace.set_item(intern!(py, "__name__"), "valgebra._summary")?;
-        namespace.set_item(intern!(py, "UNREPRESENTABLE"), UNREPRESENTABLE)?;
-        PyCode::compile(
-            py,
-            c"import builtins, reprlib
-
-class Rendered:
-    __slots__ = ('text',)
-
-    def __init__(self, text):
-        self.text = text
-
-    def __repr__(self):
-        return self.text
-
-class BoundedRepr(reprlib.Repr):
-    def repr_instance(self, x, level):
-        try:
-            text = builtins.repr(x)
-        except (MemoryError, RecursionError):
-            raise
-        except Exception:
-            return UNREPRESENTABLE
-        if len(text) <= self.maxother:
-            return text
-        return super().repr_instance(Rendered(text), level)
-",
-            c"<valgebra summary>",
-            PyCodeInput::File,
-        )?
-        .run(Some(&namespace), None)?;
-        let repr = namespace.as_any().get_item("BoundedRepr")?.call0()?;
-        for (limit, value) in [
-            ("maxlevel", 12_usize),
-            ("maxtuple", 32),
-            ("maxlist", 32),
-            ("maxarray", 32),
-            ("maxdict", 32),
-            ("maxset", 32),
-            ("maxfrozenset", 32),
-            ("maxdeque", 32),
-            ("maxstring", SUMMARY_CHARS),
-            ("maxlong", SUMMARY_CHARS),
-            ("maxother", SUMMARY_CHARS),
-        ] {
-            repr.setattr(limit, value)?;
-        }
-        Ok::<_, PyErr>(repr.unbind())
-    })
-}
-
 /// Whether a raised error is a *fatal* interpreter signal that must propagate
 /// rather than fold to an answer. Two disjoint cases: a base exception that is
 /// not an ordinary exception (`KeyboardInterrupt`, `SystemExit`,
@@ -169,96 +83,6 @@ pub(crate) fn unless_fatal<T>(result: PyResult<T>, py: Python<'_>, fallback: T) 
     }
 }
 
-/// A short repr-style summary of a value for error messages.
-///
-/// A container is rendered under a bound rather than rendered and then cut. The
-/// difference is not cosmetic: rendered and then cut, explaining a 20,000-deep
-/// list would build its 40,000 character repr once per level of the walk -- 128
-/// of them, since that is where the recursion bound stops -- and keep 80
-/// characters of each, a cost that grows with the size of the value rather than
-/// with the number of mistakes in it.
-///
-/// A scalar keeps the direct path: its repr is its size, there is nothing to
-/// bound, and it is the common case in an error message. Text is a scalar
-/// whose size is its length, so a long one is rendered from its head
-/// ([`head_of`]).
-///
-/// A `__repr__` raising an ordinary exception is an object that cannot render,
-/// and the summary says so. A fatal signal propagates: the interpreter is
-/// unwinding, and a message that read it as [`UNREPRESENTABLE`] would carry on
-/// as if it were not.
-pub(crate) fn summarize(value: &Bound<'_, PyAny>) -> PyResult<String> {
-    unless_fatal(try_summarize(value), value.py(), UNREPRESENTABLE.to_owned())
-}
-
-/// [`summarize`], handing back every error a `__repr__` raised.
-///
-/// For the walk, which carries a fatal signal out through its context rather
-/// than its return value, and reads what it does not carry as
-/// [`UNREPRESENTABLE`] itself.
-pub(crate) fn try_summarize(value: &Bound<'_, PyAny>) -> PyResult<String> {
-    if !value.is_instance_of::<PyList>()
-        && !value.is_instance_of::<PyTuple>()
-        && !value.is_instance_of::<PyDict>()
-        && !value.is_instance_of::<PySet>()
-        && !value.is_instance_of::<PyFrozenSet>()
-    {
-        return Ok(shorten(stored(&head_of(value)?.repr()?), SUMMARY_CHARS));
-    }
-    let py = value.py();
-    let rendered = match bounded_repr(py) {
-        Ok(repr) => match repr.bind(py).call_method1(intern!(py, "repr"), (value,)) {
-            Ok(text) => text.extract::<String>().ok(),
-            // `reprlib` catches what an element's `__repr__` raises and prints a
-            // placeholder, so what reaches here is a signal it let through --
-            // `KeyboardInterrupt` among them -- and the plain repr below would
-            // run the element again and read it as a value with a repr.
-            Err(err) if is_fatal(&err, py) => return Err(err),
-            Err(_) => None,
-        },
-        // A signal while the renderer was built is the interpreter unwinding,
-        // and the summary raises it rather than render the value another way.
-        Err(err) if is_fatal(&err, py) => return Err(err),
-        Err(_) => None,
-    };
-    match rendered {
-        Some(text) => Ok(shorten(text, SUMMARY_CHARS)),
-        // `reprlib` is a standard-library module and the call is total, so this
-        // is unreachable in practice; falling back to the plain repr keeps the
-        // message right rather than trading correctness for the bound.
-        None => Ok(shorten(stored(&value.repr()?), SUMMARY_CHARS)),
-    }
-}
-
-/// The items of a text a summary renders where the text is past the bound: one
-/// fewer than [`SUMMARY_CHARS`], since a render opens with a quote at least and
-/// an item renders as one character or more, so these reach the bound.
-const SUMMARY_ITEMS: isize = 79;
-
-/// `value`, or the head of it a summary shows where it is text past the bound.
-///
-/// A `str`, `bytes` or `bytearray` renders in a time and a space its length
-/// sets, and the summary keeps [`SUMMARY_CHARS`] characters of the render,
-/// which its first [`SUMMARY_ITEMS`] items reach. Rendered whole, a value
-/// aliased in a container is rendered once per alias -- a 10 MB string held a
-/// thousand times took 17 s to report -- and cut to the same eighty characters
-/// each time. Sliced, the render is the same but for one case: `repr` picks the
-/// quote from the whole text, so a single quote past the head and no double one
-/// turns the opening quote double, and the head picks it alone. Text at the
-/// bound or under it is rendered whole, quote and all.
-///
-/// The exact types only: a subclass's `__repr__` is its own, and its slice is
-/// the base type's.
-fn head_of<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let text = value.is_exact_instance_of::<PyString>()
-        || value.is_exact_instance_of::<PyBytes>()
-        || value.is_exact_instance_of::<PyByteArray>();
-    if text && value.len()? > SUMMARY_CHARS {
-        return value.get_item(PySlice::new(value.py(), 0, SUMMARY_ITEMS, 1));
-    }
-    Ok(value.clone())
-}
-
 /// The text a `str` holds, read from its storage.
 ///
 /// `__repr__` may return a `str` subclass, and formatting one calls its own
@@ -269,26 +93,6 @@ fn head_of<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
 /// as the formatter writes it.
 pub(crate) fn stored(text: &Bound<'_, PyString>) -> String {
     text.to_string_lossy().into_owned()
-}
-
-/// Truncate a string this code already owns, keeping it where it is short.
-///
-/// The short case is every case in practice, and copying it would be a second
-/// allocation per violation on top of the one the repr already made: a value
-/// summary is built for every failure a wide record reports.
-pub(crate) fn shorten(text: String, max_chars: usize) -> String {
-    // Counting stops at the limit rather than walking a long repr to the end.
-    if text.chars().nth(max_chars).is_none() {
-        return text;
-    }
-    let head: String = text.chars().take(max_chars).collect();
-    format!("{head}...")
-}
-
-/// `text` cut to `max_chars`, for a caller that holds a borrow rather than a
-/// `String`.
-pub(crate) fn truncate(text: &str, max_chars: usize) -> String {
-    shorten(text.to_owned(), max_chars)
 }
 
 /// Build a [`ValidationError`] for input that is not valid JSON.
@@ -302,7 +106,7 @@ pub(crate) fn json_invalid_error(py: Python<'_>, description: &str) -> PyErr {
         code: JSON_INVALID.as_str(),
         path: Vec::new(),
         expected: "valid JSON".to_owned(),
-        value_summary: truncate(description, SUMMARY_CHARS),
+        value_summary: summary::cut(description),
     };
     into_pyerr(py, vec![violation], None)
 }

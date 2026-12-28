@@ -106,6 +106,13 @@ exclude_re = [
     # mutant a build could judge.
     "check/walk/sequence\\.rs:.*: (replace (scan_list|scan_list_from|scan_held_list) -> .*|.* in scan_held_list)$",
     "check/walk/record\\.rs:.*: (replace (scan_dict|scan_held_dict) -> .*|.* in scan_held_dict)$",
+    # `first_entries` has a body for CPython and one for PyPy, whose dict
+    # iterator looks each value up. The PyPy body is compiled out of the
+    # interpreter the sweep links, where the empty list it is replaced with
+    # builds and passes, and every other replacement of either is a `Bound` no
+    # build accepts. The interpreter tests hold the CPython body with every dict
+    # a summary writes, and the PyPy lane's product suite the other.
+    "errors/summary\\.rs:.*: replace first_entries -> .*$",
     # A function with a body for each side of 3.13 -- `type_has`, which asks
     # PyO3's `hasattr` from 3.13 and the builtin `hasattr` below it -- has one
     # body compiled out of the 3.13 the binding sweep links, where every mutant

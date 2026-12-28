@@ -145,10 +145,31 @@ saying it was truncated. A failure costs about 230 bytes held by the exception a
 about 790 once `errors` is read, so a document of a million wrong elements reaches
 three quarters of a gigabyte. Bounding the cost is the caller's, and there are
 two ways to do it — pass `limit=n`, or validate the value in pieces. Each
-individual `value` *is* bounded, at eighty characters of its repr followed by `...` (`SUMMARY_CHARS`
-in `crates/valgebra-py/src/errors.rs`). A subclass of `list`, `tuple`, `dict`,
-`set` or `frozenset` is printed by `reprlib`, which elides the middle, so it reads
-as its head and its tail in those eighty characters, with no `...` after them.
+individual `value` *is* bounded, at eighty characters followed by `...`
+(`SUMMARY_CHARS` in `crates/valgebra-core/src/violation.rs`).
+
+`value` is the text `repr` writes, from its start: a dict in its own order, and a
+long element cut only where the eighty characters end. Two things differ. The
+members of a set are written sorted where they sort, since their order in a set is
+the process's and one value reports alike in every process. And an element whose
+`__repr__` raises is written `<unrepresentable>`, the rest of the value beside it:
+
+```python
+from valgebra import ValidationError, Validator
+
+told = {
+    "{'name': 'b', 'age': 1}": {"name": "b", "age": 1},
+    "{'a', 'b', 'c'}": {"c", "a", "b"},
+    "['" + "x" * 78 + "...": ["x" * 500, "y"],
+}
+for text, value in told.items():
+    try:
+        Validator(int).validate(value)
+    except ValidationError as err:
+        assert err.value == text
+    else:
+        raise AssertionError("no value here is an int")
+```
 
 Pass `limit=n` to stop once `n` failures are found. The report is the full
 report's first `n`, in its order, so a caller reading three failures reads the

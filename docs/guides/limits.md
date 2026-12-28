@@ -276,9 +276,10 @@ raise `MemoryError`:
   message writes at most eighty characters of the value and of each key on its
   path, and the failures under one key share its string in `errors`, so a
   document of one long key over many failures reports in its failures' count
-  rather than in their product with the key. A summary is rendered under a
-  bound for a `list`, `tuple`, `dict`, `set` or `frozenset` of exactly that
-  type, and from its head for a `str`, `bytes` or `bytearray`. Any other value
+  rather than in their product with the key. A `list`, `tuple` or `dict` of exactly
+  that type is read no further than the eighty characters reach, a `str`, `bytes`
+  or `bytearray` from its head, and a `set` or `frozenset` is sorted whole and then
+  read so. Any other value
   -- a subclass of those, a `deque`, an `array`, a `Decimal`, a class with a
   `__repr__` of its own -- is rendered whole and then cut, once per failure it
   stands at, so a large one held many times in a refused value pays its render

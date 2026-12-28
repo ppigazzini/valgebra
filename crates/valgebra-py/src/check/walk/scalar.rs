@@ -2143,7 +2143,7 @@ fn type_name(object: &Bound<'_, PyAny>, ctx: Ctx<'_>) -> String {
 /// ordinary exception keeps the placeholder. The text is kept whole: it is the
 /// predicate's author's own message, written to say which numbers disagree,
 /// where a value's `repr` is the caller's data and is cut at
-/// [`SUMMARY_CHARS`](crate::errors::SUMMARY_CHARS).
+/// [`SUMMARY_CHARS`](valgebra_core::SUMMARY_CHARS).
 fn raised_text(error: &Bound<'_, PyBaseException>, ctx: Ctx<'_>) -> String {
     let py = error.py();
     let name = match error.get_type().qualname() {

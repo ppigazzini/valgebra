@@ -11,7 +11,7 @@ use valgebra_core::{PathSegment, Schema, Violation};
 use crate::check::ctx::Ctx;
 use crate::check::walk::record_if_fatal;
 use crate::codes::Code;
-use crate::errors::{UNREPRESENTABLE, try_summarize};
+use crate::errors::{UNREPRESENTABLE, summarize};
 use crate::input::Value;
 
 /// A type/value mismatch for a leaf schema.
@@ -117,7 +117,7 @@ pub(crate) fn summarize_in(obj: &Bound<'_, PyAny>, ctx: Ctx<'_>) -> String {
     if ctx.state.signals.fatal_seen.get() {
         return UNREPRESENTABLE.to_owned();
     }
-    try_summarize(obj).unwrap_or_else(|err| {
+    summarize(obj).unwrap_or_else(|err| {
         record_if_fatal(err, obj.py(), ctx);
         UNREPRESENTABLE.to_owned()
     })

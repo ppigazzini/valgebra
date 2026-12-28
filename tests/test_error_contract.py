@@ -22,7 +22,7 @@ import pickle
 import re
 import sys
 import typing
-from collections import Counter
+from collections import Counter, deque
 from typing import TYPE_CHECKING, Annotated, Literal
 
 import annotated_types as at
@@ -903,24 +903,73 @@ def test_every_undriven_promise_carries_its_reason() -> None:
         )
 
 
-def test_a_value_is_bounded_at_eighty_characters_whatever_prints_it() -> None:
-    """A subclass of a container is read by `reprlib`, which elides the middle."""
+#: A value `repr` writes the same in every process: no set, and no text whose
+#: quote is picked past the characters a summary reads.
+_PRINTED = st.recursive(
+    st.one_of(
+        st.none(),
+        st.booleans(),
+        st.integers(-(10**90), 10**90),
+        st.floats(),
+        st.text(max_size=70),
+        st.binary(max_size=30),
+    ),
+    lambda inner: st.one_of(
+        st.lists(inner, max_size=6),
+        st.lists(inner, max_size=4).map(tuple),
+        st.dictionaries(
+            st.one_of(st.integers(), st.text(max_size=20), st.booleans()),
+            inner,
+            max_size=5,
+        ),
+    ),
+    max_leaves=20,
+)
+
+
+def _value(value: object) -> str:
+    with pytest.raises(ValidationError) as raised:
+        Validator(bytearray).validate(value)
+    return raised.value.value
+
+
+@given(_PRINTED)
+def test_a_value_is_the_first_eighty_characters_of_its_repr(value: object) -> None:
+    """`value` is what `repr` writes, cut from the left alone.
+
+    A dict keeps its order and a long element its middle, so what a report shows
+    of a small value is what a log of it holds, and of a large one its beginning.
+    """
+    whole = repr(value)
+    assert _value(value) == (whole if len(whole) <= 80 else whole[:80] + "...")
+
+
+def test_a_value_is_bounded_whatever_prints_it() -> None:
+    """A subclass, a cycle and an object with a `repr` of its own are cut alike."""
 
     class Long(list[int]):
         pass
 
-    def summary(value: object) -> str:
-        with pytest.raises(ValidationError) as raised:
-            Validator(None).validate(value)
-        return str(raised.value.errors[0]["value"])
+    looped: list[object] = [1]
+    looped.append(looped)
+    for value in (
+        Long(range(100)),
+        deque(range(100)),
+        [deque(range(100))],
+        looped,
+        {"b": 1, "a": {"d": 2, "c": looped}},
+        {True: 1, 1.5: 2},
+    ):
+        whole = repr(value)
+        assert _value(value) == (whole if len(whole) <= 80 else whole[:80] + "...")
 
-    plain = summary(list(range(100)))
-    assert plain.endswith("...")
-    assert len(plain) == 83
-    held = summary(Long(range(100)))
-    assert len(held) <= 80
-    assert "..." in held
-    assert held.endswith("99]")
+
+def test_a_set_is_written_sorted_where_its_members_sort() -> None:
+    """The order of a set of strings is the process's, and a report's is not."""
+    assert _value({"b", "c", "a"}) == "{'a', 'b', 'c'}"
+    assert _value([frozenset({"b", "a"})]) == "[frozenset({'a', 'b'})]"
+    mixed = {1, "a", None}
+    assert _value(mixed) == repr(mixed)
 
 
 def _expected(schema: object, value: object) -> list[tuple[object, ...]]:

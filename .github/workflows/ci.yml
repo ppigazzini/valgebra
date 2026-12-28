@@ -100,6 +100,7 @@ env:
     crates/valgebra-py/src/difference.rs
     crates/valgebra-py/src/codes.rs
     crates/valgebra-py/src/panics.rs
+    crates/valgebra-py/src/errors/summary.rs
 
 jobs:
   rust-lint:

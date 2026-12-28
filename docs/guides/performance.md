@@ -1505,12 +1505,14 @@ program that builds validators per request, and to no validation call.
   interned, a violation's message and path are built once and shared between
   the error item and the attribute that mirrors it, and a path segment shares
   the field name the schema already holds.
-- **A value summary is bounded while it is built.** Every violation summarizes
-  the value it is about, and a container is rendered through `reprlib` under a
-  depth and width bound (`BOUNDED_REPR` in `crates/valgebra-py/src/errors.rs`)
-  rather than rendered whole and cut, so reporting on a value nested twenty
-  thousand deep takes about 25 us. A value small enough to print
-  renders exactly as `repr` would.
+- **A value summary is written up to its bound, in Rust.** Every violation holds
+  the first eighty characters of its value's `repr`, and a container is written an
+  element at a time and left where the eighty are (`summarize` in
+  `crates/valgebra-py/src/errors/summary.rs`). Python's own bounded renderer,
+  `reprlib`, answers each element through several Python calls: the report of a
+  refused dict of two entries takes 74% fewer instructions than with its summary
+  rendered there, of a list of three integers 71%, and of thirty-two floats 89%,
+  while a refused `str` or `int` costs what it does either way.
 - **A `repr` prints each definition once and copies the text.** A tree is printed with a mark
   where a definition stands, and the text put together from those (`Writer` in
   `crates/valgebra-py/src/render.rs`), so a class or a constant is asked its name once per

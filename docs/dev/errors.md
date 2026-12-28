@@ -11,13 +11,23 @@ pub struct Violation {
     pub code: &'static str,       // stable, machine-readable
     pub path: Vec<PathSegment>,   // location from the root; empty at the root
     pub expected: String,         // short label of the expected set
-    pub value_summary: String,    // repr-style summary of the offending value
+    pub value_summary: String,    // head of the offending value's repr
 }
 ```
 
 The rendered sentence is derived from those four, not stored. A caller that wants
 to branch on a failure reads `code`; a caller that wants to point at the input
 reads `path`. Formatting is the last step and never the record.
+
+**A summary is the head of the value's `repr`, written here.** `summarize` in
+`crates/valgebra-py/src/errors/summary.rs` writes a container an element at a time
+and stops where `SUMMARY_CHARS` characters are written. The standard library's
+bounded renderer is not it, on two counts: `reprlib` sorts a dict's keys and cuts a
+long element in its middle, so its text is neither the value's `repr` nor the head
+of one, and it answers each element through several Python calls. A set's members
+are sorted, as `reprlib` sorts them, since their order in a set is the process's.
+`test_a_value_is_the_first_eighty_characters_of_its_repr` holds the text to `repr`'s
+over drawn values.
 
 **`value_summary` is cut; a predicate's text is not.** A value's `repr` is the
 caller's data, and the summary keeps `SUMMARY_CHARS` characters of it.

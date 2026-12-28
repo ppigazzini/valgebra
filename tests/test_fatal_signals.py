@@ -235,14 +235,11 @@ def test_fatal_signal_propagates_through_the_json_entries(
         validator.load("1")
 
 
-def test_an_ordinary_exception_from_reprlib_leaves_the_plain_repr() -> None:
-    """A container `reprlib` cannot render is summarized by its own `repr`.
+def test_a_subclass_of_a_container_is_summarized_by_its_own_repr() -> None:
+    """A `list` subclass may name itself as the builtin, and is asked as itself.
 
-    `reprlib` reads a class by its name and module, so a `list` subclass named
-    `list` in `builtins` is read as the builtin, through its own `__len__`. One
-    that raises reaches the summary as an ordinary exception, which is no
-    signal: the value's `repr` still names it, where reading the raise as a
-    signal would print it as `<unrepresentable>`.
+    Read as a list through a `__len__` of its own that raises, it would have no
+    summary, where its `repr` reads the list it holds.
     """
 
     def no_length(_: object) -> int:
@@ -258,13 +255,10 @@ def test_an_ordinary_exception_from_reprlib_leaves_the_plain_repr() -> None:
 def test_a_signal_an_elements_repr_raises_once_propagates_from_the_summary(
     signal: type[BaseException],
 ) -> None:
-    """A container's summary is `reprlib`'s, and it lets a signal through.
+    """A summary asks an element for its `repr` once, and raises what it raises.
 
-    Once through, the plain `repr` behind it ran the element a second time and
-    read the answer as the value's summary, so a signal delivered once -- as a
-    real interrupt is -- vanished into a `ValidationError`. `reprlib` catches
-    `MemoryError` and `RecursionError` itself, which is the standard library's
-    reading of them and not this one's.
+    Asked a second time, an element answers for a signal delivered once, as a real
+    interrupt is, and the signal vanishes into a `ValidationError`.
     """
     shots = [signal]
 
@@ -445,52 +439,6 @@ def test_a_signal_while_the_forms_are_first_read_is_raised_and_not_kept() -> Non
         else:
             raise AssertionError("the first build read the signal as an answer")
         assert repr(Validator(typing.NoReturn)) == "nothing", Validator(typing.NoReturn)
-        print("ok")
-        """
-    )
-    result = subprocess.run(  # noqa: S603 - fixed argv, no shell, test-only
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        encoding="locale",
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "ok"
-
-
-def test_a_signal_while_the_summary_renderer_is_built_is_raised() -> None:
-    """The bounded renderer is built at the first summary of a container.
-
-    A signal while it is built is the caller's; folded into a renderer missing,
-    the value renders by its plain `repr` and the report goes on as though
-    nothing were raised. An ordinary error building it does fall back to the
-    plain `repr`, and the renderer is built again at the next summary. Run in
-    a fresh interpreter, which has built none yet.
-    """
-    script = textwrap.dedent(
-        """
-        import reprlib
-        from valgebra import ValidationError, Validator
-        class Raising:
-            raised = KeyboardInterrupt
-            def __init__(self):
-                raise Raising.raised
-        reprlib.Repr = Raising
-        validator = Validator(int)
-        try:
-            validator.validate([1, 2])
-        except KeyboardInterrupt:
-            pass
-        else:
-            raise AssertionError("the signal was read as a renderer missing")
-        Raising.raised = RuntimeError
-        try:
-            validator.validate([1, 2])
-        except ValidationError as error:
-            assert error.value == "[1, 2]", error.value
-        else:
-            raise AssertionError("a list is an int")
         print("ok")
         """
     )
@@ -693,7 +641,7 @@ def test_a_fatal_signal_while_a_refusal_is_written_propagates(
         Validator(Annotated[list[int], at.MinLen(carrier(ValueError("boom")))])  # ty: ignore[invalid-argument-type]
 
 
-#: Each container a message renders through `reprlib`, holding the element.
+#: Each container a message writes an element at a time, holding the element.
 _HOLDERS: dict[str, Callable[[object], object]] = {
     "list": lambda element: [element],
     "tuple": lambda element: (element,),
@@ -712,10 +660,9 @@ def test_a_fatal_signal_from_an_elements_repr_propagates(
 ) -> None:
     """A message renders a container's elements, and an element's `__repr__` may raise.
 
-    `reprlib`, which renders a container within its bounds, reads any
-    `Exception` from an element as one that cannot render, `MemoryError` and
-    `RecursionError` among them; the two raise out, as they do from the value's
-    own `__repr__`, from every container it renders and at any depth.
+    An ordinary exception is an element that cannot render. `MemoryError` and
+    `RecursionError` are none: the two raise out, as they do from the value's own
+    `__repr__`, from every container a summary writes and at any depth.
     """
     with pytest.raises(signal):
         Validator(int).validate(_HOLDERS[holder](_Repr(signal())))
@@ -724,8 +671,8 @@ def test_a_fatal_signal_from_an_elements_repr_propagates(
 def test_an_element_whose_repr_raises_is_unrepresentable() -> None:
     """An ordinary exception is an element that cannot render, as a value is.
 
-    The element's `repr` runs once, and a text it returns is cut as `reprlib`
-    cuts one: a middle elided, then the whole summary held to its length.
+    The element's `repr` runs once, and a text it returns is cut where the
+    summary is.
     """
     calls = []
 
@@ -744,7 +691,7 @@ def test_an_element_whose_repr_raises_is_unrepresentable() -> None:
     assert len(calls) == 1
     with pytest.raises(ValidationError) as info:
         Validator(int).validate([Long(), 1])
-    assert info.value.value == "[" + "x" * 38 + "..." + "x" * 38 + "..."
+    assert info.value.value == "[" + "x" * 79 + "..."
 
 
 def _testcapi_refusing() -> typing.Any:

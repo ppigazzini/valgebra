@@ -107,3 +107,212 @@ fn the_failures_under_one_key_share_its_string() {
         assert_eq!(key(2).extract::<String>().unwrap(), "other");
     });
 }
+
+/// A summary is the first eighty characters of the value's `repr`, with `...`
+/// where it has more: an element at a time for the containers, and at each way a
+/// text can end at the bound or past it.
+#[test]
+fn a_summary_is_the_head_of_the_repr() {
+    Python::attach(|py| {
+        let namespace = PyDict::new(py);
+        py.run(
+            c"import collections
+holds_itself = [1]
+holds_itself.append(holds_itself)
+keyed = {}
+keyed['a'] = [keyed]
+beside = ([],)
+beside[0].append(beside)
+twice = [[1]] * 2
+class Row(list):
+    pass
+class Blank:
+    def __repr__(self): return ''
+",
+            Some(&namespace),
+            None,
+        )
+        .expect("the values build");
+        for value in [
+            "None",
+            "-5",
+            "\"it's\"",
+            "[]",
+            "[1]",
+            "[1, 'a', None]",
+            "()",
+            "(1,)",
+            "(1, 2)",
+            "{}",
+            "{'b': 1, 'a': (2,), None: [3]}",
+            "set()",
+            "{1}",
+            "frozenset()",
+            "frozenset({1})",
+            "[[[(((1,),),)]]]",
+            "holds_itself",
+            "keyed",
+            "beside",
+            "twice",
+            "Row([1, 2])",
+            "[Row(range(50))]",
+            "collections.OrderedDict(b=1, a=2)",
+            // At the bound, one past it, and past it inside an element, a key, a
+            // value and the text between two.
+            "[int('1' * 78)]",
+            "[int('1' * 79)]",
+            "'\u{e9}' * 78",
+            "'\u{e9}' * 79",
+            "['\u{e9}' * 76]",
+            "['\u{e9}' * 77]",
+            "['x' * 60, 'y' * 60]",
+            "{'x' * 60: 'y' * 60}",
+            "[int('1' * 77), 5]",
+            "{int('1' * 77): 5}",
+            "list(range(1000))",
+            "{at: at for at in range(1000)}",
+            "[[]] * 1000",
+            // An entry writes four characters at least, so `SUMMARY_ENTRIES` of
+            // them reach the bound and end past it.
+            "{Blank(): Blank() for _ in range(19)}",
+            "{Blank(): Blank() for _ in range(20)}",
+            "{Blank(): Blank() for _ in range(50)}",
+            // Text at the bound is rendered whole, so its quote is `repr`'s.
+            "'x' * 79 + \"'\"",
+            "b'x' * 81",
+            "bytearray(b'x' * 81)",
+        ] {
+            let value = py
+                .eval(
+                    &std::ffi::CString::new(value).expect("no nul"),
+                    Some(&namespace),
+                    None,
+                )
+                .expect("the value builds");
+            let whole = value.repr().expect("a repr").to_string();
+            let mut expected: String = whole.chars().take(80).collect();
+            if whole.chars().count() > 80 {
+                expected.push_str("...");
+            }
+            assert_eq!(summarize(&value).expect("a summary"), expected);
+        }
+    });
+}
+
+/// A set is written sorted where its members sort, and otherwise in the order it
+/// holds them. Text past the bound is written in the quote of its own head.
+#[test]
+fn a_summary_differs_from_the_repr_by_a_sets_order_and_a_heads_quote() {
+    Python::attach(|py| {
+        for (value, expected) in [
+            // Held as 8, 17, 2, since each stands where its last three bits say.
+            ("{8, 17, 2}", "{2, 8, 17}"),
+            ("frozenset('cab')", "frozenset({'a', 'b', 'c'})"),
+        ] {
+            let value = py
+                .eval(&std::ffi::CString::new(value).expect("no nul"), None, None)
+                .expect("the value builds");
+            assert_eq!(summarize(&value).expect("a summary"), expected);
+        }
+        // The quote past the bound turns the whole text's double.
+        for (value, opening) in [
+            ("'x' * 80 + \"'\"", "'"),
+            ("b'x' * 80 + b\"'\"", "b'"),
+            ("bytearray(b'x' * 80 + b\"'\")", "bytearray(b'"),
+        ] {
+            let value = py
+                .eval(&std::ffi::CString::new(value).expect("no nul"), None, None)
+                .expect("the text builds");
+            let shown = "x".repeat(80 - opening.len());
+            let expected = format!("{opening}{shown}...");
+            assert_eq!(summarize(&value).expect("a summary"), expected);
+        }
+        // 8, 17 and 2 are held in that order and sorted before `1j` refuses one.
+        for value in [c"{1, 'a', None}", c"{8, 17, 2, 1j}"] {
+            let mixed = py.eval(value, None, None).expect("a set");
+            let whole = mixed.repr().expect("a repr").to_string();
+            assert_eq!(summarize(&mixed).expect("a summary"), whole);
+        }
+    });
+}
+
+/// An element whose `__repr__` raises an ordinary exception cannot render, and
+/// one that raises a fatal signal ends the summary, in each container and as a
+/// member whose `<` raises it. An element that empties the container it stands in
+/// is written all the same.
+#[test]
+fn a_summary_reads_an_elements_repr_once_and_carries_its_signal() {
+    Python::attach(|py| {
+        let namespace = PyDict::new(py);
+        py.run(
+            c"class Raises:
+    def __init__(self, raised): self.raised = raised
+    def __repr__(self): raise self.raised
+class Orders(int):
+    def __lt__(self, other): raise self.raised
+    __hash__ = int.__hash__
+    def __repr__(self): return 'o'
+class Interrupts(Orders): raised = KeyboardInterrupt
+class Refuses(Orders): raised = ValueError
+class Empties:
+    def __init__(self, holder): self.holder = holder
+    def __repr__(self):
+        self.holder.clear()
+        return 'gone'
+held = []
+held += [Empties(held), 1]
+keyed = {}
+keyed.update({1: Empties(keyed), 2: 3})
+",
+            Some(&namespace),
+            None,
+        )
+        .expect("the values build");
+        let summary = |value: &str| {
+            let value = py
+                .eval(
+                    &std::ffi::CString::new(value).expect("no nul"),
+                    Some(&namespace),
+                    None,
+                )
+                .expect("the value builds");
+            summarize(&value)
+        };
+        for (value, expected) in [
+            ("Raises(ValueError())", "<unrepresentable>"),
+            ("[Raises(ValueError()), 1]", "[<unrepresentable>, 1]"),
+            ("{Raises(ValueError()): 1}", "{<unrepresentable>: 1}"),
+            ("{Refuses(1), Refuses(2)}", "{o, o}"),
+            ("held", "[gone]"),
+            ("keyed", "{1: gone, 2: 3}"),
+        ] {
+            assert_eq!(summary(value).expect("a summary"), expected, "{value}");
+        }
+        for value in [
+            "Raises(KeyboardInterrupt())",
+            "[1, Raises(MemoryError())]",
+            "(Raises(RecursionError()),)",
+            "{Raises(KeyboardInterrupt()): 1}",
+            "{1: Raises(KeyboardInterrupt())}",
+            "{Raises(KeyboardInterrupt())}",
+            "{Interrupts(1), Interrupts(2)}",
+        ] {
+            let raised = summary(value).expect_err(value);
+            assert!(is_fatal(&raised, py), "{value} raised {raised}");
+        }
+    });
+}
+
+/// A text the walk writes in a value's place is cut where a value's is, by
+/// characters and not by bytes.
+#[test]
+fn a_text_is_cut_at_the_summary_bound() {
+    for (text, expected) in [
+        (String::new(), String::new()),
+        ("not JSON".to_owned(), "not JSON".to_owned()),
+        ("\u{e9}".repeat(80), "\u{e9}".repeat(80)),
+        ("\u{e9}".repeat(81), format!("{}...", "\u{e9}".repeat(80))),
+    ] {
+        assert_eq!(summary::cut(&text), expected);
+    }
+}
