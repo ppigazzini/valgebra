@@ -596,6 +596,37 @@ def _relative(head_irefs: int, checksum: int = 134000) -> int:
     )
 
 
+def test_a_release_is_held_to_the_last_ones_counts(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A rise the ceiling of one change lets through is a rise of a release.
+
+    Each is named, the largest first, and a count that fell or moved with the
+    heap is not.
+    """
+
+    def read(irefs: int) -> tuple[gate.Measurement, gate.Measurement]:
+        return gate.Measurement(irefs=irefs, checksum=134000), BASE
+
+    level = {"faster": read(90_000_000), "level": read(100_100_000)}
+    assert gate.judge_on_par(level) == gate.EXIT_OK
+    assert "2 of 2 shapes" in capsys.readouterr().out
+    risen = {"memo": read(101_310_000), "build": read(101_350_000), **level}
+    assert gate.judge_on_par(risen) == gate.EXIT_FAIL
+    told = capsys.readouterr().out.splitlines()
+    assert told[1:] == [
+        "--- on par: 2 of 4 shapes",
+        "RISEN: build +1.35%",
+        "RISEN: memo +1.31%",
+    ]
+
+
+def test_on_par_is_a_comparison_and_never_a_recording() -> None:
+    with pytest.raises(SystemExit) as refused:
+        gate.main(["--update", "--on-par"])
+    assert refused.value.code == gate.EXIT_CANNOT_RUN
+
+
 def test_a_regression_against_the_base_fails() -> None:
     # The number the report asks this gate to catch and the recorded budget
     # cannot: three percent, well inside the +/-10% an absolute band must carry

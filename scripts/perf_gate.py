@@ -179,6 +179,10 @@ BUDGET_FILE = ROOT / "scripts" / "perf_budget.json"
 # worth a conversation, so the band is here to absorb the one thing that does
 # move: which inlining decisions the linker makes as code is added elsewhere.
 RELATIVE_TOLERANCE = 0.02
+# What `--on-par` lets a release add against the last one. Every version is as fast
+# as the one before it or faster, so this is what a count moves by with where the
+# run's heap lies, and nothing a change may spend.
+ON_PAR = 0.001
 IREFS = re.compile(r"I\s+refs:\s*([\d,]+)")
 MISPREDICTS = re.compile(r"Mispredicts:\s*([\d,]+)")
 
@@ -1054,6 +1058,25 @@ def check_against_base(
     return 0
 
 
+def judge_on_par(pairs: dict[str, tuple[Measurement, Measurement]]) -> int:
+    """Hold every shape to its base's count, and name each rise, the largest first.
+
+    The ceiling of one change against its merge base adds up over a window, so a
+    release is read this way against the last one: `pairs` holds each shape's
+    count there after its count here.
+    """
+    moved = {
+        name: (head.irefs - base.irefs) / base.irefs
+        for name, (head, base) in pairs.items()
+    }
+    risen = [name for name in moved if moved[name] > ON_PAR]
+    risen.sort(key=lambda name: -moved[name])
+    print(f"\n--- on par: {len(moved) - len(risen)} of {len(moved)} shapes")
+    for name in risen:
+        print(f"RISEN: {name} {moved[name]:+.2%}")
+    return EXIT_FAIL if risen else EXIT_OK
+
+
 def absent_at(checkout: Path, mode: str) -> bool:
     """Whether the workload this mode measures is missing from `checkout`.
 
@@ -1199,7 +1222,7 @@ def measured_or_blamed(
         return err
 
 
-def run_relative(modes: list[str], rev: str) -> int:
+def run_relative(modes: list[str], rev: str, *, on_par: bool = False) -> int:
     """Measure this checkout and `rev` side by side, and hold each difference.
 
     The base is built in a throwaway worktree with its own target directory, so
@@ -1274,6 +1297,8 @@ def run_relative(modes: list[str], rev: str) -> int:
         step = recorded_step(mode, record.get("steps", []), carried)
         outcomes.append(judge_relative(head[mode], base[mode], subject, step))
     outcomes.append(judge_parity(head))
+    if on_par:
+        outcomes.append(judge_on_par({m: (head[m], base[m]) for m in base}))
     outcome = worst(outcomes)
     if batch and outcome == EXIT_FAIL:
         print("\nThe ceiling is written for one commit and this reading covers")
@@ -1583,7 +1608,7 @@ def profiled_side(
         return err
 
 
-def run_profiled(rev: str) -> int:
+def run_profiled(rev: str, *, on_par: bool = False) -> int:
     """Count the comparison gate's shapes on a profiled wheel here and at `rev`.
 
     The base is built second, in the directory the change was built in, so a
@@ -1619,6 +1644,8 @@ def run_profiled(rev: str) -> int:
             outcomes.append(EXIT_CANNOT_RUN)
             continue
         outcomes.append(judge_relative(measured, base[shape], subject))
+    if on_par and not isinstance(base, BaseException):
+        outcomes.append(judge_on_par({s: (head[s], base[s]) for s in head}))
     return worst(outcomes)
 
 
@@ -1647,6 +1674,11 @@ def _arguments(argv: Sequence[str]) -> argparse.Namespace:
         "--update", action="store_true", help="record each shape's count"
     )
     parser.add_argument(
+        "--on-par",
+        action="store_true",
+        help="fail on any rise at all: what a release is held to against the last",
+    )
+    parser.add_argument(
         "--stamp",
         choices=STAMPS,
         help=(
@@ -1661,6 +1693,8 @@ def _arguments(argv: Sequence[str]) -> argparse.Namespace:
     # that does nothing; refused with exit 2 like any command line that does.
     if args.stamp is not None and not args.update:
         parser.error("--stamp names what --update records, and needs it")
+    if args.on_par and args.update:
+        parser.error("--on-par holds a comparison, and --update makes none")
     return args
 
 
@@ -1690,15 +1724,15 @@ def measure_flagged(args: argparse.Namespace) -> int:
             print("perf_gate: the profiled shapes are compared with a base and never")
             print("recorded, since no record could rebuild the wheel they count.")
             return EXIT_CANNOT_RUN
-        outcomes = [run_profiled(args.against)]
+        outcomes = [run_profiled(args.against, on_par=args.on_par)]
         if flagged:
-            outcomes.append(run_relative(flagged, args.against))
+            outcomes.append(run_relative(flagged, args.against, on_par=args.on_par))
         return worst(outcomes)
     flagged = flagged or ["core"]
     if args.against is not None:
         # Every flagged shape against one base build, since the build is the
         # expensive half and the shapes share it.
-        return run_relative(flagged, args.against)
+        return run_relative(flagged, args.against, on_par=args.on_par)
     budget = json.loads(BUDGET_FILE.read_text(encoding="utf-8"))
     for mode in flagged:
         if len(flagged) > 1:

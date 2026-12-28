@@ -647,6 +647,12 @@ comment says why that width. The toolchain, the flags, the machine and the
 cachegrind version are one and the same across the pair, so what is left is the
 change.
 
+**A release is held to less.** The ceiling is one change's, and it adds up over a
+window: twelve modes each a percent dearer pass it, and the version is slower.
+`--on-par` reads the same counts against the last release and fails on any rise past
+`ON_PAR`, a tenth of a percent, naming each, the largest first.
+[Before the bump](releasing.md#before-the-bump) says when a rise may stay.
+
 The recorded numbers in `scripts/perf_budget.json` are a **record of one
 environment**, and no lane holds a change to them. The reason is measured: the
 commit that recorded the current core count re-measures 5.35% away from it on

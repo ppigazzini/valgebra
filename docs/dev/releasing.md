@@ -135,16 +135,35 @@ nothing is counted or timed once the index serves the wheels. Where the diff
 moves no compiled code, step 1 is skipped and the bump's message says so.
 Elsewhere, name the functions the diff changes, then the shapes of
 `scripts/perf_shapes.py` and the modes of `scripts/perf_gate.py` that reach
-them, and read those. A rise against the last release is restored even under the
-gate's ceiling: `symbols` names the function that spends it, and the repair is
-folded into the commit of the window that made it. One that stays is named in
-the version's section with what it buys. Each `perf:` commit of the window has its
+them, and read those. Each `perf:` commit of the window has its
 technique, its owner and its reading under
 [How the speed is made](../guides/performance.md#how-the-speed-is-made), and what it
 measured and did not take under the section after it. A figure a page states is taken again
 where the code behind it changed, by the reading its section names;
 `scripts/page_figures.py`, which takes every figure of two pages, is no part of
 a cut.
+
+**Every version is faster than the last one.** On par is accepted, and a rise is
+work before the bump, whatever its size: the gate's two percent is what one change
+may move against its own base, and no allowance for a release. `--on-par` holds
+every mode named to the last release's count and exits 1 on a rise:
+
+```bash
+uv run --no-sync python scripts/perf_gate.py --against "v$LAST" --on-par --binding-memo
+```
+
+A profiled shape can read dearer with no code of this library changed, by where the
+heap or the interpreter puts what it reads: `count --pad BYTES` moves that and the rise
+with it, and `symbols` shows two builds running one code. Such a rise is no rise.
+
+`symbols` names the function that spends the rise, and the repair is folded into
+the commit of the window that made it. Where the rise itself cannot go, the path it
+stands on is made cheaper elsewhere, until the sum is no higher. A rise stays on two
+conditions together: **six repairs were built and measured**, each a technique of
+[How the speed is made](../guides/performance.md#how-the-speed-is-made) or a published
+result that bears on the path, and **the version does much more work there** than the
+last one did. The version's section names it with that work, and the commit's message
+lists the six with what each measured.
 
 **A time is read with no other work of yours running; a count needs no such
 care.** `count` is cachegrind's, which load does not move. `cycles`, and a time
