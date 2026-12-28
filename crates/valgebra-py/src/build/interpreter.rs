@@ -2184,10 +2184,20 @@ fn an_exact_builtin_scalar_is_its_own_constant() {
 /// A pool asked to make room for constants has it before the first arrives.
 #[test]
 fn a_pool_makes_room_for_what_it_is_told_is_coming() {
-    let mut pool = Pool::default();
-    pool.reserve(100);
-    assert!(pool.items.capacity() >= 100);
-    assert!(pool.index.capacity() >= 100);
+    Python::attach(|py| {
+        let mut pool = Pool::default();
+        pool.reserve(py, COMPARED).expect("no key is read");
+        assert!(pool.items.capacity() >= COMPARED);
+        assert_eq!((pool.index.capacity(), pool.keyed), (0, false));
+
+        let held = PyString::new(py, "held").into_any();
+        pool.intern(&held).expect("the constant is read");
+        pool.reserve(py, 100).expect("the keys are read");
+        assert!(pool.items.capacity() >= 100);
+        assert!(pool.index.capacity() >= 100);
+        assert!(pool.keyed, "more than a few are looked up by key");
+        assert_eq!(pool.intern(&held).expect("the constant is read"), 0);
+    });
 }
 
 /// Rows of `(group, constant)`: two are one constant where they are of one group, and a
@@ -2403,7 +2413,7 @@ fn a_tuple_nested_past_the_bound_is_keyed_by_address() {
 fn a_seeded_pool_holds_what_it_was_seeded_with() {
     Python::attach(|py| {
         let held = vec![PyString::new(py, "x").into_any().unbind()];
-        let mut pool = Pool::seeded(py, held).expect("the constants are read");
+        let mut pool = Pool::seeded(held);
         assert_eq!(pool.items().len(), 1, "the seed is in the pool");
         // A constant equal to the seed joins its slot rather than taking a
         // new one, which is what seeding is for when two validators merge.
@@ -2450,7 +2460,7 @@ fn a_pool_seeded_by_shared_keys_pools_as_one_seeded_by_rebuilding() {
                 .collect();
             (found, pool.items().len())
         };
-        let rebuilt = slots(Pool::seeded(py, copy(&seed)).expect("the constants are read"));
+        let rebuilt = slots(Pool::seeded(copy(&seed)));
         let shared = slots(Pool::seeded_by(
             copy(&seed),
             Arc::new(PoolKeys::of(py, &seed).expect("the constants are read")),
@@ -2469,7 +2479,7 @@ fn a_pool_seeded_by_shared_keys_pools_as_one_seeded_by_rebuilding() {
         let validator =
             Bound::new(py, Validator::new(schema, copy(&seed), Vec::new())).expect("a validator");
         let pooled = || {
-            let mut pool = Pool::seeded(py, copy(&asked)).expect("the constants are read");
+            let mut pool = Pool::seeded(copy(&asked));
             let schema = build_schema(validator.as_any(), &mut pool, &mut Vec::new())
                 .expect("a validator builds");
             let items: Vec<usize> = pool.items().iter().map(|o| o.as_ptr() as usize).collect();
@@ -2483,6 +2493,105 @@ fn a_pool_seeded_by_shared_keys_pools_as_one_seeded_by_rebuilding() {
             "read once, and kept"
         );
         assert_eq!(pooled(), fresh, "the kept keys pool as the fresh ones do");
+    });
+}
+
+/// A pool whose keys are not read pools each constant into the slot a pool that holds
+/// them does, whatever the number it starts from: a few are compared one by one and
+/// more by their keys, and an answer that told the two apart would make a schema by
+/// the size of its pool. The constants are of every kind a key reads, equal ones as
+/// objects apart, and each rotation of them brings another first.
+#[test]
+fn a_pool_that_reads_no_key_pools_as_one_that_holds_them() {
+    Python::attach(|py| {
+        let read = PyModule::from_code(
+            py,
+            c"import decimal, datetime\n\
+              def check(value): return True\n\
+              WORDS = {'a'}\n\
+              def constants():\n\
+              \x20   return ['x' * 40, b'y' * 40, 1, True, 1.0, -0.0, 0.0, 0, float('nan'), 2**70,\n\
+              \x20           None, int, check, WORDS.__contains__, WORDS.isdisjoint, (1, 'x' * 40),\n\
+              \x20           frozenset({1, 2}), decimal.Decimal('1.0'), decimal.Decimal('1.00'),\n\
+              \x20           datetime.date(2020, 1, 1), '\\ud800', [1]]\n",
+            c"few_constants.py",
+            c"few_constants",
+        )
+        .expect("the module runs");
+        let constants = || -> Vec<Py<PyAny>> {
+            read.getattr("constants")
+                .and_then(|made| made.call0())
+                .and_then(|made| made.extract())
+                .expect("the constants are made")
+        };
+        let copy = |items: &[Py<PyAny>]| items.iter().map(|o| o.clone_ref(py)).collect::<Vec<_>>();
+        let slots = |mut pool: Pool, asked: &[Py<PyAny>]| {
+            let found: Vec<usize> = asked
+                .iter()
+                .map(|obj| pool.intern(obj.bind(py)).expect("the constant is read"))
+                .collect();
+            assert!(pool.keyed, "past a few, the keys are read once and kept");
+            let shown: Vec<String> = pool
+                .items()
+                .iter()
+                .map(|o| o.bind(py).repr().expect("it is shown").to_string())
+                .collect();
+            (found, shown)
+        };
+        let (seed, asked) = (constants(), constants());
+        for turn in 0..seed.len() {
+            let (mut seed, mut asked) = (copy(&seed), copy(&asked));
+            seed.rotate_left(turn);
+            asked.rotate_left(turn / 2);
+            asked.extend(copy(&asked));
+            for held in 0..=10 {
+                let seed = seed.get(..held).expect("more constants than ten");
+                let keys = PoolKeys::of(py, seed).expect("the constants are read");
+                assert_eq!(
+                    slots(Pool::seeded(copy(seed)), &asked),
+                    slots(Pool::seeded_by(copy(seed), Arc::new(keys)), &asked),
+                    "{held} constants from the {turn}th"
+                );
+            }
+        }
+    });
+}
+
+/// A marker is asked for no bound where its type carries a callable alone, as
+/// `annotated_types.Predicate` does, and for each one its type or its own dictionary
+/// may carry otherwise.
+#[test]
+fn a_marker_of_a_callable_alone_is_asked_for_no_bound() {
+    Python::attach(|py| {
+        let read = PyModule::from_code(
+            py,
+            c"class Base:\n\
+              \x20   __slots__ = ()\n\
+              class Predicate(Base):\n\
+              \x20   __slots__ = ('func',)\n\
+              \x20   def __init__(self, func): self.func = func\n\
+              class Ge(Base):\n\
+              \x20   __slots__ = ('ge',)\n\
+              \x20   def __init__(self, ge): self.ge = ge\n\
+              class Not:\n\
+              \x20   def __init__(self, func): self.func = func\n\
+              \x20   def __call__(self, value): return not self.func(value)\n\
+              for named in (Base, Predicate, Ge, Not):\n\
+              \x20   named.__module__ = 'annotated_types'\n\
+              CALLS = [Predicate(bool), Predicate(len)]\n\
+              BOUNDS = [Ge(0), Not(bool), bool]\n",
+            c"markers_alone.py",
+            c"markers_alone",
+        )
+        .expect("the module runs");
+        for (name, alone) in [("CALLS", true), ("BOUNDS", false)] {
+            let markers = read.getattr(name).expect("the markers are made");
+            for marker in markers.try_iter().expect("a list") {
+                let marker = marker.expect("a marker");
+                let probes = Probes::of(&marker).expect("the marker reads");
+                assert_eq!(probes.calls_alone(), alone, "{marker}");
+            }
+        }
     });
 }
 

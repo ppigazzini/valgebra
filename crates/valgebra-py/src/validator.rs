@@ -417,8 +417,7 @@ impl Validator {
     /// stay valid, then `other` interns into it.
     fn union_with(&self, other: &Bound<'_, PyAny>, side: Operand) -> PyResult<Validator> {
         let py = other.py();
-        let mut literals =
-            Pool::seeded(py, self.literals.iter().map(|o| o.clone_ref(py)).collect())?;
+        let mut literals = Pool::seeded(self.literals.iter().map(|o| o.clone_ref(py)).collect());
         let mut definitions = self.definitions.clone();
         let other_schema = build_root(other, &mut literals, &mut definitions)?;
         let members = if side == Operand::Left {

@@ -20,7 +20,7 @@ use valgebra_core::{
     fresh_self_token,
 };
 
-use crate::constant::{Constant, constant_of, is_builtin_scalar};
+use crate::constant::{Constant, constant_of, is_builtin_scalar, same_constant};
 use crate::errors::{refused_memory_is_memory_error, summarize};
 use crate::validator::{MAX_SCHEMA_DEPTH, MAX_SCHEMA_NODES, Validator};
 
@@ -1515,18 +1515,32 @@ pub(crate) fn compose(
     // Keys a relation already read for this validator are read again from the
     // cache rather than from the interpreter; composing validators reads them
     // fresh and caches nothing.
-    let lit_map: Vec<usize> = match inner.keys.get(py) {
-        Some(keys) => inner
-            .literals
-            .iter()
-            .zip(&keys.keys)
-            .map(|(o, key)| lits.intern_keyed(o.bind(py), key.clone()))
-            .collect(),
-        None => inner
-            .literals
-            .iter()
-            .map(|o| lits.intern(o.bind(py)))
-            .collect::<PyResult<_>>()?,
+    let keys = inner.keys.get(py);
+    let lit_map: Vec<usize> = if lits.items.is_empty() {
+        // Into a pool that holds nothing the constants go as they stand, and no key of
+        // them is read before another constant comes. Room for a few more is a choice of
+        // size, where growing by one would move them all.
+        let mut items = Vec::with_capacity(inner.literals.len().next_multiple_of(4));
+        items.extend(inner.literals.iter().map(|o| o.clone_ref(py)));
+        *lits = match keys {
+            Some(keys) => Pool::seeded_by(items, Arc::clone(keys)),
+            None => Pool::seeded(items),
+        };
+        if defs.is_empty() {
+            defs.extend_from_slice(&inner.definitions);
+            return Ok((inner.schema.clone(), inner.root_nodes()));
+        }
+        (0..inner.literals.len()).collect()
+    } else {
+        let mut slots = Vec::with_capacity(inner.literals.len());
+        for (at, held) in inner.literals.iter().enumerate() {
+            let obj = held.bind(py);
+            slots.push(match keys.and_then(|keys| keys.keys.get(at)) {
+                Some(key) if lits.keyed => lits.intern_keyed(obj, key.clone()),
+                _ => lits.intern(obj)?,
+            });
+        }
+        slots
     };
     // An operand whose constants keep their slots, and whose definitions keep
     // their places, is the handle it holds, where a remap would walk each of
@@ -1941,6 +1955,10 @@ impl PoolKeys {
     }
 }
 
+/// How many constants of a pool no key is read of are compared with a new one:
+/// about where a comparison with each costs what their keys and an index do.
+const COMPARED: usize = 4;
+
 /// The constants pool a compile builds, plus an index into it. Pooling
 /// deduplicates by [`Constant`]; the index makes each `intern` a hash lookup
 /// rather than a linear scan, so compiling a wide `Literal[...]` or merging many
@@ -1957,27 +1975,68 @@ pub(crate) struct Pool {
     /// rebuilt. A constant is looked up here after `index`, and one new to both
     /// goes into `index`, so the two read as one index.
     seed: Option<Arc<PoolKeys>>,
+    /// Whether `index` holds the key of each constant `seed` does not: from the first
+    /// constant past a few ([`intern_unkeyed`](Self::intern_unkeyed)), or the start.
+    keyed: bool,
 }
 
 impl Pool {
-    /// Seed a pool with an existing validator's constants, rebuilding the index,
-    /// so a second schema interns into the same pool when validators merge.
+    /// Seed a pool with an existing validator's constants, so a second schema
+    /// interns into the same pool when validators merge.
+    ///
+    /// Their keys are read by the first constant asked of them that a comparison
+    /// with each does not answer ([`intern_unkeyed`](Self::intern_unkeyed)), and by
+    /// nothing where none comes, as a complement's operand meets none.
     ///
     /// A seeded pool can hold two slots under one key -- each pooled by a
     /// different pool -- and the later slot wins the key. Both stay in `items`,
     /// because a compiled schema already names the earlier one; what the key
     /// decides is only which slot a *new* occurrence joins.
-    pub(crate) fn seeded(py: Python<'_>, items: Vec<Py<PyAny>>) -> PyResult<Self> {
-        let index = items
-            .iter()
-            .enumerate()
-            .map(|(at, obj)| Ok((constant_of(obj.bind(py))?, at)))
-            .collect::<PyResult<_>>()?;
-        Ok(Pool {
+    pub(crate) fn seeded(items: Vec<Py<PyAny>>) -> Self {
+        Pool {
             items,
-            index,
-            seed: None,
-        })
+            ..Pool::default()
+        }
+    }
+
+    /// [`intern`](Self::intern) into a pool whose keys are not read: among a few
+    /// constants by comparing each with `obj`, the later of two equal ones first
+    /// as the index has it, and among more by reading the keys.
+    ///
+    /// Two objects are one constant exactly where their keys are one
+    /// ([`same_constant`]), and most pairs differ in type, which a comparison
+    /// reads first and a key does not spare.
+    #[inline(never)]
+    fn intern_unkeyed(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<usize> {
+        let py = obj.py();
+        if self.items.get(COMPARED).is_none() {
+            for (at, held) in self.items.iter().enumerate().rev() {
+                if same_constant(held.bind(py), obj)? {
+                    return Ok(at);
+                }
+            }
+            let zero = obj
+                .cast_exact::<PyFloat>()
+                .is_ok_and(|float| float.value() == 0.0);
+            self.items.push(if zero {
+                PyFloat::new(py, 0.0).into_any().unbind()
+            } else {
+                obj.clone().unbind()
+            });
+            return Ok(self.items.len() - 1);
+        }
+        self.key_all(py)?;
+        self.intern(obj)
+    }
+
+    /// Read the key of each constant into the index, which holds each from here on.
+    fn key_all(&mut self, py: Python<'_>) -> PyResult<()> {
+        self.index.reserve(self.items.len());
+        for (at, held) in self.items.iter().enumerate() {
+            self.index.insert(constant_of(held.bind(py))?, at);
+        }
+        self.keyed = true;
+        Ok(())
     }
 
     /// Seed a pool with a validator's constants and the keys it already holds
@@ -1987,6 +2046,7 @@ impl Pool {
             items,
             index: rustc_hash::FxHashMap::default(),
             seed: Some(keys),
+            keyed: true,
         }
     }
 
@@ -1998,7 +2058,10 @@ impl Pool {
     /// of one constant land in one slot whichever space they arrive through,
     /// which is what makes two spellings of a literal one schema node.
     fn intern(&mut self, obj: &Bound<'_, PyAny>) -> PyResult<usize> {
-        Ok(self.intern_keyed(obj, constant_of(obj)?))
+        if self.keyed {
+            return Ok(self.intern_keyed(obj, constant_of(obj)?));
+        }
+        self.intern_unkeyed(obj)
     }
 
     /// [`intern`](Self::intern), with the key already read.
@@ -2054,10 +2117,15 @@ impl Pool {
     }
 
     /// Make room for `additional` constants, so a wide `Literal` is one
-    /// allocation of the index rather than a rehash per doubling.
-    pub(crate) fn reserve(&mut self, additional: usize) {
+    /// allocation of the index rather than a rehash per doubling. More than a few
+    /// are looked up by key from the first.
+    pub(crate) fn reserve(&mut self, py: Python<'_>, additional: usize) -> PyResult<()> {
         self.items.reserve(additional);
+        if (0..=COMPARED).contains(&additional) {
+            return Ok(());
+        }
         self.index.reserve(additional);
+        if self.keyed { Ok(()) } else { self.key_all(py) }
     }
 
     /// Pool `obj` as a literal's constant.

@@ -107,7 +107,7 @@ pub(super) fn build_parametrized(
         // Literal args are constant values; each becomes a literal, unioned when
         // there is more than one.
         let mut members = Vec::with_capacity(args.len());
-        lits.reserve(args.len());
+        lits.reserve(py, args.len())?;
         for arg in args.iter() {
             members.push(build_literal_argument(&arg, lits, defs)?);
         }

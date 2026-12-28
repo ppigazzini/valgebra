@@ -714,6 +714,14 @@ program that builds validators per request, and to no validation call.
   count its own build took, so a schema that composes it unchanged adds that count and
   walks nothing. `--binding-compose` reads 18.6%, 12.2% and 13.8% fewer instructions
   for the three, each against its own base.
+- **A few constants are compared, and more are looked up.** A pool finds the slot of a
+  constant by its key: for a `date` the text of its `repr`, for a string a copy of it,
+  then a digest and a table. Up to four constants are compared with the new one instead,
+  most of them by their type alone, and no key is read (`Pool::intern_unkeyed` in
+  `crates/valgebra-py/src/build.rs`). The first validator composed into an empty pool brings
+  its constants as they stand, so a `complement` reads none of them. A bound of a `date`
+  compiles in 33% fewer instructions than with every constant keyed, one of a `Decimal` in
+  21% fewer and one of an `int` in 7%.
 - **Pruning stops at the last definition it reaches** (`pruned` in
   `crates/valgebra-core/src/ir/transform.rs`): past it, the walk finds nothing a pruning
   reads, and a validator holding no definition is not walked. `--binding-compose` reads

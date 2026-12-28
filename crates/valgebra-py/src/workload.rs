@@ -40,7 +40,9 @@ use std::sync::Arc;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
-use valgebra_core::{Constraint, DefIx, Field, MapClause, Schema, SeqKind, SeqShape};
+use valgebra_core::{
+    ClassIx, ConstIx, Constraint, DefIx, Field, MapClause, Schema, SeqKind, SeqShape,
+};
 
 use crate::build::{Pool, build_root, combine};
 use crate::check::{Frame, Unwritten, WalkMode, WalkState, member};
@@ -378,6 +380,11 @@ pub enum BindingShape {
     /// costs, and what it costs to find that an operand's indices stay where
     /// they are, reads as free without it.
     Compose,
+    /// Sets that hold constants, combined: a complement, a meet, and a union of
+    /// both with a third set, which shares some constants with them and brings one
+    /// of its own. What finding a constant in a pool costs, since [`Self::Compose`]
+    /// holds none.
+    Combine,
 }
 
 impl BindingShape {
@@ -429,6 +436,7 @@ impl BindingShape {
             "nullable" => BindingShape::Nullable,
             "set" => BindingShape::Set,
             "compose" => BindingShape::Compose,
+            "combine" => BindingShape::Combine,
             _ => return None,
         })
     }
@@ -930,6 +938,7 @@ pub fn binding_perf_workload_shape(py: Python<'_>, shape: BindingShape, iters: u
         BindingShape::Recursive => recursive_walk(py, iters),
         BindingShape::Memo => memo_walk(py, iters),
         BindingShape::Compose => compose_walk(py, iters),
+        BindingShape::Combine => combine_sets(py, iters),
         BindingShape::Relation => relation_walk(py, iters),
         BindingShape::RelationPatterns => pattern_relations(py, iters),
         BindingShape::Json => json_walk(py, iters, JSON_DOCUMENT, Expect::Member),
@@ -1424,6 +1433,64 @@ fn compose_walk(py: Python<'_>, iters: usize) -> u64 {
                 .into_any();
         }
         checksum = checksum.wrapping_add(nodes as u64 + work);
+    }
+    checksum
+}
+
+/// [`BindingShape::Combine`]: the complement of a list, its meet with a list of
+/// another word, and the union of the two with a set of a third word and a class,
+/// each built from the validators before it.
+fn combine_sets(py: Python<'_>, iters: usize) -> u64 {
+    let word = |text: &str| PyString::new(py, text).into_any().unbind();
+    let class = py.get_type::<PyDict>().into_any().unbind();
+    let named = |at: usize| Schema::Literal(ConstIx::new(at));
+    let list = |element: Schema| Schema::list(SeqShape::homogeneous(element));
+    let held = |schema: Schema, constants: Vec<Py<PyAny>>| {
+        let set = Validator::checked(schema, constants, Vec::new())
+            .expect("a set of three nodes is within every limit");
+        Py::new(py, set)
+            .expect("a validator is a Python object")
+            .into_any()
+    };
+    let (shared, other) = (word("shared"), word("other"));
+    let whole = held(
+        list(Schema::union([named(0), Schema::Int])),
+        vec![shared.clone_ref(py)],
+    );
+    let narrow = held(
+        list(Schema::union([named(0), named(1)])),
+        vec![other, shared.clone_ref(py)],
+    );
+    let third = held(
+        Schema::union([named(0), named(1), Schema::Instance(ClassIx::new(2))]),
+        vec![shared, word("third"), class],
+    );
+    let pair = |left: &Py<PyAny>, right: &Py<PyAny>| {
+        PyTuple::new(py, [left.clone_ref(py), right.clone_ref(py)])
+            .expect("a tuple of two always builds")
+    };
+    settle_the_heap(py);
+    let mut checksum: u64 = 0;
+    for _ in 0..iters {
+        let mut literals = Pool::default();
+        let mut definitions = Vec::new();
+        let inner = build_root(whole.bind(py), &mut literals, &mut definitions)
+            .expect("a validator always composes");
+        let outside = Validator::checked(inner.complement(), literals.into_items(), definitions)
+            .expect("a complement of three nodes is within every limit");
+        let outside = Py::new(py, outside)
+            .expect("a validator is a Python object")
+            .into_any();
+        let met = combine(&pair(&whole, &narrow), Schema::meet_within)
+            .expect("a meet of two lists is within every limit");
+        let met = Py::new(py, met)
+            .expect("a validator is a Python object")
+            .into_any();
+        let joined = PyTuple::new(py, [&outside, &met, &third]).expect("a tuple of three");
+        let joined = combine(&joined, Schema::union_within)
+            .expect("a union of three sets is within every limit");
+        checksum =
+            checksum.wrapping_add((joined.schema.node_count() * 16 + joined.literals.len()) as u64);
     }
     checksum
 }

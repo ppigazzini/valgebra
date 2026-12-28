@@ -105,7 +105,11 @@ pub(crate) fn same_constant(left: &Bound<'_, PyAny>, right: &Bound<'_, PyAny>) -
         return Ok(true);
     }
     let ty = left.get_type();
-    if !ty.is(right.get_type()) || left.is_instance_of::<PyType>() {
+    // A class and a function are each the object they are, which no key says better.
+    if !ty.is(right.get_type())
+        || left.is_instance_of::<PyType>()
+        || left.is_exact_instance_of::<PyFunction>()
+    {
         return Ok(false);
     }
     if is_builtin_scalar(left) {

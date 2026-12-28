@@ -673,6 +673,10 @@ fn is_a_marker_class(class: &Bound<'_, PyType>) -> PyResult<bool> {
 /// predicate: `dataclasses.dataclass`, `abc.abstractmethod` and `typing.final`
 /// are each a `builtins.function`, as a predicate is, and are called.
 fn is_typing_form(marker: &Bound<'_, PyAny>) -> PyResult<bool> {
+    // What most predicates are, and a class of the interpreter's own.
+    if marker.is_exact_instance_of::<PyFunction>() {
+        return Ok(false);
+    }
     let ty = marker.get_type();
     let py = ty.py();
     let forms = super::forms(py)?;
@@ -946,9 +950,20 @@ impl<'py> Probes<'py> {
     /// The type is a string-pattern marker.
     const PATTERN: u16 = 1 << 13;
 
+    /// What the mask of `annotated_types.Predicate` holds: a constraint class that
+    /// carries a callable and no bound, and whose instances keep no dictionary, where
+    /// a bound could stand.
+    const CALLS_ALONE: u16 = Probe::Func.bit() + Self::VOCABULARY + Self::CONSTRAINT_CLASS;
+
     /// Whether the marker is of the constraint vocabulary.
     fn of_vocabulary(&self) -> bool {
         self.mask & Self::VOCABULARY != 0
+    }
+
+    /// Whether the type carries a callable and nothing else a marker is read for, so
+    /// that no bound is asked of the marker.
+    pub(super) fn calls_alone(&self) -> bool {
+        self.mask == Self::CALLS_ALONE
     }
 
     /// Read how this marker answers, from its type and its own dictionary.
@@ -1310,7 +1325,7 @@ fn parse_constraint_within<'py>(
         out.push(Constraint::Regex(pattern));
         return Ok(());
     }
-    if probes.of_vocabulary() {
+    if probes.of_vocabulary() && !probes.calls_alone() {
         read_vocabulary(marker, &probes, out, lits)?;
     }
     // Predicate escape hatch: a callable marker, or `annotated_types.Predicate`,
@@ -1403,8 +1418,11 @@ fn answers_when_called(predicate: &Bound<'_, PyAny>) -> PyResult<()> {
 /// The function a call of `predicate` runs first: itself, or the one a
 /// `functools.partial`, a method or the class of an instance holds.
 fn function_called<'py>(predicate: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let py = predicate.py();
     let mut called = predicate.clone();
+    if called.is_exact_instance_of::<PyFunction>() {
+        return Ok(called);
+    }
+    let py = predicate.py();
     let partial = PARTIAL.import(py, "functools", "partial")?;
     if called.get_type().is(partial) {
         called = called.getattr(intern!(py, "func"))?;

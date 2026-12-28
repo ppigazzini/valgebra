@@ -259,6 +259,23 @@ fn a_composed_operand_is_kept_only_where_no_index_moves() {
         let (kept, nodes) = compose(py, &inner, &mut pool, &mut defs).expect("composes");
         assert_eq!(nodes, kept.node_count());
         assert_eq!((&kept, &defs), (&inner.schema, &inner.definitions));
+        assert!(!pool.keyed, "an operand alone has no key read");
+        for (constant, slot) in [(&other, 1), (&PyString::new(py, "a").into_any(), 0)] {
+            assert_eq!(pool.intern(constant).expect("the constant is read"), slot);
+        }
+        assert!(!pool.keyed, "two constants are compared");
+
+        // Into a pool that holds nothing and a table that holds a definition of no
+        // constant, the constants stay and the definition moves.
+        let (mut pool, mut defs) = (Pool::default(), vec![Schema::Int]);
+        let (moved, nodes) = compose(py, &inner, &mut pool, &mut defs).expect("composes");
+        assert_eq!(nodes, moved.node_count());
+        assert_eq!(pool.items().len(), 1);
+        let behind = |schema: &Schema| schema.reindexed(&[0], DefShift::new(1));
+        assert_eq!(
+            (moved, defs),
+            (behind(&inner.schema), vec![Schema::Int, behind(body)])
+        );
 
         let (mut pool, mut defs) = (Pool::default(), Vec::new());
         pool.intern(&other).expect("the constant is read");

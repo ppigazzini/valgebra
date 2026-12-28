@@ -48,7 +48,7 @@ Three workloads, and the shapes each is read in:
   question by its two procedures, whose two counts are what each route costs.
 * The **binding** workload measures live Python values through the shipped
   entry points -- the hot path the pure-Rust workloads do not reach -- in
-  forty-four shapes: the membership walk (`--binding`), the call boundary
+  forty-five shapes: the membership walk (`--binding`), the call boundary
   alone (`--binding-boundary`), the walk over a wide record
   (`--binding-record`), the same walk over a value whose keys are interned
   (`--binding-keys`), the same fields declared by an open record
@@ -80,7 +80,8 @@ Three workloads, and the shapes each is read in:
   length bound (`--binding-json-bounded`), a recursive schema over a
   nested document (`--binding-json-deep`), building a validator from its
   Python spelling (`--binding-build`), composing a record nested sixteen deep,
-  each level met with the JSON values (`--binding-compose`), compiling one
+  each level met with the JSON values (`--binding-compose`), combining sets
+  that hold constants (`--binding-combine`), compiling one
   written as a `TypedDict`
   of refined integers (`--binding-annotated`), compiling a fifty-field
   dataclass (`--binding-object`), walking an instance of it
@@ -631,6 +632,7 @@ MODES = {
     "binding-nullable": ("binding_workload", "binding nullable element walk"),
     "binding-set": ("binding_workload", "binding set walk"),
     "binding-compose": ("binding_workload", "binding nested composition"),
+    "binding-combine": ("binding_workload", "binding combination of constants"),
 }
 
 #: The reading a core shape passes its example, for the shapes that share one.
@@ -703,6 +705,7 @@ BINDING_ITERATIONS = {
     "binding-nullable": (150_000, 50_000),
     "binding-set": (150_000, 50_000),
     "binding-compose": (400, 100),
+    "binding-combine": (8_000, 2_000),
 }
 
 #: The binding shapes whose count moves with where the run's memory lies, each
@@ -782,6 +785,7 @@ BINDING_SHAPES = {
     "binding-nullable": "nullable",
     "binding-set": "set",
     "binding-compose": "compose",
+    "binding-combine": "combine",
 }
 
 

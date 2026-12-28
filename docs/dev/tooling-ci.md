@@ -337,7 +337,7 @@ gate only catches what it exercises, and the wheel a release ships:
   `--binding-json-tagged`, `--binding-json-literal`, `--binding-json-open`,
   `--binding-json-bounded`, `--binding-json-deep`,
   `--binding-pattern`,
-  `--binding-build`, `--binding-compose`, `--binding-annotated`,
+  `--binding-build`, `--binding-compose`, `--binding-combine`, `--binding-annotated`,
   `--binding-object`, `--binding-object-walk`, `--binding-protocol`,
   `--binding-relation`, `--binding-relation-patterns`, `--binding-explain`,
   `--binding-explain-accept`,
@@ -359,8 +359,8 @@ gate only catches what it exercises, and the wheel a release ships:
   clause, the same under a length bound, and against a recursive schema --
   matching a string against a compiled
   pattern, building a validator from its Python spelling, composing a record
-  nested sixteen deep with the JSON values met at each level, compiling one written
-  as a `TypedDict` of refined integers, compiling a fifty-field dataclass and
+  nested sixteen deep with the JSON values met at each level, combining sets that hold
+  constants, compiling one written as a `TypedDict` of refined integers, compiling a fifty-field dataclass and
   walking an instance of it, compiling a fifty-member protocol, relating two
   dataclasses, relating meets of four patterns to `nothing`, explaining a failure in a
   record or accepting one in the same mode, and explaining a refused list. The

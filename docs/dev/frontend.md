@@ -264,13 +264,13 @@ symmetry:
    its function, and any other by identity (`constant_of` in `build.rs`) -- and
    whose definitions are placed in this one's table: a definition the table
    already holds, up to a renaming of the definitions, is that definition
-   (`place_definitions` in `build.rs`), and the rest are appended. An operand
-   whose constants keep their slots and whose definitions keep their places --
-   the first composed into a pool and a table that hold nothing -- is the
-   handle it holds (`Placed::Kept`), with no walk of its nodes. Both after
-   the type branch, because a record's fields are types and a type
-   is answered there for a flag test. Then **an exact `dict` and an exact
-   `list`**, the literals step 11 reads, read there by their type alone.
+   (`place_definitions` in `build.rs`), and the rest are appended. The first operand
+   into a pool that holds nothing brings its constants as they stand, with no key
+   read. An operand whose constants keep their slots and whose definitions keep
+   their places is the handle it holds (`Placed::Kept`), with no walk of its nodes.
+   Both after the type branch, because a record's fields are types and a type is
+   answered there for a flag test. Then **an exact `dict` and an exact `list`**, the
+   literals step 11 reads, read there by their type alone.
 8. **An alias of a builtin container, a union written with `|`, and a
    `Literal[...]`** — read off the object's `__origin__` and `__args__`
    (`builtin_alias` in `build.rs`). Then **a member of an enumeration**, the
@@ -773,6 +773,14 @@ rebuilding them, and keeps only the constants new to it in a map of its own.
 Composition -- `union`, `|` -- reads the keys a relation has kept where there
 are some, reads the rest fresh, and keeps none (`compose` in `build.rs`), so a
 validator nobody relates carries nothing for it.
+
+**A pool of a few constants reads no key.** Two objects are one constant exactly
+where their keys are one, which `same_constant` answers of the objects, so up to
+four constants are compared with a new one and the keys of all are read at the
+fifth (`Pool::intern_unkeyed`). A wide `Literal` says how many are coming and reads
+them from the first. The slot is the same either way:
+`a_pool_that_reads_no_key_pools_as_one_that_holds_them` asks pools of nought to ten
+constants of every kind.
 `a_pool_seeded_by_shared_keys_pools_as_one_seeded_by_rebuilding` holds the two
 seedings to one answer.
 

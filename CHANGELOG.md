@@ -154,8 +154,14 @@ All notable changes to valgebra are recorded here. The format follows
   0.74, and admitting them under `T = int | str | (list[T] & list[T | bytes])` 0.50 where it takes 0.95.
 - **A bound of a date, a `Decimal` or a `Fraction` is related in less.** Asking whether one bound is
   below another reads 47% fewer instructions than 0.0.45 for a `date`, 40% fewer for a `datetime` in
-  UTC, and 27% fewer for a `Decimal` or a `Fraction`. A bound of a date or a `datetime` compiles in
-  about 1 us more, which writes the text it is one constant by.
+  UTC, and 27% fewer for a `Decimal` or a `Fraction`. Compiling a bound of a `date` or a `datetime`
+  reads 10% fewer, and one of a `Decimal` 25%.
+- **A schema of few constants compiles in less, and so does one built from others.** A `TypedDict` of
+  four fields, two of them bounds and one a `Literal`, reads 20% fewer instructions than in 0.0.45, a
+  bound of an integer 13%, and a `Literal` of three strings 15%. A `complement`, a `union` or an
+  `intersection` of compiled sets reads up to 9% fewer, and one of three sets that hold a recursion
+  0.7% more. Two predicates on one type read 2.5% more: each is asked, as it is compiled, whether a
+  call of it answers.
 - **A class whose annotations are postponed compiles in less.** Under `from __future__ import
   annotations`, a name that is a class is looked up where `typing` compiles its text and runs it. A
   `TypedDict` of four scalar fields compiles in 2 us where 0.0.45 takes 12, one of four fields two of
