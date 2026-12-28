@@ -176,7 +176,9 @@ _READ = [
 ] + [chr(code) for code in range(0x80)]
 
 
-def _read_apart(patterns: Iterable[str]) -> list[tuple[str, str]]:
+def _read_apart(
+    patterns: Iterable[str], texts: Iterable[str] = _READ
+) -> list[tuple[str, str]]:
     """Every pattern that builds here and that `re` refuses or reads otherwise."""
     apart = []
     for pattern in patterns:
@@ -192,7 +194,7 @@ def _read_apart(patterns: Iterable[str]) -> list[tuple[str, str]]:
             except re.error as error:
                 apart.append((pattern, str(error)))
                 continue
-        for text in _READ:
+        for text in texts:
             if schema.is_valid(text) != (reference.fullmatch(text) is not None):
                 apart.append((pattern, repr(text)))
                 break
@@ -495,24 +497,34 @@ def test_a_form_only_re_reads_is_refused_by_the_parse(
     )
 
 
-# TRUST: The regular-expression parser reads a class as the set it writes.
-@pytest.mark.xfail(
-    strict=True,
-    reason="regex-syntax 0.8.12 negates a set split at the surrogate gap into one "
-    "keeping U+D7FF and U+E000",
+#: What a class is drawn from about the surrogates, which no text holds, and the
+#: characters each is asked of.
+_SIDES = (
+    *(r"\uD7FF", r"\uE000", r"\uD7FE", r"\uE001", r"\x00-\uD7FF", r"\uE000-\uFFFD"),
+    *(r"\U00010000-\U0010FFFF", r"\uD7FF-\uE000", r"\D", r"\W", r"\S", r"\d", "a", "_"),
 )
-def test_a_negated_class_split_at_the_surrogate_gap_is_the_set_it_writes() -> None:
-    """The class of all but two code points refuses both, and is below all but one.
+_ABOUT = [chr(code) for code in (0xD7FE, 0xD7FF, 0xE000, 0xE001, 0xFFFD, 0x1F600)]
 
-    The class is two ranges that stop and start at the gap, and the parser's
-    negation keeps both ends, so the walk admits each and the relations read
-    the same set: the inclusion that holds is refuted, and the converse, which
-    U+E000 refutes, is proved. A fixed parser passes this, and the strict mark
-    fails until the case leaves the trust base.
+
+# TRUST: The regular-expression parser reads a class as the set it writes.
+@pytest.mark.parametrize("opening", ["[", "[^"])
+def test_a_class_about_the_surrogates_is_read_as_re_reads_it(opening: str) -> None:
+    """A class whose ranges stop at U+D7FF and start at U+E000 is the set it writes.
+
+    The parser alone negates such a class into one that keeps the two characters.
     """
+    drawn = (
+        f"{opening}{''.join(chosen)}]"
+        for length in range(1, 4)
+        for chosen in itertools.combinations(_SIDES, length)
+    )
+    assert _read_apart(drawn, _ABOUT) == []
+
+
+def test_a_negated_class_split_at_the_surrogates_is_related_as_it_is_read() -> None:
     both = Validator(Annotated[str, Regex(r"^[^\x{D7FF}\x{E000}]$")])
     one = Annotated[str, Regex(r"^[^\x{D7FF}]$")]
-    assert not both.is_valid(chr(0xD7FF))
-    assert not both.is_valid(chr(0xE000))
     assert both.relation_to(one) == "subset"
     assert Validator(one).relation_to(both) == "not_subset"
+    every = r"[^\x00-\uD7FF\uE000-\U0010FFFF]"
+    assert Validator(Annotated[str, Regex(every)]).is_empty()

@@ -16,7 +16,7 @@ use regex_automata::nfa::thompson::WhichCaptures;
 use regex_automata::{MatchKind, meta};
 use regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, Hir, HirKind, Look};
 use rustc_hash::FxHashSet;
-use valgebra_core::words_listed;
+use valgebra_core::{parsed_pattern, words_listed};
 
 /// The program one pattern may compile to: 32 MiB, three times the `regex`
 /// crate's default program size.
@@ -280,9 +280,8 @@ impl<'h> Whole<'h> {
 /// schema holds is short, and a search for `[a-z]+@[a-z]+` with it takes a third
 /// longer than without at 10 characters and twice as long at 2,000.
 pub(crate) fn compile_pattern(pattern: &str) -> Result<Regex, regex::Error> {
-    let parsed = regex_syntax::Parser::new()
-        .parse(pattern)
-        .map_err(|err| regex::Error::Syntax(err.to_string()))?;
+    let parsed =
+        parsed_pattern(pattern, true).map_err(|err| regex::Error::Syntax(err.to_string()))?;
     let whole = Whole::of(&parsed);
     if whole.is_every() {
         return Ok(Regex::Plain(Plain::Every));

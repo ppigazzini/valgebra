@@ -59,6 +59,11 @@ All notable changes to valgebra are recorded here. The format follows
   `re` reads from the first `-`, and so for a first `]`; `[^&&a]` admits every character; and
   `[[:foo:]]`, whose name is no POSIX class, admits `"f"`. Two that `re` refuses are refused with
   it: a space between `(` and its `?`, and one inside `\x41`.
+- **A negated class that ends a range at U+D7FF and begins one at U+E000 holds neither.** The class of
+  the characters XML does not allow is written so, `[^\t\n\r\x20-\uD7FF\uE000-\uFFFD]`, since no text
+  holds a surrogate. Releases 0.0.1 to 0.0.45 admit both characters under it, so
+  `Regex(r"[^\uD7FF\uE000]")` refuses nothing, and from 0.0.10 on `Literal["\ue000"]` is a subset of
+  it. The walk and the relations read each class as `re` does.
 - **Two bounds are compared where every value orders them alike.** Python orders two datetimes of
   one zone by the clock and two of different zones by the instant. 01:30 in New York on 2026-11-01
   is 05:30 UTC and again 06:30, and releases 0.0.1 to 0.0.45 prove `Ge(05:45 UTC)` below
@@ -208,6 +213,7 @@ answer of its own, or a repair to a change not yet released.
 - feat: ask a pair without the sets of other kinds
 - feat: ask a pair that holds a predicate by its finite sets' constants
 - feat: ask a difference as its pair, and a pair left open at its kinds
+- fix: read a negated class split at the surrogates as it is written
 
 -->
 

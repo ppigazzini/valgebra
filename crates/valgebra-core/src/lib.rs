@@ -40,6 +40,7 @@ pub mod descr;
 mod ir;
 mod kind;
 mod oracle;
+mod pattern;
 mod verdict;
 mod violation;
 
@@ -54,6 +55,7 @@ pub use ir::{
     Polarity, PredIx, Schema, SeqKind, SeqShape, Spelling, pruned,
 };
 pub use kind::Kind;
+pub use pattern::parsed_pattern;
 pub use verdict::{Relation, Verdict};
 pub use violation::{SUMMARY_CHARS, Violation, quoted};
 

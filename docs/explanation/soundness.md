@@ -419,18 +419,15 @@ The soundness is relative to a small, explicit trust base:
   pattern's class is the set of characters its items name, read by the
   `regex-syntax` crate for the walk and for the relations alike.
 
-  **A negated class whose set is split at the surrogate gap is the one place it
-  does not.** `regex-syntax` 0.8.12 negates a set holding
-  a range that ends at U+D7FF and another that starts at U+E000 into a set that
-  keeps both, so `[^\x{D7FF}\x{E000}]` admits `"\ud7ff"` and `"\ue000"`, and the
-  relations read the same wrong set: it is decided `not_subset` of
-  `[^\x{D7FF}]`, which it is below, and `[^\x{D7FF}]` `subset` of it, which holds
-  U+E000. The two readers agree, so no relation contradicts the walk. A class
-  meets it only where its own ranges stop and start exactly there -- the
-  surrogates excluded by hand, or the union of two properties such as
-  `\p{Cn}` and `\p{Co}` -- and never through a Perl class, since none of
-  `\w`, `\d` and `\s` holds U+E000, a private-use code point. The case is
-  pinned as a known-unsound test, which fails the day a fixed release is read.
+  **One class is written another way before it is read.** `regex-syntax` 0.8.12
+  negates a set holding a range that ends at U+D7FF and another that starts at
+  U+E000 into a set that keeps both. No character lies between the two, so a set
+  that holds both is the same set with the range from one to the other, whose
+  negation the crate reads right, and a pattern is parsed with that range
+  written in (`parsed_pattern` in `crates/valgebra-core/src/pattern.rs`). So
+  `[^\x{D7FF}\x{E000}]` holds neither, to the walk and to the relations. A test
+  of the crate alone fails the day it reads the class right, and the writing
+  goes then.
 - **The crates contain no `unsafe`.** Both crate roots carry
   `#![forbid(unsafe_code)]`, which makes an `unsafe` block below one a compile
   error rather than a reviewer's job — so there is no memory-safety obligation

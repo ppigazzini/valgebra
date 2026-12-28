@@ -35,7 +35,6 @@
 
 use regex_automata::dfa::{Automaton, dense};
 use regex_automata::nfa::thompson::{self, pikevm};
-use regex_automata::util::syntax;
 use regex_automata::{Anchored, Input};
 use regex_syntax::hir::{self, Hir, HirKind, Look};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -47,6 +46,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::automaton::{MAX_STATES, Reached, canonical_order, chain_fits, reaches};
 use super::budget;
+use crate::pattern::parsed_pattern;
 use crate::verdict::Verdict;
 
 /// What `regex-automata` may spend building one pattern's table, in bytes.
@@ -2313,7 +2313,7 @@ impl RegularSet {
             // The pattern on its own first. One that does not parse alone can
             // parse wrapped -- `a)|(b` closes the group and opens one the
             // wrapper closes -- and would then be a language nobody wrote.
-            let parsed = syntax::parse_with(pattern, &syntax::Config::new().utf8(utf8)).ok()?;
+            let parsed = parsed_pattern(pattern, utf8).ok()?;
             // A list of words is its table already, minimal as it is built. Built past the
             // allowance a question draws on, which is no part of the text: a refusal it
             // ran out to would be kept for every question after.
@@ -2340,7 +2340,7 @@ impl RegularSet {
         if let Some(held) = COMPILED.with_borrow(|memo| memo.listed.get(pattern).cloned()) {
             return held;
         }
-        let words: Option<WordList> = syntax::parse_with(pattern, &syntax::Config::new())
+        let words: Option<WordList> = parsed_pattern(pattern, true)
             .ok()
             .and_then(|parsed| words_in_a_list(&parsed, pattern.len()))
             .map(Rc::from);
@@ -2364,7 +2364,7 @@ impl RegularSet {
         if let Some(held) = COMPILED.with_borrow(|memo| memo.matchers.get(pattern).cloned()) {
             return held;
         }
-        let matcher = syntax::parse_with(pattern, &syntax::Config::new())
+        let matcher = parsed_pattern(pattern, true)
             .ok()
             .and_then(Matcher::of)
             .map(Rc::new);
@@ -2383,7 +2383,7 @@ impl RegularSet {
     /// [`WITNESS_BYTES`].
     #[must_use]
     pub(crate) fn a_text_of(pattern: &str) -> Option<String> {
-        let parsed = syntax::parse_with(pattern, &syntax::Config::new()).ok()?;
+        let parsed = parsed_pattern(pattern, true).ok()?;
         let mut word = Vec::new();
         write_a_word(&parsed, &mut word)?;
         String::from_utf8(word).ok()
@@ -2402,7 +2402,7 @@ impl RegularSet {
         if let Some(held) = COMPILED.with_borrow(|memo| memo.written.get(pattern).cloned()) {
             return held;
         }
-        let word: Option<Rc<str>> = syntax::parse_with(pattern, &syntax::Config::new())
+        let word: Option<Rc<str>> = parsed_pattern(pattern, true)
             .ok()
             .and_then(|parsed| a_sure_word(&parsed))
             .map(Rc::from);
@@ -2413,7 +2413,7 @@ impl RegularSet {
     /// The language of a pattern this module writes, anchored as it is written.
     fn compile(anchored: &str, utf8: bool) -> Option<RegularSet> {
         RegularSet::memoized(anchored, utf8, || {
-            let parsed = syntax::parse_with(anchored, &syntax::Config::new().utf8(utf8)).ok()?;
+            let parsed = parsed_pattern(anchored, utf8).ok()?;
             RegularSet::determinize(&parsed)
         })
     }

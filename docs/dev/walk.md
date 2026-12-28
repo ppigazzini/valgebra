@@ -582,7 +582,9 @@ real schemas, is a table of its ASCII bytes read no further than the most it
 holds, with the engine asked only of a character past ASCII and only where the
 class holds one. A pattern that lists its words, as `^(?:red|green)$` does, is a
 hash table of them, and an exact `str` or a subclass is looked up by its text.
-The words are read off the parsed tree (`words_listed` in the core's
+The tree is the one the deciders read (`parsed_pattern` in the core's
+`pattern.rs`), so a class is one set to both. The words are read off it
+(`words_listed` in the core's
 `descr/regular.rs`), where they are written in eight bytes for each byte of the
 pattern's text (`LISTED_PER_BYTE`): every alternation of words is, and
 `[a-z]{4}` is not. A search for an anchored list, `(?s:.*)(?:^(red|green)$)(?s:.*)`,
