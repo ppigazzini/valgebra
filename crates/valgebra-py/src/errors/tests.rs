@@ -108,6 +108,33 @@ fn the_failures_under_one_key_share_its_string() {
     });
 }
 
+/// Only the five builtin containers, of their exact type, are written an element at a time.
+/// Every other value, one of a subclass among them, is written by its own `repr` with no
+/// list of open containers kept for it.
+#[test]
+fn only_an_exact_container_is_written_by_its_parts() {
+    Python::attach(|py| {
+        for (source, by_parts) in [
+            ("[]", true),
+            ("{}", true),
+            ("(1,)", true),
+            ("{1}", true),
+            ("frozenset()", true),
+            ("None", false),
+            ("1", false),
+            ("'[]'", false),
+            ("range(3)", false),
+            ("__import__('collections').OrderedDict()", false),
+            ("type('Row', (list,), {})()", false),
+        ] {
+            let source = std::ffi::CString::new(source).expect("no nul");
+            let value = py.eval(&source, None, None).expect("the value evaluates");
+            let read = super::summary::is_written_by_its_parts(&value);
+            assert_eq!(read, by_parts, "{source:?}");
+        }
+    });
+}
+
 /// A summary is the first eighty characters of the value's `repr`, with `...`
 /// where it has more: an element at a time for the containers, and at each way a
 /// text can end at the bound or past it.

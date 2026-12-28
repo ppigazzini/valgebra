@@ -35,7 +35,8 @@ pub(crate) const UNREPRESENTABLE: &str = "<unrepresentable>";
 /// A `list`, `tuple`, `dict`, `set` or `frozenset` of exactly that type is
 /// written an element at a time, so its elements past the bound are not read. Any
 /// other value is asked for its `repr`, text past the bound from its head
-/// ([`head_of`]).
+/// ([`head_of`]), and answered with no container opened: it is what most messages
+/// show.
 ///
 /// The text is `repr`'s but for a set, whose members are written sorted where
 /// they sort: their order in a set is the process's, and a report of one value
@@ -46,13 +47,38 @@ pub(crate) const UNREPRESENTABLE: &str = "<unrepresentable>";
 /// interpreter is unwinding, and a message that read it as text would carry on as
 /// if it were not.
 pub(crate) fn summarize(value: &Bound<'_, PyAny>) -> PyResult<String> {
+    if !is_written_by_its_parts(value) {
+        return match rendered(value) {
+            Ok(text) => Ok(cut(&text.to_string_lossy())),
+            Err(err) => unless_fatal(Err(err), value.py(), UNREPRESENTABLE.to_owned()),
+        };
+    }
     let mut head = Head::new();
     write_value(value, &mut head)?;
     Ok(head.finish())
 }
 
+/// Whether `value` is one of the containers written an element at a time
+/// ([`write_one`]).
+pub(super) fn is_written_by_its_parts(value: &Bound<'_, PyAny>) -> bool {
+    value.is_exact_instance_of::<PyList>()
+        || value.is_exact_instance_of::<PyDict>()
+        || value.is_exact_instance_of::<PyTuple>()
+        || value.is_exact_instance_of::<PySet>()
+        || value.is_exact_instance_of::<PyFrozenSet>()
+}
+
+/// The `repr` of `value`, or of what a summary shows of it.
+fn rendered<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyString>> {
+    head_of(value)?.repr()
+}
+
 /// The first [`SUMMARY_CHARS`] characters of `text`, and `...` where it has more.
 pub(super) fn cut(text: &str) -> String {
+    // A text of no more bytes than the bound has no more characters.
+    if text.len() <= SUMMARY_CHARS {
+        return text.to_owned();
+    }
     let mut head = Head::new();
     head.write(text);
     head.finish()
@@ -244,8 +270,7 @@ fn write_one<'py>(
         let members = Rest::List(sorted_members(value)?.iter());
         (members, "frozenset({", "})")
     } else {
-        let text = head_of(value).and_then(|leaf| leaf.repr());
-        match unless_fatal(text.map(Some), value.py(), None)? {
+        match unless_fatal(rendered(value).map(Some), value.py(), None)? {
             Some(text) => head.write(&text.to_string_lossy()),
             None => head.write(UNREPRESENTABLE),
         }

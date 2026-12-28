@@ -1524,7 +1524,10 @@ program that builds validators per request, and to no validation call.
   `reprlib`, answers each element through several Python calls: the report of a
   refused dict of two entries takes 74% fewer instructions than with its summary
   rendered there, of a list of three integers 71%, and of thirty-two floats 89%,
-  while a refused `str` or `int` costs what it does either way.
+  while a refused `str` or `int` costs what it does either way. Those are asked for first, as
+  most of what a message shows, and a text of no more bytes than the bound is taken whole
+  without its characters counted: a refused record's report reads 1.5% fewer instructions
+  (`--binding-explain`).
 - **A `repr` prints each definition once and copies the text.** A tree is printed with a mark
   where a definition stands, and the text put together from those (`Writer` in
   `crates/valgebra-py/src/render.rs`), so a class or a constant is asked its name once per
