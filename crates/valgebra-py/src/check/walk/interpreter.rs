@@ -9578,6 +9578,71 @@ fn a_complement_refuses_a_value_that_moved_while_read() {
     });
 }
 
+// THEORY: membership-has-a-third-answer
+/// A value every branch of a union refused is refused, whatever a branch answers when it is
+/// walked again for its report: one that admits it then has answered two ways, and reports
+/// that where no other branch refuses it further in.
+#[test]
+fn a_value_a_union_refused_is_not_admitted_by_the_walk_that_explains_it() {
+    Python::attach(|py| {
+        let module = helpers(
+            py,
+            "left = 0\n\
+             def late(x):\n\
+             \x20   global left\n\
+             \x20   left -= 1\n\
+             \x20   return left < 0\n",
+            "refuses_then_admits",
+        );
+        let pool: Vec<Py<PyAny>> = vec![module.getattr("late").expect("late").unbind()];
+        let list = |element| Schema::list(SeqShape::homogeneous(element));
+        let tuple = |element| Schema::tuple(SeqShape::homogeneous(element));
+        // Read by the walk twice, and refused where the union stands and inside the value.
+        let long = |base| refined_by(base, vec![Constraint::MinLen(5)]);
+        let any = Schema::ANYTHING;
+        for (late, stands, inside, value) in [
+            (
+                list(checked_by(0)),
+                long(list(any.clone())),
+                list(Schema::Str),
+                c"[1]",
+            ),
+            (
+                tuple(checked_by(0)),
+                long(tuple(any.clone())),
+                tuple(Schema::Str),
+                c"(1,)",
+            ),
+            (
+                Schema::Intersection(vec![list(any.clone()), list(checked_by(0))].into()),
+                long(list(any.clone())),
+                list(Schema::Str),
+                c"[1]",
+            ),
+        ] {
+            let value = py.eval(value, None, None).expect("the value");
+            for mode in [WalkMode::Explain, WalkMode::ExplainFailFast] {
+                for refusals in 0..4i64 {
+                    for (other, moved) in [(&stands, true), (&inside, false)] {
+                        let schema = Schema::Union(vec![late.clone(), other.clone()].into());
+                        module.setattr("left", refusals).expect("left");
+                        let (admitted, report) = explain_in(py, &schema, &value, &pool, &[], mode);
+                        assert_eq!(admitted, refusals == 0, "{schema:?} after {refusals}");
+                        let first = report.first().map(|v| (v.code, v.path.len()));
+                        let expected = match refusals {
+                            0 => None,
+                            1 if moved => Some(("mutated_during_validation", 0)),
+                            1 => Some(("string_type", 1)),
+                            _ => Some(("predicate_failed", 1)),
+                        };
+                        assert_eq!(first, expected, "{schema:?} after {refusals}");
+                    }
+                }
+            }
+        }
+    });
+}
+
 /// A complement reads its inner walk in Kleene's strong logic, where a stop
 /// is the third value: a part that decides decides, whatever order the parts
 /// are read in, and a stop beside a member or a refusal is dropped.
@@ -11626,6 +11691,37 @@ fn a_union_explains_a_lone_walked_branch_once() {
                 Some(("union_error", 50))
             );
             assert_eq!(calls(&module) - before, 1, "{mode:?}");
+        }
+    });
+}
+
+/// A dict whose one branch left to walk is a rule or a meet is admitted by the walk that
+/// would explain it, with nothing reported and the rule asked once.
+#[test]
+fn a_lone_walked_branch_admits_a_dict_by_the_walk_that_explains_it() {
+    Python::attach(|py| {
+        let module = helpers(
+            py,
+            "calls = 0\n\
+             def admit(x):\n\
+             \x20   global calls\n\
+             \x20   calls += 1\n\
+             \x20   return True\n",
+            "admitted_once",
+        );
+        let pool: Vec<Py<PyAny>> = vec![module.getattr("admit").expect("admit").unbind()];
+        let open = Schema::mapping(MapClause::top());
+        let ruled = refined_by(open.clone(), vec![Constraint::Predicate(PredIx::new(0))]);
+        let met = Schema::Intersection(vec![open, ruled.clone()].into());
+        let value = py.eval(c"{'x': 1}", None, None).expect("the dict");
+        for branch in [ruled, met] {
+            let schema = Schema::Union(vec![Schema::Int, branch].into());
+            for mode in [WalkMode::Explain, WalkMode::ExplainFailFast] {
+                let before = calls(&module);
+                let (admitted, report) = explain_in(py, &schema, &value, &pool, &[], mode);
+                assert!(admitted && report.is_empty(), "{schema:?} in {mode:?}");
+                assert_eq!(calls(&module) - before, 1, "{schema:?} in {mode:?}");
+            }
         }
     });
 }

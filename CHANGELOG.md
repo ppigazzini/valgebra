@@ -25,6 +25,12 @@ All notable changes to valgebra are recorded here. The format follows
   of the meet, and a check skipped on either accepts the dict. Of 24,000 drawn pairs of mappings with
   a clause over `str` and one over every key, 0.0.45 proves 500 to share nothing that share a dict,
   and each is `"not_subset"` here.
+- **`validate` admits no value whose union refused it.** A refused union walks a branch again for its
+  report. For a predicate `f` that refuses a value once and then admits it, releases 0.0.17 to 0.0.45
+  take that second answer: under `list[Annotated[int, Predicate(f)]] | list[str]`, `validate`,
+  `ensure` and `load` admit `[1]`, where `is_valid` refuses it. The value answers two ways and is
+  refused, with `mutated_during_validation` where no branch refuses it further in, as a record's
+  is. A predicate that answers from its value alone reads as it did.
 
 ### Changed
 
@@ -44,6 +50,7 @@ answer of its own, or a repair to a change not yet released.
 
 - fix: prove no container below a set that leaves a subclass out
 - fix: meet two mappings by every clause that holds a key
+- fix: refuse a value a union refused and then admits
 
 -->
 

@@ -1624,18 +1624,19 @@ fn explain_the_walked(
             // A branch the tag is outside of, whatever else it holds.
             _ if told.is_some_and(|told| told != at) && refused_there & (1 << at) != 0 => continue,
             _ if told == Some(at) && outside.is_some() => outside.take().unwrap_or_default(),
-            Refused::Pending(branch_schema) => {
+            Refused::Alone(branch_schema) | Refused::Pending(branch_schema) => {
                 let mut branch = Vec::new();
-                let matched = {
-                    let mut probing = Frame::new(&mut *frame.path, &mut branch, ctx);
-                    again(node, entered, ctx, || {
-                        member(branch_schema, value, &mut probing)
-                    })
-                };
-                // The branch left alone admits the value, or the value moved
-                // between the two walks and the second admits it.
-                if matched {
-                    return true;
+                let mut explaining = Frame::new(&mut *frame.path, &mut branch, ctx);
+                if again(node, entered, ctx, || {
+                    member(branch_schema, value, &mut explaining)
+                }) {
+                    // The branch left alone is decided by this walk. Any other has refused
+                    // the value, which answers two ways where this walk admits it, as a
+                    // record's does ([`record_explained`]).
+                    if matches!(walked, Refused::Alone(_)) {
+                        return true;
+                    }
+                    mutated(value, &mut explaining);
                 }
                 branch
             }
@@ -1776,7 +1777,7 @@ fn refused_branches<'s>(
         && let Some(alone) = probed.get(first)
         && !is_told_by_the_union(alone, value)
     {
-        return Some(vec![(first, Refused::Pending(alone))]);
+        return Some(vec![(first, Refused::Alone(alone))]);
     }
     let mut refused = Vec::new();
     for (position, branch_schema) in members.iter().enumerate() {
@@ -1927,7 +1928,7 @@ fn chosen_record(refused: &[(usize, Refused<'_>)]) -> Option<usize> {
         .iter()
         .filter_map(|(at, walked)| match walked {
             Refused::Record(_, _, decided) => Some((decided.progress(), Reverse(*at))),
-            Refused::Pending(_) => None,
+            Refused::Alone(_) | Refused::Pending(_) => None,
         })
         .max()
         .map(|(_, Reverse(at))| at)
@@ -1935,8 +1936,10 @@ fn chosen_record(refused: &[(usize, Refused<'_>)]) -> Option<usize> {
 
 /// A union branch that did not admit the value, as the report reads it.
 enum Refused<'s> {
-    /// Decided on the fast path, to be walked in the caller's mode for what it
-    /// reports -- or the one branch a walk decides, which that walk decides.
+    /// The one branch a walk decides, which the walk that explains it decides.
+    Alone(&'s Schema),
+    /// Refused on the fast path, to be walked in the caller's mode for what it
+    /// reports.
     Pending(&'s Schema),
     /// A record whose deciding pass refused the value, with where that pass
     /// stopped: explained once the union is refused.

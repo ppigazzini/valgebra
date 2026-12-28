@@ -282,7 +282,11 @@ is left to walk, deciding it first protects no other branch, so it is explained
 once: decided and then explained, a union over a recursive branch, `int |
 list[T]`, would walk the levels below every level it explained, and a refused
 chain would cost the square of its depth
-(`a_union_explains_a_lone_walked_branch_once`).
+(`a_union_explains_a_lone_walked_branch_once`). That one branch is decided by the walk
+that explains it (`Refused::Alone`). Any other has refused the value already, so where
+the second walk admits it the value has answered two ways, and the branch reports
+`mutated_during_validation` as a record's explaining pass does
+(`a_value_a_union_refused_is_not_admitted_by_the_walk_that_explains_it`).
 
 **A branch left alone answers for the union.** A value lies outside every atom of
 another kind than its own, so the test of its kind, or of its class, refuses every

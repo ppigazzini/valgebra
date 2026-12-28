@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import gc
+import json
 import subprocess
 import sys
 import textwrap
@@ -32,7 +33,7 @@ from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 import annotated_types as at
 import pytest
 
-from valgebra import ValidationError, Validator
+from valgebra import ValidationError, Validator, union
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -500,3 +501,42 @@ def test_a_collection_emptying_a_list_inside_its_copy_is_survived() -> None:
         check=False,
     )
     assert (ran.returncode, ran.stdout.strip()) == (0, "True"), ran.stderr[-400:]
+
+
+# THEORY: membership-has-a-third-answer
+@pytest.mark.parametrize("entry", ["validate", "validate one", "ensure", "load"])
+@pytest.mark.parametrize(
+    ("branches", "value"),
+    [
+        (lambda late: ([late], Annotated[list, at.MinLen(5)]), [1]),
+        (lambda late: (tuple[late], Annotated[tuple, at.MinLen(5)]), (1,)),
+        (lambda late: (set[late], Annotated[set, at.MinLen(5)]), {1}),
+        (lambda late: ({"x": late}, Annotated[dict, at.MinLen(5)]), {"x": 1}),
+        (lambda late: ([[late]], Annotated[list, at.MinLen(5)]), [[1]]),
+    ],
+    ids=["list", "tuple", "set", "record", "nested"],
+)
+def test_a_value_a_union_refused_is_not_admitted_by_its_report(
+    branches: Callable[[Any], tuple[Any, Any]], value: Any, entry: str
+) -> None:
+    """A value that answers two ways has no answer, and is refused at every entry.
+
+    A refused union walks a branch again for what it reports, and a predicate that
+    refuses once and then admits would have that walk admit the value `is_valid`
+    refuses.
+    """
+    answers = iter([False])
+    late = Annotated[int, at.Predicate(lambda _: next(answers, True))]
+    validator = Validator(union(*branches(late)))
+    if entry == "load" and not isinstance(value, (list, dict)):
+        pytest.skip("JSON has no such container")
+    ask = {
+        "validate": lambda: validator.validate(value),
+        "validate one": lambda: validator.validate(value, limit=1),
+        "ensure": lambda: validator.ensure(value),
+        "load": lambda: validator.load(json.dumps(value)),
+    }[entry]
+    with pytest.raises(ValidationError) as caught:
+        ask()
+    assert [error["code"] for error in caught.value.errors] == [MUTATED]
+    assert validator.is_valid(value), "the predicate admits from its second call on"

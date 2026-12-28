@@ -1925,7 +1925,8 @@ in the complement of every atom of another kind than its own [FCB08, Lem. 6.21],
 walk that explains a union asks each branch its test first, and where one branch is
 left that branch answers for the union. The
 walk answers neither for a value past what it can read -- one past the depth
-bound, one inside itself, one that moved while read, one whose predicate raised
+bound, one inside itself, one that moved while read or that a union's second walk
+reads another way, one whose predicate raised
 -- and a complement reads its inner walk in Kleene's strong logic, where that
 third answer stays the third: `complement(t)` refuses such a value with the
 stop's code rather than admitting it
@@ -1934,7 +1935,7 @@ stop's code rather than admitting it
 
 IMPLEMENTED-BY: valgebra-py/src/check/walk.rs::member, valgebra-py/src/check/walk.rs::check_union, valgebra-py/src/check/walk.rs::settled_union, valgebra-py/src/check/walk.rs::check_complement, valgebra-py/src/check/walk.rs::explain_past_one_test
 
-HELD-BY: test_a_complement_refuses_a_value_its_inner_walk_stopped_on, test_a_complement_refuses_a_document_its_inner_walk_stopped_on, a_complement_refuses_a_value_its_inner_walk_stopped_on
+HELD-BY: test_a_complement_refuses_a_value_its_inner_walk_stopped_on, test_a_complement_refuses_a_document_its_inner_walk_stopped_on, a_complement_refuses_a_value_its_inner_walk_stopped_on, a_value_a_union_refused_is_not_admitted_by_the_walk_that_explains_it, test_a_value_a_union_refused_is_not_admitted_by_its_report
 
 **The integer and float carriers are `i64` and `f64`, and an integer bound
 reaches 1024 bits.** Membership is exact -- the walk reads the Python object --
