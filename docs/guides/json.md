@@ -133,8 +133,10 @@ machine integer still parses to a Python `int`, up to jiter's digit limit: 4300
 digits in the jiter the lockfile pins, which is also the interpreter's default
 `sys.get_int_max_str_digits()`. Past it the parser reports `json_invalid`
 (`number out of range`) whatever the interpreter's limit is set to, where
-`json.loads` follows that setting. An overflowing float literal such as `1e400`
-is standard JSON and parses to `inf`.
+`json.loads` follows that setting. The limit counts the digits before the point or
+the exponent, a float's too: 4301 digits and `e-4300` write a number near 1, which
+`json.loads` reads and the parser refuses. An overflowing float literal such as
+`1e400` is standard JSON and parses to `inf`.
 
 ```python
 from valgebra import Validator

@@ -360,3 +360,19 @@ def test_the_code_says_which_depth_bound_a_document_reached() -> None:
     # And the boolean reading refuses either way, without saying which.
     assert not deep.is_valid_json("[" * 150 + "]" * 150)
     assert not deep.is_valid_json("[" * 2000 + "]" * 2000)
+
+
+def test_the_digit_limit_counts_what_stands_before_the_point() -> None:
+    """`docs/guides/json.md`: the limit is on the digits written, not on the value.
+
+    Digits after the point are not counted, and `json.loads` reads the float the
+    parser refuses, whose value is near 1.
+    """
+    anything_at_all = Validator(object)
+    for digits, read in ((4300, True), (4301, False)):
+        ones = "1" * digits
+        near_one = f"{ones}e-{digits - 1}"
+        assert 1.1 < json.loads(near_one) < 1.2
+        for text in (near_one, ones, f"{ones}.5"):
+            assert anything_at_all.is_valid_json(text) == read, (digits, text[-6:])
+        assert anything_at_all.is_valid_json(f"0.{ones}")

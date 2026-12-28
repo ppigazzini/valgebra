@@ -1030,6 +1030,65 @@ def test_deeply_nested_json_is_rejected_cleanly() -> None:
 
 
 # THEORY: the-depth-bound-reports-itself
+@pytest.mark.parametrize(
+    ("body", "leaf", "wrap", "containers", "last"),
+    [
+        # An object around a list is two of the parser's containers and one
+        # unfolding: a tree of 101 is refused as a text, and a member to 128.
+        pytest.param(
+            lambda t: {"op": str, "children": [t]},
+            {"op": "x", "children": []},
+            lambda below: {"op": "x", "children": [below]},
+            2,
+            128,
+            id="an object around a list",
+        ),
+        # Each member of a meet descends, so descent runs out first, on a text
+        # as on the object it parses to.
+        pytest.param(
+            lambda t: union(int, intersection([t], [union(t, int)])),
+            1,
+            lambda below: [below],
+            1,
+            76,
+            id="a meet",
+        ),
+    ],
+)
+def test_the_order_of_the_bounds_is_the_schemas(
+    body: Callable[[Validator], object],
+    leaf: object,
+    wrap: Callable[[object], object],
+    containers: int,
+    last: int,
+) -> None:
+    """The parser counts containers, the walk unfoldings and levels of descent."""
+    schema = recursive(body)
+
+    def code(check: Callable[[Any], object], given: object) -> str | None:
+        try:
+            check(given)
+        except ValidationError as error:
+            return error.code
+        return None
+
+    # A leaf that is itself an unfolding is the first level of the tree.
+    value, levels = leaf, containers - 1
+    while levels < last:
+        value, levels = wrap(value), levels + 1
+        read = levels * containers <= 200
+        text = json.dumps(value)
+        assert schema.is_valid(value)
+        assert schema.is_valid_json(text) == read, levels
+        if not read:
+            assert code(schema.validate_json, text) == "json_invalid"
+    deeper = wrap(value)
+    assert code(schema.validate, deeper) == "recursion_limit"
+    past = "json_invalid" if last * containers > 200 else "recursion_limit"
+    assert code(schema.validate_json, json.dumps(deeper)) == past
+
+
+# THEORY: the-depth-bound-reports-itself
 def test_the_parser_and_the_walk_bound_a_document_in_that_order() -> None:
     """Which bound a deep document reaches, and which one it reaches first.
 
@@ -1037,14 +1096,10 @@ def test_the_parser_and_the_walk_bound_a_document_in_that_order() -> None:
     `recursion_limit` while the parser could still read the document,
     `json_invalid` once it could not. That is a claim about the *order* of two
     bounds in different crates -- the walk's unfolding bound and jiter's own
-    recursion limit -- and it holds only while the parser's is the wider of the
-    two. Neither is a number a caller imports, so nothing but this row would
-    notice the day one moved past the other and the page started describing a
-    sequence the tree does not have.
-
-    The walk's total-descent bound is a third number and is *not* reachable
-    through a document: the parser refuses first, which is why the page reads it
-    against the unfolding bound rather than against the descent one.
+    recursion limit -- and this row holds it where an unfolding is one list, so
+    the parser's is the wider of the two. Neither is a number a caller imports,
+    so nothing but this row would notice the day one moved past the other and the
+    page started describing a sequence the tree does not have.
     """
     schema = Validator(recursive(lambda j: union(int, [j])))
 

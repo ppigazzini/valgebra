@@ -41,6 +41,44 @@ assert intersection(json_value, bytes).is_empty()
 assert intersection(json_value, list[int]).is_subtype_of(list[int | float])
 ```
 
+A meet narrows, so meeting a class with the JSON values does not give its fields
+JSON's numbers. Python's `float` holds no `int` and its `int` holds `True`, and a
+client in JavaScript writes the float `0.0` as `0`. A name for each leaf does: a type
+checker reads `Number` as `float`, which admits an `int` to it as well, and valgebra
+reads the set, under a list, a generic, `Annotated` or a class nested in another:
+
+```python
+from typing import TYPE_CHECKING, Annotated, TypedDict
+
+import annotated_types as at
+
+from valgebra import Validator, complement, intersection
+
+if TYPE_CHECKING:
+    Number = float
+    Count = int
+else:
+    Number = intersection(int | float, complement(bool))
+    Count = intersection(int, complement(bool))
+
+
+class Step(TypedDict):
+    speed: Annotated[Number, at.Ge(0)]
+
+
+class Walk(TypedDict):
+    count: Count
+    steps: list[Step]
+
+
+walk = Validator(Walk)
+assert walk.is_valid_json('{"count": 1, "steps": [{"speed": 0}]}')
+assert walk.is_valid_json('{"count": 1, "steps": [{"speed": 0.5}]}')
+assert not walk.is_valid_json('{"count": 1, "steps": [{"speed": -1}]}')
+assert not walk.is_valid_json('{"count": 1, "steps": [{"speed": true}]}')
+assert not walk.is_valid_json('{"count": true, "steps": []}')
+```
+
 JSON Schema's `integer` is a number with no fractional part, however it is
 written, so `1.0` is one and `True` is not. Its set is a union of the two
 spellings, and a step reads the floats exactly, so a range and its complement are

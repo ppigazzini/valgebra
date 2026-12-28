@@ -374,7 +374,10 @@ assert not branch.is_valid(-1)
 `annotated-types` defines none for strings. The match is **anchored** — the whole
 string must match, like `re.fullmatch` — and runs natively in Rust with a
 linear-time engine (no catastrophic backtracking), so unlike a `Predicate` it
-stays on the fast path and never crosses into Python per value. An invalid
+stays on the fast path and never crosses into Python per value. Linear is in the
+text: what a character costs grows with
+[a count that repeats a group holding another](limits.md#what-the-bounds-do-not-bound),
+and a `MaxLen` beside the pattern is read before it. An invalid
 pattern is rejected when the validator is built, not at first use, and a pattern
 is read on its own before it is anchored, so `a)|(b` is invalid rather than an
 alternation of two halves. A pattern matches the text of a string, and a string

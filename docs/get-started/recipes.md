@@ -511,7 +511,9 @@ path sent as a JSON list.
 A robot's command is a `float32` vector, one limit per joint. The array's shape and dtype are a
 type valgebra reads; a bound on every element is a predicate over the array, exact on
 membership, NaN included since every comparison with it is false, and a relation reading inside
-it is `undecided`:
+it is `undecided`. The type holds the instances of its subclasses, and a subclass answers a
+comparison its own way: `np.all` leaves the masked elements of a `np.ma.MaskedArray` out, and a
+driver that reads the buffer sends them. So the predicate asks for `np.ndarray` itself:
 
 ```python
 from typing import Annotated, Literal
@@ -527,7 +529,7 @@ Joints = np.ndarray[tuple[Literal[29]], np.dtype[np.float32]]
 
 
 def within(q: np.ndarray) -> bool:
-    return bool(np.all((q >= LOWER) & (q <= UPPER)))
+    return type(q) is np.ndarray and bool(np.all((q >= LOWER) & (q <= UPPER)))
 
 
 command = Validator(Annotated[Joints, at.Predicate(within)])
@@ -535,6 +537,7 @@ q = np.zeros(29, dtype=np.float32)
 assert command.is_valid(q)
 q[3] = 99.0
 assert not command.is_valid(q)
+assert not command.is_valid(np.ma.masked_greater(q, 2.6))
 q[3] = np.nan
 assert not command.is_valid(q)
 assert not command.is_valid(np.zeros(28, dtype=np.float32))

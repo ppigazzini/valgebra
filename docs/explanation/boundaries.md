@@ -315,7 +315,9 @@ predicate: exact on membership, and every relation that looks inside it declines
 Ge(0)]` denotes the arrays for which `x >= 0` holds. For an array that is an array, its
 truth raises unless it holds one element, and a comparison that raises does not hold.
 So the bound refuses `np.zeros(3)`, every element of which is `>= 0`. No value is
-misread, and the set is not what the spelling suggests. Write the predicate:
+misread, and the set is not what the spelling suggests. Write the predicate, and take
+out the arrays that answer for their elements otherwise: a `np.ma.MaskedArray` is an
+`np.ndarray` whose `all` leaves the masked elements out, and its buffer holds them.
 
 ```python
 from typing import Annotated
@@ -323,7 +325,7 @@ from typing import Annotated
 import annotated_types as at
 import numpy as np
 
-from valgebra import Validator
+from valgebra import Validator, complement, intersection
 
 bounded = Validator(Annotated[np.ndarray, at.Ge(0)])
 assert bounded.is_valid(np.zeros(1))
@@ -336,6 +338,11 @@ assert non_negative.is_valid(np.zeros(3))
 assert not non_negative.is_valid(np.array([-1.0, 2.0]))
 assert non_negative.relation_to(np.ndarray) == "subset"
 assert Validator(np.ndarray).relation_to(non_negative) == "undecided"
+
+masked = np.ma.masked_less(np.array([-1.0, 2.0]), 0)
+assert non_negative.is_valid(masked)
+unmasked = complement(np.ma.MaskedArray)
+assert not intersection(non_negative, unmasked).is_valid(masked)
 ```
 
 **Another library's array is read the same way.** The spelling asks for attributes, so

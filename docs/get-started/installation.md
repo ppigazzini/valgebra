@@ -48,6 +48,11 @@ and Windows (x64 and arm64). Free-threaded CPython 3.14 and 3.15 have wheels on
 the same platforms, and [PyPy 3.11 and 3.12](#pypy) on manylinux. Free-threaded
 support starts at 3.14t; the earlier 3.13 free-threaded build is not a target.
 
+The extension loads in a process's main interpreter alone. A subinterpreter, which
+`concurrent.futures.InterpreterPoolExecutor` runs its workers in, refuses the import
+with an `ImportError`: run the workers in a `ThreadPoolExecutor`, on a free-threaded
+build where they are to run at once, or in a `ProcessPoolExecutor`.
+
 ## Beside a Python 3.10 process
 
 valgebra supports CPython 3.11 and newer, and a robot stack on Python 3.10, as ROS 2 Humble's or

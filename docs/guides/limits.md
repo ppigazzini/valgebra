@@ -140,18 +140,18 @@ assert (MAX_SCHEMA_DEPTH, MAX_DEFINITIONS, MAX_SCHEMA_NODES) == (128, 128, 100_0
   propagates. A limit below about 37 leaves PyPy too little stack to run the
   walk at all.
 
-    The parser has a bound of its own — a couple of hundred levels of arrays and
-    objects — and it sits **between** the two: wider than the unfolding bound and
-    narrower than the descent one. A document therefore has three regions rather
-    than two. Inside the unfolding bound it is a member. Past it and inside the
-    parser's, the walk is what refuses, and the code is `recursion_limit`. Past
-    the parser's, the text stops being a document before the walk sees it, and
-    the code is `json_invalid`. The descent bound is not reachable through a
-    document at all, because the parser refuses first — it binds on the object
-    path, where there is no parser. `tests/test_adversarial_bounds.py` holds the
-    three regions and their order, which is what keeps this paragraph a
-    description of the tree rather than of two numbers that have since moved
-    past each other.
+    The parser has a bound of its own, on the text: 200 arrays and objects one
+    inside another. A document past it is no document to the walk, and the code is
+    `json_invalid`; inside it the walk's bounds decide, and the code is
+    `recursion_limit`. Which comes first is the schema's, since the parser counts
+    containers and the walk counts unfoldings and levels of descent. Where an
+    unfolding is one list, as in `recursive(lambda t: union(int, [t]))`, the walk
+    refuses first, at 128 lists. Where it is an object around a list, as in
+    `recursive(lambda t: {"op": str, "children": [t]})`, a level is two containers:
+    the parser refuses a tree of 101 levels, and the same tree as Python objects is
+    a member to 128. Where the body is a meet, each member of it descends, so the
+    bound on descent refuses a document at fewer levels than either.
+    `tests/test_adversarial_bounds.py` holds the three orders.
 - **Relation depth.** A relation -- `relation_to`, `is_subtype_of`,
   `is_equivalent`, `is_empty` -- holds at most 512 levels of its own recursion,
   and past them answers undecided, which a relation may always answer. Two
@@ -199,7 +199,7 @@ assert (MAX_SCHEMA_DEPTH, MAX_DEFINITIONS, MAX_SCHEMA_NODES) == (128, 128, 100_0
 ## What the bounds do not bound
 
 Each bound above caps a size -- a depth, a count of nodes, of definitions or of
-decision steps. None caps time, and four costs grow inside them:
+decision steps. None caps time, and five costs grow inside them:
 
 - **A value is walked as a tree.** The identity guard is a loop guard on the
   current path, so a sub-object reached by two paths is walked once per path.
@@ -241,6 +241,16 @@ decision steps. None caps time, and four costs grow inside them:
   where no table of that many states could count to it, so
   `Annotated[str, MinLen(1_000_000)]` against another bound answers at once
   instead of unrolling a million copies of a code point.
+- **A pattern's counts multiply where one repeats a group that holds another.** A
+  match is linear in the text, at a cost a character that grows with the pattern once
+  its counts are written out, and a few characters write thousands of letters:
+  `([a-z]{1,40}[ ,.]?){1,200}` stands for 8,000. Two hundred and fifty letters with no
+  space in them take that pattern a third of a second, where `[a-z]{1,2000}` and
+  `([a-z]+ ?)+` take hundredths of a millisecond. A length bound beside the pattern is
+  read first, on whichever side it is written, so
+  `Annotated[str, MaxLen(200), Regex(...)]` refuses a longer text unread. Give a
+  pattern a service runs over a caller's text a `MaxLen`, or write `+` where the inner
+  count is no part of the rule.
 - **A walk does not stop for a signal.** No walk or relation asks the
   interpreter for pending signals, so a `KeyboardInterrupt` raised while one
   runs arrives when it returns. Asking would cost every element of every walk

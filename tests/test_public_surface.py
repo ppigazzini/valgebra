@@ -10,6 +10,7 @@ is asserted here rather than left to the stub alone.
 
 from __future__ import annotations
 
+import builtins
 import copy
 import importlib
 import re
@@ -30,6 +31,25 @@ def test_a_validator_names_the_package_a_user_imports_it_from() -> None:
     assert Validator.__module__ == "valgebra"
     assert ValidationError.__module__ == "valgebra"
     assert getattr(valgebra, Validator.__qualname__) is Validator
+
+
+def test_a_docstring_calls_only_names_the_package_has() -> None:
+    """A call a docstring writes in backticks is one a reader can make.
+
+    The API reference renders these strings, and a method taken out of the surface
+    stays in the sentence that named it: nothing compiles the sentence.
+    """
+    members = [name for name in dir(Validator) if not name.startswith("_")]
+    documented = {name: getattr(valgebra, name) for name in valgebra.__all__}
+    documented |= {f"Validator.{name}": getattr(Validator, name) for name in members}
+    known = {*valgebra.__all__, *members, *dir(builtins)}
+    called = [
+        (owner, name)
+        for owner, value in documented.items()
+        for name in re.findall(r"`(?:\w+\.)*(\w+)\([^`\n]*\)`", value.__doc__ or "")
+    ]
+    assert called, "no docstring writes a call: the scan reads nothing"
+    assert [found for found in called if found[1] not in known] == []
 
 
 def test_a_validator_cannot_be_subclassed() -> None:

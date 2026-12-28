@@ -625,7 +625,7 @@ follows `serde_json`. **[LOAD-BEARING: the-depth-bound-reports-itself]**
 
 SOURCE: §5 "converts any unbounded descent"
 
-HELD-BY: test_every_entry_point_reports_the_bound_it_reaches, test_a_value_past_the_depth_bound_reports_the_bound, test_the_parser_and_the_walk_bound_a_document_in_that_order
+HELD-BY: test_every_entry_point_reports_the_bound_it_reaches, test_a_value_past_the_depth_bound_reports_the_bound, test_the_parser_and_the_walk_bound_a_document_in_that_order, test_the_order_of_the_bounds_is_the_schemas
 
 **A value that contains itself is caught by identity.** The guard on the
 descent path is a stack of `(id(value), ref)` pairs, entered and left level by

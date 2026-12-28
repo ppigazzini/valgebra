@@ -56,9 +56,8 @@ use crate::build::{Pool, build_instances, build_root, combine};
 /// is not under a structural constructor — is rejected. Until the builder
 /// returns, the placeholder denotes no set yet: a question asked of it is
 /// answered only where the answer holds whatever set it comes to denote, and is
-/// `"undecided"` where the answer turns on that set; a walk that meets it stops
-/// with `unresolved_recursion`; and `open()` and `close()` refuse a schema
-/// holding it, since the definition they would rewrite is not built.
+/// `"undecided"` where the answer turns on that set; and a walk that meets it
+/// stops with `unresolved_recursion`.
 ///
 /// Args:
 ///     builder: Called with a placeholder validator, and returns the body of
