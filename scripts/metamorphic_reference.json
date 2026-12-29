@@ -97,7 +97,7 @@
   "~int&~str": true,
   "~~int": true
  },
- "commit": "3e305d57ecad87bbbbf322a0119a101551116e64",
+ "commit": "922b90998c519d1db9853306b5c7116e933534ea",
  "decisions": {
   "(int|str)&(str|none) <= (int|str)&(str|none)": "s",
   "(int|str)&(str|none) <= (int|str)&~str": "n",
@@ -227,7 +227,7 @@
   "(int|str)&~str <= ~int": "n",
   "(int|str)&~str <= ~int&~str": "n",
   "(int|str)&~str <= ~~int": "s",
-  "a-branch-of-integers-beside-a-name.left <= a-branch-of-integers-beside-a-name.right": "u",
+  "a-branch-of-integers-beside-a-name.left <= a-branch-of-integers-beside-a-name.right": "s",
   "a-dict-of-literal-keys.left <= a-dict-of-literal-keys.right": "n",
   "a-step-table-beneath-a-bound.left <= a-step-table-beneath-a-bound.right": "n",
   "a-word-table-beneath-lists.left <= a-word-table-beneath-lists.right": "n",
@@ -8470,5 +8470,5 @@
   "~~int @ tuple-1-2": "n",
   "~~int @ tuple-1-a": "n"
  },
- "version": "0.0.45"
+ "version": "0.0.46"
 }
