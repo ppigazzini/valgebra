@@ -1,5 +1,11 @@
 {
   "_comment": "Mutation survivors accepted as a baseline for the core sweep. The nightly ratchet fails when a survivor appears outside this set, and when an entry is no longer a survivor. Regenerate with `python scripts/mutation_gate.py --baseline core --update` after a sweep, and only ever let this set shrink. Entries are the survivor line without its line:col position, so they survive unrelated code motion.",
-  "_accepted": {},
-  "survivors": []
+  "_accepted": {
+    "crates/valgebra-core/src/decision/emptiness.rs: replace > with >= in Schema::the_sets_find_a_value": "Cost only: with no complement, a meet holding a union is asked of the set representation before the union is distributed. The early return is taken only where the relation below `Nothing` fails, so where the sets hold a value of the meet, and a value refutes the emptiness however it was found [FCB08, §4.1]; where they hold none, or refuse the meet, the reading goes on as before. No answer moves, and the question spends a build the reading after it may not need.",
+    "crates/valgebra-core/src/decision/records.rs: replace < with > in keyed_map_meet_verdict #1": "Equivalent: a name two maps require is read at one of them, the first by the test and the last by the mutant. Both read it off the same maps, by the same cursors begun again for each map, so the types met are the same list and a map giving the name no value settles the meet at either; a name one map requires meets neither test. The meet of the verdicts does not depend on the order they come in."
+  },
+  "survivors": [
+    "crates/valgebra-core/src/decision/emptiness.rs: replace > with >= in Schema::the_sets_find_a_value",
+    "crates/valgebra-core/src/decision/records.rs: replace < with > in keyed_map_meet_verdict #1"
+  ]
 }

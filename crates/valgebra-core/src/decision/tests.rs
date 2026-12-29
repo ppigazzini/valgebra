@@ -12019,6 +12019,14 @@ fn a_thinned_reading_the_rules_find_a_value_of_is_not_built() {
     );
     assert_eq!(read, None);
     assert!(!meet.is_empty());
+    // Conjuncts they find none of are built, `bool & ~int` here, and prove the meet empty.
+    let Schema::Intersection(members) = &meet else {
+        unreachable!("a meet of three")
+    };
+    let apart = [Schema::Bool, Schema::Int.complement(), members[2].clone()];
+    assert!(!super::emptiness::the_rules_find_a_value(&apart[..2]));
+    let none = Schema::Intersection(apart.into());
+    assert!(none.denotes_no_value(&NoLeafRelations, &[]));
 }
 
 /// A kind reading reads at most `KIND_WALK` nodes, and past them answers as
