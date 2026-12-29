@@ -1843,11 +1843,17 @@ fn early_fields(fields: &[valgebra_core::Field]) -> Box<[usize]> {
 /// A branch refused anywhere below it is refused, so the mark holds for every
 /// node under the alternative, through fields, elements, intersections,
 /// refinements and references. A definition is entered at most once marked and
-/// once not, which ends the walk on a recursive one.
+/// once not, which ends the walk on a recursive one. A schema that holds no
+/// record has no order to give, and is not walked. The root is held apart from
+/// the worklist, so its children are the first it is sized for.
 fn order_alternatives(schema: &Schema, defs: &[Schema], index: &mut ValidatorIndex) {
+    if index.records.is_empty() {
+        return;
+    }
     let mut entered = FxHashSet::default();
-    let mut pending = vec![(schema, false)];
-    while let Some((node, among)) = pending.pop() {
+    let mut pending = Vec::new();
+    let mut next = Some((schema, false));
+    while let Some((node, among)) = next {
         match node {
             Schema::KeyedMap { fields, defaults } => {
                 if among
@@ -1892,6 +1898,7 @@ fn order_alternatives(schema: &Schema, defs: &[Schema], index: &mut ValidatorInd
             }
             _ => {}
         }
+        next = pending.pop();
     }
 }
 

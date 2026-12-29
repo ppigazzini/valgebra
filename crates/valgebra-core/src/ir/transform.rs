@@ -962,7 +962,9 @@ pub fn pruned(schema: Schema, definitions: Vec<Schema>) -> (Schema, Vec<Schema>)
                 pending.push(body);
             }
         }
-        node.push_children(&mut pending);
+        if !node.is_a_leaf() {
+            node.push_children(&mut pending);
+        }
         next = pending.pop();
     }
     if reachable.iter().all(|kept| *kept) {

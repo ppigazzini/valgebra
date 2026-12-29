@@ -1611,16 +1611,23 @@ pub(super) fn annotations_read<'py>(
             let module = class.getattr(intern!(py, "__module__"))?;
             evaluated.extend(evaluated_in(class, &module, &rest)?.iter());
         }
-        // The first base that says anything is copied whole, which is one
-        // table copy against an insertion per name; a later one merges in, a
-        // name it repeats keeping its place.
+        // The first base that says anything is taken whole, against an insertion
+        // per name; a later one merges in, a name it repeats keeping its place.
+        // From 3.14 its reading is a table of its own ([`own_annotations`]), and
+        // before that the class's, which is copied.
         if hints.is_empty() {
-            hints = own.copy()?;
+            hints = if cfg!(Py_3_14) {
+                own.clone()
+            } else {
+                own.copy()?
+            };
         } else {
             hints.update(own.as_mapping())?;
         }
-        for (name, hint) in evaluated {
-            hints.set_item(name, hint)?;
+        if !evaluated.is_empty() {
+            for (name, hint) in evaluated {
+                hints.set_item(name, hint)?;
+            }
         }
         if holds_none {
             for (name, value) in own.iter() {

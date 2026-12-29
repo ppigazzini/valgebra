@@ -115,6 +115,7 @@ def test_a_grouped_marker_that_never_bottoms_out_is_refused() -> None:
         Validator(Annotated[int, YieldsItself()])
 
 
+# BOUND: BY_PAIRS
 def test_a_field_named_twice_is_refused() -> None:
     """One key cannot be required and optional at once.
 
@@ -126,6 +127,16 @@ def test_a_field_named_twice_is_refused() -> None:
         Validator({"a": int, "a?": str})
     with pytest.raises(ValueError, match=r"declared twice|names the field"):
         Validator({"a?": str, "a": int})
+    # A few names are compared in pairs and more through a table: either finds the
+    # name wherever the two stand, and refuses no record of distinct names.
+    for wide in range(1, 13):
+        names = [f"k{at}" for at in range(wide)]
+        assert Validator({**dict.fromkeys(names, int), "last?": int}).is_valid(
+            dict.fromkeys(names, 1)
+        )
+        for name in names:
+            with pytest.raises(ValueError, match=f'the key "{name}" is declared twice'):
+                Validator({**dict.fromkeys(names, int), f"{name}?": int})
 
 
 def test_a_record_naming_each_field_once_builds() -> None:

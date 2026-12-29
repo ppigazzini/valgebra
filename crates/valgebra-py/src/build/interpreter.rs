@@ -1480,6 +1480,31 @@ fn each_refusal_of_a_form_read_as_another_set_says_what_it_refuses() {
     });
 }
 
+/// A record that names one field twice is refused at either size its names are
+/// read by, compared in pairs and through a table, wherever the two stand; and
+/// a record of as many distinct names is built.
+#[test]
+fn a_record_naming_a_field_twice_is_refused_at_every_width() {
+    Python::attach(|py| {
+        for width in 1..=12 {
+            let names: Vec<String> = (0..width).map(|at| format!("'k{at}': int")).collect();
+            let record = |last: &str| built(py, &format!("{{{}, {last}: str}}", names.join(", ")));
+            assert!(
+                record("'k?'").is_ok(),
+                "{width} distinct names and one more"
+            );
+            for at in 0..width {
+                let error = record(&format!("'k{at}?'")).expect_err("the name is held twice");
+                let error = error.to_string();
+                assert!(
+                    error.contains(&format!("the key {:?} is declared twice", format!("k{at}"))),
+                    "{width} names, the one at {at}: {error}"
+                );
+            }
+        }
+    });
+}
+
 /// Building asks a length bound for its `__index__`, and a refusal asks what it
 /// refuses for its `__repr__`. An ordinary exception from either is the refusal
 /// the bound or the object earns; a fatal signal is the interpreter unwinding,

@@ -1353,7 +1353,7 @@ fn parse_constraint_within<'py>(
         out.push(Constraint::Predicate(lits.intern_predicate(marker)?));
     } else if probes.of_vocabulary()
         && let Some(func) = probes.get(marker, Probe::Func)?
-        && func.is_callable()
+        && (func.is_exact_instance_of::<PyFunction>() || func.is_callable())
     {
         answers_when_called(&func)?;
         out.push(Constraint::Predicate(lits.intern_predicate(&func)?));
@@ -1392,36 +1392,38 @@ static METHOD: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 /// (`has_still_to_run` in `check/walk/scalar.rs`).
 fn answers_when_called(predicate: &Bound<'_, PyAny>) -> PyResult<()> {
     let py = predicate.py();
-    let Some(code) = function_called(predicate)?.getattr_opt(intern!(py, "__code__"))? else {
+    let code = intern!(py, "__code__");
+    // A function always holds its code, and the read that expects one is a
+    // quarter of the read that may find none.
+    let code = if predicate.is_exact_instance_of::<PyFunction>() {
+        predicate.getattr(code)?
+    } else if let Some(code) = function_called(predicate)?.getattr_opt(code)? {
+        code
+    } else {
         return Ok(());
     };
-    let flags: u32 = code.getattr(intern!(py, "co_flags"))?.extract()?;
-    // `CO_COROUTINE`, `CO_ASYNC_GENERATOR` and `CO_GENERATOR`, the bits `inspect`
-    // documents for a call that returns before its body runs. One is set.
-    for (bit, written, returned) in [
-        (0x80, "async def", "a coroutine"),
-        (0x200, "async def with a yield", "an async generator"),
-        (0x20, "a def with a yield", "a generator"),
-    ] {
-        if flags & bit != 0 {
-            return Err(not_implemented(format!(
-                "{} is written as {written}, so calling it returns {returned} and asks \
-                 nothing of the value: every value would pass. Write the predicate as a \
-                 plain def that returns whether the value passes",
-                summarize(predicate)?
-            )));
-        }
-    }
-    Ok(())
+    let flags: i64 = code.getattr(intern!(py, "co_flags"))?.extract()?;
+    // `CO_COROUTINE`, 0x80, `CO_ASYNC_GENERATOR`, 0x200, and `CO_GENERATOR`, 0x20:
+    // the bits `inspect` documents for a call that returns before its body runs.
+    // One at most is set.
+    let (written, returned) = match flags & 0x2a0 {
+        0 => return Ok(()),
+        0x80 => ("async def", "a coroutine"),
+        0x200 => ("async def with a yield", "an async generator"),
+        _ => ("a def with a yield", "a generator"),
+    };
+    Err(not_implemented(format!(
+        "{} is written as {written}, so calling it returns {returned} and asks \
+         nothing of the value: every value would pass. Write the predicate as a \
+         plain def that returns whether the value passes",
+        summarize(predicate)?
+    )))
 }
 
 /// The function a call of `predicate` runs first: itself, or the one a
 /// `functools.partial`, a method or the class of an instance holds.
 fn function_called<'py>(predicate: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let mut called = predicate.clone();
-    if called.is_exact_instance_of::<PyFunction>() {
-        return Ok(called);
-    }
     let py = predicate.py();
     let partial = PARTIAL.import(py, "functools", "partial")?;
     if called.get_type().is(partial) {

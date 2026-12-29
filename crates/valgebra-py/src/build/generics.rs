@@ -984,22 +984,35 @@ fn refuse_a_key_schema_written_twice(defaults: &[MapClause]) -> PyResult<()> {
 ///
 /// Asked once over the finished fields rather than of each name as it arrives:
 /// a record is written with as many keys as a caller likes, and asking each new
-/// name against every earlier one makes building one quadratic in its width.
+/// name against every earlier one makes building one quadratic in its width. A
+/// record of a few asks its names in pairs, which hashes none and builds no
+/// table.
 fn refuse_a_field_named_twice(fields: &[Field]) -> PyResult<()> {
-    let mut seen: FxHashSet<&str> =
-        FxHashSet::with_capacity_and_hasher(fields.len(), rustc_hash::FxBuildHasher);
-    for field in fields {
-        if !seen.insert(&field.name) {
-            return Err(PyValueError::new_err(format!(
-                "the key {:?} is declared twice in this record: a name and the \
-                 same name with a trailing `?` are one field, so write it once \
-                 with the type and the optionality it has",
-                field.name
-            )));
-        }
+    let twice = if fields.get(BY_PAIRS).is_some() {
+        let mut seen: FxHashSet<&str> =
+            FxHashSet::with_capacity_and_hasher(fields.len(), rustc_hash::FxBuildHasher);
+        fields.iter().find(|field| !seen.insert(&field.name))
+    } else {
+        let mut earlier = fields.iter().enumerate();
+        earlier
+            .find(|(at, field)| fields.iter().take(*at).any(|held| held.name == field.name))
+            .map(|(_, field)| field)
+    };
+    match twice {
+        None => Ok(()),
+        Some(field) => Err(PyValueError::new_err(format!(
+            "the key {:?} is declared twice in this record: a name and the same \
+             name with a trailing `?` are one field, so write it once with the \
+             type and the optionality it has",
+            field.name
+        ))),
     }
-    Ok(())
 }
+
+/// The most fields a record's names are compared in pairs for
+/// ([`refuse_a_field_named_twice`]): 28 comparisons, most told by a length or a
+/// first word, against a table and eight hashes.
+const BY_PAIRS: usize = 8;
 
 pub(super) fn is_ellipsis(obj: &Bound<'_, PyAny>) -> bool {
     let py = obj.py();
