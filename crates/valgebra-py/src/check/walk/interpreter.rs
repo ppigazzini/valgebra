@@ -11263,6 +11263,16 @@ fn a_clause_is_asked_by_the_kinds_its_value_is_made_of() {
     assert_eq!(held.0, [("int_type", "b".to_owned())]);
     let refused = told(&ruled, "{'a': 1, 't': 'x'}");
     assert_eq!(refused, types("(bytes or None) and length >= 1"));
+    // A definition's complement: `J = int | list[J]` holds an `int` by its kind.
+    let named = Schema::Ref(DefIx::new(0));
+    let held = Schema::list(SeqShape::homogeneous(named.clone()));
+    let beside = mapping(Schema::Str, named.complement());
+    let (codes, _) = told_by(
+        &of(&[tagged_by(0), tagged_by(4), beside]),
+        "{'a': 'x', 't': 9}",
+        &[of(&[Schema::Int, held])],
+    );
+    assert_eq!(codes, [("union_error", "t".to_owned())]);
 }
 
 /// The kinds a clause is made of are asked as deep as the walk goes and no deeper, so

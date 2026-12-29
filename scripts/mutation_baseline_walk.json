@@ -1,5 +1,25 @@
 {
   "_comment": "Mutation survivors accepted as a baseline for the binding sweep (the membership walk, the context it carries, and the frontend). The nightly ratchet fails when a survivor appears outside this set, and when an entry is no longer a survivor. Regenerate with `python scripts/mutation_gate.py --baseline walk --update` after a sweep, and only ever let this set shrink. Entries are the survivor line without its line:col position, so they survive unrelated code motion.",
-  "_accepted": {},
-  "survivors": []
+  "_accepted": {
+    "crates/valgebra-py/src/build.rs: replace match guard lits.keyed with false in compose": "Equivalent: `intern` reads the key of the same object where `intern_keyed` is given it, and `PoolKeys::of` read the one given by the same function. The slot is the same, and the composition reads each key twice.",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #1": "Equivalent: each `Exact` type is one bit and no two share one, so the `|` and the `^` of any of them are one number.",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #2": "Equivalent: each `Exact` type is one bit and no two share one, so the `|` and the `^` of any of them are one number.",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #3": "Equivalent: each `Exact` type is one bit and no two share one, so the `|` and the `^` of any of them are one number.",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #4": "Equivalent: each `Exact` type is one bit and no two share one, so the `|` and the `^` of any of them are one number.",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #5": "Equivalent: each `Exact` type is one bit and no two share one, so the `|` and the `^` of any of them are one number.",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #6": "Equivalent: each `Exact` type is one bit and no two share one, so the `|` and the `^` of any of them are one number.",
+    "crates/valgebra-py/src/check/walk/tree.rs: replace kept_scalar_read -> Option<bool> with None": "Equivalent: where the reading declines the general walk reads the scalar, and `an_armed_memo_keeps_what_the_walk_keeps_where_the_readers_read` holds the two to one answer and one reach. The cost of a kept walk is the instruction gate's, its `memo` mode.",
+    "crates/valgebra-py/src/constant.rs: replace || with && in same_constant #2": "Equivalent: a class and a function each have their address for a key, so two of them read past this test are told apart by their keys, as the test tells them. It spares reading the two keys."
+  },
+  "survivors": [
+    "crates/valgebra-py/src/build.rs: replace match guard lits.keyed with false in compose",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #1",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #2",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #3",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #4",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #5",
+    "crates/valgebra-py/src/check/memo.rs: replace | with ^ #6",
+    "crates/valgebra-py/src/check/walk/tree.rs: replace kept_scalar_read -> Option<bool> with None",
+    "crates/valgebra-py/src/constant.rs: replace || with && in same_constant #2"
+  ]
 }

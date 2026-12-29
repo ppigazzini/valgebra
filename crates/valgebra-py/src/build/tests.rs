@@ -134,6 +134,33 @@ fn intern_deduplicates_by_identity() {
     });
 }
 
+/// Two spellings of one value are one constant in a pool read by its keys: an `int`
+/// past sixty-four bits by its digits, and a value type's by its text. A value equal to
+/// neither is another. Each is computed as it is read: the interpreter without the GIL holds
+/// one object for a constant its code writes.
+#[test]
+fn equal_values_are_one_constant_in_a_pool_read_by_its_keys() {
+    Python::attach(|py| {
+        let read = |code: &std::ffi::CStr| py.eval(code, None, None).expect("a constant");
+        for (code, other) in [
+            (c"1 << int('70')", c"(1 << int('70')) + 1"),
+            (c"-(1 << int('70'))", c"1 << int('70')"),
+            (
+                c"__import__('decimal').Decimal('1.50')",
+                c"__import__('decimal').Decimal('1.51')",
+            ),
+        ] {
+            let (one, two) = (read(code), read(code));
+            assert!(!one.is(&two), "{code:?}: one object");
+            let mut pool = Pool::default();
+            pool.reserve(py, COMPARED + 1).expect("the keys are read");
+            let slots = [&one, &two, &read(other)]
+                .map(|value| pool.intern(value).expect("the constant is read"));
+            assert_eq!(slots, [0, 0, 1], "{code:?}");
+        }
+    });
+}
+
 /// The attribute `name` of `of`, read anew.
 fn method<'py>(of: &Bound<'py, PyAny>, name: &str) -> Bound<'py, PyAny> {
     of.getattr(name).expect("a method")

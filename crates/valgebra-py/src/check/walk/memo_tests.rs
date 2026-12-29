@@ -82,6 +82,19 @@ fn walk_in(
     }
 }
 
+/// A state whose walk begins with `levels` open and `unfolded` definitions on its trail.
+fn begun_at((levels, unfolded): (usize, usize)) -> WalkState {
+    let state = WalkState::new();
+    state.depth.set(levels);
+    for below in 0..unfolded {
+        let _ = state
+            .guard
+            .borrow_mut()
+            .enter((usize::MAX - below, usize::MAX));
+    }
+    state
+}
+
 fn reference() -> Schema {
     Schema::Ref(DefIx::new(0))
 }
@@ -846,6 +859,88 @@ fn a_definition_that_calls_user_code_is_walked_once_at_a_value() {
     });
 }
 
+/// Each container inside `value`, and `value`, by its address.
+fn containers<'py>(
+    value: &Bound<'py, PyAny>,
+    found: &mut std::collections::BTreeMap<usize, Bound<'py, PyAny>>,
+) {
+    let parts = match value.cast::<PyDict>() {
+        Ok(dict) => dict.values().into_any(),
+        Err(_) => value.clone(),
+    };
+    if value.is_instance_of::<PyString>() || value.is_instance_of::<PyBytes>() {
+        return;
+    }
+    if let Ok(parts) = parts.try_iter() {
+        found.insert(value.as_ptr() as usize, value.clone());
+        for part in parts {
+            containers(&part.expect("a part"), found);
+        }
+    }
+}
+
+/// An answer is kept with a room it answers: a walk of the pair begun there meets no
+/// stop and answers alike.
+///
+/// The walks are the ones without the memo, from each room the memo kept, over values
+/// whose parts lie at several depths, so a reach counted short at a scalar, at a part
+/// walked or at an answer found again leaves a room that stops.
+#[test]
+fn an_answer_is_kept_with_a_room_that_a_walk_of_it_fits() {
+    Python::attach(|py| {
+        assert_linear_in_the_depth(py);
+        assert_a_stop_is_found_again(py);
+        let (zero, none) = (
+            0i64.into_pyobject(py).expect("an int").into_any(),
+            py.None().into_bound(py),
+        );
+        for (name, defs, wrap) in shapes(py) {
+            let index = build_index(py, &reference(), &defs, &[]);
+            let mut walked = 0;
+            for leaf in [&zero, &none] {
+                for (depth, start) in [(1, (0, 0)), (4, (0, 0)), (7, (0, 0)), (4, (9, 5))] {
+                    let value = nested(leaf.clone(), depth, wrap);
+                    let state = begun_at(start);
+                    let ctx = Ctx {
+                        pool: &[],
+                        defs: &defs,
+                        index: &index,
+                        state: &state,
+                        mode: WalkMode::Fast,
+                    };
+                    let (mut path, mut out) = (Vec::new(), Vec::new());
+                    let mut frame = Frame::new(&mut path, &mut out, ctx);
+                    let _ = member(&reference(), &Value::Py(&value), &mut frame);
+                    let kept = state
+                        .recall(|kept| Some(kept.answers()))
+                        .unwrap_or_default();
+                    let mut held = std::collections::BTreeMap::new();
+                    containers(&value, &mut held);
+                    for ((at, id), (admitted, levels, unfolded)) in kept {
+                        let Some(part) = held.get(&at) else { continue };
+                        let named = Schema::Ref(DefIx::new(id));
+                        let state = begun_at((levels, unfolded));
+                        let plain = walk_in(
+                            py,
+                            &state,
+                            &named,
+                            part,
+                            (&[], &defs),
+                            WalkMode::Fast,
+                            false,
+                        );
+                        let case = format!("{name}, {leaf}, {depth}, {start:?}: {part} at {id}");
+                        assert_eq!(plain.stopped, None, "{case} from {levels}, {unfolded}");
+                        assert_eq!(plain.admitted, admitted, "{case}");
+                        walked += 1;
+                    }
+                }
+            }
+            assert!(walked > 0, "{name}: no answer was kept");
+        }
+    });
+}
+
 /// The keys the memo keeps of a walk of `value`, refused in its last element so
 /// each list branch reads the rest.
 fn keys_kept(py: Python<'_>, defs: &[Schema], value: &Value<'_, '_>) -> Vec<(usize, usize)> {
@@ -1125,20 +1220,46 @@ fn a_branch_refused_by_its_kind_arms_nothing() {
             unreachable!("the definition is a union");
         };
         assert!(index.memo.shares(members.as_ptr() as usize));
-        let value = nested(py.None().into_bound(py), 20, under_a_key);
         let at = (&[][..], &defs[..]);
-        for mode in [
-            WalkMode::Fast,
-            WalkMode::Explain,
-            WalkMode::ExplainFailFast,
-            WalkMode::Settle,
-        ] {
-            let walked = walk(py, &reference(), &value, at, mode, true);
-            assert!(walked.admitted, "{mode:?}");
-            assert!(
-                !walked.used,
-                "{mode:?}: a branch refused by its kind armed the memo"
-            );
+        let refused = 1.5f64.into_pyobject(py).expect("a float").into_any();
+        for (leaf, admits) in [(py.None().into_bound(py), true), (refused, false)] {
+            let value = nested(leaf, 20, under_a_key);
+            for mode in [
+                WalkMode::Fast,
+                WalkMode::Explain,
+                WalkMode::ExplainFailFast,
+                WalkMode::Settle,
+            ] {
+                let walked = walk(py, &reference(), &value, at, mode, true);
+                assert_eq!(walked.admitted, admits, "{mode:?}");
+                assert!(
+                    !walked.used,
+                    "{mode:?}: a branch refused by its kind armed the memo"
+                );
+            }
+        }
+    });
+}
+
+/// A branch that admits arms nothing where no branch before it entered a
+/// definition, though the one after it reaches the definition too: no walk
+/// would find what it kept.
+#[test]
+fn a_value_the_first_branch_admits_arms_nothing() {
+    Python::attach(|py| {
+        let (zero, defs) = (0i64.into_pyobject(py).expect("an int"), two_lists());
+        for depth in [1, 6] {
+            let value = nested(zero.clone().into_any(), depth, in_a_list);
+            for mode in [
+                WalkMode::Fast,
+                WalkMode::Explain,
+                WalkMode::ExplainFailFast,
+                WalkMode::Settle,
+            ] {
+                let walked = walk(py, &reference(), &value, (&[], &defs), mode, true);
+                assert!(walked.admitted, "{depth}, {mode:?}");
+                assert!(!walked.used, "{depth}, {mode:?}: armed");
+            }
         }
     });
 }
