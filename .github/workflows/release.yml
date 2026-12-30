@@ -412,6 +412,7 @@ jobs:
           PYTHONS: ${{ matrix.wheel.pythons }}
           IMPORTS: ${{ matrix.wheel.imports }}
           HYPOTHESIS_PROFILE: ci
+          PYTHONWARNDEFAULTENCODING: "1"
         run: |
           # The `test` group at the versions the lock holds, as the PyPy lane
           # installs it: a release on the index fails no release until the
@@ -421,7 +422,7 @@ jobs:
           for py in $PYTHONS; do
             uv pip install --python ".venv-$py" -r suite.txt
             bin=".venv-$py/bin"; [ -d "$bin" ] || bin=".venv-$py/Scripts"
-            "$bin/python" -m pytest -q -m "not repository" tree/tests
+            "$bin/python" -m pytest -q -m "not repository" -n auto --dist worksteal tree/tests
           done
           # The releases between run the bounds file: each wheel is profiled on
           # its own interpreter and lays out frames of its own, so the stack
@@ -543,6 +544,7 @@ jobs:
         env:
           PYTHONS: ${{ matrix.wheel.pythons }}
           IMPORTS: ${{ matrix.wheel.imports }}
+          PYTHONWARNDEFAULTENCODING: "1"
         run: |
           # The `test` group at the versions the lock holds, as the glibc smoke
           # installs it, exported here and read by each container's pip.
@@ -552,19 +554,19 @@ jobs:
           cat > suite.sh <<'SH'
           python -m pip install -q --disable-pip-version-check --root-user-action=ignore --no-index --find-links /dist valgebra
           python -m pip install -q --disable-pip-version-check --root-user-action=ignore -r /suite.txt
-          python -m pytest -q -p no:cacheprovider -m "not repository" "$SUITE"
+          python -m pytest -q -p no:cacheprovider -m "not repository" -n auto --dist worksteal "$SUITE"
           SH
           # The suite on the ends, and the bounds file on the releases between,
           # for the reason the glibc smoke gives.
           for py in $PYTHONS; do
             image_of "$py"
-            docker run --rm -e HYPOTHESIS_PROFILE=ci -e SUITE=/tree/tests -w /tmp \
+            docker run --rm -e HYPOTHESIS_PROFILE=ci -e PYTHONWARNDEFAULTENCODING -e SUITE=/tree/tests -w /tmp \
               -v "$PWD/dist:/dist:ro" -v "$PWD/tree:/tree:ro" -v "$PWD/suite.sh:/suite.sh:ro" \
               -v "$PWD/suite.txt:/suite.txt:ro" \
               "${image[@]}" sh -e /suite.sh
           done
           for py in $IMPORTS; do
-            docker run --rm -e HYPOTHESIS_PROFILE=ci -e SUITE=/tree/tests/test_adversarial_bounds.py -w /tmp \
+            docker run --rm -e HYPOTHESIS_PROFILE=ci -e PYTHONWARNDEFAULTENCODING -e SUITE=/tree/tests/test_adversarial_bounds.py -w /tmp \
               -v "$PWD/dist:/dist:ro" -v "$PWD/tree:/tree:ro" -v "$PWD/suite.sh:/suite.sh:ro" \
               -v "$PWD/suite.txt:/suite.txt:ro" \
               "python:$py-alpine" sh -e /suite.sh
@@ -622,13 +624,14 @@ jobs:
         shell: bash
         env:
           HYPOTHESIS_PROFILE: ci
+          PYTHONWARNDEFAULTENCODING: "1"
         run: |
           # The `test` group at the versions the lock holds, as the wheel
           # smokes install it.
           uv export --project tree --locked --only-group test --no-emit-project \
             -o suite.txt
           uv pip install -r suite.txt
-          .venv/bin/python -m pytest -q -m "not repository" tree/tests
+          .venv/bin/python -m pytest -q -m "not repository" -n auto --dist worksteal tree/tests
 
   github-release:
     name: attach wheels to a github pre-release

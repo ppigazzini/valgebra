@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -391,6 +392,37 @@ def test_both_sides_of_a_comparison_run_from_one_path(
         str(base / "target").encode(),
     )
     assert at_head == at_base == gate.run_directory() / example
+
+
+def test_a_build_is_copied_once_and_a_new_one_in_its_place(tmp_path: Path) -> None:
+    """The shapes of a side share a binary, and one may run it while another asks."""
+    first, second = tmp_path / "head" / "load", tmp_path / "base" / "load"
+    for build in (first, second):
+        build.parent.mkdir()
+        build.write_bytes(str(build).encode())
+    placed = gate.run_from(first)
+    placed.write_bytes(b"running")
+    assert gate.run_from(first) == placed
+    assert placed.read_bytes() == b"running"
+    assert gate.run_from(second) == placed
+    assert placed.read_bytes() == str(second).encode()
+    second.write_bytes(b"built again")
+    os.utime(second, ns=(1, 1))
+    assert gate.run_from(second).read_bytes() == b"built again"
+
+
+def test_the_shapes_of_a_side_are_read_at_once_and_kept_in_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two readings meet inside the reader, which one read after the other cannot."""
+    monkeypatch.setattr(gate.os, "cpu_count", lambda: 2)
+    both = threading.Barrier(2, timeout=20)
+
+    def read(name: str) -> str:
+        both.wait()
+        return name.upper()
+
+    assert gate.side_by_side(read, ["a", "b", "c", "d"]) == ["A", "B", "C", "D"]
 
 
 def test_a_profiled_shape_runs_its_environments_interpreter(

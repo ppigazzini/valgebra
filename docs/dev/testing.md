@@ -259,12 +259,14 @@ holds an answer of the installed extension, which no edit to the clone's source
 moves, or it reads notes a clone does not carry. A ledger with no plant fails
 the list, so the next one arrives with the evidence that it works.
 
-**The plants run in parallel.** They are most of the audit, and each is a
-pytest run of its own, so the floor leg runs the audit with
-`-n auto --dist worksteal` across its cores. Each worker clones the tree once
-and repairs its own copy between plants, so no two plants running at once
-share a copy. Work stealing rather than fixed shares, because one plant runs
-ten times as long as another. The same flags run it locally:
+**Every suite runs in parallel.** Each suite a workflow runs starts a worker a
+core, `-n auto --dist worksteal`, and `tests/test_required_jobs.py` holds the
+flags: a suite in one process holds a runner of four cores for the time of one.
+Work stealing rather than fixed shares, because one test runs a hundred times as
+long as another. Two tests may run at once, so none shares a file, a port or a
+module name with another; the audit's plants each run in a clone, and a worker
+clones the tree once and repairs its own copy between plants. The same flags run
+it locally:
 `PYTHONWARNDEFAULTENCODING=1 pytest -m repository -n auto --dist worksteal`,
 the variable being what turns the encoding warning on in a worker.
 

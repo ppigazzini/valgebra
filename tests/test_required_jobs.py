@@ -940,3 +940,29 @@ def test_a_run_split_over_workers_turns_the_encoding_warning_on_in_each() -> Non
                     f"{label} passes an option no worker inherits"
                 )
     assert split
+
+
+#: What reads one file under a clock or a stack of its own, or no test at all.
+_UNSPLIT = re.compile(r"\bpytest\b[^;&|]*\s(?:benches/|tree/tests/test_adversarial)")
+
+#: Each pytest run of a step, to the end of its command.
+_RUN = re.compile(r"\bpytest\b(?!-)[^;&|]*?(?=(?<!\\)\n|$)")
+
+
+def test_every_suite_a_workflow_runs_takes_all_the_cores_of_its_runner() -> None:
+    """A suite in one process holds a runner of four cores for the time of one."""
+    suites = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for name, job in (read_workflow(path).get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                run = str(step.get("run", ""))
+                for command in _RUN.findall(run) if _PYTEST.search(run) else ():
+                    if _UNSPLIT.search(command):
+                        continue
+                    label = f"{path.name}: {name}: {step.get('name', run[:40])!r}"
+                    suites.append(label)
+                    flags = " ".join(command.replace("\\", " ").split())
+                    assert "-n auto --dist worksteal" in flags, (
+                        f"{label} runs {flags!r} in one process"
+                    )
+    assert len({label.split(":")[0] for label in suites}) == 2, suites

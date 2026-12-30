@@ -336,13 +336,16 @@ jobs:
       # the same regions unreached with the audit as without it, and the audit
       # takes several times the product suite's time.
       - name: Measure binding coverage via the Python suite and Rust unit tests
+        env:
+          PYTHONWARNDEFAULTENCODING: "1"
         run: |
           cargo llvm-cov clean --workspace
           source <(cargo llvm-cov show-env --export-prefix)
           uv sync --locked --no-install-project
           uv run --no-sync maturin develop --uv
           uv run --no-sync pytest -m "not repository" \
-            --deselect tests/test_concurrency.py --durations=30
+            --deselect tests/test_concurrency.py \
+            -n auto --dist worksteal --durations=30
           # The interpreter-backed Rust tests link libpython, so point pyo3 at the
           # uv interpreter and put its library directory on the loader path.
           export PYO3_PYTHON="$(uv run --no-sync python -c 'import sys; print(sys.executable)')"
@@ -582,6 +585,11 @@ jobs:
       # below. `tests/test_required_jobs.py` holds the two selections to that.
       # Each run lists its thirty slowest tests, so what the suite costs is
       # read off a log rather than believed.
+      #
+      # Every suite runs on every core its runner has. Work stealing, because the
+      # tests' times differ a hundredfold and a worker handed a fixed share
+      # finishes last. A worker inherits the environment and no `-X` option, so
+      # the variable turns the encoding warning on in each.
       # The newest release on Linux draws the `ci` profile's examples, and every
       # other leg the `matrix` profile's fifth of them, which `tests/conftest.py`
       # gives the reason for.
@@ -592,16 +600,14 @@ jobs:
           HYPOTHESIS_PROFILE: >-
             ${{ (matrix.os == 'ubuntu-26.04' && matrix.python-version == '3.15')
             && 'ci' || 'matrix' }}
+          PYTHONWARNDEFAULTENCODING: "1"
         run: >-
-          uv run --no-sync python -X warn_default_encoding -m pytest
+          uv run --no-sync python -m pytest
           -m "not repository or interpreter"
-          --cov=valgebra --cov-report=term-missing --durations=30
-      # The audit runs on every core the runner has. Most of it is plants, each
-      # a pytest run in a clone, and each worker clones once, so no two plants
-      # share a copy. Work stealing, because the plants' times differ tenfold
-      # and a worker handed a fixed share finishes last. A worker inherits the
-      # environment and no `-X` option, so the variable turns the encoding
-      # warning on in each.
+          --cov=valgebra --cov-report=term-missing
+          -n auto --dist worksteal --durations=30
+      # Most of the audit is plants, each a pytest run in a clone, and each worker
+      # clones once, so no two plants share a copy.
       - name: The repository audit
         if: ${{ matrix.os == 'ubuntu-26.04' && matrix.python-version == env.FLOOR }}
         env:
@@ -692,8 +698,9 @@ jobs:
         env:
           VALGEBRA_REQUIRE_DIFFERENTIAL: "1"
           HYPOTHESIS_PROFILE: ci
+          PYTHONWARNDEFAULTENCODING: "1"
         run: >
-          uv run --no-sync pytest
+          uv run --no-sync pytest -n auto --dist worksteal
           tests/test_differential.py
           tests/test_pydantic_boundary.py
 
@@ -838,9 +845,10 @@ jobs:
       - name: pytest
         env:
           HYPOTHESIS_PROFILE: matrix
+          PYTHONWARNDEFAULTENCODING: "1"
         run: >-
           .pypy/bin/python -m pytest -q -m "not repository or interpreter"
-          --durations=30
+          -n auto --dist worksteal --durations=30
 
   docs:
     name: docs
@@ -1740,8 +1748,9 @@ jobs:
         env:
           HYPOTHESIS_PROFILE: nightly
           VALGEBRA_REQUIRE_DIFFERENTIAL: "1"
+          PYTHONWARNDEFAULTENCODING: "1"
         run: >
-          uv run --no-sync pytest
+          uv run --no-sync pytest -n auto --dist worksteal
           tests/test_completeness_ledger.py
           tests/test_necessary_properties.py
           tests/test_decision_adversarial.py

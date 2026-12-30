@@ -4852,16 +4852,32 @@ PLANTS = (
         trips=("test_a_step_that_tees_a_command_ends_as_the_command_does",),
     ),
     Plant(
-        # The audit names the option, which no worker inherits.
+        # The audit leaves the variable out, and no worker warns.
         "tests/test_required_jobs.py",
         (".github/workflows/ci.yml",),
         lambda tree: _edit(
             tree,
             ".github/workflows/ci.yml",
-            '          PYTHONWARNDEFAULTENCODING: "1"\n',
-            "",
+            "          HYPOTHESIS_PROFILE: ci\n"
+            '          PYTHONWARNDEFAULTENCODING: "1"\n'
+            "        run: >-\n",
+            "          HYPOTHESIS_PROFILE: ci\n        run: >-\n",
         ),
         trips=("test_a_run_split_over_workers_turns_the_encoding_warning_on_in_each",),
+    ),
+    Plant(
+        # PyPy's suite runs in one process.
+        "tests/test_required_jobs.py",
+        (".github/workflows/ci.yml",),
+        lambda tree: _edit(
+            tree,
+            ".github/workflows/ci.yml",
+            '.pypy/bin/python -m pytest -q -m "not repository or interpreter"\n'
+            "          -n auto --dist worksteal",
+            '.pypy/bin/python -m pytest -q -m "not repository or interpreter"\n'
+            "         ",
+        ),
+        trips=("test_every_suite_a_workflow_runs_takes_all_the_cores_of_its_runner",),
     ),
     Plant(
         # A target the workspace declares and the soak leaves out.

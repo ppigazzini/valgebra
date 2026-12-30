@@ -565,6 +565,10 @@ verdict:
   profiled shape is not copied: both its sides run one environment's
   interpreter from one path already, and an interpreter moved out of its
   environment starts without the wheel installed there.
+- **The shapes of a side are read at once,** one a core (`side_by_side`). A count
+  is of the instructions a run's own process executes, which nothing beside it
+  changes: eight binding shapes read the same counts, to the instruction, four at
+  once as in turn, in 10 seconds against 29.
 - **No run writes bytecode.** A binding shape is the difference of two runs,
   which cancels the interpreter's start-up only while both runs start alike. An
   interpreter compiles a module the first time it imports it and writes the
@@ -1214,9 +1218,8 @@ to `main` runs the workflow too, and a release's cut is read there alone
 
 **Text names its encoding, on every platform.** The suite's two steps in the
 `python` job turn `EncodingWarning` on, and `pyproject.toml` makes it an error:
-the product suite runs as `python -X warn_default_encoding -m pytest`, and the
-repository audit sets `PYTHONWARNDEFAULTENCODING`, since its run is split over
-workers and a worker inherits the environment and no `-X` option. A file opened
+each sets `PYTHONWARNDEFAULTENCODING`, since its run is split over workers and a
+worker inherits the environment and no `-X` option. A file opened
 as text with no encoding is the locale's, cp1252 on Windows below 3.15 and UTF-8
 everywhere else, so such a test passes on Linux and fails on Windows on the
 first character past ASCII; the push leg on Windows runs 3.15, which starts in

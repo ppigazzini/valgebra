@@ -161,16 +161,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from _lib import EXIT_CANNOT_RUN, EXIT_FAIL, EXIT_OK, ROOT, arguments, git_output
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 
 BUDGET_FILE = ROOT / "scripts" / "perf_budget.json"
@@ -214,6 +216,10 @@ BRANCH_MODES = frozenset(
 )
 # Both workloads print one trailing line holding the checksum, bare or prefixed.
 CHECKSUM = re.compile(r"^(?:checksum=)?(\d+)$")
+
+
+#: What one reading of a shape gives.
+Reading = TypeVar("Reading")
 
 
 @dataclass(frozen=True, slots=True)
@@ -809,11 +815,37 @@ def run_directory() -> Path:
     return where
 
 
+#: Held while a workload is built and copied to where it runs, since the shapes of
+#: one side are measured at once (`side_by_side`) and share their binaries.
+_PLACING = threading.Lock()
+
+#: The build each copy in `run_directory` was taken from, by the copy's name.
+_PLACED: dict[str, tuple[Path, int]] = {}
+
+
 def run_from(binary: Path) -> Path:
-    """Copy a workload binary into `run_directory`, and name the copy to run."""
+    """Copy a workload binary into `run_directory`, and name the copy to run.
+
+    A build copied already is left where it is: another shape of the same side may
+    be running the copy, and a file being run is not written over.
+    """
     placed = run_directory() / binary.name
-    shutil.copy2(binary, placed)
+    build = (binary, binary.stat().st_mtime_ns)
+    if _PLACED.get(binary.name) != build:
+        shutil.copy2(binary, placed)
+        _PLACED[binary.name] = build
     return placed
+
+
+def side_by_side(read: Callable[[str], Reading], names: Iterable[str]) -> list[Reading]:
+    """Read each name, one a core at once, and return the readings in their order.
+
+    A reading counts the instructions its own process executes, which nothing
+    running beside it changes, so the shapes of a side take every core a runner
+    has where a clock would need the runner to itself.
+    """
+    with ThreadPoolExecutor(os.cpu_count()) as cores:
+        return list(cores.map(read, names))
 
 
 def warm_the_interpreter(binary: Path, shape: str) -> None:
@@ -852,17 +884,21 @@ def measure_mode(
     """
     example, subject = MODES[mode]
     if mode not in BINDING_SHAPES:
-        build_workload(example, root, target)
-        binary = run_from(
-            (target or root / "target") / "release" / "examples" / example
-        )
+        with _PLACING:
+            build_workload(example, root, target)
+            binary = run_from(
+                (target or root / "target") / "release" / "examples" / example
+            )
         reading = (CORE_READINGS[mode],) if mode in CORE_READINGS else ()
         return measure(binary, *reading, branches=mode in BRANCH_MODES)
 
     shape = BINDING_SHAPES[mode]
     hi, lo = BINDING_ITERATIONS[mode]
-    build_binding_workload(root, target)
-    binary = run_from((target or root / "target") / "release" / "examples" / example)
+    with _PLACING:
+        build_binding_workload(root, target)
+        binary = run_from(
+            (target or root / "target") / "release" / "examples" / example
+        )
     warm_the_interpreter(binary, shape)
     floors: tuple[int | None, ...] = (None,)
     if mode in PLACED:
@@ -1206,7 +1242,8 @@ def measure_base(
     shape, held to its recorded count; the second is the rig's failure rather
     than the change's, and the run exits 2.
     """
-    readings = {mode: measured_or_blamed(mode, checkout, target) for mode in modes}
+    read = functools.partial(measured_or_blamed, checkout=checkout, target=target)
+    readings = dict(zip(modes, side_by_side(read, modes), strict=True))
     measured = {
         mode: read for mode, read in readings.items() if isinstance(read, Measurement)
     }
@@ -1245,7 +1282,7 @@ def run_relative(modes: list[str], rev: str, *, on_par: bool = False) -> int:
     """
     sha = resolve_rev(rev)
     record = json.loads(BUDGET_FILE.read_text(encoding="utf-8"))
-    head = {mode: measure_mode(mode) for mode in modes}
+    head = dict(zip(modes, side_by_side(measure_mode, modes), strict=True))
     worktree = Path(tempfile.mkdtemp(prefix="valgebra-perf-base-"))
     checkout = worktree / "tree"
     try:
@@ -1607,7 +1644,9 @@ def profiled_side(
     """Build one side's profiled wheel and count every shape on it."""
     try:
         install(build_profiled(tree, scratch, scratch / f"wheel-{side}"), python)
-        return {shape: measure_profiled(python, shape) for shape in PROFILED_CALLS}
+        read = functools.partial(measure_profiled, python)
+        counts = side_by_side(read, PROFILED_CALLS)
+        return dict(zip(PROFILED_CALLS, counts, strict=True))
     except (subprocess.CalledProcessError, SystemExit) as err:
         return err
 
