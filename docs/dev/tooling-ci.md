@@ -970,8 +970,22 @@ coverage`, whose figure would otherwise count the stand-in's arms.
 `tests/test_baseline_interpreters.py` holds every sweep that embeds an
 interpreter to doing so, and every other step that embeds one to naming its
 prefix: the venv first, or the base installation as `PYTHONHOME`, which is how
-the `python` job's corpora read each release. A local sweep runs in a venv the
-lock fills, its `bin` first on `PATH`:
+the `python` job's corpora read each release.
+
+**The sweeps run on GitHub, never while a change is made**: a push sweeps the
+functions it changes, the night every one, and the survivors are read in the lane's
+log. `scripts/sweep.py` starts each one and exits 2 wherever `GITHUB_ACTIONS` is
+not set. A bare `cargo mutants` stops before it tests a mutant: both configurations
+name a build profile no manifest defines, and the script passes the one the tests
+are built with. `tests/test_sweep.py` holds both, and every sweep of `ci.yml` to the
+script.
+
+`--local` runs a sweep on any machine, for the repair of a red lane, over the
+functions it names, and for work on the sweeps themselves. Each process of it may
+take 8 GiB of address space, so a mutated loop that allocates without end dies
+there, and the copies of the tree it builds in are under `target/`, since `/tmp` is
+memory on many machines.
+The walk's runs in a venv the lock fills, its `bin` first on `PATH`:
 
 ```bash
 export VALGEBRA_WALK_VENV="$PWD/../walk-venv"
@@ -989,7 +1003,7 @@ export PROPTEST_RNG_SEED=0
 cargo mutants --package valgebra-py --list --json > listed.json
 python scripts/code_changes.py origin/github_ci \
   --listing listed.json --examined examined.txt
-cargo mutants --package valgebra-py --file <each file of BINDING_SWEPT it names> \
+python scripts/sweep.py --local cargo mutants --package valgebra-py --file <each file of BINDING_SWEPT it names> \
   --re <each pattern of examined.txt> \
   --features interpreter-tests -j 2 --timeout-multiplier 20 \
   --output sweep -- -- --skip recursion_deeper_than_the_bound_is_refused \
@@ -1006,7 +1020,7 @@ export PROPTEST_RNG_SEED=0
 cargo mutants --package valgebra-core --list --json > listed.json
 python scripts/code_changes.py origin/github_ci \
   --listing listed.json --examined examined.txt
-cargo mutants --package valgebra-core --file <each core file it names> \
+python scripts/sweep.py --local cargo mutants --package valgebra-core --file <each core file it names> \
   --re <each pattern of examined.txt> \
   -j 4 --timeout-multiplier 20 --output sweep --test-tool nextest \
   -- --profile sweep --max-fail 1:immediate \
@@ -1120,7 +1134,7 @@ export PYO3_PYTHON="$VALGEBRA_SWEEP_VENV/bin/python"
 export LD_LIBRARY_PATH="$("$PYO3_PYTHON" -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))'):$LD_LIBRARY_PATH"
 export PROPTEST_MAX_SHRINK_TIME=1000
 export PROPTEST_RNG_SEED="${PROPTEST_RNG_SEED:-$RANDOM}"
-cargo mutants --config .cargo/mutants-pytest.toml --package valgebra-py \
+python scripts/sweep.py --local cargo mutants --config .cargo/mutants-pytest.toml --package valgebra-py \
   --features pytest-sweep -j 2 --timeout-multiplier 20 --output pytest-sweep
 python scripts/mutation_gate.py --baseline pytest --out pytest-sweep/mutants.out
 ```

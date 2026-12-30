@@ -220,3 +220,8 @@ exclude_re = [
 # a survivor and a local sweep judging at a tighter multiple reports survivors
 # about the machine rather than about the tests.
 timeout_multiplier = 20.0
+
+# No manifest defines this profile, so a bare `cargo mutants` stops before it tests
+# a mutant. The sweeps run on GitHub, and `scripts/sweep.py`, which starts each,
+# passes the profile the tests are built with.
+profile = "sweeps-run-on-github--see-scripts-sweep-py"

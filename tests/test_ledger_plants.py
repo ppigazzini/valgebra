@@ -3607,13 +3607,97 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             ".github/workflows/ci.yml",
-            '          cargo mutants --package valgebra-py "${files[@]}" \\\n'
+            ' cargo mutants --package valgebra-py "${files[@]}" \\\n'
             "            --features interpreter-tests -j 4",
-            '          cargo mutants --package valgebra-py "${files[@]}" \\\n'
+            ' cargo mutants --package valgebra-py "${files[@]}" \\\n'
             "            --file crates/valgebra-py/src/render.rs \\\n"
             "            --features interpreter-tests -j 4",
         ),
         trips=("test_both_binding_sweeps_read_one_list",),
+    ),
+    Plant(
+        # A sweep started bare, which the profile its configuration names stops.
+        "tests/test_sweep.py",
+        (".github/workflows/ci.yml",),
+        lambda tree: _edit(
+            tree,
+            ".github/workflows/ci.yml",
+            "python3 scripts/sweep.py cargo mutants --config",
+            "cargo mutants --config",
+        ),
+        trips=("test_every_sweep_of_the_workflow_is_started_by_the_script",),
+    ),
+    Plant(
+        # The script letting a sweep start on a developer's machine.
+        "tests/test_sweep.py",
+        ("scripts/sweep.py",),
+        lambda tree: _edit(
+            tree,
+            "scripts/sweep.py",
+            '    if not args.local and not os.environ.get("GITHUB_ACTIONS"):\n',
+            "    if not args.command:\n",
+        ),
+        trips=("test_a_sweep_off_github_is_refused",),
+    ),
+    Plant(
+        # The sweep started under the profile no manifest defines, on GitHub too.
+        "tests/test_sweep.py",
+        ("scripts/sweep.py",),
+        lambda tree: _edit(
+            tree,
+            "scripts/sweep.py",
+            "command = [*SWEEP, *PROFILE, ",
+            "command = [*SWEEP, ",
+        ),
+        trips=("test_a_sweep_runs_on_github_and_where_it_is_asked_for",),
+    ),
+    Plant(
+        # A local sweep free to take the machine's memory.
+        "tests/test_sweep.py",
+        ("scripts/sweep.py",),
+        lambda tree: _edit(
+            tree,
+            "scripts/sweep.py",
+            "        _hold_memory()\n        COPIES",
+            "        COPIES",
+        ),
+        trips=("test_a_local_sweep_leaves_the_machine_its_memory",),
+    ),
+    Plant(
+        # Any cargo command let through as a sweep.
+        "tests/test_sweep.py",
+        ("scripts/sweep.py",),
+        lambda tree: _edit(
+            tree,
+            "scripts/sweep.py",
+            "if args.command[:2] != SWEEP:",
+            "if args.command[:1] != SWEEP[:1]:",
+        ),
+        trips=("test_it_starts_a_sweep_and_nothing_else",),
+    ),
+    Plant(
+        # A missing cargo read as a traceback, which exits 1 as a failure does.
+        "tests/test_sweep.py",
+        ("scripts/sweep.py",),
+        lambda tree: _edit(
+            tree,
+            "scripts/sweep.py",
+            "except OSError as error:",
+            "except ValueError as error:",
+        ),
+        trips=("test_a_sweep_whose_cargo_is_absent_could_not_run",),
+    ),
+    Plant(
+        # A configuration a bare `cargo mutants` sweeps under.
+        "tests/test_sweep.py",
+        (".cargo/mutants-pytest.toml",),
+        lambda tree: _edit(
+            tree,
+            ".cargo/mutants-pytest.toml",
+            'profile = "sweeps-run-on-github--see-scripts-sweep-py"',
+            'profile = "test"',
+        ),
+        trips=("test_a_bare_sweep_builds_with_a_profile_no_manifest_defines",),
     ),
     Plant(
         # The nightly building its arguments from the push lane's selection,
@@ -3852,8 +3936,9 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             "docs/dev/tooling-ci.md",
-            "export PROPTEST_RNG_SEED=0\ncargo mutants --package valgebra-core",
-            'export PROPTEST_RNG_SEED="$RANDOM"\ncargo mutants --package valgebra-core',
+            "export PROPTEST_RNG_SEED=0\ncargo mutants --package valgebra-core --list",
+            'export PROPTEST_RNG_SEED="$RANDOM"\n'
+            "cargo mutants --package valgebra-core --list",
         ),
         trips=("test_the_local_sweep_draws_the_push_lanes_seed",),
     ),

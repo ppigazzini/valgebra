@@ -143,6 +143,7 @@ for and misses the other. The ledgers:
 |---|---|
 | `tests/test_lane_coverage.py` | every gate script runs in a lane; no excuse is stale |
 | `tests/test_mutation_scope.py` | every binding file is swept or excluded by name |
+| `tests/test_sweep.py` | every sweep of `ci.yml` is started by `scripts/sweep.py` |
 | `tests/test_sweep_skips.py` | every `SWEEP-SKIP` mark is skipped; every skip is marked |
 | `tests/test_build_surfaces.py` | every manifest is a workspace member or a named detached surface |
 | `tests/test_crate_attributes.py` | every crate root forbids unsafe code |
@@ -686,7 +687,7 @@ which is the one outcome a sweep cannot ratchet. To see what an unarmed law
 costs under such a mutation, run one:
 
 ```bash
-cargo mutants -p valgebra-core -j 2 --timeout-multiplier 20 \
+python scripts/sweep.py --local cargo mutants -p valgebra-core -j 2 --timeout-multiplier 20 \
   -F 'MapLattice<G>::complement'
 ```
 

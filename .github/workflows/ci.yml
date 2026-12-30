@@ -1501,7 +1501,7 @@ jobs:
           examined=()
           while read -r pattern; do examined+=(--re "$pattern"); done < examined.txt
           set +e
-          cargo mutants --package valgebra-core "${files[@]}" "${examined[@]}" -j 2 \
+          python3 scripts/sweep.py cargo mutants --package valgebra-core "${files[@]}" "${examined[@]}" -j 2 \
             --timeout-multiplier 20 --shard "${{ matrix.shard }}/24" \
             --sharding round-robin \
             --output core-diff-mutants --test-tool nextest \
@@ -1665,7 +1665,7 @@ jobs:
           examined=()
           while read -r pattern; do examined+=(--re "$pattern"); done < examined.txt
           set +e
-          cargo mutants --package valgebra-py "${files[@]}" "${examined[@]}" \
+          python3 scripts/sweep.py cargo mutants --package valgebra-py "${files[@]}" "${examined[@]}" \
             --features interpreter-tests -j 2 --timeout-multiplier 20 \
             --shard "${{ matrix.shard }}/3" --sharding round-robin \
             --output walk-diff-mutants \
@@ -2196,7 +2196,7 @@ jobs:
           # run: a doctest, of which the core has none.
           # And a test a mutant hangs is killed at the bound of the `sweep`
           # profile in `.config/nextest.toml`, which fails it.
-          cargo mutants --package valgebra-core -j 4 --timeout-multiplier 20 \
+          python3 scripts/sweep.py cargo mutants --package valgebra-core -j 4 --timeout-multiplier 20 \
             --shard "${{ matrix.shard }}/48" --sharding round-robin \
             --test-tool nextest \
             -- --profile sweep --max-fail 1:immediate \
@@ -2433,7 +2433,7 @@ jobs:
           files=()
           for f in $BINDING_SWEPT; do files+=(--file "$f"); done
           set +e
-          cargo mutants --package valgebra-py "${files[@]}" \
+          python3 scripts/sweep.py cargo mutants --package valgebra-py "${files[@]}" \
             --features interpreter-tests -j 4 --timeout-multiplier 20 \
             --shard "${{ matrix.shard }}/32" --sharding round-robin \
             --output walk-mutants \
@@ -2579,7 +2579,7 @@ jobs:
           # Round-robin, as the core sweep shards: a consecutive slice puts one
           # expensive file in one shard, and here every mutant costs a suite run
           # so an unbalanced shard is the one that hits the ceiling.
-          cargo mutants --config .cargo/mutants-pytest.toml \
+          python3 scripts/sweep.py cargo mutants --config .cargo/mutants-pytest.toml \
             --package valgebra-py --features pytest-sweep \
             -j 2 --timeout-multiplier 20 \
             --shard "${{ matrix.shard }}/16" --sharding round-robin \

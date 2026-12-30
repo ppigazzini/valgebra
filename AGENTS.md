@@ -105,12 +105,19 @@ and fixed in the commit that caused it.
 **An iteration takes minutes, not hours.** While the code is still changing,
 run only fast tests: `cargo test -p <crate> --lib -- <filter>` on one
 interpreter, and the pytest files that hold the change. The heavy instruments
--- a PGO wheel build or a timed comparison, `scripts/perf_gate.py`, a mutation
-sweep, coverage, the corpora across interpreters -- run once, on the final
-code, and only the one the change needs: the instruction gate for a hot-path
-change, a mutant planted by hand against the named tests for new logic. A
-question about generated code is answered from its assembly or one cachegrind
-count, not a gate run per variant.
+-- a PGO wheel build or a timed comparison, `scripts/perf_gate.py`, coverage,
+the corpora across interpreters -- run once, on the final code, and only the one
+the change needs: the instruction gate for a hot-path change, a mutant planted by
+hand against the named tests for new logic. A question about generated code is
+answered from its assembly or one cachegrind count, not a gate run per variant.
+
+**The mutation sweeps run on GitHub, never while a change is made.** A push sweeps
+the functions it changes and the night sweeps every one, so no change waits on a
+sweep here, before a commit or before a push. `scripts/sweep.py` exits 2 off GitHub,
+and a bare `cargo mutants` stops too. Where a lane is red, read its survivors in its
+log, write the tests they ask for, and run those mutants alone with `--local` to see
+them caught: [the mutation ratchets](docs/dev/tooling-ci.md#the-mutation-ratchets)
+gives the commands.
 
 **Work on one interpreter locally, the one `.venv` holds.** Another is for fixing
 a lane that failed on it, and only that lane's failed command runs there.

@@ -40,3 +40,8 @@ examine_globs = [
 # the slow ones are several. The number the lanes pass on the command line, held
 # equal to it by `tests/test_mutation_scope.py`.
 timeout_multiplier = 20.0
+
+# No manifest defines this profile, so a bare `cargo mutants` stops before it tests
+# a mutant. The sweeps run on GitHub, and `scripts/sweep.py`, which starts each,
+# passes the profile the tests are built with.
+profile = "sweeps-run-on-github--see-scripts-sweep-py"
