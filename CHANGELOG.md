@@ -15,6 +15,7 @@ answer of its own, or a repair to a change not yet released.
 
 - fix: relate a pair by the most and the least its callbacks leave it
 - fix: distribute a set nested in itself in steps its levels count
+- fix: read a container of nothing as the empty one of its kind
 
 -->
 
@@ -29,6 +30,10 @@ answer of its own, or a repair to a change not yet released.
   under `Regex("a")` holds no value but `"a"`, whatever `f` and `g` answer, and is `"subset"` of
   `Annotated[str, Regex("a|b")]` and of `str`, and a list of the one of a list of the other. Each
   pair is `"undecided"` in 0.0.46.
+- **A container nothing can be a member of is the empty one of its kind.** No value is both a
+  `tuple[int]` and a `tuple[str]`. For `N` that set, `set[N]` holds `set()` alone, and `dict[str, N]`
+  and `dict[N, int]` hold `{}` alone, so each is `"subset"` of its kind under `MaxLen(0)`. Each pair is
+  `"undecided"` in 0.0.46.
 
 ### Changed
 

@@ -12338,6 +12338,117 @@ fn a_thinned_reading_the_rules_find_a_value_of_is_not_built() {
     assert!(none.denotes_no_value(&NoLeafRelations, &[]));
 }
 
+/// The meet of a container of nothing and the complement of the empty one is empty, and the
+/// emptiness reading says so as the relation below `nothing` does, beside a member neither
+/// reads: `list[∅] ∩ ¬{[]}`, the first under a bound every list keeps to. Each container of
+/// nothing is below the empty one of its kind by the rules alone, and one a member of its
+/// own can be in is not, whatever it holds besides.
+// THEORY: a-set-is-a-powerset
+#[test]
+fn a_container_of_nothing_holds_the_empty_one_alone() {
+    let none = || {
+        Schema::Intersection(
+            vec![
+                Schema::tuple(SeqShape::fixed(vec![Schema::Int])),
+                Schema::tuple(SeqShape::fixed(vec![Schema::Str])),
+            ]
+            .into(),
+        )
+    };
+    let raw = |base: Schema, constraint: Constraint| Schema::Refine {
+        base: Arc::new(base),
+        constraints: vec![constraint].into(),
+    };
+    let not = |schema: Schema| Schema::Complement(Arc::new(schema));
+    let one = Schema::Literal(ConstIx::new(0));
+    let lists = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let sets = |container, item: Schema| Schema::Coll {
+        container,
+        element: Arc::new(item),
+    };
+    let dict = |name: Option<(Schema, bool)>, key: Schema, value: Schema| {
+        let fields = name.map(|(schema, required)| field("k", schema, required));
+        Schema::KeyedMap {
+            fields: fields.into_iter().collect::<Vec<_>>().into(),
+            defaults: vec![MapClause { key, value }].into(),
+        }
+    };
+    let conjuncts = [
+        not(Schema::Union(
+            vec![Schema::NoneType, not(one.clone())].into(),
+        )),
+        not(raw(lists(lists(one)), Constraint::MaxLen(0))),
+        raw(lists(none()), Constraint::MinLen(0)),
+    ];
+    for members in [&conjuncts[..], &conjuncts[1..]] {
+        let meet = Schema::Intersection(members.into());
+        assert!(meet.is_empty_with(&NoLeafRelations, &[]), "{meet:?}");
+        let below = meet.subtype_relation_under(&Schema::Nothing, &NoLeafRelations, &[]);
+        assert_eq!(below, Relation::Holds, "{meet:?}");
+    }
+
+    let the_empty = |of: Schema| raw(of, Constraint::MaxLen(0));
+    let below = |container: &Schema, of: Schema| structural(container, &the_empty(of));
+    let tuples = |item: Schema| Schema::tuple(SeqShape::homogeneous(item));
+    assert!(below(&lists(none()), lists(Schema::Int)));
+    assert!(below(&tuples(none()), tuples(Schema::Int)));
+    assert!(!below(&lists(Schema::Bytes), lists(Schema::ANYTHING)));
+    assert!(
+        !below(&lists(none()), tuples(Schema::Int)),
+        "of another kind"
+    );
+    let headed = Schema::list(SeqShape {
+        prefix: vec![Schema::Int].into(),
+        tail: None,
+    });
+    assert!(!below(&headed, lists(Schema::Int)));
+    // An item no reading finds a value of or proves to have none leaves the pair open.
+    let unread = || Schema::Literal(ConstIx::new(0));
+    assert_eq!(unread().verdict(), Verdict::Unknown);
+    assert!(!below(&lists(unread()), lists(Schema::Int)));
+    assert!(!below(
+        &sets(CollKind::Set, unread()),
+        sets(CollKind::Set, Schema::Int)
+    ));
+    // And so does a supertype that may refuse the empty one.
+    let chosen = raw(
+        sets(CollKind::Set, Schema::Int),
+        Constraint::Predicate(PredIx::new(0)),
+    );
+    assert!(!structural(&sets(CollKind::Set, none()), &chosen));
+    for container in [CollKind::Set, CollKind::FrozenSet] {
+        assert!(below(
+            &sets(container, none()),
+            sets(container, Schema::Int)
+        ));
+        assert!(!below(
+            &sets(container, Schema::Int),
+            sets(container, Schema::Int)
+        ));
+        let chosen = raw(
+            sets(container, none()),
+            Constraint::Predicate(PredIx::new(0)),
+        );
+        assert!(
+            below(&chosen, sets(container, Schema::Int)),
+            "a part of the empty one"
+        );
+    }
+    let every = || dict(None, Schema::Str, Schema::Int);
+    for (dicts, alone) in [
+        (dict(None, Schema::Str, none()), true),
+        (dict(None, none(), Schema::Str), true),
+        (dict(None, Schema::Str, Schema::Int), false),
+        (dict(Some((none(), false)), Schema::Str, none()), true),
+        (dict(Some((Schema::Int, false)), Schema::Str, none()), false),
+        (dict(Some((unread(), false)), Schema::Str, none()), false),
+        (dict(Some((none(), false)), unread(), unread()), false),
+        (dict(Some((none(), false)), Schema::Str, Schema::Int), false),
+    ] {
+        assert_eq!(below(&dicts, every()), alone, "{dicts:?}");
+    }
+}
+
 /// A kind reading reads at most `KIND_WALK` nodes, and past them answers as
 /// though the schema might hold any kind: a union of `bytes` one short of the
 /// bound is read to hold bytes alone, and one at it is read to hold anything;

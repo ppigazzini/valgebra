@@ -2454,6 +2454,33 @@ def test_a_container_is_below_its_kind_cut_by_length(
     assert sized(json_values, two).relation_to(split) != "subset"
 
 
+# THEORY: a-set-is-a-powerset
+@pytest.mark.parametrize(
+    "of",
+    [
+        lambda part: list[part],
+        lambda part: tuple[part, ...],
+        lambda part: set[part],
+        lambda part: frozenset[part],
+        lambda part: dict[str, part],
+        lambda part: dict[part, str],
+    ],
+    ids=["list", "tuple", "set", "frozenset", "values", "keys"],
+)
+def test_a_container_of_nothing_is_the_empty_one(
+    of: Callable[[object], object],
+) -> None:
+    """A container nothing can be a member of is the empty one of its kind."""
+    none = intersection(tuple[int], tuple[str])
+    container = Validator(of(none))
+    the_empty = Validator(Annotated[of(int), at.MaxLen(0)])  # ty: ignore[invalid-type-form]
+    assert container.relation_to(the_empty) == "subset"
+    assert the_empty.relation_to(container) == "subset"
+    assert intersection(container, complement(the_empty)).is_empty()
+    one_long = Validator(Annotated[of(int), at.MinLen(1)])  # ty: ignore[invalid-type-form]
+    assert container.relation_to(one_long) == "not_subset"
+
+
 # THEORY: semantic-subtyping
 @pytest.mark.parametrize(
     "under",

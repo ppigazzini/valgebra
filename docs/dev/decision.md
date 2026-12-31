@@ -3487,7 +3487,8 @@ declines. `a_refutation_stands_on_a_length_every_interpreter_builds` in
 `laws.rs` holds both readings to the bound on every sized kind. And a
 refinement at most zero long is the empty container of its base's kind,
 `read_by_length` holding it below every shape that admits it
-(`admits_the_empty`), and a subject holding that container refuted below a
+(`admits_the_empty`), and so is a container nothing can be a member of, `set[T]` where
+no value is in `T` (`holds_none_but_the_empty`); and a subject holding that container refuted below a
 supertype refusing it (`the_empty_refused`, both sides read by
 `holds_the_exact_empty`). `length_refused` reads a sized base written bare as
 its refinement under no bound, a set's lengths up to the values its element

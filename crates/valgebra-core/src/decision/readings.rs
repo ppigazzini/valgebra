@@ -268,7 +268,9 @@ impl Schema {
 
     /// What a container's length settles of the pair, where a sized value or a
     /// refinement of one is the subject: `Holds` for a refinement whose length
-    /// is at most zero -- the empty container of its kind and nothing else --
+    /// is at most zero, or a container nothing can be a member of
+    /// ([`holds_none_but_the_empty`](Self::holds_none_but_the_empty)) -- the empty
+    /// container of its kind and nothing else --
     /// below a supertype admitting that container, `Fails` for a subject
     /// holding a length the supertype's bounds leave out
     /// ([`length_refused`](Self::length_refused)) -- a sequence or a set one
@@ -297,7 +299,36 @@ impl Schema {
         {
             return Relation::Fails;
         }
-        Relation::Unknown
+        Relation::proven(
+            self.type_tag()
+                .is_some_and(|kind| other.admits_the_empty(kind))
+                && self.holds_none_but_the_empty(cx),
+        )
+    }
+
+    /// Whether this container is proved to hold no value but the empty one of its kind,
+    /// nothing being a member of it: a set over an empty element is inside a set over any
+    /// other [FCB08, Lem. 6.30], a sequence over one has no item, and a mapping whose fields
+    /// and clauses take no entry is `{}`, or no value where it requires one of them. A
+    /// refinement holds no value its base does not, whatever it asks.
+    fn holds_none_but_the_empty(&self, cx: &mut Cx<'_>) -> bool {
+        #[cfg(test)]
+        let _crossing = super::goal_tests::goals::crossing();
+        let mut nothing = |schema: &Schema| schema.verdict_rec(cx) == Verdict::Empty;
+        match self {
+            Schema::Seq { shape, .. } => {
+                shape.prefix.is_empty() && shape.tail.as_deref().is_none_or(nothing)
+            }
+            Schema::Coll { element, .. } => nothing(element),
+            Schema::KeyedMap { fields, defaults } => {
+                fields.iter().all(|field| nothing(&field.schema))
+                    && defaults
+                        .iter()
+                        .all(|clause| nothing(&clause.key) || nothing(&clause.value))
+            }
+            Schema::Refine { base, .. } => base.holds_none_but_the_empty(cx),
+            _ => false,
+        }
     }
 
     /// Whether a branch of a refined union holds a value under the constraints

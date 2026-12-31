@@ -2117,28 +2117,29 @@ fn the_record_a_length_leaves_is_in_the_closure() {
 }
 
 // THEORY: regularity-bounds-the-goals
-/// A container cut by length is asked at one length, a term no subterm is: a mapping of at
-/// most one name of no value, below a union whose mappings stand in a definition, is asked
-/// empty at a length of none. No length past the last one asked is in the closure.
+/// A container cut by length is asked at one length, a term no subterm is: a mapping of one
+/// name or two, its value a constant nothing reads, below a union whose mappings of
+/// two stand in a definition, is asked empty at a length of one. No length past the last one
+/// asked is in the closure.
 #[test]
 fn a_container_at_one_length_is_in_the_closure() {
     use super::counted::LONGEST_ASKED;
     let names = Schema::mapping(crate::ir::MapClause {
         key: Schema::Str,
-        value: Schema::Nothing,
+        value: Schema::Literal(crate::ir::ConstIx::new(0)),
     });
     let at = |length| {
         let bounds = vec![Constraint::MinLen(length), Constraint::MaxLen(length)];
         Schema::refine(names.clone(), bounds)
     };
-    let subject = Schema::refine(names.clone(), vec![Constraint::MaxLen(1)]);
+    let one_or_two = vec![Constraint::MinLen(1), Constraint::MaxLen(2)];
+    let subject = Schema::refine(names.clone(), one_or_two);
     let again = Schema::Ref(DefIx::new(0));
-    let empty = Schema::keyed_map(Vec::new(), Vec::new());
-    let defs = [Schema::union([empty, list_of(again.clone())])];
+    let defs = [Schema::union([at(2), list_of(again.clone())])];
     let supertype = Schema::union([Schema::NoneType, again]);
     let (_, asked) =
         goals::recorded(|| subject.subtype_relation_under(&supertype, &PlainClasses, &defs));
-    assert!(asked.contains(&(at(0), Schema::Nothing)), "asked {asked:?}");
+    assert!(asked.contains(&(at(1), Schema::Nothing)), "asked {asked:?}");
     let (outside, _) = outside_the_closure(&subject, &supertype, &defs);
     assert!(outside.is_empty(), "asked outside the closure: {outside:?}");
     let held = subterms(&names, &[]);
