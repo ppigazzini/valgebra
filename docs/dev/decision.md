@@ -193,6 +193,13 @@ the other kinds, is split on the sets the pair negates as it is written
 (`asked_without_the_kinds_apart`,
 `a_constant_beside_a_set_of_another_kind_is_still_asked_of_the_code`).
 
+A set dropped may be the one a reading answers by. The integers under a pattern hold no
+value and empty a meet, and below a list they are dropped with their kind. So a pair left
+open without the other kinds, and one left open a branch at a time, is read last whole and as
+it is written, by the rules at its two bounds and for an empty subject
+(`is_below_as_it_is_written`,
+`a_pair_is_read_as_it_is_written_where_the_nearer_one_is_open`).
+
 **A pair still open is read at its kinds** (`outside_by_its_kinds`, `at_its_kinds`). Each
 container a side's unions, meets and complements stand on is read as every value of its
 kind and each refinement as its base, on the side where that widens the supertype or
@@ -300,6 +307,26 @@ class, an attribute record or a definition, a union with one among its members, 
 meet or a refinement made of them
 (`only_a_set_reaching_past_the_kinds_may_be_the_universe`). A pair of refinements left
 open asks no emptiness query of its own, which would ask its members again.
+
+**A pair holds where the most its subject holds is below the least its supertype does**
+(`is_below_at_the_most`). A set lies between its two materializations, `t⇓ ≤ t ≤ t⇑`
+[CD24, §2.2], so `a⇑ ≤ b⇓` proves `a ≤ b` whatever the callbacks answer. It is the
+difference read empty at the most it holds, `(a ∧ ¬b)⇑` being `a⇑ ∧ ¬b⇓` [FCB08, §4.1],
+which is how `is_empty` reads a set with a callback [LN26, §5.1]; below `nothing` the two
+are one question. The strings and the integers two predicates take hold, under the pattern
+`a`, no word but `a`, so they are below the words of `a|b`, and lists of the one below lists
+of the other. The rules read a refinement by its base and its constraints, and neither side
+of that split holds the pair.
+
+It is asked a branch of the subject at a time, a union being below a set where each branch
+is [BBC+26, (anyOf-l)], beside the pair's difference where one is asked and beside the
+rules where none is (`below_by_its_branches`). A subject that is no union and holds no
+callback, below a supertype whose least is nothing, is the pair every reading was asked of,
+and is not asked again. Of 360,000 drawn pairs that hold predicates and classes, two in three
+under a pattern, 159,565 are open without the reading at the bounds and the one of an empty
+subject, and 148,779 with the two, for 3% more time; no other answer moves.
+`a_pair_holds_where_its_two_bounds_do` in `laws.rs` holds the relation to the rules' answer
+at the two bounds, and to `is_empty` of the subject.
 
 **A pair still undecided holds where the rules put it below the least its supertype holds**
 (`below_the_least_it_holds`): the least a set holds whatever its predicates answer lies inside
@@ -624,7 +651,9 @@ Schemas and their halves none moves and the time is the same.
 
 An empty set is below every set [BBC+26, (uninhabited)], so a pair no difference is
 asked of leaves out the subject's branches empty by a part and asks the rest
-(`below_by_an_empty_part`), and the relation answers as `is_empty` does.
+(`below_by_its_branches`), and a pair nothing else decides is asked last whether its
+subject is empty, by the procedure `is_empty` asks. So the relation proves every pair
+whose subject `is_empty` proves empty.
 `a_meet_of_containers_is_empty_where_its_parts_meet_is` holds each form of container to its
 part's own answer over drawn sets, both ways, and
 `a_container_that_may_leave_out_a_part_is_not_empty_by_it` the forms that keep a value.

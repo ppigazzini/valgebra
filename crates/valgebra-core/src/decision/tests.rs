@@ -11424,6 +11424,296 @@ fn a_required_name_of_types_apart_empties_the_meet_of_two_maps() {
 }
 
 // THEORY: an-opaque-part-has-two-bounds
+/// A subject is below its supertype where the most it holds is below the least the supertype
+/// does, since each set lies between the two [CD24, §2.2], and an empty subject is below
+/// every set [BBC+26, (uninhabited)]. So the words `a` of a base that holds a predicate or a
+/// class are below the words `a|b`, whatever the callback takes, and two patterns that share
+/// no word leave the base below `int`. A pair the callback parts at a value stays open.
+#[test]
+fn a_subject_is_below_what_its_most_is_below() {
+    let refined = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(base),
+        constraints: constraints.into(),
+    };
+    let words = |pattern: &str| Constraint::Regex(pattern.into());
+    let ruled = |base: Schema| refined(base, vec![Constraint::Predicate(PredIx::new(0))]);
+    let class = Schema::Instance(ClassIx::new(0));
+    let listed = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let related = |subject: &Schema, supertype: &Schema| {
+        subject.subtype_relation_under(supertype, &NoLeafRelations, &[ruled(Schema::Str)])
+    };
+    let either = refined(Schema::Str, vec![words("a|b")]);
+    let one = refined(Schema::Str, vec![words("a")]);
+    // Each base, and whether it holds the word `a` whatever its callback takes.
+    for (base, holds_it) in [
+        (
+            Schema::Union(vec![ruled(Schema::Str), ruled(Schema::Int)].into()),
+            false,
+        ),
+        (
+            Schema::Intersection(vec![ruled(Schema::ANYTHING), class.clone()].into()),
+            false,
+        ),
+        (ruled(Schema::ANYTHING), false),
+        (ruled(Schema::Int).complement(), true),
+        (class.clone(), false),
+        (Schema::Ref(DefIx::new(0)), false),
+    ] {
+        let of_one = refined(base.clone(), vec![words("a")]);
+        for (subject, supertype) in [
+            (of_one.clone(), either.clone()),
+            (listed(of_one.clone()), listed(either.clone())),
+            (
+                Schema::Union(vec![of_one.clone(), Schema::Int].into()),
+                Schema::Union(vec![either.clone(), Schema::Int].into()),
+            ),
+        ] {
+            let pair = format!("{subject:?} below {supertype:?}");
+            assert_eq!(related(&subject, &supertype), Relation::Holds, "{pair}");
+        }
+        // The most the subject holds is the word `a`, which the callback may take.
+        let (below_int, above_one) = (related(&of_one, &Schema::Int), related(&one, &of_one));
+        assert_eq!(below_int, Relation::Unknown, "{of_one:?}");
+        assert_eq!(above_one.holds(), holds_it, "{of_one:?}");
+
+        let empty = refined(base, vec![words("a"), words("b")]);
+        let beside = |other: Schema| Schema::Union(vec![empty.clone(), other].into());
+        for (subject, supertype, relation) in [
+            (empty.clone(), Schema::Int, Relation::Holds),
+            (beside(Schema::Int), Schema::Int, Relation::Holds),
+            (beside(one.clone()), either.clone(), Relation::Holds),
+            (beside(class.clone()), Schema::Int, Relation::Unknown),
+            (
+                Schema::Seq {
+                    container: SeqKind::Tuple,
+                    shape: SeqShape::fixed(vec![empty.clone()]),
+                },
+                Schema::Int,
+                Relation::Holds,
+            ),
+        ] {
+            let pair = format!("{subject:?} below {supertype:?}");
+            assert_eq!(related(&subject, &supertype), relation, "{pair}");
+        }
+    }
+}
+
+// THEORY: an-opaque-part-has-two-bounds
+/// The least a supertype holds is read for a subject over the top too, which no reading but
+/// this one takes past the rules: the short words of `a` a predicate takes are below the
+/// words `a+` of a union that holds a class, whatever the class answers [CD24, §2.2]. So it is
+/// for one that holds no callback: no list is a word, so a constant is outside those of the
+/// class under a pattern.
+#[test]
+fn a_subject_over_the_top_is_below_the_least_its_supertype_holds() {
+    let refined = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(base),
+        constraints: constraints.into(),
+    };
+    let words = |pattern: &str| Constraint::Regex(pattern.into());
+    let shared = Schema::Intersection(
+        vec![
+            Schema::Literal(ConstIx::new(0)),
+            Schema::Instance(ClassIx::new(0)),
+        ]
+        .into(),
+    );
+    let subject = refined(
+        Schema::ANYTHING,
+        vec![
+            Constraint::MaxLen(3),
+            words("[ab]"),
+            words("a+"),
+            Constraint::Predicate(PredIx::new(0)),
+        ],
+    );
+    let supertype = refined(
+        Schema::Union(vec![Schema::Int, Schema::Str, shared].into()),
+        vec![words("a+")],
+    );
+    let of_the_class = Schema::list(SeqShape::homogeneous(Schema::Instance(ClassIx::new(0))));
+    let no_word = refined(of_the_class, vec![words("a+")]).complement();
+    for (subject, supertype) in [
+        (subject, supertype),
+        (Schema::Literal(ConstIx::new(0)), no_word),
+    ] {
+        assert_eq!(
+            subject.subtype_relation_under(&supertype, &NoLeafRelations, &[]),
+            Relation::Holds,
+            "{subject:?} below {supertype:?}"
+        );
+    }
+}
+
+// THEORY: an-opaque-part-has-two-bounds
+/// A pair is read whole and as it is written where the one without the sets of other kinds, or
+/// a branch of it alone, stays open: no integer matches a pattern, and the integers are
+/// dropped below a list, and `str` beside the complement of a pattern's words is every value,
+/// and is dropped above one.
+#[test]
+fn a_pair_is_read_as_it_is_written_where_the_nearer_one_is_open() {
+    let refined = |base: Schema| Schema::Refine {
+        base: Arc::new(base),
+        constraints: vec![Constraint::Regex("a+".into())].into(),
+    };
+    let listed = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    let constant = Schema::Literal(ConstIx::new(0));
+    let itself = Schema::Ref(DefIx::new(0));
+    let defs = [Schema::union([Schema::Int, listed(itself.clone())])];
+    let no_integer = Schema::Intersection(
+        vec![
+            Schema::Union(vec![constant.clone(), listed(itself)].into()),
+            refined(Schema::Int),
+        ]
+        .into(),
+    );
+    let no_word = refined(Schema::Instance(ClassIx::new(0))).complement();
+    // Outside every string and every word is no word, and a string is no definition's value.
+    let no_other_word = refined(Schema::Str.complement()).complement();
+    let of_a_class = Schema::Refine {
+        base: Arc::new(Schema::Instance(ClassIx::new(0))),
+        constraints: vec![Constraint::MaxLen(3)].into(),
+    };
+    let ruled = Schema::Refine {
+        base: Arc::new(Schema::ANYTHING),
+        constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
+    };
+    let no_string =
+        Schema::Intersection(vec![Schema::Str, of_a_class, Schema::Ref(DefIx::new(0))].into());
+    for (subject, supertype) in [
+        (no_integer, listed(Schema::ANYTHING)),
+        (
+            listed(constant.clone()),
+            Schema::Union(vec![Schema::Str, no_word].into()),
+        ),
+        (
+            Schema::Union(vec![refined(listed(constant)), ruled.complement()].into()),
+            no_other_word,
+        ),
+        (
+            refined(Schema::Union(
+                vec![no_string, Schema::Str.complement()].into(),
+            )),
+            Schema::Int,
+        ),
+    ] {
+        assert_eq!(
+            subject.subtype_relation_under(&supertype, &NoLeafRelations, &defs),
+            Relation::Holds,
+            "{subject:?} below {supertype:?}"
+        );
+    }
+}
+
+// THEORY: an-opaque-part-has-two-bounds
+/// A pair whose difference is asked is read at its bounds too, and one whose supertype holds a
+/// value whatever its callbacks answer is asked its difference: the strings under a pattern
+/// and what a class holds of them are strings, and no integer or list is a word.
+#[test]
+fn a_difference_is_read_beside_the_bounds_of_its_pair() {
+    let refined = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(base),
+        constraints: constraints.into(),
+    };
+    let words = || Constraint::Regex("a+".into());
+    let rules = || [0, 1].map(|at| Constraint::Predicate(PredIx::new(at)));
+    let constant = Schema::Literal(ConstIx::new(0));
+    let itself = Schema::Ref(DefIx::new(0));
+    let defs = [Schema::union([
+        Schema::Int,
+        Schema::list(SeqShape::homogeneous(itself.clone())),
+    ])];
+    let mut of_the_rules = vec![Constraint::MaxLen(3), words()];
+    of_the_rules.extend(rules());
+    for (subject, supertype) in [
+        (
+            refined(Schema::Instance(ClassIx::new(0)), vec![words()]),
+            Schema::Union(vec![Schema::Str, constant.clone().complement()].into()),
+        ),
+        (
+            Schema::Intersection(vec![Schema::Int, constant.clone(), itself.clone()].into()),
+            refined(
+                Schema::Instance(ClassIx::new(0)),
+                of_the_rules[1..3].to_vec(),
+            )
+            .complement(),
+        ),
+        (
+            refined(itself, of_the_rules),
+            Schema::Union(
+                vec![
+                    Schema::Int,
+                    Schema::Str,
+                    refined(constant, rules().to_vec()),
+                ]
+                .into(),
+            ),
+        ),
+    ] {
+        assert_eq!(
+            subject.subtype_relation_under(&supertype, &NoLeafRelations, &defs),
+            Relation::Holds,
+            "{subject:?} below {supertype:?}"
+        );
+    }
+}
+
+/// A branch that holds no callback is its own most, beside one that holds one: a pattern
+/// leaves both branches empty here, and the complement of a constant nothing reads holds
+/// them. A subject `is_empty` proves by a reading of its own is below every set too
+/// [BBC+26, (uninhabited)], where no branch is placed alone.
+#[test]
+fn an_empty_subject_is_below_a_set_no_reading_lowers() {
+    let refined = |base: Schema, constraints: Vec<Constraint>| Schema::Refine {
+        base: Arc::new(base),
+        constraints: constraints.into(),
+    };
+    let words = || Constraint::Regex("a+".into());
+    let rule = || Constraint::Predicate(PredIx::new(0));
+    let constant = Schema::Literal(ConstIx::new(0));
+    let itself = Schema::Ref(DefIx::new(0));
+    let defs = [Schema::union([
+        Schema::Int,
+        Schema::list(SeqShape::homogeneous(itself.clone())),
+    ])];
+    let of_a_class = Schema::list(SeqShape::homogeneous(Schema::Instance(ClassIx::new(0))));
+    let beside_a_class = Schema::Union(
+        vec![
+            refined(Schema::Int, vec![words()]),
+            refined(of_a_class, vec![words()]),
+        ]
+        .into(),
+    );
+    let beside_a_rule = Schema::Union(
+        vec![
+            Schema::Intersection(
+                vec![
+                    refined(itself.clone(), vec![words()]),
+                    refined(constant.clone(), vec![rule()]),
+                ]
+                .into(),
+            ),
+            refined(itself, vec![words(), rule()]),
+        ]
+        .into(),
+    );
+    let any_list = Schema::list(SeqShape::homogeneous(Schema::ANYTHING));
+    for subject in [beside_a_class, beside_a_rule] {
+        assert!(
+            subject.is_empty_with(&NoLeafRelations, &defs),
+            "{subject:?}"
+        );
+        for supertype in [constant.clone().complement(), any_list.clone()] {
+            assert_eq!(
+                subject.subtype_relation_under(&supertype, &NoLeafRelations, &defs),
+                Relation::Holds,
+                "{subject:?} below {supertype:?}"
+            );
+        }
+    }
+}
+
+// THEORY: an-opaque-part-has-two-bounds
 /// A set whose callbacks taking every value leave it empty is empty, whatever they take
 /// [LN26, §5.1], so `{"a": P, "b": str}` shares no dict with the mappings of `a` and `b` to
 /// integers. A callback under a complement takes none there, so a set beside the complement
@@ -17175,6 +17465,12 @@ fn a_set_below_the_least_its_supertype_holds_is_below_it() {
             );
         }
     }
+    // As an item too, where the least is read of the pair whole.
+    let listed = |item: Schema| Schema::list(SeqShape::homogeneous(item));
+    assert_eq!(
+        listed(ruled(0, Schema::Str)).subtype_relation_under(&listed(left_out), &Asked, &[]),
+        Relation::Holds
+    );
     // What lies outside the least may lie inside the set, so nothing is refuted there.
     let no_ruled_integer = ruled(2, Schema::Int).complement();
     assert_eq!(

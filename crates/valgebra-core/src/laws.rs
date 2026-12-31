@@ -10837,6 +10837,50 @@ proptest! {
     }
 }
 
+proptest! {
+    // THEORY: an-opaque-part-has-two-bounds
+    /// A set lies between the least and the most it holds whatever its callbacks answer
+    /// [CD24, §2.2], so a pair is proved wherever the rules put the most its subject holds
+    /// below the least its supertype does. A subject read empty is below every set
+    /// [BBC+26, (uninhabited)], one its most alone empties among them. The subject is drawn as
+    /// it is, under a refinement no constructor folded, and beside another branch.
+    #[test]
+    fn a_pair_holds_where_its_two_bounds_do(
+        drawn in schema_with_rules(),
+        right in schema_with_rules(),
+        beside in schema_with_rules(),
+        shape in 0usize..3,
+        pattern in 0usize..3,
+    ) {
+        let words = Constraint::Regex(["a+", "[ab]", "b"][pattern].to_owned());
+        let left = match shape {
+            0 => drawn,
+            1 => Schema::Refine { base: Arc::new(drawn), constraints: vec![words].into() },
+            _ => Schema::union([Schema::refine(drawn, vec![words]), beside]),
+        };
+        let defs = [Schema::union([
+            Schema::Int,
+            Schema::list(SeqShape::homogeneous(Schema::Ref(DefIx::new(0)))),
+        ])];
+        let is_a_set = |atom: Atom<'_>| {
+            !matches!(
+                atom,
+                Atom::Constraint(Constraint::Predicate(_)) | Atom::Node(Schema::Instance(_))
+            )
+        };
+        let bound = |schema: &Schema, side| {
+            schema.materialized(side, &is_a_set).unwrap_or_else(|| schema.clone())
+        };
+        let (most, least) = (bound(&left, Polarity::Widen), bound(&right, Polarity::Narrow));
+        let budget = crate::decision::Budget::new(DECISION_BUDGET);
+        let by_the_rules = most.subtype_relation(&least, &NoLeafRelations, &defs, &budget);
+        if by_the_rules.holds() || left.is_empty_with(&NoLeafRelations, &defs) {
+            let read = left.subtype_relation_under(&right, &NoLeafRelations, &defs);
+            prop_assert_eq!(read, Relation::Holds, "{:?} <= {:?}", left, right);
+        }
+    }
+}
+
 /// The set of a predicate that takes every value, or of one that takes none.
 fn every_value_or_none(all: bool) -> Schema {
     if all {

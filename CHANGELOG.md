@@ -13,7 +13,21 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- fix: relate a pair by the most and the least its callbacks leave it
+
 -->
+
+### Fixed
+
+- **A set that holds no value is below every set, whatever predicate it runs.** For predicates `f`
+  and `g`, the strings `f` takes and the integers `g` takes share no value with the patterns `a` and
+  `b` at once, so `is_empty()` is `True` of `Annotated[Annotated[str, Predicate(f)] | Annotated[int,
+  Predicate(g)], Regex("a"), Regex("b")]`. Its relation to `int`, and that of a tuple that holds it,
+  is `"subset"`, where 0.0.46 answers `"undecided"`.
+- **A union under a predicate is related by the values its other constraints leave.** The same union
+  under `Regex("a")` holds no value but `"a"`, whatever `f` and `g` answer, and is `"subset"` of
+  `Annotated[str, Regex("a|b")]` and of `str`, and a list of the one of a list of the other. Each
+  pair is `"undecided"` in 0.0.46.
 
 ## [0.0.46] - 2026-12-29
 

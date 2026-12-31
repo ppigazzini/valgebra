@@ -721,6 +721,41 @@ def test_a_set_that_leaves_a_constant_out_is_below_its_complement(
 
 # THEORY: an-opaque-part-has-two-bounds
 @pytest.mark.parametrize("answer", [True, False])
+def test_a_set_below_a_schema_at_the_most_it_holds_is_below_it(
+    answer: bool,  # noqa: FBT001
+) -> None:
+    """A set below a schema with its predicates taking every value is below it.
+
+    The strings and integers two rules take hold one word under the pattern `a`, so they
+    are below the words of `a|b` whatever the rules answer. Under two patterns that
+    share no word they hold no value, and an empty set is below every set, alone and as
+    an item. A pair whose most lies outside the supertype is open.
+    """
+
+    def rule(_value: object) -> bool:
+        return answer
+
+    ruled = Annotated[str, at.Predicate(rule)] | Annotated[int, at.Predicate(rule)]
+    one = Annotated[ruled, Regex("a")]
+    none = Annotated[ruled, Regex("a"), Regex("b")]
+    either = Annotated[str, Regex("a|b")]
+    pairs: list[tuple[Any, Any, str]] = [
+        (one, either, "subset"),
+        (list[one], list[either], "subset"),
+        (none, bytes, "subset"),
+        (none | bytes, bytes, "subset"),
+        (tuple[none, int], bytes, "subset"),
+        (one, bytes, "undecided"),
+    ]
+    for subject, supertype, relation in pairs:
+        left = Validator(subject)
+        assert left.relation_to(supertype) == relation, (subject, supertype)
+    assert Validator(none).is_empty()
+    assert not Validator(one).is_empty()
+
+
+# THEORY: an-opaque-part-has-two-bounds
+@pytest.mark.parametrize("answer", [True, False])
 def test_a_set_inside_what_a_schema_holds_at_the_least_is_below_it(
     answer: bool,  # noqa: FBT001
 ) -> None:
