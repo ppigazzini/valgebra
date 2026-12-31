@@ -148,6 +148,12 @@ impl IntSet {
         IntSet::build(1, |_| IntervalSet::just(value))
     }
 
+    /// The set of `values`, in any order.
+    #[must_use]
+    pub(crate) fn of_points(values: &[i64]) -> IntSet {
+        IntSet::build(1, |_| IntervalSet::of_points(values))
+    }
+
     /// The integers from `lo` to `hi` inclusive, with `None` unbounded.
     ///
     /// One class, moved into the table: built by [`build`](Self::build)'s

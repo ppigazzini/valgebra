@@ -23,6 +23,7 @@ use crate::ir::{
     name_order,
 };
 use crate::kind::{Kind, Region, Regions};
+use crate::oracle::SCANNED;
 use crate::verdict::{Relation, Verdict};
 
 use super::constraints::{longest, shortest};
@@ -89,6 +90,12 @@ impl Schema {
                 if let Schema::Union(theirs) = other
                     && matches!(members.first(), Some(Schema::KeyedMap { .. }))
                     && let Some(answer) = tagged_unions_disjoint(members, theirs, oracle)
+                {
+                    return answer;
+                }
+                if let Schema::Union(theirs) = other
+                    && members.len().min(theirs.len()) > SCANNED
+                    && let Some(answer) = long_unions_disjoint(members, theirs, oracle)
                 {
                     return answer;
                 }
@@ -2569,6 +2576,46 @@ pub(super) fn tables_disjoint(
     oracle: &dyn LeafRelations,
 ) -> Option<bool> {
     oracle.literal_sets_disjoint(&literal_constants(left)?, &literal_constants(right)?)
+}
+
+/// [`disjoint_with`](Schema::disjoint_with) of two long unions, the constants of both asked
+/// of the oracle at once and every other pair of branches read as it is: two unions share
+/// no value where no branch of one shares any with a branch of the other. Read a branch at a
+/// time, a constant is asked against the whole other list, which is the product of the two
+/// lists. `None` where the oracle cannot compare the constants, or either union holds none.
+#[inline(never)]
+pub(super) fn long_unions_disjoint(
+    mine: &[Schema],
+    theirs: &[Schema],
+    oracle: &dyn LeafRelations,
+) -> Option<bool> {
+    fn parted(branches: &[Schema]) -> (Vec<ConstIx>, Vec<&Schema>) {
+        let mut constants = Vec::with_capacity(branches.len());
+        let mut others = Vec::new();
+        for branch in branches {
+            match branch {
+                Schema::Literal(index) => constants.push(*index),
+                other => others.push(other),
+            }
+        }
+        (constants, others)
+    }
+    let (my_constants, my_others) = parted(mine);
+    let (their_constants, their_others) = parted(theirs);
+    if my_constants.is_empty() || their_constants.is_empty() {
+        return None;
+    }
+    let pairs_apart = || {
+        my_others
+            .iter()
+            .all(|one| theirs.iter().all(|other| one.disjoint_with(other, oracle)))
+            && mine.iter().all(|one| {
+                their_others
+                    .iter()
+                    .all(|other| one.disjoint_with(other, oracle))
+            })
+    };
+    Some(oracle.literal_sets_disjoint(&my_constants, &their_constants)? && pairs_apart())
 }
 
 /// How many texts of a string subject [`Schema::decided_by_its_texts`] puts to

@@ -16,6 +16,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: relate a pair by the most and the least its callbacks leave it
 - fix: distribute a set nested in itself in steps its levels count
 - fix: read a container of nothing as the empty one of its kind
+- fix: read a long list of numbers as one set
 
 -->
 
@@ -34,6 +35,10 @@ answer of its own, or a repair to a change not yet released.
   `tuple[int]` and a `tuple[str]`. For `N` that set, `set[N]` holds `set()` alone, and `dict[str, N]`
   and `dict[N, int]` hold `{}` alone, so each is `"subset"` of its kind under `MaxLen(0)`. Each pair is
   `"undecided"` in 0.0.46.
+- **A range is told from a list of thousands of numbers.** `Annotated[int, Ge(0), Le(5000)]` is
+  `"not_subset"` of the literals of 0 to 4,999, on `5000`, and the integers from 0 to 1,999 that are
+  no `bool` are of those of 0 to 1,998. From about a thousand numbers on, 0.0.46 answers
+  `"undecided"`. A list of up to 65,536 numbers is read.
 
 ### Changed
 
@@ -43,6 +48,11 @@ answer of its own, or a repair to a change not yet released.
   the JSON values, ten levels are read by `is_empty()` in 1.2 ms, where 0.0.46 takes 71, and are told
   from another record in 1.3, where it takes 72. Ten levels over `list[int]`, each asking one item
   more, take 0.04 ms where they take 2.2.
+- **A relation over a long list of constants costs what the list holds.** 0.0.46 compares each constant
+  of one list with each of the other, so a list twice as long takes four times as long. For two
+  lists of 2,000 integers, `is_empty()` of what they share takes 0.4 ms where 0.0.46 takes 51, and
+  of a range less the integers in it 0.8 where it takes 1,700. The integers of one list, or what is
+  no integer, less half of the list are related to the list in 0.19 seconds, where 0.0.46 takes 23.
 
 ## [0.0.46] - 2026-12-29
 

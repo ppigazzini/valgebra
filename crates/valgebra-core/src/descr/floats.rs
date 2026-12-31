@@ -572,15 +572,21 @@ fn gaps(spans: &[Span]) -> Vec<Span> {
     gaps
 }
 
-/// The spans two lists share, unsorted.
+/// The spans two lists share, in order: one pass over the two, each sorted and disjoint
+/// [LN26, §6.1], since the span that ends first meets no later one of the other.
 fn shared_spans(mine: &[Span], theirs: &[Span]) -> Vec<Span> {
+    let (mut mine, mut theirs) = (mine.iter(), theirs.iter());
+    let (mut left, mut right) = (mine.next(), theirs.next());
     let mut spans = Vec::new();
-    for mine in mine {
-        for theirs in theirs {
-            let met = mine.intersect(*theirs);
-            if !met.is_empty() {
-                spans.push(met);
-            }
+    while let (Some(a), Some(b)) = (left, right) {
+        let met = a.intersect(*b);
+        if !met.is_empty() {
+            spans.push(met);
+        }
+        if a.hi.total_cmp(&b.hi).is_le() {
+            left = mine.next();
+        } else {
+            right = theirs.next();
         }
     }
     spans
@@ -710,6 +716,19 @@ impl FloatSet {
         } else {
             FloatSet::from_span(Span::new(value, true, value, true))
         }
+    }
+
+    /// The set of `values`, in any order, a `nan` adding nothing to it as it is nothing
+    /// alone ([`just`](Self::just)).
+    #[must_use]
+    pub(crate) fn of_points(values: &[f64]) -> FloatSet {
+        let ordered = values.iter().filter(|value| !value.is_nan());
+        FloatSet {
+            spans: ordered.map(|at| Span::new(*at, true, *at, true)).collect(),
+            nan: false,
+            stepped: None,
+        }
+        .canonical()
     }
 
     /// The floats at or above `bound`, or none where `bound` is `nan`.
@@ -978,14 +997,12 @@ impl FloatSet {
     pub(crate) fn intersect(&self, other: &FloatSet) -> Option<FloatSet> {
         let nan = self.nan && other.nan;
         if self.stepped.is_none() && other.stepped.is_none() {
-            return Some(
-                FloatSet {
-                    spans: shared_spans(&self.spans, &other.spans),
-                    nan,
-                    stepped: None,
-                }
-                .canonical(),
-            );
+            // Two of the spans shared have a gap of one list between them, and so a float.
+            return Some(FloatSet {
+                spans: shared_spans(&self.spans, &other.spans),
+                nan,
+                stepped: None,
+            });
         }
         self.stepwise(other, nan, shared_spans)
     }
@@ -1003,8 +1020,7 @@ impl FloatSet {
                 spans: gaps(&self.spans),
                 nan: !self.nan,
                 stepped: None,
-            }
-            .canonical();
+            };
         };
         // The answer is not read here: an allowance this exhausts refuses the
         // next charge, which is the one that can refuse.
@@ -1023,22 +1039,18 @@ impl FloatSet {
         }
     }
 
-    /// Sort, drop the empties, and merge what no float separates.
-    fn canonical(self) -> FloatSet {
-        let mut spans: Vec<Span> = self.spans.into_iter().filter(|s| !s.is_empty()).collect();
-        spans.sort();
-        let mut merged: Vec<Span> = Vec::with_capacity(spans.len());
-        for span in spans {
-            match merged.last_mut() {
-                Some(last) if last.reaches(span) => last.hi = last.hi.max(span.hi),
-                _ => merged.push(span),
+    /// Sort, drop the empties, and merge what no float separates, in the one list.
+    fn canonical(mut self) -> FloatSet {
+        self.spans.retain(|span| !span.is_empty());
+        self.spans.sort_unstable();
+        self.spans.dedup_by(|span, last| {
+            let touches = last.reaches(*span);
+            if touches {
+                last.hi = last.hi.max(span.hi);
             }
-        }
-        FloatSet {
-            spans: merged,
-            nan: self.nan,
-            stepped: None,
-        }
+            touches
+        });
+        self
     }
 }
 

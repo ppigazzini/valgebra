@@ -123,86 +123,99 @@ impl<'s> FiniteMeet<'s> {
         let Some(first) = self.kept.first() else {
             return Verdict::Unknown;
         };
-        let mut verdict = Verdict::Empty;
-        for member in *first {
-            match self.placed(member, oracle) {
-                Placed::Out => {}
-                Placed::In => return Verdict::Inhabited,
-                Placed::Unread => verdict = Verdict::Unknown,
-            }
+        let read = self.by_index(first);
+        if read.in_every.iter().any(|index| self.is_in(*index, oracle)) {
+            return Verdict::Inhabited;
         }
-        verdict
+        if read.all_are_constants && read.in_every.is_empty() && self.are_out(read.missing, oracle)
+        {
+            Verdict::Empty
+        } else {
+            Verdict::Unknown
+        }
     }
 
     /// `self ⊆ supertype` for a finite set `supertype`: every constant of the
     /// meet found in it, and refuted by one that is in the meet and apart from
     /// it.
     ///
-    /// A constant not proved out of the meet is asked of the supertype whatever
-    /// else is known of it, since one found there by index is in it either way;
-    /// the proof is conservative where the meet reads wider than it is, and
-    /// never wrong.
+    /// A constant found in the supertype by index is in it whether or not it is in the
+    /// meet, so what it is there is not asked.
     pub(super) fn below(&self, supertype: &[Schema], oracle: &dyn LeafRelations) -> Relation {
         let Some(first) = self.kept.first() else {
             return Relation::Unknown;
         };
-        let mut answer = Relation::Holds;
-        for member in *first {
-            let place = self.placed(member, oracle);
-            if place == Placed::Out {
-                continue;
-            }
-            let Schema::Literal(index) = member else {
-                answer = Relation::Unknown;
-                continue;
-            };
-            if holds_index(supertype, *index) {
-                continue;
-            }
-            if place == Placed::In && apart_from(*index, supertype, oracle) {
-                return Relation::Fails;
-            }
-            answer = Relation::Unknown;
+        let mut read = self.by_index(first);
+        read.in_every
+            .retain(|index| !holds_index(supertype, *index));
+        read.missing.retain(|index| !holds_index(supertype, *index));
+        let refutes =
+            |index: &ConstIx| self.is_in(*index, oracle) && are_apart(&[*index], supertype, oracle);
+        if read.in_every.iter().any(refutes) {
+            return Relation::Fails;
         }
-        answer
+        let holds = read.all_are_constants
+            && read.in_every.is_empty()
+            && self.are_out(read.missing, oracle);
+        Relation::proven(holds)
     }
 
-    /// Where `member` stands, read by index first and by the oracle after.
+    /// The constants of `table`, the first kept, by where each stands by index alone.
     ///
     /// One index is one constant, so a table holding the index holds the
-    /// constant, and a constant whose index a taken table holds is out exactly.
-    /// The converse is the oracle's: two indices may name equal constants, so a
-    /// constant no kept table is missing and no taken table holds by index is
-    /// in the set only where the oracle says it is a value apart from every
-    /// taken table.
-    fn placed(&self, member: &Schema, oracle: &dyn LeafRelations) -> Placed {
-        let Schema::Literal(index) = member else {
-            return Placed::Unread;
+    /// constant, and a constant whose index a taken table holds is out exactly and named
+    /// nowhere here. The converse is the oracle's: two indices may name equal constants.
+    fn by_index(&self, table: &[Schema]) -> ByIndex {
+        let mut read = ByIndex {
+            in_every: Vec::new(),
+            missing: Vec::new(),
+            all_are_constants: true,
         };
-        if self.taken.iter().any(|table| holds_index(table, *index)) {
-            return Placed::Out;
-        }
-        let mut in_every = true;
-        for table in &self.kept {
-            if holds_index(table, *index) {
+        for member in table {
+            let Schema::Literal(index) = member else {
+                read.all_are_constants = false;
+                continue;
+            };
+            if self.taken.iter().any(|table| holds_index(table, *index)) {
                 continue;
             }
-            if apart_from(*index, table, oracle) {
-                return Placed::Out;
+            if self.kept.iter().all(|table| holds_index(table, *index)) {
+                read.in_every.push(*index);
+            } else {
+                read.missing.push(*index);
             }
-            in_every = false;
         }
-        let is_value = || oracle.literals_disjoint(*index, *index) == Some(false);
-        let apart_from_taken = || {
-            self.taken
+        read
+    }
+
+    /// Whether the constant at `index`, which every kept table holds, is in the meet: a
+    /// value the oracle says is apart from every taken table.
+    fn is_in(&self, index: ConstIx, oracle: &dyn LeafRelations) -> bool {
+        oracle.literals_disjoint(index, index) == Some(false)
+            && self
+                .taken
                 .iter()
-                .all(|table| apart_from(*index, table, oracle))
-        };
-        if in_every && is_value() && apart_from_taken() {
-            Placed::In
-        } else {
-            Placed::Unread
+                .all(|table| are_apart(&[index], table, oracle))
+    }
+
+    /// Whether each of the constants `missing` from some kept table is out of the meet, as
+    /// the oracle says it is apart from one that does not name it.
+    ///
+    /// A table is asked of every constant it does not name at once, which is one pass of
+    /// the oracle over the two sets where a constant at a time is one a constant. A table
+    /// sharing a value with some of them proves none, and those are asked of it alone.
+    fn are_out(&self, mut missing: Vec<ConstIx>, oracle: &dyn LeafRelations) -> bool {
+        for table in &self.kept {
+            let (held, mut unnamed): (Vec<ConstIx>, Vec<ConstIx>) = missing
+                .iter()
+                .partition(|index| holds_index(table, **index));
+            missing = held;
+            if !unnamed.is_empty() && !are_apart(&unnamed, table, oracle) {
+                unnamed.retain(|index| !are_apart(&[*index], table, oracle));
+                missing.extend(unnamed);
+            }
         }
+        missing.is_empty()
     }
 }
 
@@ -223,18 +236,14 @@ pub(super) fn finite_meet_below(
     FiniteMeet::of(members).map_or(Relation::Unknown, |meet| meet.below(supertype, oracle))
 }
 
-/// Where a constant of a kept table stands in the set a [`FiniteMeet`]
-/// denotes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Placed {
-    /// Not in it: a taken table holds its index, or a kept table is disjoint
-    /// from it.
-    Out,
-    /// In it: every kept table holds its index, and it is a value disjoint
-    /// from every taken table.
-    In,
-    /// Neither is proved.
-    Unread,
+/// The constants of a [`FiniteMeet`]'s first table no taken table names, by index.
+struct ByIndex {
+    /// The ones every kept table names.
+    in_every: Vec<ConstIx>,
+    /// The ones some kept table does not name, which may hold an equal constant.
+    missing: Vec<ConstIx>,
+    /// Whether the table holds constants alone.
+    all_are_constants: bool,
 }
 
 /// Whether `schema` is a finite set of constants, of which a fresh `object()`
@@ -319,16 +328,16 @@ fn holds_index(table: &[Schema], index: ConstIx) -> bool {
         .is_ok()
 }
 
-/// Whether the oracle says the constant at `index` is no constant of `table`.
-fn apart_from(index: ConstIx, table: &[Schema], oracle: &dyn LeafRelations) -> bool {
-    let indices: Vec<ConstIx> = table
+/// Whether the oracle says no constant at `indices` is one of `table`.
+fn are_apart(indices: &[ConstIx], table: &[Schema], oracle: &dyn LeafRelations) -> bool {
+    let held: Vec<ConstIx> = table
         .iter()
         .filter_map(|held| match held {
             Schema::Literal(at) => Some(*at),
             _ => None,
         })
         .collect();
-    oracle.literal_sets_disjoint(&[index], &indices) == Some(true)
+    oracle.literal_sets_disjoint(indices, &held) == Some(true)
 }
 
 /// Whether the leaf oracle's proof that the literal of `constant` is below

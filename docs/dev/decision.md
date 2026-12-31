@@ -835,6 +835,18 @@ read in halves, whose lines stay apart. `a_table_of_words_is_the_join_of_each`
 holds the table to the joins, state for state, and
 `a_union_of_constants_is_the_join_of_each` the set.
 
+The numbers of a union are read the same way: the integers are one sorted list of
+intervals, the form an integer type has [LN26, §6.1], and the floats another
+(`IntervalSet::of_points`, `FloatSet::of_points`), where a list a number, joined two at a
+time, is sorted at every join. A number costs some three hundred instructions there and a
+node of `BUDGET` up to twenty thousand, so a list spends a node for each `NUMBERS_A_NODE` of
+its numbers, and 65,536 of them are the most one lowering reads
+(`a_union_of_constants_spends_by_what_it_reads`). The complements of constants a meet holds
+are the complement of that one set [FCB08, Lem. 6.2] (`a_meet_leaving_constants_out`), where
+a complement each splits the line it meets. And two such lists meet in one pass over both,
+since the interval that ends first meets no later one of the other (`narrow_shared`,
+`shared_spans`), so a meet of two lists of `n` is `2n` steps and not `n²`.
+
 **A map's key lands in the parts of the key partition it holds whole**
 (`key_cover` in `descr/lower.rs`): a kind, a `tuple` or `frozenset` of
 anything, a union of those, and a complement of one, which opens the parts its
@@ -1070,7 +1082,10 @@ to the record they share in about a thousand steps, where a pair at a time is
 set of goals over one kind, and a value is built of it:
 
 - a scalar from what the goals name: the constants, the numbers at and beside
-  each bound that are multiples of every step, a text written for each pattern, the same
+  each bound that are multiples of every step, each looked up in the one sorted list of
+  ranges the goals leave out and asked of the goals no range says
+  (`difference/numbers.rs`), so a range beside a list of `n` numbers walks none of the `n`, a
+  text written for each pattern, the same
   texts grown to each length the goals name and none refuses, the shortest length first
   (`Search::grown`), and where none of those is a value, a shortest text of every
   goal at once, a word of the one language their patterns, lengths and constants come
@@ -1380,7 +1395,9 @@ corpus of its own driving every question below
   four hundred million calls. An implementor that can hash its
   constants answers in one pass; the default declines and the member walk
   stands. A table below the complement of another is the same question, asked
-  before the union rule distributes the subject (`tables_disjoint`);
+  before the union rule distributes the subject (`tables_disjoint`), and so are the
+  constants of two unions that hold other branches beside them, each of those branches
+  read against the other union as it is (`long_unions_disjoint`);
 - `literals_disjoint` — do these two constants share a value, the one-pair form
   of the question above;
 - `literals_paired` — which pairs of constants, one from each set, share a
@@ -1707,7 +1724,9 @@ the rest: `a & ~b & ~c` is `a & ~b <= c` and `a & ~c <= b` [FCB08, §4.1], so
 settle. A meet of `COMPLEMENTS_READ_DEARLY` complements or more is first asked whole, `a`
 below the union of what they leave out, by the rules under one respelling's steps and then
 by the sets (`below_the_sets_left_out`): one relation, where a complement at a time is as
-many, each of a rest holding the others. And the products the complements leave out are
+many, each of a rest holding the others. The constants among them stay one set past that
+asking too (`constants_left_out`): a rest is below one of `n` constants only where it is below
+them all. And the products the complements leave out are
 joined before either is asked, where they agree in every part but one
 (`with_its_complements_joined`): `~{"a": s, "b": t} & ~{"a": u, "b": t}` is
 `~{"a": s | u, "b": t}`, so a record less 400 ranges of one field is that record less one.
@@ -2551,7 +2570,11 @@ kept table holds and no taken one does -- and is read the same way, as a
 subject below a table and as an emptiness (`FiniteMeet` in
 `decision/literals.rs`). A constant is taken away by its pool position, which
 is exact, and kept only where the oracle says it is a value apart from every
-taken table, since two positions may hold one value.
+taken table, since two positions may hold one value. The constants a kept table does
+not name are asked of it together, one question for the table and not one a constant
+(`are_out`), and one at a time only of a table that shares a value with some of them.
+Below a table longer than `SCANNED` the two are compared whole before the meet is asked
+below any constant of it, which would read the meet's tables once a constant.
 
 A meet holding a table beside members that are no tables is read through the
 walk instead, one constant at a time (`a_meet_read_by_its_constants` in
@@ -2801,6 +2824,17 @@ query's and a read-back leaves the query's steps where asking again would. A pai
 lists, tuples and records asked 6,009 narrowed questions over seven distinct ones, 11.6 million
 steps no query counted, and declined in 527 ms; read back, it declines in 49
 (`a_narrowed_meet_read_back_is_a_reading_of_it`).
+
+**A long list is searched, and a short one is scanned** (`SCANNED` in `oracle.rs`). A meet of
+the complements of `n` constants, or one beside a union of `n`, asks of each member whether
+another is its complement, holds it, or leaves it out, and each of those read by a scan of the
+list is `n²` comparisons. Past `SCANNED` members the list is put in order once and each
+question is a search of it (`has_complementary_pair`, and `InOrder` under
+`shares_nothing_beside`); a shorter one is scanned, since putting it in order costs more. The
+two answer alike (`a_branch_is_searched_for_beside_a_long_list_as_it_is_scanned`). A long meet
+asked below each branch of a union is narrowed once a query, the narrowing being a reading of
+its members alone (`narrowed_below`), and the answers held for it are keyed by the supertype's
+head beside the members, so no branch is compared with the ones asked before it.
 
 `decision/goal_tests.rs` holds the premise: every goal the recorder sees is in
 `C`, over the product rule's widest shapes, the record rule's split, the union

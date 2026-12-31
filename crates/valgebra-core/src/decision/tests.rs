@@ -16797,7 +16797,7 @@ fn the_readings_held_are_bounded() {
 // THEORY: a-memo-is-revertible-or-absent
 #[test]
 fn a_narrowed_meet_is_held_where_it_rests_on_nothing() {
-    use super::emptiness::{ReadFor, VERDICTS, narrowed_by_its_members};
+    use super::emptiness::{VERDICTS, narrowed_by_its_members};
     let object = open(Vec::new());
     let guarded = [
         object.clone(),
@@ -16812,7 +16812,9 @@ fn a_narrowed_meet_is_held_where_it_rests_on_nothing() {
     };
     let predicate = [Schema::Int, Schema::union([Schema::Int.complement(), odd])];
     let held = |members: &[Schema], cx: &Cx<'_>| {
-        let narrowed = narrowed_meet(members, cx, ReadFor::Emptiness).expect("the guard narrows");
+        let narrowed =
+            super::emptiness::narrowed_meet(members, cx, super::emptiness::ReadFor::Emptiness)
+                .expect("the guard narrows");
         VERDICTS.with_borrow(|held| {
             held.get(&(cx.query(), Keyed(narrowed)))
                 .map(|&(verdict, _)| verdict)
@@ -18558,14 +18560,14 @@ fn a_meet_the_narrowing_reads() -> Members {
 #[test]
 fn a_narrowed_meet_is_asked_once_a_query_an_allowance() {
     let members = a_meet_the_narrowing_reads();
-    let address = Arc::as_ptr(&members).cast::<Schema>().addr();
     let ask = |steps: u32, held: Option<(u32, Schema)>, inside: bool| {
         let budget = Budget::new(steps);
         let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
         let query = cx.query();
         if let Some((given, supertype)) = held {
             ASKED_NARROWED.with_borrow_mut(|asked| {
-                asked.entry((query, address, given)).or_default().push((
+                let key = narrowed_key(query, &members, given, &supertype);
+                asked.entry(key).or_default().push((
                     Arc::clone(&members),
                     supertype,
                     Relation::Fails,
@@ -18617,7 +18619,7 @@ fn the_narrowed_questions_held_are_bounded() {
     ASKED_NARROWED.with_borrow_mut(|asked| {
         asked.clear();
         for query in 0..READINGS_HELD {
-            asked.insert((u64::MAX - query as u64, 0, RESPELLING), Vec::new());
+            asked.insert((u64::MAX - query as u64, 0, RESPELLING, 0), Vec::new());
         }
     });
     let budget = Budget::new(DECISION_BUDGET);
@@ -27482,6 +27484,7 @@ mod a_tower_over_itself {
     }
 
     // THEORY: kinds-decompose-emptiness
+    // THEORY: kinds-decompose-emptiness
     /// A union and a meet of the same members may hold them in one allocation, and each is
     /// read for its own kinds wherever the other was read before it: `int | str` may hold
     /// either, `int & str` neither, and the complements of the two every other kind and all.
@@ -27748,5 +27751,503 @@ mod a_tower_over_itself {
                 prop_assert_eq!(read.one_beside_holds(branch), held, "{:?}", branch);
             }
         }
+    }
+}
+
+/// The readings of a long list beside another, each held to the reading of a short one: a
+/// list past [`SCANNED`](crate::oracle::SCANNED) is searched or asked of the oracle whole,
+/// where a short one is scanned.
+mod long_lists {
+    use super::super::emptiness::{
+        Beside, COMPLEMENTS_READ_DEARLY, InOrder, NARROWED, ReadFor, narrowed_below, narrowed_meet,
+        shares_nothing_beside,
+    };
+    use super::super::literals::FiniteMeet;
+    use super::super::readings::long_unions_disjoint;
+    use super::*;
+    use crate::oracle::{Connective, SCANNED, has_complementary_pair_within};
+
+    /// A pool whose constant at an index is the integer [`Listed::value`] reads there, so an
+    /// index past [`PERIOD`] names a constant again. One of the constants is unequal to
+    /// itself, as `nan` is, and one is of a type whose equality the pool cannot trust.
+    #[derive(Default)]
+    struct Listed {
+        /// How many questions the pool was asked of two lists.
+        asked: core::cell::Cell<usize>,
+    }
+
+    const PERIOD: usize = 97;
+    const UNEQUAL_TO_ITSELF: usize = PERIOD - 1;
+    const NOT_COMPARED: usize = PERIOD - 2;
+
+    impl Listed {
+        fn value(index: ConstIx) -> usize {
+            index.get() % PERIOD
+        }
+    }
+
+    impl Constants for Listed {
+        fn constant(&self, index: ConstIx) -> Option<Operand> {
+            i64::try_from(Self::value(index)).ok().map(Operand::Integer)
+        }
+    }
+
+    impl LeafRelations for Listed {
+        fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
+            None
+        }
+        fn literal_kind(&self, _: ConstIx) -> Option<Kind> {
+            Some(Kind::Int)
+        }
+        fn literals_disjoint(&self, left: ConstIx, right: ConstIx) -> Option<bool> {
+            let (left, right) = (Self::value(left), Self::value(right));
+            (left != NOT_COMPARED && right != NOT_COMPARED)
+                .then_some(left != right || left == UNEQUAL_TO_ITSELF)
+        }
+        fn literal_sets_disjoint(&self, left: &[ConstIx], right: &[ConstIx]) -> Option<bool> {
+            self.asked.set(self.asked.get() + 1);
+            let mut apart = true;
+            for one in left {
+                for other in right {
+                    apart &= self.literals_disjoint(*one, *other)?;
+                }
+            }
+            Some(apart)
+        }
+    }
+
+    fn constant(at: usize) -> Schema {
+        Schema::Literal(ConstIx::new(at))
+    }
+
+    fn table(indices: impl IntoIterator<Item = usize>) -> Schema {
+        Schema::union(indices.into_iter().map(constant))
+    }
+
+    /// Where the constant `at` stands in the meet of `kept` less `taken`, a constant at a
+    /// time: `Some(false)` where a table leaves it out, `Some(true)` where it is in, and
+    /// `None` where neither is proved.
+    fn placed(at: ConstIx, kept: &[Schema], taken: &[Schema], pool: &Listed) -> Option<bool> {
+        let indices = |table: &Schema| match table {
+            Schema::Union(members) => members.to_vec(),
+            one => vec![one.clone()],
+        };
+        let holds = |table: &Schema| indices(table).contains(&Schema::Literal(at));
+        let apart = |table: &Schema| {
+            indices(table).iter().all(|member| {
+                matches!(member, Schema::Literal(other)
+                    if pool.literals_disjoint(at, *other) == Some(true))
+            })
+        };
+        if taken.iter().any(holds) || kept.iter().any(|table| !holds(table) && apart(table)) {
+            return Some(false);
+        }
+        let in_every = kept.iter().all(holds);
+        let a_value = pool.literals_disjoint(at, at) == Some(false);
+        (in_every && a_value && taken.iter().all(apart)).then_some(true)
+    }
+
+    proptest! {
+        // THEORY: a-constant-is-the-values-equal-to-it
+        /// A meet of tables and complements of tables read by its lists is the meet read a
+        /// constant at a time, for its emptiness and below a table.
+        #[test]
+        fn a_meet_of_tables_is_read_as_each_constant_places_it(
+            kept in proptest::collection::vec(
+                proptest::collection::vec(PERIOD - 6..PERIOD + 8, 1..8), 1..4),
+            taken in proptest::collection::vec(
+                proptest::collection::vec(PERIOD - 6..PERIOD + 8, 1..5), 0..3),
+            other in proptest::collection::vec(PERIOD - 6..PERIOD + 8, 1..8),
+        ) {
+            let pool = Listed::default();
+            let tables = |lists: Vec<Vec<usize>>| lists.into_iter().map(table).collect::<Vec<_>>();
+            let (kept, taken, other) = (tables(kept), tables(taken), table(other));
+            let members: Vec<Schema> = kept
+                .iter()
+                .cloned()
+                .chain(taken.iter().map(|table| table.clone().complement()))
+                .collect();
+            let first = match &kept[0] {
+                Schema::Union(members) => members.to_vec(),
+                one => vec![one.clone()],
+            };
+            let places: Vec<(ConstIx, Option<bool>)> = first
+                .iter()
+                .filter_map(|member| match member {
+                    Schema::Literal(at) => Some((*at, placed(*at, &kept, &taken, &pool))),
+                    _ => None,
+                })
+                .collect();
+            let verdict = if places.iter().any(|(_, place)| *place == Some(true)) {
+                Verdict::Inhabited
+            } else if places.iter().all(|(_, place)| *place == Some(false)) {
+                Verdict::Empty
+            } else {
+                Verdict::Unknown
+            };
+            let meet = FiniteMeet::of(&members).expect("a meet of tables");
+            prop_assert_eq!(meet.verdict(&pool), verdict);
+
+            let supertype = super::super::literals::finite_set(&other).expect("a table");
+            let in_other = |at: ConstIx| placed(at, core::slice::from_ref(&other), &[], &pool);
+            let held = |at: ConstIx| supertype.contains(&Schema::Literal(at));
+            let outside = |(at, place): &(ConstIx, Option<bool>)| {
+                *place == Some(true) && in_other(*at) == Some(false)
+            };
+            let relation = if places.iter().any(outside) {
+                Relation::Fails
+            } else if places.iter().all(|(at, place)| *place == Some(false) || held(*at)) {
+                Relation::Holds
+            } else {
+                Relation::Unknown
+            };
+            prop_assert_eq!(meet.below(supertype, &pool), relation);
+        }
+
+        /// What a branch shares with the members of a meet is the same read by a search of
+        /// them in order as by a scan.
+        // THEORY: lattice-theory
+        #[test]
+        fn a_branch_is_searched_for_beside_a_long_list_as_it_is_scanned(
+            drawn in proptest::collection::vec((0_usize..6, 0_usize..64), 1..9),
+            branch in (0_usize..6, 0_usize..64),
+        ) {
+            let asked = Schema::refine(Schema::Int, vec![Constraint::Predicate(PredIx::new(0))]);
+            let atoms = [constant(0), constant(1), Schema::Str, asked, Schema::Ref(DefIx::new(0)),
+                Schema::Ref(DefIx::new(1))];
+            let defs = [
+                Schema::Union(vec![constant(0), Schema::Str].into()),
+                Schema::Union(vec![constant(1), Schema::Bytes].into()),
+            ];
+            let build = |(shape, of): (usize, usize)| {
+                let some = || atoms.iter().enumerate()
+                    .filter(|(at, _)| of >> at & 1 == 1)
+                    .map(|(_, atom)| atom.clone())
+                    .collect::<Vec<_>>();
+                let one = || atoms[of % atoms.len()].clone();
+                let outside = |inner| Schema::Complement(Arc::new(inner));
+                match shape {
+                    0 => one(),
+                    1 => outside(one()),
+                    2 => Schema::Union(some().into()),
+                    3 => outside(Schema::Union(some().into())),
+                    4 => Schema::Intersection(some().into()),
+                    _ => outside(Schema::Intersection(some().into())),
+                }
+            };
+            let members: Vec<Schema> = drawn.into_iter().map(build).collect();
+            let branch = build(branch);
+            let budget = Budget::new(DECISION_BUDGET);
+            let cx = Cx::new(&NoLeafRelations, &defs, &budget);
+            let scanned = Beside { members: &members, in_order: None };
+            let searched = Beside {
+                members: &members,
+                in_order: Some(Box::new(InOrder::of(&members))),
+            };
+            for at in 0..=members.len() {
+                for branch in members.iter().chain([&branch]) {
+                    prop_assert_eq!(
+                        shares_nothing_beside(branch, &searched, at, &cx),
+                        shares_nothing_beside(branch, &scanned, at, &cx),
+                        "{:?} beside all but {}",
+                        branch,
+                        at
+                    );
+                }
+            }
+        }
+
+        /// Two unions whose constants are asked of the pool at once share a value where a
+        /// pair of their branches does, as the pairs read one at a time say, and the reading
+        /// declines where the pool compares no two of the lists.
+        // THEORY: kinds-decompose-emptiness
+        #[test]
+        fn two_long_unions_are_apart_where_each_pair_of_branches_is(
+            mine in proptest::collection::vec(PERIOD - 2..PERIOD + 8, 0..4),
+            theirs in proptest::collection::vec(prop_oneof![1..8_usize, Just(PERIOD - 1)], 0..4),
+            beside in (0_usize..16, 0_usize..16),
+        ) {
+            let pool = Listed::default();
+            let kinds = [Schema::Str, Schema::Bytes, Schema::Int, Schema::NoneType];
+            let branches = |constants: &[usize], kinds_held: usize| {
+                let held = kinds.iter().enumerate().filter(|(at, _)| kinds_held >> at & 1 == 1);
+                let held = held.map(|(_, kind)| kind.clone());
+                constants.iter().map(|at| constant(*at)).chain(held).collect::<Vec<_>>()
+            };
+            let (left, right) = (branches(&mine, beside.0), branches(&theirs, beside.1));
+            let indices = |of: &[usize]| of.iter().map(|at| ConstIx::new(*at)).collect::<Vec<_>>();
+            let compared = pool.literal_sets_disjoint(&indices(&mine), &indices(&theirs));
+            let read = long_unions_disjoint(&left, &right, &pool);
+            if mine.is_empty() || theirs.is_empty() || compared.is_none() {
+                prop_assert_eq!(read, None);
+            } else {
+                let apart = left
+                    .iter()
+                    .all(|one| right.iter().all(|other| one.disjoint_with(other, &pool)));
+                prop_assert_eq!(read, Some(apart));
+            }
+        }
+
+        /// A complementary pair is found in a long list, in order or in none, as a scan of
+        /// each member for each finds it.
+        // THEORY: lattice-theory
+        #[test]
+        fn a_complementary_pair_is_found_in_a_long_list_as_in_a_short_one(
+            left_out in proptest::collection::btree_set(0_usize..200, SCANNED..SCANNED + 8),
+            held in proptest::collection::btree_set(0_usize..200, 0..3),
+            in_order in any::<bool>(),
+        ) {
+            let mut members: Vec<Schema> = held
+                .iter()
+                .map(|at| constant(*at))
+                .chain(left_out.iter().map(|at| constant(*at).complement()))
+                .collect();
+            if in_order {
+                members.sort();
+            } else {
+                members.reverse();
+            }
+            let scanned = has_complementary_pair_within(
+                &members,
+                Connective::Meet,
+                &NoLeafRelations,
+                &[],
+                |wanted| members.contains(wanted),
+            );
+            prop_assert_eq!(scanned, !left_out.is_disjoint(&held));
+            prop_assert_eq!(has_complementary_pair(&members, &NoLeafRelations, &[]), scanned);
+        }
+    }
+
+    /// Two tables met, or one below another, ask the pool a list at a time: the constants
+    /// one table does not name are one question, however many they are.
+    #[test]
+    fn two_tables_met_are_one_question() {
+        let read = |members: &[Schema]| {
+            let pool = Listed::default();
+            let verdict = FiniteMeet::of(members).expect("tables").verdict(&pool);
+            (verdict, pool.asked.get())
+        };
+        let half = PERIOD / 2;
+        let (low, high) = (table(0..half), table(half..PERIOD - 2));
+        assert_eq!(read(&[low.clone(), high.clone()]), (Verdict::Empty, 1));
+        let meet = [low.clone(), high];
+        let below = FiniteMeet::of(&meet).expect("tables");
+        let pool = Listed::default();
+        let other = table([PERIOD]);
+        let other = super::super::literals::finite_set(&other).expect("a table");
+        assert_eq!(below.below(other, &pool), Relation::Holds);
+        assert_eq!(pool.asked.get(), 1);
+        // Of two constants, each apart from one table alone, neither is in all three.
+        let three = [
+            table([1, 2]),
+            table([3, 2 + PERIOD]),
+            table([1 + PERIOD, 4]),
+        ];
+        assert_eq!(read(&three).0, Verdict::Empty);
+        // A constant in both is a value of the meet, and one is asked for.
+        assert_eq!(read(&[low.clone(), low]), (Verdict::Inhabited, 0));
+    }
+
+    /// Two long unions holding a branch that is no constant ask the pool for their constants
+    /// once, and two of [`SCANNED`] branches are read a branch at a time.
+    #[test]
+    fn two_long_unions_ask_for_their_constants_once() {
+        let asked = |constants: usize| {
+            let pool = Listed::default();
+            let left = table(0..constants);
+            let right = Schema::union([Schema::Str, table(constants..2 * constants)]);
+            assert!(left.disjoint_with(&right, &pool));
+            pool.asked.get()
+        };
+        // The first question is of the two unions as tables, which the text makes none.
+        assert_eq!(asked(SCANNED + 1), 1);
+        assert!(asked(SCANNED) > SCANNED);
+    }
+
+    /// A long meet narrowed is read back by the query that read it, for the members it was
+    /// read of, and by no other; a short one is read as it comes.
+    // THEORY: a-memo-is-revertible-or-absent
+    #[test]
+    fn a_long_meet_narrowed_is_read_back_by_its_query() {
+        let meet = |constants: usize| -> Members {
+            let list = table(0..constants);
+            vec![Schema::union([list, Schema::Str]), Schema::Str.complement()].into()
+        };
+        let budget = Budget::new(DECISION_BUDGET);
+        let other = Budget::new(DECISION_BUDGET);
+        let cx = Cx::new(&NoLeafRelations, &[], &budget);
+        // The union's branches and the complement: one more than is scanned.
+        let long = meet(SCANNED - 1);
+        let read = narrowed_below(&long, &cx);
+        assert!(read.is_some());
+        assert_eq!(read, narrowed_meet(&long, &cx, ReadFor::Relation));
+        let planted = Some(Schema::Bytes);
+        let plant = || {
+            NARROWED.with_borrow_mut(|held| {
+                held.retain(|_, (_, narrowed)| {
+                    narrowed.clone_from(&planted);
+                    true
+                });
+            });
+        };
+        plant();
+        assert_eq!(narrowed_below(&long, &cx), planted, "read back");
+        assert_eq!(
+            narrowed_below(&meet(SCANNED - 1), &cx),
+            read,
+            "another meet"
+        );
+        plant();
+        let later = Cx::new(&NoLeafRelations, &[], &other);
+        assert_ne!(later.query(), cx.query());
+        assert_eq!(narrowed_below(&long, &later), read, "another query");
+        assert_eq!(
+            NARROWED.with_borrow(FxHashMap::len),
+            1,
+            "the query before is let go"
+        );
+        let short = meet(SCANNED - 2);
+        assert!(narrowed_below(&short, &later).is_some());
+        assert_eq!(
+            NARROWED.with_borrow(FxHashMap::len),
+            1,
+            "a short meet is held nowhere"
+        );
+    }
+
+    /// The meets one query narrowed are emptied at their bound.
+    #[test]
+    fn the_long_meets_held_are_bounded() {
+        let long: Members =
+            vec![Schema::union([table(0..SCANNED), Schema::Str]), Schema::Int].into();
+        let budget = Budget::new(DECISION_BUDGET);
+        let cx = Cx::new(&NoLeafRelations, &[], &budget);
+        narrowed_below(&long, &cx);
+        let query = cx.query();
+        NARROWED.with_borrow_mut(|held| {
+            for at in held.len()..READINGS_HELD - 1 {
+                held.insert((query, at), (Arc::clone(&long), None));
+            }
+        });
+        let another: Members = long.to_vec().into();
+        narrowed_below(&another, &cx);
+        assert_eq!(NARROWED.with_borrow(FxHashMap::len), READINGS_HELD);
+        let one_more: Members = long.to_vec().into();
+        narrowed_below(&one_more, &cx);
+        assert_eq!(NARROWED.with_borrow(FxHashMap::len), 1);
+    }
+
+    /// The complement of a long list is below what its pushed-in reading is: the complement
+    /// of a constant it holds and the meet of them all, and no constant, which is the answer
+    /// a short list's built term gives.
+    // THEORY: lattice-theory
+    #[test]
+    fn a_long_list_pushed_in_is_placed_as_a_short_one() {
+        for constants in [3, SCANNED, SCANNED + 1, 2 * SCANNED] {
+            let list = table(0..constants);
+            let all_left_out = Schema::meet((0..constants).map(|at| constant(at).complement()));
+            let placed = |sup: &Schema| pushed_complement_is_placed(&list, sup, &[]);
+            assert!(placed(&constant(1).complement()), "{constants}");
+            assert!(placed(&all_left_out), "{constants}");
+            assert!(placed(&Schema::Union(
+                vec![Schema::Int, all_left_out].into()
+            )));
+            for outside in [
+                constant(1),
+                Schema::Int,
+                Schema::Nothing,
+                constant(500).complement(),
+            ] {
+                assert!(!placed(&outside), "{constants} {outside:?}");
+            }
+            // Beside a complement, the list pushed in holds the set complemented.
+            let beside = Schema::Union(
+                (0..constants)
+                    .map(constant)
+                    .chain([Schema::Str.complement()])
+                    .collect(),
+            );
+            assert!(
+                pushed_complement_is_placed(&beside, &Schema::Str, &[]),
+                "{constants}"
+            );
+        }
+    }
+
+    /// The constants a meet leaves out are one relation of the rest from
+    /// [`COMPLEMENTS_READ_DEARLY`] of them on, and a relation each below that.
+    // THEORY: lattice-theory
+    #[test]
+    fn the_constants_a_meet_leaves_out_are_one_relation() {
+        let relations = |constants: usize, sets: &[Schema]| {
+            let members: Vec<Schema> = [Schema::Bool]
+                .into_iter()
+                .chain((0..constants).map(|at| constant(at).complement()))
+                .chain(sets.iter().map(|set| set.clone().complement()))
+                .collect();
+            let meet = Schema::Intersection(members.into());
+            let budget = Budget::new(DECISION_BUDGET);
+            let cx = Cx::new(&Pure, &[], &budget);
+            let before = goal_tests::goals::complements_read();
+            meet.below_the_set_it_complements(&cx);
+            goal_tests::goals::complements_read() - before
+        };
+        let list = Schema::list(SeqShape::homogeneous(Schema::Int));
+        assert_eq!(relations(COMPLEMENTS_READ_DEARLY - 1, &[]), 2);
+        assert_eq!(relations(COMPLEMENTS_READ_DEARLY, &[]), 1);
+        assert_eq!(relations(3 * COMPLEMENTS_READ_DEARLY, &[]), 1);
+        assert_eq!(relations(COMPLEMENTS_READ_DEARLY, &[list]), 2);
+    }
+
+    /// The members of a long meet are put in order to be searched, and those of a short one
+    /// are scanned as they come.
+    #[test]
+    fn a_long_list_alone_is_put_in_order() {
+        let members = |count: usize| (0..count).map(constant).collect::<Vec<_>>();
+        assert!(Beside::of(&members(SCANNED)).in_order.is_none());
+        assert!(Beside::of(&members(SCANNED + 1)).in_order.is_some());
+    }
+
+    /// A meet of two tables is compared with a long table whole, and asked of the constants
+    /// of a short one each.
+    // THEORY: a-constant-is-the-values-equal-to-it
+    #[test]
+    fn a_meet_of_tables_is_compared_with_a_long_one_whole() {
+        let asked = |shared: usize, supertype: Schema| {
+            let pool = Listed::default();
+            let meet = Schema::Intersection(
+                [table(0..shared + 4), table(4..shared + 8), table(1..90)].into(),
+            );
+            let budget = Budget::new(DECISION_BUDGET);
+            let answer = meet.is_subtype_rec(&supertype, &mut Cx::new(&pool, &[], &budget));
+            (answer, pool.asked.get())
+        };
+        let (short, each) = asked(SCANNED, table(4..SCANNED + 4));
+        let (long, whole) = asked(SCANNED + 1, table(4..SCANNED + 5));
+        assert_eq!((short, long), (Relation::Holds, Relation::Holds));
+        assert!(each > SCANNED, "{each} askings");
+        assert!(whole < 8, "{whole} askings");
+        let (past, at_all) = asked(2 * SCANNED, table(5..2 * SCANNED + 5));
+        assert_eq!(past, Relation::Fails, "4 is outside");
+        assert!(at_all < 8, "{at_all} askings");
+    }
+
+    /// A constant takes no copy, so a meet of a list is read for the copies of its other
+    /// branches alone, and none of its constants is asked of the set beside it.
+    #[test]
+    fn a_constant_is_read_for_no_copy() {
+        let pool = Listed::default();
+        let read = |members: Vec<Schema>| {
+            let budget = Budget::new(DECISION_BUDGET);
+            let meet = Schema::Intersection(members.into());
+            holds_copies(&meet, Of::AnyKind, &mut Cx::new(&pool, &[], &budget))
+        };
+        let outside = table(20..30).complement();
+        let list = Schema::union([Schema::NoneType, table(0..10)]);
+        assert!(!read(vec![list, outside.clone()]));
+        assert_eq!(pool.asked.get(), 0);
+        let words = Schema::union([Schema::Str, table(0..10)]);
+        assert!(read(vec![words, outside]), "a text has copies");
     }
 }

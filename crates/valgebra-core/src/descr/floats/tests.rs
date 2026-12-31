@@ -134,6 +134,19 @@ proptest! {
         FLOATS.lattice_laws(&a, &b, &c)?;
     }
 
+    // THEORY: numbers-are-one-sorted-list
+    /// A set built of points at once is the join of each, whatever order they come in and
+    /// however often, `nan` adding nothing and the two zeros being one value.
+    #[test]
+    fn a_set_of_points_is_the_join_of_each(
+        points in proptest::collection::vec(proptest::sample::select(universe()), 0..12),
+    ) {
+        let joined = points.iter().try_fold(FloatSet::empty(), |set, value| {
+            set.union(&FloatSet::just(*value))
+        });
+        prop_assert_eq!(Some(FloatSet::of_points(&points)), joined);
+    }
+
     /// The complement laws, and De Morgan both ways. The `nan` bit rides
     /// along: it is an ordinary two-element algebra beside the intervals.
     #[test]

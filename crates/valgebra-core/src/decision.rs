@@ -40,13 +40,13 @@ use crate::kind::{Region, Regions};
 use crate::verdict::{Relation, Verdict};
 
 use crate::oracle::{
-    denotes_a_set_beside, denotes_a_set_within, every_definition_denotes_a_set,
+    SCANNED, denotes_a_set_beside, denotes_a_set_within, every_definition_denotes_a_set,
     has_complementary_pair,
 };
 use constraints::{
     a_pattern_holds_a_word, constraint_entailed, is_a_step, numbers_keep_to, words_keep_to,
 };
-use emptiness::{ReadBack, ReadFor, class_with_attributes, narrowed_meet, the_rules_find_a_value};
+use emptiness::{ReadBack, class_with_attributes, narrowed_below, the_rules_find_a_value};
 use held::{Hypotheses, Keyed};
 use literals::{
     a_union_spilled_past_as_a_table, finite_meet_below, finite_set, finite_set_below,
@@ -579,9 +579,22 @@ fn placed_by_membership(sub: &Schema, sup: &Schema) -> bool {
 /// recursive universe, asked below `str`, takes ten times as long to decline
 /// -- for a few answers in ten thousand. Out of line, behind the caller's test
 /// of the complement's shape, since it builds a term.
+///
+/// A list of constants pushed in is the meet of their complements, which is no atom and
+/// holds none, so against one a long list builds no term: a meet asked below each of `n`
+/// constants built `n` such meets.
 #[inline(never)]
 fn pushed_complement_is_placed(inner: &Schema, sup: &Schema, defs: &[Schema]) -> bool {
+    let sup_is_an_atom = !matches!(
+        sup,
+        Schema::Union(_) | Schema::Intersection(_) | Schema::Complement(_)
+    );
     let pushed = match inner {
+        Schema::Union(branches)
+            if sup_is_an_atom && branches.len() > SCANNED && finite_set(inner).is_some() =>
+        {
+            return false;
+        }
         Schema::Union(branches) => {
             Schema::meet_within(branches.iter().map(|b| b.clone().complement()), defs)
         }
@@ -1108,10 +1121,10 @@ pub(crate) fn at_each_length(schema: &Schema, branches: &[Schema]) -> crate::Rel
 #[cfg(test)]
 pub(crate) fn narrowed_meet_of(members: &[Schema]) -> Option<Schema> {
     let budget = Budget::new(DECISION_BUDGET);
-    narrowed_meet(
+    emptiness::narrowed_meet(
         members,
         &Cx::new(&NoLeafRelations, &[], &budget),
-        ReadFor::Relation,
+        emptiness::ReadFor::Relation,
     )
 }
 
@@ -1391,7 +1404,7 @@ fn a_meet_below_what_it_leaves_out(
 }
 
 /// A meet respelled as the same set below `other`: narrowed by the complements
-/// beside its unions ([`narrowed_meet`]), then, a meet of sequences, read as the
+/// beside its unions ([`narrowed_below`]), then, a meet of sequences, read as the
 /// one sequence of its items' meet ([`one_container_below`]); `Unknown` where
 /// neither answers.
 ///
@@ -1431,14 +1444,14 @@ fn a_meet_below_what_it_leaves_out(
 fn a_meet_respelled_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) -> Relation {
     let query = cx.query();
     if NARROWING.with(Cell::get) == query || cx.is_asked_by_leaves() {
-        return narrowed_meet(members, cx, ReadFor::Relation)
+        return narrowed_below(members, cx)
             .map_or(Relation::Unknown, |narrowed| {
                 narrowed.is_subtype_rec(other, cx)
             })
             .or_else(|| one_container_below(members, other, cx));
     }
     let given = cx.budget.left().min(respelling());
-    let key = (query, Arc::as_ptr(members).cast::<Schema>().addr(), given);
+    let key = narrowed_key(query, members, given, other);
     let asked = ASKED_NARROWED.with_borrow(|asked| {
         asked.get(&key).and_then(|below| {
             below
@@ -1450,7 +1463,7 @@ fn a_meet_respelled_below(members: &Members, other: &Schema, cx: &mut Cx<'_>) ->
     if let Some(answer) = asked {
         return answer;
     }
-    let answer = narrowed_meet(members, cx, ReadFor::Relation)
+    let answer = narrowed_below(members, cx)
         .map_or(Relation::Unknown, |narrowed| {
             let allowance = Budget::new(given);
             let _open = Narrowing::open(query);
@@ -4361,6 +4374,16 @@ impl Schema {
                 return read;
             }
         }
+        // Two tables are compared whole, both ways, before the meet is asked below each
+        // constant of a long one: `n` askings that each read the meet's tables again.
+        if let Schema::Union(branches) = other
+            && branches.len() > SCANNED
+        {
+            let read = finite_meet_below(members, other, cx.oracle);
+            if read != Relation::Unknown {
+                return read;
+            }
+        }
         // Every placement here proves and none refutes: a member that is *not*
         // below the supertype says nothing about the meet, which is a smaller
         // set than that member. So a pair none of them places is handed to the
@@ -5458,16 +5481,28 @@ thread_local! {
     static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
     /// The answers of the respelled meets the queries on this thread asked
     /// outside another's question ([`a_meet_respelled_below`]): by the query's
-    /// number, the address of the meet's members and the allowance the
-    /// question ran under, each supertype asked beside its answer. Held beside
-    /// the query for the reason [`Readings`] is, and by number; the members'
+    /// number, the address of the meet's members, the allowance the question ran
+    /// under and the head of the supertype asked ([`held::hash_by_the_head`]), so a meet
+    /// asked below each branch of a long union compares none of them with another. Held
+    /// beside the query for the reason [`Readings`] is, and by number; the members'
     /// storage is held, so no other meet's members are at that address while
     /// the answer stands; and emptied at [`READINGS_HELD`] entries.
     static ASKED_NARROWED: RefCell<AskedNarrowed> = RefCell::new(AskedNarrowed::default());
 }
 
 /// The table of [`ASKED_NARROWED`].
-type AskedNarrowed = FxHashMap<(u64, usize, u32), Vec<(Members, Schema, Relation)>>;
+type AskedNarrowed = FxHashMap<NarrowedKey, Vec<(Members, Schema, Relation)>>;
+
+/// Where an answer of [`ASKED_NARROWED`] is held.
+type NarrowedKey = (u64, usize, u32, u64);
+
+/// The place of `members` asked below `other` by `query` under the allowance `given`.
+fn narrowed_key(query: u64, members: &Members, given: u32, other: &Schema) -> NarrowedKey {
+    let mut head = FxHasher::default();
+    held::hash_by_the_head(other, &mut head);
+    let address = Arc::as_ptr(members).cast::<Schema>().addr();
+    (query, address, given, head.finish())
+}
 
 /// How far a query reads a goal its rules decline, each reading past the one before: a
 /// goal declined under one is asked again under a later one, and read back under an

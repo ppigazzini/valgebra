@@ -313,6 +313,17 @@ impl IntervalSet {
         }])
     }
 
+    /// The set of `values`, in any order: sorted once, where a set a value joined two at a
+    /// time sorts at every join.
+    #[must_use]
+    pub(crate) fn of_points(values: &[i64]) -> IntervalSet {
+        let points = values.iter().map(|value| {
+            let end = Some(i128::from(*value));
+            Narrow { lo: end, hi: end }
+        });
+        narrow_canonical(points.collect())
+    }
+
     /// Whether this set holds no integer.
     #[must_use]
     pub(crate) fn is_empty(&self) -> bool {
@@ -397,22 +408,15 @@ impl IntervalSet {
 
     /// The integers in both sets.
     ///
-    /// Pairwise: each span of one meets each span of the other in at most one
-    /// interval, and what comes out is canonicalized rather than assumed
-    /// ordered.
+    /// In the narrow form, one pass over the two lists, each sorted and disjoint
+    /// [LN26, §6.1], since the spans at their heads meet in at most one interval, and the
+    /// one ending first meets no later one. What it leaves is canonical, since between two
+    /// intervals of it one of the lists has a gap. The wide form is rare, so it meets every
+    /// pair and is put back in form.
     #[must_use]
     pub(crate) fn intersect(&self, other: &IntervalSet) -> IntervalSet {
         if let (Spans::Narrow(mine), Spans::Narrow(theirs)) = (&self.spans, &other.spans) {
-            let mut spans = Vec::new();
-            for mine in mine {
-                for theirs in theirs {
-                    let met = mine.intersect(*theirs);
-                    if !met.is_empty() {
-                        spans.push(met);
-                    }
-                }
-            }
-            return narrow_canonical(spans);
+            return IntervalSet::narrow(narrow_shared(mine, theirs));
         }
         let theirs: Vec<Span> = other.wide_spans().collect();
         let mut spans = Vec::new();
@@ -464,26 +468,54 @@ impl IntervalSet {
     }
 }
 
-/// Sort, drop the empties, and merge what touches, in the narrow form.
-fn narrow_canonical(spans: Vec<Narrow>) -> IntervalSet {
-    let mut spans: Vec<Narrow> = spans.into_iter().filter(|s| !s.is_empty()).collect();
-    // An unbounded lower end sorts first, which is where negative infinity
-    // belongs.
-    spans.sort_by_key(|span| (span.lo.is_some(), span.lo));
-    let mut merged: Vec<Narrow> = Vec::with_capacity(spans.len());
-    for span in spans {
-        match merged.last_mut() {
-            Some(last) if last.reaches(span) => {
-                last.hi = match (last.hi, span.hi) {
-                    (Some(a), Some(b)) => Some(max(a, b)),
-                    // Either end unbounded above swallows the other.
-                    _ => None,
-                };
+/// The integers two canonical lists share, in canonical form.
+fn narrow_shared(mine: &[Narrow], theirs: &[Narrow]) -> Vec<Narrow> {
+    let most = max(mine.len(), theirs.len());
+    let (mut mine, mut theirs) = (mine.iter(), theirs.iter());
+    let (mut left, mut right) = (mine.next(), theirs.next());
+    let mut shared = Vec::new();
+    while let (Some(a), Some(b)) = (left, right) {
+        let met = a.intersect(*b);
+        if !met.is_empty() {
+            if shared.is_empty() {
+                // Nearly every pair of lists shares one span, and the list is kept: grown
+                // from nothing it takes room for four.
+                shared.reserve_exact(most);
             }
-            _ => merged.push(span),
+            shared.push(met);
+        }
+        // An end that is `None` is past every other, so its span stays.
+        let ends_first = match (a.hi, b.hi) {
+            (Some(a), Some(b)) => a <= b,
+            (end, _) => end.is_some(),
+        };
+        if ends_first {
+            left = mine.next();
+        } else {
+            right = theirs.next();
         }
     }
-    IntervalSet::narrow(merged)
+    shared
+}
+
+/// Sort, drop the empties, and merge what touches, in the narrow form, in the one list.
+fn narrow_canonical(mut spans: Vec<Narrow>) -> IntervalSet {
+    spans.retain(|span| !span.is_empty());
+    // An unbounded lower end sorts first, which is where negative infinity
+    // belongs.
+    spans.sort_unstable_by_key(|span| (span.lo.is_some(), span.lo));
+    spans.dedup_by(|span, last| {
+        let touches = last.reaches(*span);
+        if touches {
+            last.hi = match (last.hi, span.hi) {
+                (Some(a), Some(b)) => Some(max(a, b)),
+                // Either end unbounded above swallows the other.
+                _ => None,
+            };
+        }
+        touches
+    });
+    IntervalSet::narrow(spans)
 }
 
 /// Sort, drop the empties, and merge what touches, in the wide form, and hold
@@ -508,9 +540,10 @@ fn wide_canonical(spans: Vec<Span>) -> IntervalSet {
 }
 
 /// The complement in the narrow form, or `None` where a gap's end leaves the
-/// width: a span ending at either end of it has integers past that end.
+/// width: a span ending at either end of it has integers past that end. The gaps of a
+/// canonical list are one as they come, a span standing between each two.
 fn narrow_complement(spans: &[Narrow]) -> Option<IntervalSet> {
-    let mut gaps = Vec::new();
+    let mut gaps = Vec::with_capacity(spans.len() + 1);
     // Where the next gap starts: `None` until the first span is seen, which
     // is the unbounded run below it.
     let mut gap_lo: Option<Option<i128>> = Some(None);
@@ -534,7 +567,7 @@ fn narrow_complement(spans: &[Narrow]) -> Option<IntervalSet> {
             hi: None,
         });
     }
-    Some(narrow_canonical(gaps))
+    Some(IntervalSet::narrow(gaps))
 }
 
 /// The complement in the wide form.
