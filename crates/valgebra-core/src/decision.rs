@@ -1087,11 +1087,11 @@ pub(crate) fn kind_reading(
     defs: &[Schema],
     wholly: bool,
 ) -> bool {
-    let bit = 1 << kind.position();
+    let cells = readings::cells(kind);
     if wholly {
-        schema.kinds_held_whole(&NoLeafRelations, defs) & bit != 0
+        schema.kinds_held_whole(&NoLeafRelations, defs) & cells == cells
     } else {
-        schema.kinds_possibly_held(&NoLeafRelations, defs) & bit == 0
+        schema.kinds_possibly_held(&NoLeafRelations, defs) & cells == 0
     }
 }
 
@@ -3543,9 +3543,8 @@ impl Schema {
     /// ([`readings::a_meet_of_sequences_as_one`]), and a meet of sets or of mappings of
     /// one clause is read alike ([`readings::a_meet_of_containers_as_one`]). A
     /// refutation the one container reaches ([`one_container_below`])
-    /// stands on a value of it: `list[J] & ([] | list[str]) & Annotated[list[Any],
-    /// MinLen(1)]`, for `J` the JSON value, reads as neither empty nor inhabited as
-    /// written, and its one sequence holds `[""]`.
+    /// stands on a value of it: `set[str] & Annotated[set[Any], MinLen(1)]` reads as
+    /// neither empty nor inhabited as written, and its one set holds `{""}`.
     ///
     /// Read as a respelled meet is asked ([`a_meet_respelled_below`]): inside another's
     /// question with its steps, and outside one under an allowance of its own and on a

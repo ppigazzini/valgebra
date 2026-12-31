@@ -1910,6 +1910,11 @@ as a list against a length-bounded list of the same element.
   key is one hash of the goal's first seven nodes a side, taken once, and the goal
   beside the answer is compared whole. An answer is held where it rests on no hypothesis
   open around it.
+- **A set nested in itself costs its levels.** A union whose second branch is the first met
+  with one set more, `union(v, intersection(v, F))`, is the set `v`, and a tower of them is a
+  term of as many nodes as it has levels and a tree that doubles at each. A meet is distributed
+  over the branches no other holds, so ten levels over a record, met with the JSON values, are
+  read for a value in 1.2 ms, where every branch distributed takes 71.
 - **Branches apart at one part are asked as one.** A record below its split at one field is
   the field below its split, once the two halves are joined there, where the split rule reads
   each other field against each branch and the sets build the whole pair. So the halves are

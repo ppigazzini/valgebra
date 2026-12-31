@@ -324,7 +324,7 @@ rules where none is (`below_by_its_branches`). A subject that is no union and ho
 callback, below a supertype whose least is nothing, is the pair every reading was asked of,
 and is not asked again. Of 360,000 drawn pairs that hold predicates and classes, two in three
 under a pattern, 159,565 are open without the reading at the bounds and the one of an empty
-subject, and 148,779 with the two, for 3% more time; no other answer moves.
+subject, and 148,779 with the two, for 5% more time; no other answer moves.
 `a_pair_holds_where_its_two_bounds_do` in `laws.rs` holds the relation to the rules' answer
 at the two bounds, and to `is_empty` of the subject.
 
@@ -2172,9 +2172,14 @@ constants where one of its lengths does (`holds_more_words_than`): a code point 
 and a byte 256, so `Annotated[str, MinLen(1), MaxLen(1000)]` is outside `Literal["a"]` where the
 automaton counting to the state bound stops between 512 and 600. Read in the asking by leaves
 alone, since a position rarely holds none and the verdict costs a goal's steps.
-`sequences_meeting_in_nothing` reads the other half in an emptiness question of any asking: the
+`sequences_meeting` reads the other half in an emptiness question of any asking: the
 sequences of a meet meet in nothing where a position each of their values has does, 1,568 answers
-over the drawn families, for a meet the widened reading stops one unfolding short of. A
+over the drawn families, for a meet the widened reading stops one unfolding short of. The same
+pass finds the value of a meet that holds one: where every such position holds an item, the list of
+them is a value of each member, as [FCB08, Lem. 6.5] has it both ways, if the meet holds sequences
+alone, its bounds are lengths that keep that many items, and every interpreter builds a list so
+long (`REACHED`). `list[int]` met with `Annotated[list, MinLen(1)]` holds `[0]`, and a meet
+distributed over a union ends at the first clause that holds a value. A
 refinement's `MinLen` names those positions as a prefix does, and the loop stops at one past the
 longest prefix, since the tails read the rest and a bound may ask for `2**60` of them. Every
 sequence of the meet is read at once, the item-wise meet of [HSHP20, §4.2], since the bound naming
@@ -2712,6 +2717,22 @@ inside that member -- since a copy left in makes the branch's meet the open one 
 branch is a member beside it, and the cycle then needs the same value. Without the copies, a
 distribution leaves strictly smaller members and an unfolding is guarded by contractivity, so an
 open goal is met again only under a constructor.
+
+A branch that adds nothing is passed over, by two readings of the terms that ask no goal. One of
+none of the kinds the members beside the union share meets nothing there [FCB08, (5)]. And a
+branch another holds is no branch of its own: a meet lies in each of its members, so `A & B`
+beside `A` leaves the union the same set (`Branches::one_beside_holds`), as a node its context makes
+redundant leaves its tree [LN26, §3.3]. The branches are kept sorted, so the one that holds
+another is searched for, and a union of hundreds of meets is not read pair by pair
+(`a_branch_is_searched_for_as_every_pair_is_read`). Both are what a set nested in itself by reference is made
+of, each level `A | (A & B)` over the level below, which JSON Schema writes as `anyOf` of a
+definition and an `allOf` holding it. Such a tower is a term of as many nodes as it has levels and
+a tree that doubles at each, and it is distributed in steps its levels count
+(`a_tower_is_distributed_in_steps_its_levels_count`): of ten levels beside the JSON values, each
+adding a field, `is_empty` reads no value for want of one in 1.2 ms, and in 71 with every branch
+distributed. The law is read here and not built, as
+[construction is no decision procedure](#construction-is-not-a-decision-procedure).
+
 `a_meet_holding_a_union_twice_is_proved_empty_only_where_it_is` draws the shape and
 `a_union_met_twice_is_distributed_once` is such a meet, which holds `0.5` and reads empty with the
 copies left in. A meet the rules leave open is read in turn by its constants, by its unions
@@ -2806,6 +2827,16 @@ alone: asked of every meet subject it cost the relation matrix 3.03%, and of
 these 0.60%. It decides meets no rule placed as well, the integers met with
 the complement of "anything but a `str`, or a `str` of at most one character"
 among them (`a_meet_that_may_hold_no_kind_is_placed_below_any_set`).
+
+The kinds are cells that part the values, so `int` is two of them, the booleans and the integers
+that are none, and `bool` meets `int & ~bool` in no cell (`the_integers_are_two_cells`). The walk
+reads a combination named again once, its kinds being the node's own and resting on no
+hypothesis, so a term is read in the nodes it has and not in those of its tree
+(`a_level_named_again_is_read_for_its_kinds_once`). A combination read in eight nodes or fewer is
+read again, since keeping its kinds costs more. A union and a meet of the same members may hold
+them in one allocation, so what is kept is found by the members' address and by which of the two
+reads them (`a_union_and_a_meet_that_share_their_members_are_read_apart`).
+
 `is_empty` reads the same kinds in `intersection_verdict`, of a meet holding a
 complement and before a reading there spends a step, so the meet is empty to
 both questions (`a_meet_that_may_hold_no_kind_is_read_empty`).
@@ -2984,7 +3015,9 @@ is the price this design refuses everywhere else.
 Absorption is the law on the far side of that line. It is one case of `A | B`
 folding to `A` wherever `A` contains `B`, so `A | (A & B)` and `A` are one set
 and two terms: `is_equivalent` proves it and `==` does not. `is_empty` on a structural schema is true in places
-construction leaves standing, for the same reason.
+construction leaves standing, for the same reason. Where a meet is distributed over a union the law
+is read of the branches' terms, which decides nothing about a set and only passes over a branch
+another holds (`Branches::one_beside_holds`).
 
 Two branches splitting a set by another are read rather than built for the
 other reason. `(R & B) | (R & ~B)` is `R`, the union's complement law with `R`

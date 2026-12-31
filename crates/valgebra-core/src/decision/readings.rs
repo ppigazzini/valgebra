@@ -14,6 +14,7 @@
 //! question a rule left, in the direction a sound procedure may -- a reading
 //! that cannot name a value declines, and the pair stays undecided.
 
+use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 
 use crate::descr::regular::{Alphabet, RegularSet};
@@ -681,7 +682,14 @@ impl Schema {
     /// member by member, so `Literal[True, False]` is not seen to hold every
     /// boolean.
     pub(super) fn holds_every_value_of(&self, kind: Kind, oracle: &dyn LeafRelations) -> bool {
-        whole(self, &mut KindWalk::new(oracle, &[], true)) & bit(kind) != 0
+        self.kinds_its_parts_hold_whole(oracle) & cells(kind) == cells(kind)
+    }
+
+    /// The kinds this schema holds whole, a class and a reference holding none here. Out of
+    /// line, so a caller that asks one kind keeps no frame for the walk.
+    #[inline(never)]
+    fn kinds_its_parts_hold_whole(&self, oracle: &dyn LeafRelations) -> Kinds {
+        whole(self, &mut KindWalk::new(oracle, &[], true))
     }
 
     /// Whether no value of `kind` belongs to this schema:
@@ -690,14 +698,29 @@ impl Schema {
     ///
     /// The dual of [`holds_every_value_of`](Self::holds_every_value_of), and the
     /// two meet at a complement: `¬k` holds every value of a kind exactly where
-    /// `k` holds none. Sound and incomplete in the same way: `bool` holds no
-    /// plain integer, and is not seen to, because the two kinds share values.
+    /// `k` holds none. Sound and incomplete in the same way. `bool` holds a value of
+    /// `int`, each of its two being one, and every value of it no more than `~bool` does.
+    /// A set of one kind is read off its constructor, before any walk.
+    #[inline]
     pub(super) fn holds_no_value_of(&self, kind: Kind, oracle: &dyn LeafRelations) -> bool {
-        possibly(self, &mut KindWalk::new(oracle, &[], true)) & bit(kind) == 0
+        let held = match self.type_tag() {
+            Some(mine) => cells(mine),
+            None => self.kinds_its_parts_may_hold(oracle),
+        };
+        held & cells(kind) == 0
+    }
+
+    /// The kinds this schema may hold a value of, a class read by what the oracle says it
+    /// lays down and a reference as holding any. Out of line, as
+    /// [`kinds_its_parts_hold_whole`](Self::kinds_its_parts_hold_whole) is.
+    #[inline(never)]
+    fn kinds_its_parts_may_hold(&self, oracle: &dyn LeafRelations) -> Kinds {
+        possibly(self, &mut KindWalk::new(oracle, &[], true))
     }
 
     /// The kinds every value of which this schema holds, one bit per place in
-    /// [`Kind::ALL`]: the universe holds every kind whole, a builtin's bare
+    /// [`Kind::ALL`], `int`'s its values that are no boolean ([`cells`]): the universe
+    /// holds every kind whole, a builtin's bare
     /// atom its own -- `int` `bool`'s too, every boolean being an integer --
     /// as does a tuple or frozenset of anything, a union what one branch holds
     /// whole, a meet what every member does, and a complement every kind its
@@ -711,17 +734,19 @@ impl Schema {
     /// One walk for every kind rather than a walk per kind: the pairs that reach
     /// the kind refutation are many, and eleven walks each cost the relation
     /// matrix a fourteenth of its instructions. The walk reads at most
-    /// [`KIND_WALK`] nodes and is conservative past them, so a tower of unions
-    /// of meets, a tree of exponential size over a term of linear size, ends.
+    /// [`KIND_WALK`] nodes and is conservative past them, and it reads a
+    /// combination named again once, so a tower of unions of meets, a tree of
+    /// exponential size over a term of linear size, is read in the term's nodes.
     /// A class is read as holding any kind here; `outside_the_class` asks the
     /// oracle about the one kind a subject has.
     pub(super) fn kinds_held_whole(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> Kinds {
         whole(self, &mut KindWalk::new(oracle, defs, false))
     }
 
-    /// The kinds this schema may hold a value of; a kind outside it is one the
-    /// schema holds none of. An atom may hold its kind's values and those
-    /// sharing them [FCB08, (5)], a refinement no more than its base, a class
+    /// The kinds this schema may hold a value of, `int`'s its values that are no boolean
+    /// ([`cells`]); a kind outside it is one the
+    /// schema holds none of. An atom may hold its kind's values and no
+    /// other's [FCB08, (5)], a refinement no more than its base, a class
     /// what the oracle says it lays down, a union what any branch may, a meet
     /// no more than each member may [FCB08, Def. 4.1], and a complement every
     /// kind its inner schema does not hold whole. The same walk as
@@ -730,6 +755,20 @@ impl Schema {
     /// the per-kind readings alone, where a key's class is the question.
     pub(super) fn kinds_possibly_held(&self, oracle: &dyn LeafRelations, defs: &[Schema]) -> Kinds {
         possibly(self, &mut KindWalk::new(oracle, defs, false))
+    }
+
+    /// The kinds every one of `members` may hold a value of, outside which their meet holds
+    /// none [FCB08, (5)] ([`kinds_possibly_held`](Self::kinds_possibly_held)), read in one
+    /// walk.
+    pub(super) fn kinds_possibly_shared<'a>(
+        members: impl Iterator<Item = &'a Schema>,
+        oracle: &dyn LeafRelations,
+        defs: &[Schema],
+    ) -> Kinds {
+        let mut walk = KindWalk::new(oracle, defs, false);
+        members.fold(EVERY_KIND, |held, member| {
+            held & possibly(member, &mut walk)
+        })
     }
 
     /// This pair with each set neither side needs read as the empty one: a set in either
@@ -755,7 +794,7 @@ impl Schema {
         if !self.is_a_combination() && !other.is_a_combination() {
             return None;
         }
-        let held = self.kinds_possibly_held(oracle, defs);
+        let held = with_every_integer(self.kinds_possibly_held(oracle, defs));
         if held == EVERY_KIND {
             return None;
         }
@@ -775,7 +814,7 @@ impl Schema {
         oracle: &dyn LeafRelations,
         defs: &[Schema],
     ) -> Option<Schema> {
-        let held = self.kinds_possibly_held(oracle, defs);
+        let held = with_every_integer(self.kinds_possibly_held(oracle, defs));
         if held == EVERY_KIND {
             return None;
         }
@@ -1237,10 +1276,11 @@ impl Schema {
     /// complement inhabited: the complement holds every value of that kind
     /// [FCB08, Def. 4.1], and every kind has one. Read by the witness guard
     /// for a complement subject and by the universe bound for a union, and not
-    /// by emptiness.
+    /// by emptiness. A set of one kind misses the others, which its constructor says
+    /// before any walk.
     #[inline(never)]
     pub(super) fn misses_a_kind(&self, cx: &Cx<'_>) -> bool {
-        self.kinds_possibly_held(cx.oracle, cx.defs) != EVERY_KIND
+        self.type_tag().is_some() || self.kinds_possibly_held(cx.oracle, cx.defs) != EVERY_KIND
     }
 }
 
@@ -1981,26 +2021,44 @@ const FINITE_KINDS: Kinds = bit(Kind::NoneType) + bit(Kind::Bool);
 /// The nodes one kind reading may read before it answers conservatively.
 ///
 /// **This bound is cost.** The reading is a walk of a finite term, which ends
-/// without it; what it caps is a tower of unions of meets, whose tree is
-/// exponential in a term of linear size, read on a pair the rules declined.
+/// without it, and a combination named again is read once ([`KindWalk::once`]), so
+/// what it caps is the nodes of a wide term, read on a pair the rules declined.
 /// The schemas a kind is read off -- a map's key, a JSON universe, a guard --
 /// read in a few dozen nodes. A literal spends none: it is a leaf whose kind
 /// is one question, so a table of constants is read for the one node its
 /// union is, and what the bound caps stays the nodes with members.
-pub(super) const KIND_WALK: u32 = 64;
+pub(super) const KIND_WALK: u32 = 1024;
+
+/// The nodes a reading of one kind's plain values reads before it leaves the meet open.
+///
+/// **This bound is cost.** The reading keeps the bounds of a member and not of a node, so it
+/// reads a node at each naming, once for each scalar kind, and a meet it leaves open is
+/// distributed.
+pub(super) const PLAIN_WALK: u32 = 64;
 
 /// The kind's own bit.
 const fn bit(kind: Kind) -> Kinds {
     1 << kind.position()
 }
 
-/// The kinds a value of `kind` may also have: itself, and `int` and `bool`
-/// for each other, every boolean being an integer. The two bits are distinct,
-/// so their sum is their union.
-const fn sharing(kind: Kind) -> Kinds {
+/// The cells the values of `kind` lie in: its own, and for `int` `bool`'s beside it, every
+/// boolean being an integer. The kinds so read part the values of the basic types
+/// [FCB08, §4.2], `int`'s cell holding the integers that are no boolean, and `bool` meets
+/// `int & ~bool` in none. The two bits are distinct, so their sum is their union.
+pub(super) const fn cells(kind: Kind) -> Kinds {
     match kind {
-        Kind::Bool | Kind::Int => bit(Kind::Bool) + bit(Kind::Int),
+        Kind::Int => bit(Kind::Bool) + bit(Kind::Int),
         other => bit(other),
+    }
+}
+
+/// These kinds with both cells of `int` where they hold either. What leaves `bool` out of
+/// the integers is what says a set holds none, so it is no set of other kinds beside them.
+const fn with_every_integer(held: Kinds) -> Kinds {
+    if held & cells(Kind::Int) == 0 {
+        held
+    } else {
+        held | cells(Kind::Int)
     }
 }
 
@@ -2039,6 +2097,27 @@ struct KindWalk<'a> {
     defs: &'a [Schema],
     classes: bool,
     left: u32,
+    /// The kinds of each combination read in more than [`READ_AGAIN`] nodes, by where its
+    /// members are and by its [`Reading`]: one word where none is, as in most readings.
+    kept: Option<Box<FxHashMap<usize, Kinds>>>,
+}
+
+/// The nodes a combination is read again for rather than kept.
+///
+/// **This bound is cost.** Keeping the kinds of a union of two ranges costs more than reading
+/// it, and a node named again is read once more at the most for each naming, so a term is
+/// read in as many nodes as it has, this many times over.
+pub(super) const READ_AGAIN: u32 = 8;
+
+/// Which reading of which combination a kept answer is: a union and a meet of the same
+/// members may hold them in one allocation, so its address names neither alone. A number
+/// below the members' alignment, so the address and it are one key.
+#[derive(Clone, Copy)]
+enum Reading {
+    WholeUnion,
+    WholeMeet,
+    PossibleUnion,
+    PossibleMeet,
 }
 
 impl<'a> KindWalk<'a> {
@@ -2048,7 +2127,30 @@ impl<'a> KindWalk<'a> {
             defs,
             classes,
             left: KIND_WALK,
+            kept: None,
         }
+    }
+
+    /// The kinds of the combination of `members`, as `read` finds them, once where the
+    /// reading comes back to it: they are the node's own, resting on no hypothesis, so a
+    /// node shared is read as one [LN26, §5.1].
+    fn once(
+        &mut self,
+        members: &[Schema],
+        reading: Reading,
+        read: impl FnOnce(&mut Self) -> Kinds,
+    ) -> Kinds {
+        let at = members.as_ptr().addr() + reading as usize;
+        if let Some(kinds) = self.kept.as_ref().and_then(|kept| kept.get(&at)) {
+            return *kinds;
+        }
+        let before = self.left;
+        let kinds = read(self);
+        // Nothing comes back to the first node.
+        if before - self.left > READ_AGAIN && before < KIND_WALK - 1 {
+            self.kept.get_or_insert_default().insert(at, kinds);
+        }
+        kinds
     }
 
     /// Read one more node, or `false` where the bound is spent.
@@ -2072,7 +2174,7 @@ fn whole(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
             schema.type_tag().map_or(0, bit)
         }
         // `bool` subclasses `int`, so every boolean is an integer.
-        Schema::Int => sharing(Kind::Int),
+        Schema::Int => cells(Kind::Int),
         Schema::Seq {
             container: SeqKind::Tuple,
             shape,
@@ -2085,12 +2187,16 @@ fn whole(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
             container: CollKind::FrozenSet,
             element,
         } if matches!(**element, Schema::Anything(_)) => bit(Kind::FrozenSet),
-        Schema::Union(members) => members
-            .iter()
-            .fold(0, |held, member| held | whole(member, walk)),
-        Schema::Intersection(members) => members
-            .iter()
-            .fold(EVERY_KIND, |held, member| held & whole(member, walk)),
+        Schema::Union(members) => walk.once(members, Reading::WholeUnion, |walk| {
+            members
+                .iter()
+                .fold(0, |held, member| held | whole(member, walk))
+        }),
+        Schema::Intersection(members) => walk.once(members, Reading::WholeMeet, |walk| {
+            members
+                .iter()
+                .fold(EVERY_KIND, |held, member| held & whole(member, walk))
+        }),
         Schema::Complement(inner) => EVERY_KIND & !possibly(inner, walk),
         Schema::Ref(at) => walk.defs.get(at.get()).map_or(0, |body| whole(body, walk)),
         _ => 0,
@@ -2104,19 +2210,23 @@ fn possibly(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
         return walk
             .oracle
             .literal_kind(*constant)
-            .map_or(EVERY_KIND, sharing);
+            .map_or(EVERY_KIND, cells);
     }
     if !walk.read() {
         return EVERY_KIND;
     }
     match schema {
         Schema::Nothing => 0,
-        Schema::Union(members) => members
-            .iter()
-            .fold(0, |held, member| held | possibly(member, walk)),
-        Schema::Intersection(members) => members
-            .iter()
-            .fold(EVERY_KIND, |held, member| held & possibly(member, walk)),
+        Schema::Union(members) => walk.once(members, Reading::PossibleUnion, |walk| {
+            members
+                .iter()
+                .fold(0, |held, member| held | possibly(member, walk))
+        }),
+        Schema::Intersection(members) => walk.once(members, Reading::PossibleMeet, |walk| {
+            members
+                .iter()
+                .fold(EVERY_KIND, |held, member| held & possibly(member, walk))
+        }),
         Schema::Complement(inner) => EVERY_KIND & !whole(inner, walk),
         Schema::Refine { base, .. } => possibly(base, walk),
         Schema::Ref(at) => walk
@@ -2135,9 +2245,7 @@ fn possibly(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
             .filter(|&&kind| walk.oracle.class_admits_kind(*class, kind) != Some(false))
             .map(|&kind| bit(kind))
             .sum(),
-        _ => schema
-            .type_tag_with(walk.oracle)
-            .map_or(EVERY_KIND, sharing),
+        _ => schema.type_tag_with(walk.oracle).map_or(EVERY_KIND, cells),
     }
 }
 
@@ -2171,7 +2279,10 @@ impl Schema {
             return Verdict::Unknown;
         }
         for (kind, atom) in SCALARS.iter().filter(|(kind, _)| kinds & bit(*kind) != 0) {
-            let walk = KindWalk::new(cx.oracle, cx.defs, false);
+            let walk = KindWalk {
+                left: PLAIN_WALK,
+                ..KindWalk::new(cx.oracle, cx.defs, false)
+            };
             let Some(constraints) = constraints_on_a_plain_value(members, *kind, walk) else {
                 continue;
             };
@@ -2222,7 +2333,7 @@ static SCALARS: [(Kind, Schema); 6] = [
 /// constraints keeps one that is under neither alone, and is unread, as are a predicate,
 /// a class, a literal of the kind and an attribute record, which reads what a builtin
 /// carries. A reference is its definition, and the walk ends as
-/// [`kinds_held_whole`](Schema::kinds_held_whole) says, on [`KIND_WALK`] nodes.
+/// [`kinds_held_whole`](Schema::kinds_held_whole) says, on [`PLAIN_WALK`] nodes.
 fn kept_of<'a>(schema: &'a Schema, kind: Kind, walk: &mut KindWalk<'a>) -> Kept<'a> {
     if !walk.read() {
         return Kept::Unread;

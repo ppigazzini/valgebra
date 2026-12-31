@@ -1390,7 +1390,7 @@ fn a_meet_left_open(
     one_refinement_of(members)
         .map_or(Verdict::Unknown, |one| one.verdict_rec(cx))
         .or_else(|| the_empty_container_in_every_member(members))
-        .or_else(|| sequences_meeting_in_nothing(members, cx))
+        .or_else(|| sequences_meeting(members, cx))
         .or_else(|| a_meet_read_by_its_constants(members, cx.oracle, cx.defs))
         .or_else(|| meet.a_plain_value_of_one_kind(kinds, cx))
         .or_else(|| {
@@ -2136,6 +2136,12 @@ fn has_a_pattern_and_its_complement(members: &[Schema], cx: &mut Cx<'_>) -> bool
 /// guarded by the contractivity every definition is built with, so a path
 /// reaches an open meet again only under a constructor.
 ///
+/// **A branch that adds nothing is passed over.** One of none of the kinds the members
+/// beside the union share meets nothing there [FCB08, (5)], and one another branch holds
+/// leaves the union the same set ([`Branches::one_beside_holds`]). A set nested in itself
+/// by reference, each level `A | (A & B)` over the level below, is a tree that doubles at
+/// each level, and is distributed in steps its levels count.
+///
 /// **The meet is its own goal and never the reference's.** Under `t = None |
 /// {"a": t}` the meet `t ∧ {"a": None | {"a": None}}` asks of its key `t ∧
 /// (None | {"a": None})`, which holds `None`. Reading that `t` as the
@@ -2200,13 +2206,24 @@ fn meet_through_a_reference(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
     } else {
         None
     };
+    let distributed = members.get(at);
+    let kinds = Schema::kinds_possibly_shared(
+        members.iter().filter(|member| Some(*member) != distributed),
+        cx.oracle,
+        defs,
+    );
+    let beside = Branches::of(branches);
     let mut verdict = Verdict::Empty;
     for branch in branches {
+        if (kinds != EVERY_KIND && branch.kinds_possibly_held(cx.oracle, defs) & kinds == 0)
+            || beside.one_beside_holds(branch)
+        {
+            continue;
+        }
         let mut meet = match branch {
             Schema::Intersection(inner) => inner.to_vec(),
             branch => vec![branch.clone()],
         };
-        let distributed = members.get(at);
         meet.extend(
             members
                 .iter()
@@ -2220,6 +2237,87 @@ fn meet_through_a_reference(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
         }
     }
     verdict
+}
+
+/// The branches of a union, asked which of them another holds.
+pub(super) struct Branches<'a> {
+    /// The branches that are no meet, sorted, and the members of each that is one, sorted
+    /// too: both empty where no branch is a meet, and none is held.
+    alone: Vec<&'a Schema>,
+    meets: Vec<&'a [Schema]>,
+    /// The members of the shortest meet.
+    fewest: usize,
+}
+
+impl<'a> Branches<'a> {
+    pub(super) fn of(branches: &'a [Schema]) -> Self {
+        let mut read = Self {
+            alone: Vec::new(),
+            meets: Vec::new(),
+            fewest: usize::MAX,
+        };
+        let a_meet = |branch: &&Schema| matches!(branch, Schema::Intersection(_));
+        let Some(last) = branches.iter().rfind(a_meet) else {
+            return read;
+        };
+        for branch in branches {
+            match branch {
+                Schema::Intersection(conjuncts) => {
+                    read.fewest = read.fewest.min(conjuncts.len());
+                    read.meets.push(conjuncts);
+                }
+                branch => read.alone.push(branch),
+            }
+        }
+        // The order puts a meet that asks a predicate past every one that asks none.
+        if last.asks_a_predicate() {
+            read.meets.sort();
+        }
+        read
+    }
+
+    /// Whether another branch holds every value of `branch`, read in the terms alone: a
+    /// meet lies in each of its members, and so in a branch that is one, in branches that
+    /// are all of one's, and in a branch that is a meet of fewer of them. `A | (A & B)` is
+    /// `A`, the combination whose second side its context leaves redundant [LN26, §3.3],
+    /// and a union less such a branch is the same set. The branch that holds it is a
+    /// smaller term, so none of the two is dropped for the other.
+    ///
+    /// The branches are sorted, as a normal form keeps them, so each is searched for: a
+    /// union of hundreds of meets is read in the steps they count and not in their pairs.
+    /// Of a list out of order a branch may be missed, and is then distributed.
+    pub(super) fn one_beside_holds(&self, branch: &Schema) -> bool {
+        let Schema::Intersection(conjuncts) = branch else {
+            return false;
+        };
+        let beside = |set: &Schema| match set {
+            Schema::Intersection(theirs) => self.meets.binary_search(&&theirs[..]).is_ok(),
+            set => self.alone.binary_search(&set).is_ok(),
+        };
+        conjuncts.iter().any(|conjunct| match conjunct {
+            Schema::Union(parts) => parts.iter().all(beside),
+            conjunct => beside(conjunct),
+        }) || (self.fewest < conjuncts.len()
+            && a_meet_of_fewer(&self.meets, 0, conjuncts, conjuncts.len()))
+    }
+}
+
+/// Whether one of `meets`, sorted and alike in the first `read` of their members, has fewer
+/// than `most` and none past those `read` but some of `left`. The meets that go on alike
+/// stand together, so each member of `left` narrows them to a run.
+fn a_meet_of_fewer(meets: &[&[Schema]], read: usize, mut left: &[Schema], most: usize) -> bool {
+    if read < most && meets.first().is_some_and(|meet| meet.len() == read) {
+        return true;
+    }
+    while let (Some((next, rest)), false) = (left.split_first(), meets.is_empty()) {
+        let (_, from) = meets.split_at(meets.partition_point(|meet| meet.get(read) < Some(next)));
+        let (alike, _) = from.split_at(from.partition_point(|meet| meet.get(read) == Some(next)));
+        if a_meet_of_fewer(alike, read + 1, rest, most) {
+            return true;
+        }
+        left = rest;
+    }
+    false
 }
 
 /// The complements a meet holds from which `is_empty` asks the set
@@ -2733,24 +2831,30 @@ pub(super) fn the_refinements_of_one_base(members: &[Schema], other: &Schema) ->
     one_refinement_of(&kept)
 }
 
-/// `Empty` where the sequences of a meet meet in nothing at a position each of their
-/// values has: a value of the meet is a value of every one of them, and holds there
+/// The verdict of a meet of sequences, read a position at a time: `Empty` where their items
+/// meet in nothing at a position each of its values has, and `Inhabited` where the meet
+/// holds nothing else, its items meet in a value at every such position and its bounds are
+/// lengths that keep the shortest value, one item for each. A value of the meet is a value
+/// of every one of them, and holds there
 /// an item of each. A value holds the items its longest prefix names and the least
 /// any member's bound asks of it, so the positions read are those, a shorter
 /// prefix's tail reading the rest, and past every prefix one reading of the tails
 /// stands for all of them, since a bound may ask for more items than a value holds.
 /// A member of fixed shape that ends before such a position holds no value of that
 /// length. So a list of an `int` and a `None`, and a list of at least one `int`, are
-/// outside `μt. list[t]`, whose every item is a list, and a list of at least one item
-/// met with a list of words and a list of records holds none.
+/// outside `μt. list[t]`, whose every item is a list, a list of at least one item
+/// met with a list of words and a list of records holds none, and met with the list of
+/// words alone it holds `[""]`.
 ///
 /// A meet of products with no negative one is empty exactly where a component's
-/// meet is [FCB08, Lem. 6.5], which at every arity is this reading by positions. Every
+/// meet is [FCB08, Lem. 6.5], which at every arity is this reading by positions, in both
+/// its answers. Every
 /// sequence of the meet is read at once, the item-wise meet of an `allOf` of arrays
 /// [HSHP20, §4.2], since the bound that names a position may sit on a member whose
 /// items meet the others', `Annotated[list[Any], MinLen(1)]` beside `list[str]` and a
-/// list of records.
-pub(super) fn sequences_meeting_in_nothing(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
+/// list of records. A length past [`REACHED`] is one some interpreters build no value of, so
+/// it stands for no witness, as in a refinement's own reading.
+pub(super) fn sequences_meeting(members: &[Schema], cx: &mut Cx<'_>) -> Verdict {
     let mut sequences = members.iter().filter_map(a_sequence);
     let Some((mine, first, mut least)) = sequences.next() else {
         return Verdict::Unknown;
@@ -2769,7 +2873,18 @@ pub(super) fn sequences_meeting_in_nothing(members: &[Schema], cx: &mut Cx<'_>) 
     }
     #[cfg(test)]
     let _crossing = super::goal_tests::goals::crossing();
-    for position in 0..named.max(least).min(named + 1) {
+    // The length of the shortest value the meet may hold, one a witness may have only where
+    // every interpreter builds it.
+    let length = named.max(least);
+    let mut held = if read == members.len()
+        && length <= REACHED
+        && members.iter().all(|member| may_hold(member, length))
+    {
+        Verdict::Inhabited
+    } else {
+        Verdict::Unknown
+    };
+    for position in 0..length.min(named + 1) {
         let items = members
             .iter()
             .filter_map(a_sequence)
@@ -2777,11 +2892,26 @@ pub(super) fn sequences_meeting_in_nothing(members: &[Schema], cx: &mut Cx<'_>) 
         if items.clone().any(|item| item.is_none()) {
             return Verdict::Empty;
         }
-        if Schema::meet_within(items.flatten().cloned(), cx.defs).is_empty_rec(cx) {
+        let item = Schema::meet_within(items.flatten().cloned(), cx.defs).verdict_rec(cx);
+        if item == Verdict::Empty {
             return Verdict::Empty;
         }
+        held = Verdict::every([held, item].into_iter());
     }
-    Verdict::Unknown
+    held
+}
+
+/// Whether the bounds of a sequence, or of a refinement of one, are lengths and leave it a
+/// value of `length` items.
+fn may_hold(sequence: &Schema, length: usize) -> bool {
+    let Schema::Refine { constraints, .. } = sequence else {
+        return true;
+    };
+    constraints.iter().all(|bound| match bound {
+        Constraint::MinLen(_) => true,
+        Constraint::MaxLen(most) => length <= *most,
+        _ => false,
+    })
 }
 
 /// A sequence member of a meet, or a refinement of one: its container, its shape,

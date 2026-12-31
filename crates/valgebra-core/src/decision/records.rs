@@ -562,6 +562,30 @@ fn fields_read_by_clauses(
     )
 }
 
+/// Whether the clauses of a map that declares no `field`, an optional one, put it below the
+/// field: a value of the map carries that key only where one of its clauses produces it, so
+/// only a clause whose **key admits the name** has anything to say about it
+/// [Cas23, §3.2.1]. A clause whose key holds no string -- another kind, or the complement
+/// of `str` -- never spells the name, so it governs nothing here and its value type is
+/// beside the point; reading it anyway refutes on a value the map does not have.
+///
+/// Out of line, since a pair of records that declare the same names asks it of no field.
+#[inline(never)]
+fn clauses_below_a_field(clauses: &[MapClause], field: &Field, cx: &mut Cx<'_>) -> Relation {
+    Relation::all(clauses.iter().map(|clause| {
+        if clause.key.holds_every_value_of(Kind::Str, cx.oracle) {
+            // Every string key, so this clause does spell the name.
+            clause.value.is_subtype_rec(&field.schema, cx)
+        } else if clause.key.holds_no_value_of(Kind::Str, cx.oracle) {
+            // Asked of the key first, so a clause that never spells the name costs no
+            // goal about its value.
+            Relation::Holds
+        } else {
+            spelled_by(clause, field, cx)
+        }
+    }))
+}
+
 /// Whether keyed-map `a` (fields `fa`, default clauses `da`) is a subtype of
 /// keyed-map `b`, read piece by piece. Sound everywhere, and complete on no
 /// syntactic shape: it proves where one piece of `b` covers each piece of `a`,
@@ -671,26 +695,7 @@ pub(super) fn keyed_map_subtype(
                 // is what the reading around this rule settles -- an empty `a`
                 // is below every schema, this one included.
                 None if b_field.required => Relation::Fails,
-                // An optional field `b` declares that `a` does not: a value of
-                // `a` carries that key only where one of `a`'s clauses produces
-                // it, so only a clause whose **key admits the name** has
-                // anything to say about it. A clause whose key holds no string
-                // -- another kind, or the complement of `str` -- never spells
-                // the name, so it governs nothing here and its value type is
-                // beside the point; reading it anyway refutes on a value `a`
-                // does not have.
-                None => Relation::all(da.iter().map(|clause| {
-                    if clause.key.holds_every_value_of(Kind::Str, cx.oracle) {
-                        // Every string key, so this clause does spell the name.
-                        clause.value.is_subtype_rec(&b_field.schema, cx)
-                    } else if clause.key.holds_no_value_of(Kind::Str, cx.oracle) {
-                        // Asked of the key first, so a clause that never spells
-                        // the name costs no goal about its value.
-                        Relation::Holds
-                    } else {
-                        spelled_by(clause, b_field, cx)
-                    }
-                })),
+                None => clauses_below_a_field(da, b_field, cx),
             }
         }));
         // The three conjuncts below are one claim about one pair, so a

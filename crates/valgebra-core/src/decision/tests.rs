@@ -12343,8 +12343,7 @@ fn a_thinned_reading_the_rules_find_a_value_of_is_not_built() {
 /// bound is read to hold bytes alone, and one at it is read to hold anything;
 /// a member past it holds no kind whole, so a meet whose last member is past
 /// it holds none. The walk ends with the term without the bound; the bound
-/// caps a tower of unions of meets, whose tree is exponential in a term of
-/// linear size. A
+/// caps what a wide term costs a pair the rules declined. A
 /// literal spends no node, so `int` beside a table of as many integer
 /// constants as the bound, and four times as many, is read to hold integers
 /// alone, and the same table holds no kind whole.
@@ -12642,7 +12641,7 @@ fn a_plain_value_is_of_a_kind_the_reading_is_asked() {
 /// A plain value is not named past what the reading reads: a predicate, a class, an
 /// attribute, a literal of the kind and one of no kind known, a union that keeps two
 /// intervals of the kind, the complement of a refinement, a reference no definition
-/// answers, and a union past `KIND_WALK` nodes, one node more than the bound. Nothing is
+/// answers, and a union past `PLAIN_WALK` nodes, one node more than the bound. Nothing is
 /// asked of the bounds beside one, so no step is spent.
 #[test]
 fn a_plain_value_is_not_named_past_a_member_left_unread() {
@@ -12684,7 +12683,7 @@ fn a_plain_value_is_not_named_past_a_member_left_unread() {
         }
     }
 
-    let bound = usize::try_from(super::readings::KIND_WALK).unwrap();
+    let bound = usize::try_from(super::readings::PLAIN_WALK).unwrap();
     // The union, its members, and the complement and the `str` in it.
     let beside = |strings: usize| {
         let members = vec![Schema::Str; strings].into_iter().chain([Schema::Int]);
@@ -20168,7 +20167,7 @@ mod one_member {
 /// What a position or a clause holding no value leaves of a container, and what two
 /// sequences hold where a position they share meets in nothing.
 mod an_empty_position {
-    use super::emptiness::sequences_meeting_in_nothing;
+    use super::emptiness::sequences_meeting;
     use super::*;
     use crate::ir::ClassIx;
 
@@ -20332,7 +20331,7 @@ mod an_empty_position {
             [least(Schema::Int, crate::ir::LONGEST), list_of(Schema::Str)],
         ] {
             assert_eq!(
-                sequences_meeting_in_nothing(&pair, &mut cx),
+                sequences_meeting(&pair, &mut cx),
                 Verdict::Empty,
                 "{pair:?}"
             );
@@ -20341,12 +20340,49 @@ mod an_empty_position {
             [most(Schema::Int, 3), list_of(Schema::Str)],
             [least(Schema::Int, 0), list_of(Schema::Str)],
             [most(Schema::Int, 1), most(Schema::Str, 3)],
-            [least(Schema::Int, crate::ir::LONGEST), list_of(Schema::Int)],
+            [least(Schema::Int, 3), most(Schema::Int, 3)],
+            [least(Schema::Int, crate::ir::REACHED), list_of(Schema::Int)],
         ] {
             assert_eq!(
-                sequences_meeting_in_nothing(&pair, &mut cx),
-                Verdict::Unknown,
+                sequences_meeting(&pair, &mut cx),
+                Verdict::Inhabited,
                 "{pair:?}"
+            );
+        }
+    }
+
+    // THEORY: a-sequence-splits-across-a-union
+    /// A meet of sequences holds a value only where the shortest one it may hold is kept by
+    /// every member, and none of them says more than a length. Each pair here holds none, or
+    /// one this reading does not see: a bound below the length another asks for or a prefix
+    /// names, a length some interpreters build no list of, a predicate, an item that is open,
+    /// and a member that is no sequence.
+    #[test]
+    fn a_meet_of_sequences_holds_no_value_past_what_its_lengths_say() {
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&NoLeafRelations, &[], &budget);
+        let under = |bound| Schema::refine(list_of(Schema::Int), vec![bound]);
+        let ints = list_of(Schema::Int);
+        let two = Schema::list(SeqShape::fixed(vec![Schema::Int, Schema::Int]));
+        let open = Schema::Instance(ClassIx::new(0));
+        for meet in [
+            vec![under(Constraint::MinLen(3)), under(Constraint::MaxLen(2))],
+            vec![two, under(Constraint::MaxLen(1))],
+            vec![
+                under(Constraint::MinLen(crate::ir::REACHED + 1)),
+                ints.clone(),
+            ],
+            vec![
+                under(Constraint::MinLen(1)),
+                under(Constraint::Predicate(PredIx::new(0))),
+            ],
+            vec![under(Constraint::MinLen(1)), list_of(open)],
+            vec![ints.clone(), ints, Schema::Int.complement()],
+        ] {
+            assert_eq!(
+                sequences_meeting(&meet, &mut cx),
+                Verdict::Unknown,
+                "{meet:?}"
             );
         }
     }
@@ -20364,12 +20400,12 @@ mod an_empty_position {
         });
         let least = |n| Schema::refine(list_of(Schema::Int), vec![Constraint::MinLen(n)]);
         assert_eq!(
-            sequences_meeting_in_nothing(&[mixed.clone(), least(2)], &mut cx),
+            sequences_meeting(&[mixed.clone(), least(2)], &mut cx),
             Verdict::Empty
         );
         assert_eq!(
-            sequences_meeting_in_nothing(&[mixed, least(1)], &mut cx),
-            Verdict::Unknown
+            sequences_meeting(&[mixed, least(1)], &mut cx),
+            Verdict::Inhabited
         );
     }
 
@@ -20390,19 +20426,16 @@ mod an_empty_position {
         let mut cx = Cx::new(&Pure, &[], &budget);
         let ints = list_of(Schema::Int);
         assert_eq!(
-            sequences_meeting_in_nothing(&[fixed.clone(), list_of(Schema::Str)], &mut cx),
+            sequences_meeting(&[fixed.clone(), list_of(Schema::Str)], &mut cx),
             Verdict::Empty
         );
         assert_eq!(
-            sequences_meeting_in_nothing(&[fixed, ints.clone()], &mut cx),
+            sequences_meeting(&[fixed, ints.clone()], &mut cx),
             Verdict::Empty,
             "the second position holds a None in one and an int in the other"
         );
         let two = Schema::list(SeqShape::fixed(vec![Schema::Int, Schema::Int]));
-        assert_eq!(
-            sequences_meeting_in_nothing(&[two, ints], &mut cx),
-            Verdict::Unknown
-        );
+        assert_eq!(sequences_meeting(&[two, ints], &mut cx), Verdict::Inhabited);
     }
 
     /// Every sequence of a meet is read at once: the bound that names a position
@@ -20420,24 +20453,21 @@ mod an_empty_position {
         for pair in [[0, 1], [0, 2], [1, 2]] {
             let pair = [three[pair[0]].clone(), three[pair[1]].clone()];
             assert_eq!(
-                sequences_meeting_in_nothing(&pair, &mut cx),
-                Verdict::Unknown,
+                sequences_meeting(&pair, &mut cx),
+                Verdict::Inhabited,
                 "{pair:?}"
             );
         }
-        assert_eq!(
-            sequences_meeting_in_nothing(&three, &mut cx),
-            Verdict::Empty
-        );
+        assert_eq!(sequences_meeting(&three, &mut cx), Verdict::Empty);
         let either = list_of(Schema::union([Schema::Int, Schema::Str]));
         assert_eq!(
-            sequences_meeting_in_nothing(&[list_of(Schema::Int), either, least], &mut cx),
-            Verdict::Unknown
+            sequences_meeting(&[list_of(Schema::Int), either, least], &mut cx),
+            Verdict::Inhabited
         );
         let tuples = |item| Schema::tuple(SeqShape::homogeneous(item));
         let at_least_one = Schema::refine(tuples(any), vec![Constraint::MinLen(1)]);
         assert_eq!(
-            sequences_meeting_in_nothing(
+            sequences_meeting(
                 &[tuples(Schema::Bytes), at_least_one, tuples(Schema::Float)],
                 &mut cx
             ),
@@ -20455,12 +20485,12 @@ mod an_empty_position {
         let one = Schema::list(SeqShape::fixed(vec![Schema::Int]));
         let least = |n| Schema::refine(list_of(Schema::Int), vec![Constraint::MinLen(n)]);
         assert_eq!(
-            sequences_meeting_in_nothing(&[one.clone(), least(2)], &mut cx),
+            sequences_meeting(&[one.clone(), least(2)], &mut cx),
             Verdict::Empty
         );
         assert_eq!(
-            sequences_meeting_in_nothing(&[one, least(1)], &mut cx),
-            Verdict::Unknown
+            sequences_meeting(&[one, least(1)], &mut cx),
+            Verdict::Inhabited
         );
     }
 
@@ -24031,24 +24061,36 @@ mod a_meet_of_sequences {
     }
 
     // THEORY: a-sequence-splits-across-a-union
-    /// A refutation the one sequence reaches stands on its value where the meet as
-    /// written reads as neither empty nor inhabited: `[""]` is a value of the words'
-    /// list of at least one, outside every list of at least two.
+    /// A refutation the one container reaches stands on its value. The words' list of at
+    /// least one holds `[""]`, outside every list of at least two, and its positions say so of
+    /// the meet as written. A set of words of at least one holds `{""}`, and the meet as
+    /// written reads as neither empty nor inhabited: the one set is what says it.
     #[test]
-    fn a_refutation_through_the_one_sequence_stands_on_its_value() {
+    fn a_refutation_through_the_one_container_stands_on_its_value() {
         let (json, defs) = json();
-        let any = || list_of(Schema::Anything(Spelling::Any));
-        let words = words_under(&json, at_least(any(), 1));
-        let budget = Budget::new(DECISION_BUDGET);
-        assert_eq!(
-            words.verdict_rec(&mut Cx::new(&NoLeafRelations, &defs, &budget)),
-            Verdict::Unknown
-        );
-        let budget = Budget::new(DECISION_BUDGET);
-        assert_eq!(
-            words.subtype_relation(&at_least(any(), 2), &NoLeafRelations, &defs, &budget),
-            Relation::Fails
-        );
+        let any = Schema::Anything(Spelling::Any);
+        let lists = || list_of(any.clone());
+        let sets = || Schema::set(any.clone());
+        let words =
+            Schema::Intersection(vec![Schema::set(Schema::Str), at_least(sets(), 1)].into());
+        for (meet, longer, written) in [
+            (
+                words_under(&json, at_least(lists(), 1)),
+                at_least(lists(), 2),
+                Verdict::Inhabited,
+            ),
+            (words, at_least(sets(), 2), Verdict::Unknown),
+        ] {
+            let budget = Budget::new(DECISION_BUDGET);
+            let verdict = meet.verdict_rec(&mut Cx::new(&NoLeafRelations, &defs, &budget));
+            assert_eq!(verdict, written, "{meet:?}");
+            let budget = Budget::new(DECISION_BUDGET);
+            assert_eq!(
+                meet.subtype_relation(&longer, &NoLeafRelations, &defs, &budget),
+                Relation::Fails,
+                "{meet:?}"
+            );
+        }
     }
 }
 
@@ -26670,7 +26712,7 @@ mod the_asking_by_leaves {
     // THEORY: recursive-subtyping
     /// The chains of each length modulo `n` hold every chain between them, each written in a
     /// definition of its own: a link is asked once, for the union of what follows it in each.
-    /// The lengths modulo forty are proved so, and those modulo forty-eight spend the steps a
+    /// The lengths modulo forty-eight are proved so, and those modulo fifty-two spend the steps a
     /// further asking has, the links and what follows each growing together.
     #[test]
     fn a_chain_lies_below_the_chains_by_their_length() {
@@ -26678,8 +26720,8 @@ mod the_asking_by_leaves {
         let links = |count, end: Schema| (0..count).fold(end, |end, _| next(end));
         for (step, answer) in [
             (5, Relation::Holds),
-            (40, Relation::Holds),
-            (48, Relation::Unknown),
+            (48, Relation::Holds),
+            (52, Relation::Unknown),
         ] {
             let chain = Schema::Ref(DefIx::new(0));
             let mut defs = vec![Schema::union([Schema::NoneType, next(chain.clone())])];
@@ -27185,5 +27227,370 @@ mod the_asking_by_leaves {
         };
         assert!(read(&records, true) && !read(&records, false));
         assert!(read(&beside, true) && read(&beside, false));
+    }
+}
+
+/// A set nested in itself by reference, each level naming the one below more than once: a
+/// term of as many nodes as it has levels, whose tree doubles at each.
+mod a_tower_over_itself {
+    use super::emptiness::Branches;
+    use super::readings::{EVERY_KIND, cells};
+    use super::*;
+    use crate::ir::ClassIx;
+
+    fn at(value: i64) -> OperandIx {
+        OperandIx::new(usize::try_from(value + 64).expect("a bound of the test is above -64"))
+    }
+
+    fn tower(levels: i64, base: Schema, level: impl Fn(&Schema, i64) -> Schema) -> Schema {
+        (1..=levels).fold(base, |below, at| level(&below, at))
+    }
+
+    fn dicts() -> Schema {
+        Schema::mapping(MapClause {
+            key: Schema::ANYTHING,
+            value: Schema::ANYTHING,
+        })
+    }
+
+    fn list_of(element: Schema) -> Schema {
+        Schema::list(SeqShape::homogeneous(element))
+    }
+
+    /// A record of one required field and any other key.
+    fn holding(name: &str, value: Schema) -> Schema {
+        let any = MapClause {
+            key: Schema::ANYTHING,
+            value: Schema::ANYTHING,
+        };
+        Schema::keyed_map(vec![field(name, value, true)], vec![any])
+    }
+
+    /// What JSON Schema means by a keyword of one kind: any other value beside those it keeps.
+    fn keyword(kind: Schema, kept: Schema) -> Schema {
+        Schema::union([kind.complement(), kept])
+    }
+
+    fn required(below: &Schema, level: i64) -> Schema {
+        let named = holding(&format!("z{level}"), Schema::ANYTHING);
+        Schema::union([
+            below.clone(),
+            Schema::meet([below.clone(), keyword(dicts(), named)]),
+        ])
+    }
+
+    /// `below` at or above `level`, and `below` at or below its negative.
+    fn split(below: &Schema, level: i64) -> Schema {
+        let numbers = || Schema::union([Schema::Int, Schema::Float]);
+        let side = |bound: Constraint| {
+            let kept = [Schema::Int, Schema::Float].map(|n| Schema::refine(n, vec![bound.clone()]));
+            Schema::meet([below.clone(), keyword(numbers(), Schema::union(kept))])
+        };
+        Schema::union([
+            side(Constraint::Ge(at(level))),
+            side(Constraint::Le(at(-level))),
+        ])
+    }
+
+    fn longer(below: &Schema, level: i64) -> Schema {
+        let any = list_of(Schema::ANYTHING);
+        let least = Constraint::MinLen(usize::try_from(level).unwrap());
+        let kept = Schema::refine(any.clone(), vec![least]);
+        Schema::union([
+            below.clone(),
+            Schema::meet([below.clone(), keyword(any, kept)]),
+        ])
+    }
+
+    /// The kinds of the kind `int`, `bool`'s among them, and of any other.
+    fn of(kinds: &[Kind]) -> u16 {
+        kinds.iter().fold(0, |held, &kind| held | cells(kind))
+    }
+
+    // THEORY: kinds-decompose-emptiness
+    /// A kind reading reads a level named again once: a tower of thirty-two levels, a tree of
+    /// more than four billion nodes, is read to its kinds, at both readings. Read as the tree
+    /// it is, the walk ends at its bound and answers every kind, and none.
+    #[test]
+    fn a_level_named_again_is_read_for_its_kinds_once() {
+        let numbers = of(&[Kind::Int]);
+        for (base, level, kinds) in [
+            (
+                holding("k", Schema::Str),
+                required as fn(&Schema, i64) -> Schema,
+                of(&[Kind::Dict]),
+            ),
+            (Schema::Int, split, numbers),
+            (list_of(Schema::Str), longer, of(&[Kind::List])),
+        ] {
+            let schema = tower(32, base, level);
+            assert_eq!(
+                schema.kinds_possibly_held(&Shifted, &[]),
+                kinds,
+                "{kinds:b}"
+            );
+            let outside = schema.complement();
+            assert_eq!(
+                outside.kinds_held_whole(&Shifted, &[]),
+                EVERY_KIND & !kinds,
+                "{kinds:b}"
+            );
+        }
+    }
+
+    // THEORY: kinds-decompose-emptiness
+    /// A combination read in more than `READ_AGAIN` nodes is read once however often it is
+    /// named, and one read in no more is read at each naming, so two hundred namings of it are
+    /// past the walk's bound.
+    #[test]
+    fn a_combination_of_few_nodes_is_read_at_each_naming() {
+        use super::readings::{KIND_WALK, READ_AGAIN};
+        let named = |nodes: u32| {
+            let one = Schema::Intersection(vec![Schema::Bytes; nodes as usize].into());
+            assert!(200 * (nodes + 1) > KIND_WALK);
+            Schema::Union(vec![one; 200].into()).kinds_possibly_held(&Shifted, &[])
+        };
+        assert_eq!(named(READ_AGAIN), EVERY_KIND);
+        assert_eq!(named(READ_AGAIN + 1), of(&[Kind::Bytes]));
+    }
+
+    // THEORY: kinds-decompose-emptiness
+    /// A union and a meet of the same members may hold them in one allocation, and each is
+    /// read for its own kinds wherever the other was read before it: `int | str` may hold
+    /// either, `int & str` neither, and the complements of the two every other kind and all.
+    #[test]
+    fn a_union_and_a_meet_that_share_their_members_are_read_apart() {
+        // Wide enough that each reading is kept.
+        let wide = |kind: Schema| Schema::Intersection(vec![kind; 9].into());
+        let members: crate::ir::Members = vec![wide(Schema::Int), wide(Schema::Str)].into();
+        let either = Schema::Union(members.clone());
+        let both = Schema::Intersection(members);
+        let held = of(&[Kind::Int, Kind::Str]);
+        let read = [
+            (either.clone(), held),
+            (both.clone(), 0),
+            (Schema::Complement(Arc::new(either)), EVERY_KIND & !held),
+            (Schema::Complement(Arc::new(both)), EVERY_KIND),
+        ];
+        for (first, theirs) in &read {
+            for (second, ours) in &read {
+                let pair = vec![first.clone(), second.clone()];
+                assert_eq!(
+                    Schema::Union(pair.clone().into()).kinds_possibly_held(&Shifted, &[]),
+                    theirs | ours,
+                    "{first:?} | {second:?}"
+                );
+                assert_eq!(
+                    Schema::Intersection(pair.into()).kinds_possibly_held(&Shifted, &[]),
+                    theirs & ours,
+                    "{first:?} & {second:?}"
+                );
+            }
+        }
+    }
+
+    // THEORY: kinds-decompose-emptiness
+    /// `bool` and the integers that are no boolean are two cells: they share no value, `int`
+    /// holds both whole, and neither alone holds every `int`.
+    #[test]
+    fn the_integers_are_two_cells() {
+        let kinds = |schema: &Schema| {
+            (
+                schema.kinds_held_whole(&Shifted, &[]),
+                schema.kinds_possibly_held(&Shifted, &[]),
+            )
+        };
+        let plain = Schema::Intersection(vec![Schema::Int, Schema::Bool.complement()].into());
+        let (int, flag) = (of(&[Kind::Int]), of(&[Kind::Bool]));
+        assert_eq!(kinds(&Schema::Int), (int, int));
+        assert_eq!(kinds(&Schema::Bool), (flag, flag));
+        assert_eq!(kinds(&plain), (int & !flag, int & !flag));
+        for part in [&plain, &Schema::Bool] {
+            assert!(!part.holds_every_value_of(Kind::Int, &Shifted), "{part:?}");
+            assert!(!part.holds_no_value_of(Kind::Int, &Shifted), "{part:?}");
+        }
+        assert!(plain.holds_no_value_of(Kind::Bool, &Shifted));
+        // What leaves `bool` out is no set of another kind beside the integers, and `~str` is.
+        assert_eq!(plain.without_the_kinds_it_misses(&Shifted, &[]), None);
+        for (schema, less) in [(Schema::Int, Schema::Int), (plain.clone(), plain)] {
+            assert_eq!(
+                Schema::meet([schema, Schema::Str.complement()])
+                    .without_the_kinds_it_misses(&Shifted, &[]),
+                Some(less)
+            );
+        }
+    }
+
+    // THEORY: kinds-decompose-emptiness
+    /// A set of one kind misses the others, a combination misses what none of its members
+    /// holds, and a class may lay down any.
+    #[test]
+    fn a_set_misses_the_kinds_its_shape_leaves_out() {
+        let budget = Budget::new(DECISION_BUDGET);
+        let cx = Cx::new(&Shifted, &[], &budget);
+        let class = Schema::Instance(ClassIx::new(0));
+        let some = Schema::union([Schema::Int, Schema::Str]);
+        for schema in [&Schema::Int, &list_of(class.clone()), &some] {
+            assert!(schema.misses_a_kind(&cx), "{schema:?}");
+        }
+        let any = Schema::union([some, class.clone()]);
+        for schema in [&Schema::ANYTHING, &class, &any] {
+            assert!(!schema.misses_a_kind(&cx), "{schema:?}");
+        }
+    }
+
+    // THEORY: lattice-theory, kinds-decompose-emptiness
+    /// A tower met with a set none of its values is in is empty, and one met with a set it
+    /// shares a value with holds that value, each in steps that no more than double as its
+    /// levels do. Distributed whole, each level multiplies the last one's clauses. A clause of
+    /// other kinds than the members beside it is passed over, one a clause beside it holds is
+    /// too, and a list the lengths leave a value ends the asking.
+    #[test]
+    fn a_tower_is_distributed_in_steps_its_levels_count() {
+        let text = |name| holding(name, Schema::Str);
+        let lists = |item, least| Schema::refine(list_of(item), vec![Constraint::MinLen(least)]);
+        for (name, base, level, beside, verdict) in [
+            (
+                "a record of another field",
+                text("k"),
+                required as fn(&Schema, i64) -> Schema,
+                holding("k", Schema::Int),
+                Verdict::Empty,
+            ),
+            (
+                "a record of a field more",
+                text("k"),
+                required,
+                text("q"),
+                Verdict::Inhabited,
+            ),
+            (
+                "a list of another item",
+                list_of(Schema::Str),
+                longer,
+                lists(Schema::Int, 1),
+                Verdict::Empty,
+            ),
+            (
+                "a list of its item",
+                list_of(Schema::Str),
+                longer,
+                lists(Schema::ANYTHING, 1),
+                Verdict::Inhabited,
+            ),
+            ("text", Schema::Int, split, Schema::Str, Verdict::Empty),
+        ] {
+            let [eight, sixteen] = [8, 16].map(|levels| {
+                // Through a reference, whose meet is distributed past the normal form's bound.
+                let defs = [tower(levels, base.clone(), level)];
+                let meet = Schema::meet([Schema::Ref(DefIx::new(0)), beside.clone()]);
+                let budget = Budget::new(DECISION_BUDGET);
+                let read = meet.verdict_rec(&mut Cx::new(&Shifted, &defs, &budget));
+                assert_eq!(read, verdict, "{name} at {levels} levels");
+                DECISION_BUDGET - budget.left()
+            });
+            assert!(
+                sixteen <= 2 * eight,
+                "{name}: {eight} steps, then {sixteen}"
+            );
+        }
+    }
+
+    // THEORY: lattice-theory
+    /// A branch is held by another that is a member of it, by the branches that are all of a
+    /// member of it, and by a meet of fewer of its members; and by no other branch, though the
+    /// two share a member or are one set in two spellings.
+    #[test]
+    fn a_branch_is_held_where_the_terms_say_so() {
+        let mut sets = [Schema::Int, Schema::Str, Schema::Bytes, Schema::Float]
+            .map(|kind| Schema::Complement(Arc::new(kind)));
+        sets.sort();
+        let [a, b, c, d] = sets;
+        let meet = |members: &[&Schema]| {
+            Schema::Intersection(members.iter().copied().cloned().collect::<Vec<_>>().into())
+        };
+        let union = Schema::Union(vec![b.clone(), c.clone()].into());
+        let holds = |branch: &Schema, beside: &[Schema]| {
+            let mut branches: Vec<Schema> = beside.iter().chain([branch]).cloned().collect();
+            branches.sort();
+            Branches::of(&branches).one_beside_holds(branch)
+        };
+        assert!(holds(&meet(&[&a, &d]), std::slice::from_ref(&a)));
+        assert!(holds(&meet(&[&a, &union]), &[b.clone(), c.clone()]));
+        for fewer in [[&a, &b], [&a, &c], [&b, &c]] {
+            assert!(holds(&meet(&[&a, &b, &c]), &[meet(&fewer)]), "{fewer:?}");
+        }
+        assert!(!holds(&meet(&[&a, &d]), std::slice::from_ref(&b)));
+        assert!(!holds(&meet(&[&a, &union]), std::slice::from_ref(&b)));
+        assert!(!holds(&meet(&[&a, &b]), &[meet(&[&a, &c])]));
+        assert!(!holds(&meet(&[&a, &b, &d]), &[meet(&[&a, &c])]));
+        // Two of one set hold each other, and neither is dropped for the other.
+        assert!(!holds(&meet(&[&a, &b]), &[meet(&[&b, &a])]));
+        // A branch that is no meet lies in no term beside it.
+        assert!(!holds(&a, &[meet(&[&a, &b]), union]));
+    }
+
+    proptest! {
+        // THEORY: lattice-theory
+        /// The search finds a branch held exactly where a reading of every pair does: by a
+        /// branch that is a member of it, by branches that are all of a member, or by a meet
+        /// of fewer of its members.
+        #[test]
+        fn a_branch_is_searched_for_as_every_pair_is_read(
+            drawn in proptest::collection::vec((1_usize..32, 0_usize..32, 0_usize..32), 1..12),
+        ) {
+            // The order puts what asks a predicate after every set that asks none.
+            let asked = Schema::Refine {
+                base: Arc::new(Schema::Int),
+                constraints: vec![Constraint::Predicate(PredIx::new(0))].into(),
+            };
+            let atoms = [Schema::Int, Schema::Str, Schema::Bytes, Schema::Float, asked]
+                .map(|kind| Schema::Complement(Arc::new(kind)));
+            let some = |of: usize| {
+                let chosen = atoms.iter().enumerate().filter(move |(at, _)| of >> at & 1 == 1);
+                chosen.map(|(_, atom)| atom.clone())
+            };
+            let mut branches: Vec<Schema> = drawn
+                .iter()
+                .map(|&(meet, union, inner)| {
+                    let mut conjuncts: Vec<Schema> = some(meet).collect();
+                    let mut parts: Vec<Schema> = some(union).collect();
+                    let mut part: Vec<Schema> = some(inner).collect();
+                    part.sort();
+                    if part.len() > 1 {
+                        parts.push(Schema::Intersection(part.into()));
+                    }
+                    parts.sort();
+                    if parts.len() > 1 {
+                        conjuncts.push(Schema::Union(parts.into()));
+                    }
+                    conjuncts.sort();
+                    match &conjuncts[..] {
+                        [one] => one.clone(),
+                        _ => Schema::Intersection(conjuncts.into()),
+                    }
+                })
+                .collect();
+            branches.sort();
+            branches.dedup();
+            let read = Branches::of(&branches);
+            for branch in &branches {
+                let Schema::Intersection(conjuncts) = branch else {
+                    prop_assert!(!read.one_beside_holds(branch));
+                    continue;
+                };
+                let held = branches.iter().any(|other| match other {
+                    Schema::Intersection(fewer) => {
+                        fewer.len() < conjuncts.len()
+                            && fewer.iter().all(|one| conjuncts.contains(one))
+                    }
+                    other => conjuncts.contains(other),
+                }) || conjuncts.iter().any(|conjunct| {
+                    matches!(conjunct, Schema::Union(parts)
+                        if parts.iter().all(|part| branches.contains(part)))
+                });
+                prop_assert_eq!(read.one_beside_holds(branch), held, "{:?}", branch);
+            }
+        }
     }
 }

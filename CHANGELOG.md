@@ -14,6 +14,7 @@ a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
 - fix: relate a pair by the most and the least its callbacks leave it
+- fix: distribute a set nested in itself in steps its levels count
 
 -->
 
@@ -28,6 +29,15 @@ answer of its own, or a repair to a change not yet released.
   under `Regex("a")` holds no value but `"a"`, whatever `f` and `g` answer, and is `"subset"` of
   `Annotated[str, Regex("a|b")]` and of `str`, and a list of the one of a list of the other. Each
   pair is `"undecided"` in 0.0.46.
+
+### Changed
+
+- **A set nested in itself is read in steps its levels count.** Start from the records whose `"k"` is a
+  string, and let each level be `union(v, intersection(v, F))` over the level `v` below, for `F` what is
+  no dict or has one field more. Each level doubles the time a question of it takes in 0.0.46. Met with
+  the JSON values, ten levels are read by `is_empty()` in 1.2 ms, where 0.0.46 takes 71, and are told
+  from another record in 1.3, where it takes 72. Ten levels over `list[int]`, each asking one item
+  more, take 0.04 ms where they take 2.2.
 
 ## [0.0.46] - 2026-12-29
 

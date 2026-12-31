@@ -1321,7 +1321,7 @@ the shape. What is left below is what the descriptor cannot hold.
   link at a time -- a chain is of an even length or an odd one. The branches that
   differ in what follows the link are read as one. Modulo `n` each length is a chain of
   up to `n` links, asked at each of them, so the steps grow with `n`: modulo forty the
-  chains are proved to hold every chain, and modulo forty-eight the steps run out and
+  chains are proved to hold every chain, and modulo fifty-two the steps run out and
   they are left open:
 
     ```python
@@ -1353,7 +1353,7 @@ the shape. What is left below is what the descriptor cannot hold.
     narrow = [of_length(start, 40) for start in range(40)]
     assert chain.relation_to(union(*narrow)) == "subset"
     assert chain.relation_to(union(*narrow[:39])) == "not_subset"  # 39 links
-    wide = [of_length(start, 48) for start in range(48)]
+    wide = [of_length(start, 52) for start in range(52)]
     assert chain.relation_to(union(*wide)) == "undecided"
     ```
 
