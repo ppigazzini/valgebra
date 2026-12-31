@@ -1770,7 +1770,7 @@ the value. A recursion comes back, each level walking the level below by both
 members, so a meet in a definition's body arms, or `int | (list[T] & list[T | str])`
 would double its time with each level. A meet outside every definition is walked
 once for each walk of the node around it, so where two of its members share a
-definition the plan leaves it out (`collect_shared`), and the second costs what it
+definition the plan leaves it out (`Shares`), and the second costs what it
 costs alone. A tree of scalars is then read by its types: `dict[str, J] & J`, for
 `J` the JSON values, reads a document of five thousand lists of two scalars in 3.34
 million instructions, where keeping each list takes 9.39. Meets written one inside
