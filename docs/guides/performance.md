@@ -764,6 +764,11 @@ program that builds validators per request, and to no validation call.
   reading -- so the traversal reaches every node a record can sit under. A
   dataclass instance's attributes are read through the interned names, which
   `--binding-object-walk` counts.
+- **A node's names are its members' names.** The first check of a recursive validator plans
+  which of its nodes keep an answer, by the definitions each member of a node reaches. One
+  pass reads them on the way up (`Shares` in `check/memo.rs`), where a node that reads the
+  tree below it for its names reads the tree once a level. In a recursion fifty levels
+  deep the first check takes 9 us, where that reading takes 13.
 - **The order asks a predicate only of what can run one.** A union and a meet
   keep their members sorted, what runs a caller's predicate last, so building
   one compares its members. Only a union, a meet, a complement and a refinement

@@ -83,7 +83,7 @@ pub(crate) const PLANNED_DEFINITIONS: usize = u128::BITS as usize;
 const _: () = assert!(crate::validator::MAX_DEFINITIONS <= PLANNED_DEFINITIONS);
 
 /// The meets one path of a schema may hold, outside every definition, with none
-/// of them arming the memo for two members that share one ([`collect_shared`]).
+/// of them arming the memo for two members that share one ([`Shares`]).
 /// Each reads its value again below the one around it, where an armed walk
 /// keeps each pair once: over five hundred lists of two scalars a reading takes
 /// 9 us and the keeping 48, so three are the most that cost less than keeping
@@ -321,10 +321,18 @@ pub(crate) fn plan(schema: &Schema, defs: &[Schema]) -> MemoPlan {
         reach = closed;
     }
     let mut shared = FxHashSet::default();
+    let mut pass = Shares {
+        reach: &reach,
+        shared: &mut shared,
+        named: Vec::new(),
+        left_out: Vec::new(),
+        around: UNARMED_MEETS,
+    };
     for body in defs {
-        collect_shared(body, &reach, UNARMED_MEETS, &mut shared);
+        pass.read(body);
     }
-    collect_shared(schema, &reach, 0, &mut shared);
+    pass.around = 0;
+    pass.read(schema);
     MemoPlan {
         shared,
         bodies: defs.iter().map(Body::of).collect(),
@@ -364,10 +372,8 @@ fn name_into(schema: &Schema, bits: &mut u128) {
     for_each_child(schema, &mut |child| name_into(child, bits));
 }
 
-/// Record every union, meet and clause list below `schema` two of whose members
-/// reach a definition in common, and answer the most of them one
-/// path below `schema` holds. `around` is how many of them `schema` stands
-/// inside, and in a definition's body as many as leave none out.
+/// One pass over a schema that records every union, meet and clause list two of
+/// whose members reach a definition in common.
 ///
 /// A meet that no definition holds is left out where two of its members share a
 /// definition, and no path through it holds more than [`UNARMED_MEETS`] of
@@ -379,52 +385,124 @@ fn name_into(schema: &Schema, bits: &mut u128) {
 /// so the second member costs what it costs alone, and the nodes of the
 /// definitions it reaches arm for themselves. A union is recorded wherever it
 /// stands: the explaining walk reads each of its branches again.
-fn collect_shared(
-    schema: &Schema,
-    reach: &[u128],
+///
+/// The names of a node are the names of its members, so they are read once on
+/// the way up and a node asks nothing of the ones below it again.
+struct Shares<'p> {
+    reach: &'p [u128],
+    shared: &'p mut FxHashSet<usize>,
+    /// What each member read so far names, where it names anything, of the nodes
+    /// being read, one node after another.
+    named: Vec<u128>,
+    /// The meets left out so far, and how many of these nodes the longest path
+    /// through each holds below the node being read.
+    left_out: Vec<(usize, usize)>,
+    /// How many of these nodes the schema stands inside: in a definition's body as
+    /// many as leave no meet out.
     around: usize,
-    shared: &mut FxHashSet<usize>,
-) -> usize {
-    let reached = |named: u128| through(reach, named);
-    let (node, sharing) = match schema {
-        Schema::Union(members) | Schema::Intersection(members) => (
-            members.as_ptr() as usize,
-            sharing(members.iter().map(|m| reached(names(m)))),
-        ),
-        Schema::KeyedMap { defaults, .. } => (
-            defaults.as_ptr() as usize,
-            sharing(
-                defaults
-                    .iter()
-                    .map(|clause| reached(names(&clause.key) | names(&clause.value))),
-            ),
-        ),
-        _ => (0, 0),
-    };
-    let through_here = around + usize::from(sharing > 0);
-    let mut below = 0;
-    for_each_child(schema, &mut |child| {
-        below = below.max(collect_shared(child, reach, through_here, shared));
-    });
-    if sharing == 0 {
-        return below;
-    }
-    let read_once = matches!(schema, Schema::Intersection(_)) && sharing == 2;
-    if !read_once || through_here + below > UNARMED_MEETS {
-        shared.insert(node);
-    }
-    below + 1
 }
 
-/// How many of these definition sets hold a definition another of them holds.
-fn sharing(reaches: impl Iterator<Item = u128>) -> usize {
-    let reaches: Vec<u128> = reaches.collect();
-    let (mut once, mut twice) = (0u128, 0u128);
-    for bits in &reaches {
-        twice |= once & bits;
-        once |= bits;
+/// The definitions a schema names, and the most nodes with a sharing one path
+/// below it holds.
+#[derive(Clone, Copy, Default)]
+struct Below {
+    names: u128,
+    sharing: usize,
+}
+
+impl Shares<'_> {
+    fn read(&mut self, schema: &Schema) -> Below {
+        let mut below = Below::default();
+        let (from, left_from) = (self.named.len(), self.left_out.len());
+        let node = match schema {
+            Schema::Ref(_) => {
+                return Below {
+                    names: names(schema),
+                    sharing: 0,
+                };
+            }
+            Schema::Union(members) | Schema::Intersection(members) => {
+                for member in members.iter() {
+                    let names = self.child(member, &mut below);
+                    self.member(names);
+                }
+                members.as_ptr() as usize
+            }
+            Schema::KeyedMap { fields, defaults } => {
+                for field in fields.iter() {
+                    self.child(&field.schema, &mut below);
+                }
+                for clause in defaults.iter() {
+                    let key = self.child(&clause.key, &mut below);
+                    let value = self.child(&clause.value, &mut below);
+                    self.member(key | value);
+                }
+                defaults.as_ptr() as usize
+            }
+            _ => {
+                for_each_child(schema, &mut |child| {
+                    self.child(child, &mut below);
+                });
+                return below;
+            }
+        };
+        let sharing = self.sharing(from);
+        self.named.truncate(from);
+        if sharing == 0 {
+            return below;
+        }
+        below.sharing += 1;
+        // Every meet left out below stands inside this node too, and a path through
+        // one that holds more of these nodes than a path may arms it.
+        let mut at = left_from;
+        while let Some((meet, held)) = self.left_out.get_mut(at) {
+            *held += 1;
+            if *held > UNARMED_MEETS {
+                self.shared.insert(*meet);
+                self.left_out.swap_remove(at);
+            } else {
+                at += 1;
+            }
+        }
+        let through = self.around + below.sharing;
+        let read_once = matches!(schema, Schema::Intersection(_)) && sharing == 2;
+        if read_once && through <= UNARMED_MEETS {
+            self.left_out.push((node, through));
+        } else {
+            self.shared.insert(node);
+        }
+        below
     }
-    reaches.iter().filter(|&bits| bits & twice != 0).count()
+
+    /// Read `child` into what its parent holds `below` it, and answer its names.
+    fn child(&mut self, child: &Schema, below: &mut Below) -> u128 {
+        let read = self.read(child);
+        below.names |= read.names;
+        below.sharing = below.sharing.max(read.sharing);
+        read.names
+    }
+
+    /// Hold the names of a member of the node being read, where it has any.
+    fn member(&mut self, names: u128) {
+        if names != 0 {
+            self.named.push(names);
+        }
+    }
+
+    /// How many of the members held past `from` reach a definition another reaches.
+    fn sharing(&mut self, from: usize) -> usize {
+        let members = self.named.get_mut(from..).unwrap_or_default();
+        if members.len() < 2 {
+            return 0;
+        }
+        let (mut once, mut twice) = (0u128, 0u128);
+        for names in &mut *members {
+            *names = through(self.reach, *names);
+            twice |= once & *names;
+            once |= *names;
+        }
+        members.iter().filter(|&&names| names & twice != 0).count()
+    }
 }
 
 /// Call `visit` on each schema directly below `schema`, references not
@@ -831,45 +909,4 @@ impl Kept {
 }
 
 #[cfg(test)]
-mod tests {
-    use valgebra_core::{DefIx, Schema};
-
-    use super::{Memo, PLANNED_DEFINITIONS, names};
-
-    /// A reference names its own bit up to the last definition the plan's
-    /// table holds, and a reference past it names none: a bit past a `u128`'s
-    /// width is no bit, and shifting to it would wrap or panic.
-    #[test]
-    fn a_reference_past_the_plans_table_names_no_definition() {
-        let at = |index| Schema::Ref(DefIx::new(index));
-        let last = PLANNED_DEFINITIONS - 1;
-        assert_eq!(names(&at(last)), 1 << last);
-        assert_eq!(names(&at(PLANNED_DEFINITIONS)), 0);
-        let both = Schema::Union(vec![at(PLANNED_DEFINITIONS), at(3)].into());
-        assert_eq!(names(&both), 1 << 3);
-    }
-
-    /// Arming marks the memo used for the rest of the call and armed for the
-    /// member's walk, and leaves it armed after as it found it: an inner
-    /// member returns to an outer one still armed, and a second arming finds
-    /// the memo used. The count of definitions entered runs through it all.
-    #[test]
-    fn arming_keeps_the_use_and_restores_the_flag_it_found() {
-        let memo = Memo::default();
-        assert!(!memo.enter(), "no node has armed the memo yet");
-        memo.armed(|| {
-            assert!(memo.is_armed());
-            assert!(memo.enter());
-            memo.armed(|| assert!(memo.is_armed() && memo.enter()));
-            assert!(
-                memo.is_armed(),
-                "an inner member returns to the outer armed"
-            );
-        });
-        assert!(!memo.is_armed());
-        memo.armed(|| assert!(memo.enter(), "a second arming finds the memo used"));
-        assert!(!memo.is_armed());
-        assert!(memo.enter(), "the memo stays used for the call");
-        assert_eq!(memo.entered(), (5 * Memo::ENTERED) | Memo::USED);
-    }
-}
+mod tests;
