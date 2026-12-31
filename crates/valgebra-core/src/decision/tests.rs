@@ -7994,6 +7994,25 @@ fn a_meet_supertype_is_decided_a_member_at_a_time() {
     );
 }
 
+/// A branch no reading past the rules may place is asked no further: a scalar holds no
+/// callback, and a class alone holds no part, so the most either holds shows nothing the
+/// rules did not read. Left open below a bound no oracle compares, each is asked its goal
+/// once, and none is repeated.
+#[test]
+fn a_branch_no_further_reading_places_is_asked_once() {
+    let bounded = Schema::Refine {
+        base: Arc::new(Schema::Int),
+        constraints: vec![Constraint::Ge(OperandIx::new(0))].into(),
+    };
+    for subject in [Schema::Int, Schema::Instance(ClassIx::new(0))] {
+        let (answer, counts) = goal_tests::goals::counted(|| {
+            subject.subtype_relation_under(&bounded, &NoLeafRelations, &[])
+        });
+        assert_eq!(answer, Relation::Unknown, "{subject:?}");
+        assert_eq!((counts.asked, counts.repeated), (2, 0), "{subject:?}");
+    }
+}
+
 /// The parts reading of a meet supertype reads what the rules answered of each
 /// member at the root of the query rather than asking them again, so no goal
 /// of the query is asked twice: the member the rules declined is read by the
