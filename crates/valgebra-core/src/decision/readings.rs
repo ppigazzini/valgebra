@@ -2092,14 +2092,14 @@ fn a_container_of_anything(schema: &Schema) -> Option<Kind> {
 
 /// One kind reading's oracle, definitions, whether it asks the oracle about a
 /// class, and the nodes it has left.
-struct KindWalk<'a> {
+pub(super) struct KindWalk<'a> {
     oracle: &'a dyn LeafRelations,
     defs: &'a [Schema],
     classes: bool,
     left: u32,
     /// The kinds of each combination read in more than [`READ_AGAIN`] nodes, by where its
     /// members are and by its [`Reading`]: one word where none is, as in most readings.
-    kept: Option<Box<FxHashMap<usize, Kinds>>>,
+    pub(super) kept: Option<Box<FxHashMap<usize, Kinds>>>,
 }
 
 /// The nodes a combination is read again for rather than kept.
@@ -2121,7 +2121,7 @@ enum Reading {
 }
 
 impl<'a> KindWalk<'a> {
-    fn new(oracle: &'a dyn LeafRelations, defs: &'a [Schema], classes: bool) -> Self {
+    pub(super) fn new(oracle: &'a dyn LeafRelations, defs: &'a [Schema], classes: bool) -> Self {
         Self {
             oracle,
             defs,
@@ -2140,7 +2140,7 @@ impl<'a> KindWalk<'a> {
         reading: Reading,
         read: impl FnOnce(&mut Self) -> Kinds,
     ) -> Kinds {
-        let at = members.as_ptr().addr() + reading as usize;
+        let at = members.as_ptr().wrapping_byte_add(reading as usize).addr();
         if let Some(kinds) = self.kept.as_ref().and_then(|kept| kept.get(&at)) {
             return *kinds;
         }
@@ -2204,7 +2204,7 @@ fn whole(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
 }
 
 /// [`Schema::kinds_possibly_held`], on the same walk as [`whole`].
-fn possibly(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
+pub(super) fn possibly(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
     // A literal may hold its constant's kind, read without a node.
     if let Schema::Literal(constant) = schema {
         return walk

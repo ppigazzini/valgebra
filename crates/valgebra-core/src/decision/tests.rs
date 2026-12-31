@@ -27355,6 +27355,22 @@ mod a_tower_over_itself {
     }
 
     // THEORY: kinds-decompose-emptiness
+    /// What a walk keeps is a combination it can come back to, so the one it was asked of
+    /// is kept nowhere, however many nodes it reads, and one under it is.
+    #[test]
+    fn a_walk_keeps_no_reading_of_the_schema_it_was_asked_of() {
+        use super::readings::{KindWalk, READ_AGAIN, possibly};
+        let kept = |schema: &Schema| {
+            let mut walk = KindWalk::new(&Shifted, &[], false);
+            assert_eq!(possibly(schema, &mut walk), of(&[Kind::Bytes]));
+            walk.kept.map_or(0, |kept| kept.len())
+        };
+        let wide = Schema::Intersection(vec![Schema::Bytes; READ_AGAIN as usize + 1].into());
+        assert_eq!(kept(&wide), 0);
+        assert_eq!(kept(&Schema::Union(vec![wide].into())), 1);
+    }
+
+    // THEORY: kinds-decompose-emptiness
     /// A union and a meet of the same members may hold them in one allocation, and each is
     /// read for its own kinds wherever the other was read before it: `int | str` may hold
     /// either, `int & str` neither, and the complements of the two every other kind and all.
@@ -27437,6 +27453,35 @@ mod a_tower_over_itself {
         for schema in [&Schema::ANYTHING, &class, &any] {
             assert!(!schema.misses_a_kind(&cx), "{schema:?}");
         }
+    }
+
+    // THEORY: lattice-theory
+    /// A meet of fewer members is searched for beside a branch of more alone, so a union of
+    /// meets of one length is asked for none.
+    #[test]
+    fn a_meet_of_fewer_is_searched_for_beside_a_longer_one_alone() {
+        let meet = |members: &[Schema]| Schema::Intersection(members.into());
+        let (int, text, flag) = (Schema::Int, Schema::Str, Schema::Bool);
+        let two = [
+            meet(&[flag.clone(), int.clone()]),
+            meet(&[int.clone(), text.clone()]),
+        ];
+        let long = meet(&[flag, int, text]);
+        let asked = |branches: &[Schema], branch: &Schema| {
+            let mut branches = branches.to_vec();
+            branches.sort();
+            let (held, rules) = super::goal_tests::goals::rules(|| {
+                Branches::of(&branches).one_beside_holds(branch)
+            });
+            (held, rules.contains(&"a meet of fewer"))
+        };
+        for branch in &two {
+            assert_eq!(asked(&two, branch), (false, false), "{branch:?}");
+        }
+        let [one, other] = two;
+        let three = [one.clone(), other, long.clone()];
+        assert_eq!(asked(&three, &one), (false, false));
+        assert_eq!(asked(&three, &long), (true, true));
     }
 
     // THEORY: lattice-theory, kinds-decompose-emptiness

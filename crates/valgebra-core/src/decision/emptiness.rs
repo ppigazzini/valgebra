@@ -2306,6 +2306,8 @@ impl<'a> Branches<'a> {
 /// than `most` and none past those `read` but some of `left`. The meets that go on alike
 /// stand together, so each member of `left` narrows them to a run.
 fn a_meet_of_fewer(meets: &[&[Schema]], read: usize, mut left: &[Schema], most: usize) -> bool {
+    #[cfg(test)]
+    super::goal_tests::goals::asked_a_rule("a meet of fewer");
     if read < most && meets.first().is_some_and(|meet| meet.len() == read) {
         return true;
     }
