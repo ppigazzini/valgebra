@@ -3,9 +3,10 @@ import enum
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
-from typing import Literal
+from typing import Annotated, Literal
 
 import pytest
+from annotated_types import Ge, Le
 
 from valgebra import (
     ValidationError,
@@ -234,3 +235,47 @@ def test_a_class_named_sentinel_is_not_the_builtin() -> None:
     both = intersection(Validator(first), Validator(second))
     assert both.is_valid(first)
     assert both.relation_to(nothing) != "subset"
+
+
+def _integers(*ends: int) -> Validator:
+    """Build the literals of a range of integers."""
+    return Validator(Literal[tuple(range(*ends))])  # ty: ignore[invalid-type-form]
+
+
+# THEORY: numbers-are-one-sorted-list
+@pytest.mark.parametrize("count", [40, 5_000])
+def test_a_range_is_told_from_the_numbers_of_a_list(count: int) -> None:
+    """A range is outside a list that lacks one of its numbers, however long it is."""
+    numbers = _integers(count)
+    no_flag = complement(bool)
+
+    def between(least: int, most: int) -> Validator:
+        return intersection(Annotated[int, Ge(least), Le(most)], no_flag)
+
+    assert numbers.relation_to(between(0, count - 1)) == "subset"
+    assert between(0, count).relation_to(numbers) == "not_subset"
+    assert between(-1, count - 1).relation_to(numbers) == "not_subset"
+    left = intersection(between(0, count), complement(numbers))
+    assert not left.is_empty()
+    assert left.is_valid(count)
+    assert not left.is_valid(count - 1)
+
+
+# THEORY: a-constant-is-the-values-equal-to-it
+@pytest.mark.parametrize("count", [40, 2_000])
+def test_two_long_lists_are_met_as_two_short_ones(count: int) -> None:
+    """What two lists share is empty where no constant is in both, beside any branch."""
+    first = _integers(count)
+    later = _integers(count, 2 * count)
+    across = _integers(count // 2, count + count // 2)
+    shared = _integers(count // 2, count)
+    for beside in (nothing, float, Literal["a"]):
+        assert intersection(first, union(later, beside)).is_empty()
+        met = intersection(first, union(across, beside))
+        assert not met.is_empty()
+        assert met.relation_to(shared) == "subset"
+        assert met.relation_to(later) == "not_subset"
+    less = intersection(first, complement(across))
+    assert less.relation_to(first) == "subset"
+    assert less.relation_to(across) == "not_subset"
+    assert intersection(less, across).is_empty()

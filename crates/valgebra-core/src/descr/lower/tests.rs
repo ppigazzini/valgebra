@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock};
 use proptest::prelude::*;
 
 use super::{
-    BUDGET, Bounds, Constants, DEPTH, Folded, Operand, Room, UNFOLDS, WORK,
+    BUDGET, Bounds, Constants, DEPTH, Folded, NUMBERS_A_NODE, Operand, Room, UNFOLDS, WORK,
     an_empty_reading_stands, descend, float_multiples, lower, lower_unfolded, lower_widened,
     lower_within, narrowed_cover, nests_past_the_depth, reach, read_widened, reads_as_words,
     thinned_members, unanswered,
@@ -75,6 +75,7 @@ fn the_leaves_lower_to_the_sets_they_denote() {
     assert_eq!(leaf(Schema::Str), Descr::of_kind(Kind::Str));
 }
 
+// THEORY: numbers-are-one-sorted-list
 /// A union of constants lowers to the join of each, whatever kinds they are of and
 /// whatever stands beside them, in every order: the words of a kind read as one set are
 /// the line the joins of one word at a time leave.
@@ -115,22 +116,119 @@ fn a_union_of_constants_is_the_join_of_each() {
     }
 }
 
-/// A constant of a union is a node of the schema read, as any other member is.
+// THEORY: numbers-are-one-sorted-list
+/// A list spends by what its constants cost: a word a node, as any other member is, and
+/// its numbers a node for every [`NUMBERS_A_NODE`] of them, integers and floats together.
 #[test]
-fn a_union_of_constants_spends_a_node_each() {
+fn a_union_of_constants_spends_by_what_it_reads() {
     let word = |at: u8| Operand::Word(vec![at], Kind::Str);
-    let pool = Pool(vec![word(b'a'), word(b'b'), Operand::Integer(3)]);
-    let constants = (0..3).map(|at| Schema::Literal(ConstIx::new(at)));
-    let union = Schema::Union(constants.chain([Schema::Float]).collect());
-    let within = |nodes| {
-        let bounds = Bounds {
-            nodes,
-            ..Bounds::DEFAULT
-        };
-        lower_within(bounds, &union, &pool).is_some()
+    let least = |held: Vec<Operand>, beside: Vec<Schema>| {
+        let constants = (0..held.len()).map(|at| Schema::Literal(ConstIx::new(at)));
+        let union = Schema::Union(constants.chain(beside).collect());
+        let pool = Pool(held);
+        (0..=Bounds::DEFAULT.nodes)
+            .find(|nodes| {
+                let bounds = Bounds {
+                    nodes: *nodes,
+                    ..Bounds::DEFAULT
+                };
+                lower_within(bounds, &union, &pool).is_some()
+            })
+            .expect("some count of nodes reads it")
     };
-    assert!(within(5), "the union and its four members");
-    assert!(!within(4));
+    let numbers = |integers: usize, floats: usize| {
+        let integers = (0..integers).map(|n| Operand::Integer(i64::try_from(n).expect("small")));
+        let floats =
+            (0..floats).map(|n| Operand::Float(f64::from(u32::try_from(n).expect("small"))));
+        integers.chain(floats).collect::<Vec<_>>()
+    };
+    let one_word_each = vec![word(b'a'), word(b'b'), Operand::Integer(3)];
+    assert_eq!(
+        least(one_word_each, vec![Schema::Float]),
+        5,
+        "the union and its members"
+    );
+    let none = Vec::new;
+    assert_eq!(least(numbers(NUMBERS_A_NODE, 0), none()), 2);
+    assert_eq!(least(numbers(NUMBERS_A_NODE + 1, 0), none()), 3);
+    assert_eq!(least(numbers(1, NUMBERS_A_NODE - 1), none()), 2);
+    assert_eq!(least(numbers(2, NUMBERS_A_NODE - 1), none()), 3);
+    // The numbers a meet leaves out are one list.
+    let pool = Pool(numbers(NUMBERS_A_NODE, 0));
+    let left_out = (0..NUMBERS_A_NODE)
+        .map(|at| Schema::Complement(Arc::new(Schema::Literal(ConstIx::new(at)))));
+    let bounds = Bounds {
+        nodes: 2,
+        ..Bounds::DEFAULT
+    };
+    assert!(lower_within(bounds, &Schema::Intersection(left_out.collect()), &pool).is_some());
+}
+
+// THEORY: numbers-are-one-sorted-list
+/// A meet leaving constants out is the meet of its members one at a time, `¬a ∩ ¬b` being
+/// `¬(a ∪ b)` [FCB08, Lem. 6.2], whatever kinds the constants are of, whatever stands
+/// beside them, and in every order.
+#[test]
+fn a_meet_leaving_constants_out_is_the_meet_of_each() {
+    let pool = Pool(vec![
+        Operand::Integer(3),
+        Operand::Integer(4),
+        Operand::Float(0.5),
+        Operand::Word(b"a".to_vec(), Kind::Str),
+        Operand::Word(b"ab".to_vec(), Kind::Str),
+        Operand::Boolean(true),
+    ]);
+    let left_out = |at| Schema::Complement(Arc::new(Schema::Literal(ConstIx::new(at))));
+    let beside = [
+        Schema::refine(Schema::Int, vec![Constraint::Ge(OperandIx::new(0))]),
+        Schema::Union([Schema::Int, Schema::Str, Schema::Float].into()),
+    ];
+    assert_eq!(
+        super::constant_left_out(&left_out(0)),
+        Some(&Schema::Literal(ConstIx::new(0)))
+    );
+    for member in [&beside[0], &Schema::Complement(Arc::new(Schema::Int))] {
+        assert_eq!(super::constant_left_out(member), None);
+    }
+    for others in [&beside[..], &beside[1..], &[]] {
+        let mut members: Vec<Schema> = (0..6).map(left_out).chain(others.iter().cloned()).collect();
+        for turn in 0..members.len() {
+            members.rotate_left(1);
+            for width in 1..=members.len() {
+                let each = members[..width]
+                    .iter()
+                    .fold(Descr::anything(), |set, member| {
+                        let member = lower(member, &pool).expect("a member lowers");
+                        set.intersect(&member).expect("a small meet")
+                    });
+                let meet = Schema::Intersection(members[..width].into());
+                assert_eq!(lower(&meet, &pool), Some(each), "{turn} {width}");
+            }
+        }
+    }
+}
+
+/// A list of constants hides nothing that stands past it from the walk that asks how deep
+/// a schema nests: more constants than the build's nodes, and lists past its depth, are
+/// read as those lists alone are.
+#[test]
+fn a_list_of_constants_hides_no_depth_past_it() {
+    let constants = (0..=BUDGET as usize).map(|at| Schema::Literal(ConstIx::new(at)));
+    let deep = |levels| Schema::Union(constants.clone().chain([nested_lists(levels)]).collect());
+    assert!(nests_past_the_depth(&deep(DEPTH), Bounds::DEFAULT));
+    assert!(!nests_past_the_depth(&deep(2), Bounds::DEFAULT));
+    // A constant past the depth is a scalar there, and within it is within.
+    let nodes = Cell::new(BUDGET);
+    let at = |depth| {
+        reach(
+            &constants.clone().next().expect("one"),
+            Folded::FLAT,
+            depth,
+            &nodes,
+        )
+    };
+    assert!(matches!(at(0), super::Reach::Scalar));
+    assert!(matches!(at(1), super::Reach::Within));
 }
 
 /// Words past one table are read in as many as hold them, and the set holds each word
@@ -4046,9 +4144,9 @@ proptest! {
     /// A schema the walk finds past the bound is one the build refuses, and
     /// one it clears is one the build reads as it would with no depth bound
     /// at all: the same set, or the same refusal for its nodes. The walk
-    /// spends the build's nodes in the build's order, so a schema whose deep
-    /// node lies past the node bound clears it, as the build refuses it for
-    /// nodes first. Both builds run under one work allowance, a law's
+    /// spends the build's nodes in the build's order, a constant none, so a
+    /// schema whose deep node lies past the node bound clears it, as the build
+    /// refuses it for nodes first. Both builds run under one work allowance, a law's
     /// ([`budget::law`]): a schema within the depth is read by the same steps
     /// with the depth bound or without it, so the two spend alike and a
     /// refusal for work is the other's refusal too. Unheld, a mutation that

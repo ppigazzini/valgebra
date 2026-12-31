@@ -100,6 +100,7 @@ _TEST_MODULE = re.compile(r"(?:^|/)(?:(?:\w+_)?tests|laws)\.rs$")
 #: pairing lives here, beside the check that reads it.
 LABELS: dict[str, str] = {
     "ABC+22": "JSS_Attouche2022_WitnessGenerationJSONSchema_PVLDB",
+    "ABC+26": "JSS_Attouche2026_WitnessGenerationClassicalJSONSchema_TODS",
     "AC93": "REC_Amadio1993_SubtypingRecursiveTypes_TOPLAS",
     "Alu21": "ALG_Aluffi2021_NotesFromTheUnderground",
     "BBC+26": "JSS_Baazizi2026_InclusionRefutationalNormalization",

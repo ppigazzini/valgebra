@@ -26,11 +26,11 @@ use crate::descr::lower::{
     Operand, an_empty_reading_stands, float_multiples, read_widened, words_narrowed_to,
 };
 use crate::ir::{
-    Attribute, ClassIx, ConstIx, Constraint, Constraints, DefIx, Field, MapClause, Polarity,
-    REACHED, Schema,
+    Attribute, ClassIx, ConstIx, Constraint, Constraints, DefIx, Field, MapClause, Members,
+    Polarity, REACHED, Schema,
 };
 use crate::kind::{Kind, Region, Regions};
-use crate::oracle::denotes_a_set_within;
+use crate::oracle::{SCANNED, denotes_a_set_within};
 use crate::unordered_pairs;
 use crate::verdict::{Relation, Verdict};
 
@@ -535,15 +535,21 @@ impl Schema {
                 return answer;
             }
         }
+        if let Some((places, constants)) = constants_left_out(&mut taken, cx) {
+            let answer = Self::below_one_complement(members, &places, &constants, cx, &allowance);
+            if answer != Relation::Unknown {
+                return answer;
+            }
+        }
         for (at, inner) in taken {
-            let answer = Self::below_one_complement(members, at, inner, cx, &allowance);
+            let answer = Self::below_one_complement(members, &[at], inner, cx, &allowance);
             if answer != Relation::Unknown {
                 return answer;
             }
         }
         // A value of the rest outside the least of a set may lie in the set.
         let below = at_the_least.iter().any(|(at, least)| {
-            Self::below_one_complement(members, *at, least, cx, &allowance).holds()
+            Self::below_one_complement(members, &[*at], least, cx, &allowance).holds()
         });
         if below {
             Relation::Holds
@@ -552,9 +558,10 @@ impl Schema {
         }
     }
 
-    /// The members of a meet but the complement at `at`, asked below its inner
-    /// set: `R ∩ ¬I` is empty exactly where `R ⊆ I` [FCB08, §4.1], `R` the meet
-    /// of every other member, the other complements among them. A meet holding
+    /// The members of a meet but the complements at `places`, in order, asked below
+    /// `inner`, the set the complement there leaves out or the union of the constants the
+    /// ones there do ([`constants_left_out`]): `R ∩ ¬I` is empty exactly where `R ⊆ I`
+    /// [FCB08, §4.1], `R` the meet of every other member, the other complements among them. A meet holding
     /// two, `R ∩ ¬I ∩ ¬J`, is `R ∩ ¬I` below `J` and `R ∩ ¬J` below `I`, and
     /// either answers it: the emptiness of a meet holding a list, the complement
     /// of a list and the complement of the JSON values is that list below the
@@ -575,7 +582,7 @@ impl Schema {
     /// closure and a nested asking splits nothing again.
     fn below_one_complement(
         members: &[Schema],
-        at: usize,
+        places: &[usize],
         inner: &Schema,
         cx: &Cx<'_>,
         allowance: &Budget,
@@ -586,7 +593,7 @@ impl Schema {
             members
                 .iter()
                 .enumerate()
-                .filter(|&(other, _)| other != at)
+                .filter(|(other, _)| places.binary_search(other).is_err())
                 .map(|(_, member)| member.clone()),
             cx.defs,
         );
@@ -1712,8 +1719,9 @@ pub(super) fn narrowed_meet(members: &[Schema], cx: &Cx<'_>, read_for: ReadFor) 
     }
     // What each member may hold is read once a guard is met, and only then.
     let kinds = OnceCell::new();
+    let beside = Beside::of(beside);
     let drops = |at: usize, branch: &Schema| {
-        shares_nothing_beside(branch, beside, at, cx)
+        shares_nothing_beside(branch, &beside, at, cx)
             || (branch.kinds_a_guard_holds().is_some()
                 && branch.a_guard_apart_from(
                     kinds.get_or_init(|| {
@@ -1763,15 +1771,46 @@ pub(super) fn narrowed_meet(members: &[Schema], cx: &Cx<'_>, read_for: ReadFor) 
             Schema::meet_within(pushed.read_back(members, &kept, &narrowed_at)?, cx.defs)
         }
     };
-    if let Schema::Intersection(parts) = &narrowed
-        && parts
-            .iter()
-            .enumerate()
-            .any(|(at, part)| shares_nothing_beside(part, parts, at, cx))
-    {
-        return Some(Schema::Nothing);
+    if let Schema::Intersection(parts) = &narrowed {
+        let beside = Beside::of(parts);
+        let mut each = parts.iter().enumerate();
+        if each.any(|(at, part)| shares_nothing_beside(part, &beside, at, cx)) {
+            return Some(Schema::Nothing);
+        }
     }
     Some(narrowed)
+}
+
+/// [`narrowed_meet`] read for a relation, a long meet's kept for the query: it is a
+/// reading of the members alone and spends no step, and a meet is asked it below each branch
+/// of a supertype, so `n` constants below `n` others read it `n` times.
+pub(super) fn narrowed_below(members: &Members, cx: &Cx<'_>) -> Option<Schema> {
+    let width = |member: &Schema| match member {
+        Schema::Union(branches) => branches.len(),
+        _ => 1,
+    };
+    if members.iter().map(width).sum::<usize>() <= SCANNED {
+        return narrowed_meet(members, cx, ReadFor::Relation);
+    }
+    a_long_meet_narrowed(members, cx)
+}
+
+/// [`narrowed_below`] of a long meet, out of line behind its width.
+#[inline(never)]
+fn a_long_meet_narrowed(members: &Members, cx: &Cx<'_>) -> Option<Schema> {
+    let query = cx.query();
+    let at = Arc::as_ptr(members).cast::<Schema>().addr();
+    let held = NARROWED.with_borrow(|held| held.get(&(query, at)).map(|(_, read)| read.clone()));
+    held.unwrap_or_else(|| {
+        let read = narrowed_meet(members, cx, ReadFor::Relation);
+        NARROWED.with_borrow_mut(|held| {
+            if NARROWED_OF.replace(query) != query || held.len() >= READINGS_HELD {
+                held.clear();
+            }
+            held.insert((query, at), (Arc::clone(members), read.clone()));
+        });
+        read
+    })
 }
 
 /// What a narrowed meet is read for, which sets the readings it takes.
@@ -1960,7 +1999,16 @@ fn complements_pushed_in(members: &[Schema], cx: &Cx<'_>) -> Option<Pushed> {
 /// are left to the rules the narrowed meet reaches: a branch
 /// dropped for its kind can take with it the half of a complementary pair the
 /// meet's constructor would fold.
-fn shares_nothing_beside(branch: &Schema, members: &[Schema], at: usize, cx: &Cx<'_>) -> bool {
+pub(super) fn shares_nothing_beside(
+    branch: &Schema,
+    beside: &Beside<'_>,
+    at: usize,
+    cx: &Cx<'_>,
+) -> bool {
+    if let Some(in_order) = &beside.in_order {
+        return in_order.shares_nothing(branch, beside.members, at, cx);
+    }
+    let members = beside.members;
     let beside = || {
         members
             .iter()
@@ -1988,6 +2036,134 @@ fn shares_nothing_beside(branch: &Schema, members: &[Schema], at: usize, cx: &Cx
     })
 }
 
+/// The members of a meet a branch is read beside ([`shares_nothing_beside`]).
+pub(super) struct Beside<'s> {
+    pub(super) members: &'s [Schema],
+    /// Those of a long list in order, which a short one is scanned without.
+    pub(super) in_order: Option<Box<InOrder<'s>>>,
+}
+
+impl<'s> Beside<'s> {
+    pub(super) fn of(members: &'s [Schema]) -> Self {
+        Self {
+            members,
+            in_order: (members.len() > SCANNED).then(|| Box::new(InOrder::of(members))),
+        }
+    }
+}
+
+/// What [`shares_nothing_beside`] looks for among the members of a long meet, each list in
+/// order with the place of the member it was read of: a branch of a union of `n` constants
+/// beside the complements of `n` others is searched for, where a scan of the members is
+/// `n²` comparisons over the union.
+pub(super) struct InOrder<'s> {
+    members: Vec<(&'s Schema, usize)>,
+    /// The sets the members are complements of, and each branch of one that is a union.
+    left_out: Vec<(&'s Schema, usize)>,
+    /// The references among those sets, whose definitions hold what they do.
+    named: Vec<(&'s Schema, usize)>,
+}
+
+impl<'s> InOrder<'s> {
+    #[inline(never)]
+    pub(super) fn of(members: &'s [Schema]) -> Self {
+        let mut read = Self {
+            members: members.iter().zip(0..).collect(),
+            left_out: Vec::new(),
+            named: Vec::new(),
+        };
+        for (at, member) in members.iter().enumerate() {
+            let Schema::Complement(inner) = member else {
+                continue;
+            };
+            read.left_out.push((inner, at));
+            match &**inner {
+                Schema::Union(parts) => {
+                    read.left_out.extend(parts.iter().map(|part| (part, at)));
+                }
+                Schema::Ref(_) => read.named.push((inner, at)),
+                _ => {}
+            }
+        }
+        read.members.sort_unstable();
+        read.left_out.sort_unstable();
+        read
+    }
+
+    /// The places of the members `list` holds `wanted` of, but the one at `at`.
+    fn places<'l>(
+        list: &'l [(&'s Schema, usize)],
+        wanted: &'l Schema,
+        at: usize,
+    ) -> impl Iterator<Item = usize> + 'l {
+        let from = list.partition_point(|(held, _)| *held < wanted);
+        list.iter()
+            .skip(from)
+            .take_while(move |(held, _)| *held == wanted)
+            .map(|(_, place)| *place)
+            .filter(move |place| *place != at)
+    }
+
+    /// [`shares_nothing_beside`], each member it names searched for.
+    #[inline(never)]
+    fn shares_nothing(&self, branch: &Schema, members: &[Schema], at: usize, cx: &Cx<'_>) -> bool {
+        let is_a_member =
+            |wanted: &Schema| Self::places(&self.members, wanted, at).next().is_some();
+        if let Schema::Complement(inner) = branch {
+            let held = match &**inner {
+                Schema::Intersection(parts) => parts.iter().all(is_a_member),
+                Schema::Union(parts) => is_a_member(inner) || parts.iter().any(is_a_member),
+                single => {
+                    is_a_member(single) || defined_as(single, cx.defs).iter().any(is_a_member)
+                }
+            };
+            if held && cx.denotes_a_set(inner) {
+                return true;
+            }
+        }
+        let names = self
+            .named
+            .iter()
+            .filter(|(name, place)| *place != at && defined_holding(name, branch, cx.defs));
+        Self::places(&self.left_out, branch, at)
+            .chain(names.map(|(_, place)| *place))
+            .any(|place| {
+                members
+                    .get(place)
+                    .is_some_and(|member| cx.denotes_a_set(member))
+            })
+    }
+}
+
+/// The constants among the sets a meet leaves out, taken out of `taken`: their places, in
+/// order, and their union, or `None` where fewer than [`COMPLEMENTS_READ_DEARLY`] are.
+///
+/// `R ∩ ¬k₁ ∩ … ∩ ¬kₙ` is empty exactly where `R ⊆ {k₁, …, kₙ}` [FCB08, §4.1], a meet of
+/// complements being the complement of the union [FCB08, Lem. 6.2], so `n` constants
+/// ask one relation. Asked one at a time each is asked of a rest holding the others, `n`
+/// times a meet of `n`; and a rest is below one constant only where it is below them all.
+#[inline(never)]
+fn constants_left_out(
+    taken: &mut Vec<(usize, &Schema)>,
+    cx: &Cx<'_>,
+) -> Option<(Vec<usize>, Schema)> {
+    let is_a_constant = |schema: &Schema| matches!(schema, Schema::Literal(_));
+    if taken
+        .iter()
+        .filter(|(_, inner)| is_a_constant(inner))
+        .count()
+        < COMPLEMENTS_READ_DEARLY
+    {
+        return None;
+    }
+    let (constants, others) = taken.iter().partition(|(_, inner)| is_a_constant(inner));
+    *taken = others;
+    let constants: Vec<(usize, &Schema)> = constants;
+    let places = constants.iter().map(|(at, _)| *at).collect();
+    let held = constants.into_iter().map(|(_, inner)| inner.clone());
+    Some((places, Schema::union_within(held, cx.defs)))
+}
+
 /// The members of a meet but the complements `taken`, by their places, asked below the
 /// union of the sets those leave out, by the rules and then by the sets:
 /// `R ∩ ¬I₁ ∩ … ∩ ¬Iₙ` is empty exactly where `R ⊆ I₁ ∪ … ∪ Iₙ` [FCB08, §4.1]. One relation,
@@ -2006,7 +2182,7 @@ fn below_the_sets_left_out(
     let beside = members
         .iter()
         .enumerate()
-        .filter(|(at, _)| taken.iter().all(|(place, _)| place != at))
+        .filter(|(at, _)| taken.binary_search_by_key(at, |(place, _)| *place).is_err())
         .map(|(_, member)| member.clone());
     let left_out = taken.iter().map(|(_, inner)| (*inner).clone());
     let beside = Schema::meet_within(beside, cx.defs);
@@ -2019,8 +2195,18 @@ fn below_the_sets_left_out(
 /// Whether `schema` is a reference whose definition is a union holding `held`,
 /// so the reference, which denotes exactly its definition, holds `held`.
 fn defined_holding(schema: &Schema, held: &Schema, defs: &[Schema]) -> bool {
-    matches!(schema, Schema::Ref(id)
-        if matches!(defs.get(id.get()), Some(Schema::Union(parts)) if parts.contains(held)))
+    defined_as(schema, defs).contains(held)
+}
+
+/// The branches of the union a reference names, or none of any other schema.
+fn defined_as<'d>(schema: &Schema, defs: &'d [Schema]) -> &'d [Schema] {
+    match schema {
+        Schema::Ref(id) => match defs.get(id.get()) {
+            Some(Schema::Union(parts)) => parts,
+            _ => &[],
+        },
+        _ => &[],
+    }
 }
 
 /// A meet the rules declined, read as a set minus sets where it is one: a
@@ -2410,6 +2596,9 @@ fn one_clause(branch: &Schema) -> bool {
     }
 }
 
+/// The table of [`NARROWED`].
+pub(super) type Narrowed = FxHashMap<(u64, usize), (Members, Option<Schema>)>;
+
 thread_local! {
     /// The verdicts of the meets one query read resting on no open hypothesis,
     /// each with the steps its reading spent, by query number ([`held_verdict`]).
@@ -2419,6 +2608,12 @@ thread_local! {
     /// near a bound would turn on the questions asked before it.
     pub(super) static VERDICTS: RefCell<FxHashMap<(u64, Keyed), (Verdict, u32)>> =
         RefCell::new(FxHashMap::default());
+    /// The long meets one query narrowed, by its number and the address of the members,
+    /// whose storage is held so no other meet's are at that address ([`narrowed_below`]).
+    /// Emptied as [`VERDICTS`] is.
+    pub(super) static NARROWED: RefCell<Narrowed> = RefCell::new(Narrowed::default());
+    /// The query whose meets [`NARROWED`] holds.
+    static NARROWED_OF: Cell<u64> = const { Cell::new(0) };
     /// The query whose verdicts [`VERDICTS`] holds.
     static VERDICTS_OF: Cell<u64> = const { Cell::new(0) };
     /// The steps the readings held to be read back for none spent, summed over

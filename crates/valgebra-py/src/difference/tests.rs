@@ -1223,7 +1223,7 @@ fn a_turn_that_cannot_be_taken_is_refused_first() {
 fn a_value_is_found_beside_what_a_refinement_it_misses_names() {
     let longest = format!("'{}'", "a".repeat(101));
     holds(&[
-        ("int", "of(int, ge=-5, le=5)", Some("-6")),
+        ("int", "of(int, ge=-5, le=5)", Some("6")),
         (
             "of(float, multiple_of=0.25)",
             "of(float, ge=0)",
@@ -1348,5 +1348,277 @@ fn an_optional_key_with_no_value_is_left_out() {
             read(py, &longer, &Schema::NoneType, &literals, &[]).as_deref(),
             Some("{'a': 0, '_0': None}")
         );
+    });
+}
+
+/// Bounds of each operator, of an `int` and of a `float`, whole and between two, past
+/// each width, and of a type no number says exactly; constants of each builtin type; and
+/// what no range says.
+const READ: [&str; 36] = [
+    "of(int, ge=3)",
+    "of(int, gt=3)",
+    "of(int, gt=2.5)",
+    "of(int, le=2.5)",
+    "of(int, lt=2.5)",
+    "of(int, lt=2.0)",
+    "of(float, ge=2.5, le=6)",
+    "of(float, gt=2.5, lt=6)",
+    "of(int | float, ge=-1.5, lt=4)",
+    "of(Any, ge=1, le=2)",
+    "of(int, ge=5, le=-5)",
+    "of(int | float, ge=True)",
+    "of(int, gt=2**127 - 1)",
+    "of(int, lt=-2**127)",
+    "of(int | float, le=2**60 + 1)",
+    "of(int | float, ge=2**2000)",
+    "of(int | float, lt=float('inf'))",
+    "of(int | float, ge=float('-inf'))",
+    "of(int | float, ge=decimal.Decimal('2.5'))",
+    "of(int, multiple_of=2)",
+    "of(int | float, ge=0, multiple_of=2)",
+    "of(bool, ge=1)",
+    "of(str, min_length=1)",
+    "Literal[3]",
+    "Literal[-1]",
+    "Literal[2**200]",
+    "Literal[True]",
+    "Literal[4.0]",
+    "Literal[-0.0]",
+    "Literal[float('nan')]",
+    "Literal['a']",
+    "Literal[b'a']",
+    "Literal[None]",
+    "Literal[decimal.ROUND_UP]",
+    "int",
+    "float",
+];
+
+/// Ranges apart, meeting at an end, reaching into each other and one inside another.
+const RANGES: [&str; 10] = [
+    "of(int | float, ge=1, le=3)",
+    "of(int | float, ge=2, le=5)",
+    "of(int | float, ge=5, le=6)",
+    "of(int | float, ge=-2, le=8)",
+    "of(int | float, gt=8, lt=9)",
+    "of(int | float, ge=4, le=-4)",
+    "Literal[float('nan')]",
+    "Literal[3]",
+    "Literal[4.0]",
+    "Literal[-3.5]",
+];
+
+/// Numbers of one type, each beside the object that holds it.
+type Held<'py, T> = [(T, Bound<'py, PyAny>)];
+
+// THEORY: numbers-are-one-sorted-list
+/// What a set of goals leaves of the numbers of a kind, read of the goals once, is what the
+/// goals leave asked one at a time: each number is looked up, and asked of the goals the
+/// reading left, and lands where the walk of every goal puts it.
+#[test]
+fn a_number_is_left_where_each_goal_leaves_it() {
+    fn held<'s, 'py, T: numbers::Number>(
+        search: &Search<'s, 'py, '_>,
+        goals: &[Goal<'s>],
+        values: &Held<'py, T>,
+    ) {
+        let read = Numbers::of(search, goals);
+        for (value, object) in values {
+            let left =
+                read.leave(*value) && read.unread.iter().all(|goal| search.is_met(goal, object));
+            let each = goals.iter().all(|goal| search.is_met(goal, object));
+            let goals: Vec<_> = goals
+                .iter()
+                .map(|goal| (goal.schema, matches!(goal.side, Side::Inside)))
+                .collect();
+            assert_eq!(left, each, "{object} of {goals:?}");
+        }
+    }
+    fn ask<'s, 'py>(
+        search: &Search<'s, 'py, '_>,
+        goals: &[Goal<'s>],
+        (ints, floats): (&Held<'py, i128>, &Held<'py, f64>),
+    ) {
+        held(search, goals, ints);
+        held(search, goals, floats);
+    }
+    Python::attach(|py| {
+        let (schemas, literals) = built(py, &[&READ[..], &RANGES[..]].concat());
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let search = Search::new(py, &oracle, &literals, &[], usize::MAX);
+        let whole = [i128::MIN, -(1 << 60), 1 << 53, (1 << 60) + 1, i128::MAX];
+        let ints: Vec<_> = (-7..11)
+            .chain(whole)
+            .map(|value| (value, value.into_pyobject(py).unwrap().into_any()))
+            .collect();
+        let ends = [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -0.0,
+            1e300,
+            5e-324,
+        ];
+        let floats: Vec<_> = (-14..22)
+            .map(|half| f64::from(half) / 2.0)
+            .flat_map(|value| [value, value.next_up(), value.next_down()])
+            .chain(ends)
+            .map(|value| (value, PyFloat::new(py, value).into_any()))
+            .collect();
+        let values = (&ints[..], &floats[..]);
+        let goal = |schema, side| Goal {
+            number: search.numbered(schema),
+            schema,
+            side,
+        };
+        for schema in &schemas {
+            for side in [Side::Inside, Side::Outside] {
+                ask(&search, &[goal(schema, side)], values);
+            }
+        }
+        let ranges = &schemas[READ.len()..];
+        for chosen in 0_u32..1 << ranges.len() {
+            let some = || {
+                let each = ranges.iter().enumerate();
+                each.filter(|(at, _)| chosen >> at & 1 == 1)
+                    .map(|(_, schema)| schema)
+            };
+            let outside: Vec<_> = some().map(|schema| goal(schema, Side::Outside)).collect();
+            ask(&search, &outside, values);
+            // Two kept and the rest left out, in the order written and in the other.
+            let sides = |at| if at < 2 { Side::Inside } else { Side::Outside };
+            let mixed: Vec<_> = some()
+                .enumerate()
+                .map(|(at, schema)| goal(schema, sides(at)))
+                .collect();
+            ask(&search, &mixed, values);
+            let back: Vec<_> = mixed.iter().rev().copied().collect();
+            ask(&search, &back, values);
+        }
+    });
+}
+
+// THEORY: numbers-are-one-sorted-list
+/// Which goals are read of the goals, and which are left to be asked of each candidate: a
+/// constant of a builtin type left out, and a range over the kind whose ends a number of it
+/// says exactly, on either side. One left costs a walk a candidate and moves no answer.
+#[test]
+fn a_goal_a_range_says_is_read_once() {
+    let both = (true, true);
+    let neither = (false, false);
+    // What each says, whether it is read of the integers and whether of the floats, left out
+    // and then kept to.
+    let rows = [
+        ("Literal[3]", both, neither),
+        ("Literal[2**200]", both, neither),
+        ("Literal[2.5]", both, neither),
+        ("Literal[float('nan')]", both, neither),
+        ("Literal[True]", both, neither),
+        ("Literal['a']", both, neither),
+        ("Literal[b'a']", both, neither),
+        ("None", neither, neither),
+        ("Literal[re.I]", neither, neither),
+        ("of(int, ge=3)", (true, false), (true, false)),
+        ("of(int, gt=3)", (true, false), (true, false)),
+        ("of(int, le=3)", (true, false), (true, false)),
+        ("of(int, lt=3)", (true, false), (true, false)),
+        ("of(float, ge=3)", (false, true), (false, true)),
+        ("of(int | float, ge=3)", both, both),
+        ("of(Any, ge=3)", both, both),
+        ("of(str, min_length=3)", neither, neither),
+        ("of(int | float, multiple_of=3)", neither, neither),
+        ("of(int | float, gt=2.0**53, lt=2**53)", both, both),
+        ("of(int | float, gt=2.0**54)", (false, true), (false, true)),
+        ("of(int | float, gt=2**54)", (true, false), (true, false)),
+        (
+            "of(int | float, lt=float('inf'))",
+            (false, true),
+            (false, true),
+        ),
+        ("of(int | float, ge=decimal.Decimal(3))", neither, neither),
+        ("int", neither, neither),
+    ];
+    Python::attach(|py| {
+        let written: Vec<&str> = rows.iter().map(|(schema, ..)| *schema).collect();
+        let (schemas, literals) = built(py, &written);
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let search = Search::new(py, &oracle, &literals, &[], usize::MAX);
+        for (schema, (written, left_out, kept)) in schemas.iter().zip(rows) {
+            for (side, wanted) in [(Side::Outside, left_out), (Side::Inside, kept)] {
+                let goal = Goal {
+                    number: search.numbered(schema),
+                    schema,
+                    side,
+                };
+                let read = (
+                    Numbers::<i128>::of(&search, &[goal]).unread.is_empty(),
+                    Numbers::<f64>::of(&search, &[goal]).unread.is_empty(),
+                );
+                let inside = matches!(side, Side::Inside);
+                assert_eq!(read, wanted, "{written}, inside: {inside}");
+            }
+        }
+    });
+}
+
+// THEORY: numbers-are-one-sorted-list
+/// The numbers a list holds are looked up and not walked: beside the range they fill, none
+/// of them is paid for, however many they are.
+#[test]
+fn the_numbers_a_list_leaves_out_are_not_walked() {
+    Python::attach(|py| {
+        let spent = |numbers: usize| {
+            let range = format!("of(int, ge=0, lt={numbers})");
+            let list = format!("typing.Literal[tuple(range({numbers}))]");
+            let (schemas, literals) = built(py, &[&range, &list]);
+            let oracle = PoolRelations::new(py, &literals, &[]);
+            let search = Search::new(py, &oracle, &literals, &[], usize::MAX);
+            let goals: Vec<_> = match &schemas[1] {
+                Schema::Union(members) => members
+                    .iter()
+                    .map(|member| (member, Side::Outside))
+                    .chain([(&schemas[0], Side::Inside)])
+                    .map(|(schema, side)| Goal {
+                        number: search.numbered(schema),
+                        schema,
+                        side,
+                    })
+                    .collect(),
+                other => panic!("{other:?} is no list"),
+            };
+            let before = search.left.get();
+            assert!(search.scalar(&goals, Kinds::INT, &[]).unwrap().is_none());
+            before - search.left.get()
+        };
+        assert_eq!((spent(4), spent(300)), (0, 0));
+    });
+}
+
+/// Each integer is tried once, the nearest zero first and of two as near the positive one.
+#[test]
+fn an_integer_is_tried_once_from_zero_out() {
+    Python::attach(|py| {
+        let (schemas, literals) = built(py, &["Literal[3, 4, -3]"]);
+        let oracle = PoolRelations::new(py, &literals, &[]);
+        let search = Search::new(py, &oracle, &literals, &[], usize::MAX);
+        let Schema::Union(members) = &schemas[0] else {
+            panic!("a list of constants");
+        };
+        let goals: Vec<_> = members
+            .iter()
+            .map(|schema| Goal {
+                number: search.numbered(schema),
+                schema,
+                side: Side::Outside,
+            })
+            .collect();
+        let tried = search.ints(&goals, &[]);
+        let nearest = |value: &i128| (value.unsigned_abs(), *value < 0);
+        assert!(
+            tried.is_sorted_by(|one, next| nearest(one) < nearest(next)),
+            "{tried:?}"
+        );
+        for value in [0, 2, 3, 4, 5, -2, -3, -4] {
+            assert!(tried.contains(&value), "{value} of {tried:?}");
+        }
     });
 }

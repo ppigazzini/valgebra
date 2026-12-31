@@ -357,7 +357,7 @@ impl Constants for NoLeafRelations {}
 /// law would report the meet empty with that value as a witness against it.
 ///
 /// The emptiness decision's reading of the complement law, decided
-/// structurally on the (small) member list, with `definitions` for a reference
+/// structurally on the member list, with `definitions` for a reference
 /// to be read through. The constructors read [`has_complementary_pair_within`]
 /// with the definitions they hold, and the decision asks it twice: with none,
 /// which the meets holding no reference need and which walks no definition,
@@ -366,17 +366,50 @@ impl Constants for NoLeafRelations {}
 /// it does to construction.
 ///
 /// A member list here may be in any order -- a rule or a law builds a meet
-/// directly -- so a member is found by a scan rather than a search.
+/// directly -- so a member is found by a scan, and past [`SCANNED`] members by a search
+/// where the list is in order, as a constructor leaves it, since a meet of `n`
+/// complements scanned for each is `n²` comparisons.
 #[inline]
 pub(crate) fn has_complementary_pair(
     members: &[Schema],
     oracle: &dyn LeafRelations,
     definitions: &[Schema],
 ) -> bool {
+    if is_searched(members) {
+        return a_long_list_has_a_complementary_pair(members, oracle, definitions);
+    }
     has_complementary_pair_within(members, Connective::Meet, oracle, definitions, |wanted| {
         members.contains(wanted)
     })
 }
+
+/// Whether a member is searched for among `members` rather than scanned for: past
+/// [`SCANNED`] of them, where they are in order.
+#[inline]
+pub(crate) fn is_searched(members: &[Schema]) -> bool {
+    members.len() > SCANNED && members.is_sorted()
+}
+
+/// [`has_complementary_pair`] of a long list in order, each member searched for. Out of
+/// line, so a short list, which nearly every meet has, pays one test for it.
+#[cold]
+#[inline(never)]
+fn a_long_list_has_a_complementary_pair(
+    members: &[Schema],
+    oracle: &dyn LeafRelations,
+    definitions: &[Schema],
+) -> bool {
+    has_complementary_pair_within(members, Connective::Meet, oracle, definitions, |wanted| {
+        members.binary_search(wanted).is_ok()
+    })
+}
+
+/// The members a list is scanned for a complement among, whatever its order: one of more
+/// is searched.
+///
+/// **This bound is cost.** Asking whether a list is in order compares each two neighbors, so
+/// a short one is scanned for less. It moves no answer: a search is of a list in order.
+pub(crate) const SCANNED: usize = 32;
 
 /// Which connective a member list belongs to, which decides the one compound
 /// shape the complement law also reads there.

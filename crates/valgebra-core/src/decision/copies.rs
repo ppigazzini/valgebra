@@ -65,6 +65,10 @@ pub(super) fn holds_copies(schema: &Schema, of: Of, cx: &mut Cx<'_>) -> bool {
 /// Whether a branch of a member's union, or of a reference's body, holds copies met with the
 /// members beside it, a meet distributing over a union [FCB08, Def. 4.1]. The meet is held
 /// open below, a cycle back to it holding no finite value [LN26, §5.1].
+///
+/// A constant takes no copy, and a meet holding one is below it, so a list's constants are
+/// not read: two lists of `n` beside other branches met each with each, `n²` meets for no
+/// copy.
 fn a_branch_holds_copies(members: &[Schema], of: Of, cx: &mut Cx<'_>) -> bool {
     let defs = cx.defs;
     let parts = members.iter().enumerate().find_map(|(at, member)| {
@@ -83,7 +87,8 @@ fn a_branch_holds_copies(members: &[Schema], of: Of, cx: &mut Cx<'_>) -> bool {
     };
     let others = members.iter().enumerate().filter(|(other, _)| *other != at);
     let beside: Vec<Schema> = others.map(|(_, member)| member.clone()).collect();
-    parts.iter().any(|branch| {
+    let takes_copies = |branch: &&Schema| !matches!(branch, Schema::Literal(_));
+    parts.iter().filter(takes_copies).any(|branch| {
         // A complement of what the branch shares nothing with holds the whole branch.
         let narrows = |member: &&Schema| {
             !matches!(member, Schema::Complement(left_out) if branch.disjoint_with(left_out, cx.oracle))

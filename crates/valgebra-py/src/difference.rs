@@ -42,6 +42,10 @@ use valgebra_core::{
 use crate::check::pinned_constants;
 use crate::oracle::PoolRelations;
 
+mod numbers;
+
+use numbers::Numbers;
+
 /// The steps one search spends: a goal read, a way of a choice weighed, a part built.
 ///
 /// **This bound is cost.** The search runs where the deciders gave up, so it is what an
@@ -837,7 +841,8 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     // -- Scalars ---------------------------------------------------------------------------
 
     /// The first candidate of `kind` equal to none of `apart` that the walk puts on the side
-    /// each goal asks.
+    /// each goal asks. A number is looked up in what the goals leave ([`Numbers`]) before it
+    /// is made a value, and asked only of the goals that reading left.
     fn scalar(&self, goals: &[Goal<'s>], kind: Kinds, apart: &[Bound<'py, PyAny>]) -> Built<'py> {
         let py = self.py;
         let held = goals.iter().find_map(|goal| match goal.side {
@@ -856,16 +861,26 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                     .map(|length| PyBytes::new(py, &b"a".repeat(length)).into_any())
                     .collect(),
                 Kinds::TEXT => return Ok(self.text(goals, apart)),
-                Kinds::FLOAT => self
-                    .floats(goals, apart)
-                    .into_iter()
-                    .map(|value| PyFloat::new(py, value).into_any())
-                    .collect(),
-                _ => self
-                    .ints(goals, apart)
-                    .into_iter()
-                    .map(|value| Ok(value.into_pyobject(py)?.into_any()))
-                    .collect::<PyResult<_>>()?,
+                Kinds::FLOAT => {
+                    let numbers = Numbers::of(self, goals);
+                    let left = self.floats(goals, apart).into_iter();
+                    return Ok(left
+                        .filter(|value| numbers.leave(*value))
+                        .map(|value| PyFloat::new(py, value).into_any())
+                        .find(|value| self.meets(&numbers.unread, apart, value)));
+                }
+                _ => {
+                    let numbers = Numbers::of(self, goals);
+                    let left = self.ints(goals, apart).into_iter();
+                    let left = left.filter(|value| numbers.leave(*value));
+                    for value in left {
+                        let value = value.into_pyobject(py)?.into_any();
+                        if self.meets(&numbers.unread, apart, &value) {
+                            return Ok(Some(value));
+                        }
+                    }
+                    return Ok(None);
+                }
             }
         };
         Ok(tried
@@ -1032,7 +1047,11 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
     }
 
     /// The integers at and beside each mark that are multiples of every step, each of `apart`
-    /// a mark.
+    /// a mark: each once, the nearest zero first.
+    ///
+    /// Of `n + 1` numbers one is none of `n` left out, the count [ABC+26, §5.5.2] draws its
+    /// candidates by; here they are the numbers beside each one left out, so the first past
+    /// a run of them is among them.
     fn ints(&self, goals: &[Goal<'s>], apart: &[Bound<'py, PyAny>]) -> Vec<i128> {
         let read = |operand: &Bound<'py, PyAny>| {
             if let Ok(whole) = operand.extract::<i128>() {
@@ -1059,7 +1078,8 @@ impl<'s, 'py, 'a> Search<'s, 'py, 'a> {
                 ints.extend(below.checked_add(step.saturating_mul(steps)));
             }
         }
-        ints.sort_by_key(|value| value.unsigned_abs());
+        ints.sort_unstable_by_key(|value| (value.unsigned_abs(), value.is_negative()));
+        ints.dedup();
         ints
     }
 

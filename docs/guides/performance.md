@@ -1897,6 +1897,26 @@ as a list against a length-bounded list of the same element.
   union of string literals name each state of the one table as it is built
   (`Dfa::of_words` in `descr/regular.rs`), where a table a word, joined two at a
   time, is minimized once a join.
+- **A list of numbers is one sorted list.** The numbers of a union of constants are sorted
+  into one list of intervals (`a_union_of_constants` in `descr/lower.rs`), and the ones a
+  meet leaves out are the complement of one, where a list a number, joined two at a time,
+  is sorted at each join. The search for a value outside a pair looks each candidate up in the
+  numbers its goals leave (`difference/numbers.rs`) and walks none of them. A range beside
+  2,000 numbers is refuted in 1.8 ms, where a goal and a walk a number take 190.
+- **Two sorted lists are met in one pass.** The interval that ends first meets no later one of
+  the other list, so a meet of two lists is as many steps as they hold together, where each
+  interval met with each is the product (`narrow_shared` in `descr/interval.rs`,
+  `shared_spans` in `descr/floats.rs`). What the pass leaves is sorted and apart, so it is
+  not put in order again. `--decision-sets` reads 21% fewer instructions.
+- **A long list is put in order once and searched.** Whether a meet holds a member's
+  complement, or leaves out a branch of a union beside it, is asked of every member, and a
+  scan for each is the square of the list. Past 32 members the list is searched
+  (`SCANNED` in `oracle.rs`), and a shorter one is scanned, since sorting it costs more. The
+  search for a long list is out of line, so a short one pays one comparison for it.
+- **A table is asked of the oracle whole.** Whether the constants of one list are apart from
+  those of another is one pass over the two, and one constant at a time is a pass for each
+  (`are_out` in `decision/literals.rs`, `long_unions_disjoint` in `decision/readings.rs`).
+  Two lists of 2,000 integers are met in 0.4 ms, where a constant at a time takes 51.
 - **Two patterns are told apart by a word one writes.** Whether a string under one
   pattern is outside another is asked of every two pattern keys of two records. The word
   the first pattern's syntax writes is tried against the second's table, and the

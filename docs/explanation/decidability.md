@@ -1675,6 +1675,14 @@ the shape. What is left below is what the descriptor cannot hold.
   in one branch of a supertype too wide to build is left `undecided`, since
   asking every member against every branch is the product of the two widths.
 
+  **A list of numbers is read as one set, up to 65,536 of them.** The numbers of a
+  union's constants, and the ones a meet leaves out, are one sorted list, and
+  sixty-four of them spend what one node does. So a range is told from thousands of
+  numbers: `Annotated[int, Ge(0), Le(5000)]` is `not_subset` of the literals of 0 to
+  4,999, on `5000`. Past that length the pair is `undecided`. Ranges of one number
+  each are read a range at a time and stop sooner: 2,000 numbers as literals are
+  `undecided` below the union of `Annotated[int, Ge(n), Le(n)]` for each of them.
+
   **Two schemas sharing no value are asked as one below the other's
   complement**, `a.relation_to(complement(b))`, which needs no meet of the two
   to be built. Two schemas near the node bound can each build where their

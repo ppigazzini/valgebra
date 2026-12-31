@@ -563,6 +563,22 @@ impl Descr {
         descr
     }
 
+    /// The set of `values`, each an integer: [`integer`](Self::integer) of many, read once.
+    #[must_use]
+    pub(crate) fn of_integers(values: &[i64]) -> Descr {
+        let mut descr = Descr::nothing();
+        descr.put(Kind::Int, Component::Integers(IntSet::of_points(values)));
+        descr
+    }
+
+    /// The set of `values`, each a float: [`float`](Self::float) of many, read once.
+    #[must_use]
+    pub(crate) fn of_floats(values: &[f64]) -> Descr {
+        let mut descr = Descr::nothing();
+        descr.put(Kind::Float, Component::Floats(FloatSet::of_points(values)));
+        descr
+    }
+
     /// The words one pattern matches whole, for a word kind.
     ///
     /// `None` where the pattern does not build, where its automaton is past the

@@ -76,6 +76,23 @@ proptest! {
         INTERVALS.lattice_laws(&a, &b, &c)?;
     }
 
+    // THEORY: numbers-are-one-sorted-list
+    /// A set built of points at once is the join of each, whatever order they come in and
+    /// however often, at the ends of the width as within the window.
+    #[test]
+    fn a_set_of_points_is_the_join_of_each(
+        points in proptest::collection::vec(prop_oneof![
+            8 => -8i64..=8,
+            1 => i64::MIN..=i64::MIN + 2,
+            1 => i64::MAX - 2..=i64::MAX,
+        ], 0..12),
+    ) {
+        let joined = points
+            .iter()
+            .fold(IntervalSet::empty(), |set, value| set.union(&IntervalSet::just(*value)));
+        prop_assert_eq!(IntervalSet::of_points(&points), joined);
+    }
+
     /// The complement laws, and De Morgan both ways.
     #[test]
     fn the_complement_laws_hold_of_the_integers(a in interval_set(), b in interval_set()) {

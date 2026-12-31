@@ -111,6 +111,9 @@ pub trait Constants {
 /// and those are limits of what they can represent rather than of what they will
 /// spend.
 ///
+/// A node is one of the schema's, and [`NUMBERS_A_NODE`] of the numbers of a list of
+/// constants are one.
+///
 /// Sized by what can be *built* rather than by what can be parsed. Complementing
 /// a descriptor complements the guards inside it, so a chain of complements
 /// deepens the descriptor as well as the schema, and the operations recurse
@@ -668,6 +671,15 @@ enum Reach {
 /// and nothing below it is walked, so a member past the node bound is refused
 /// for its nodes, as the build refuses it.
 fn reach(schema: &Schema, folded: Folded<'_>, depth: u32, nodes: &Cell<u32>) -> Reach {
+    // A constant spends no node here, as a list of them is read for less than one apiece
+    // ([`NUMBERS_A_NODE`]): counted, a long list hid what stands past it.
+    if matches!(schema, Schema::Literal(_)) {
+        return if depth == 0 {
+            Reach::Scalar
+        } else {
+            Reach::Within
+        };
+    }
     let Some(left) = nodes.get().checked_sub(1) else {
         return Reach::Within;
     };
@@ -911,6 +923,13 @@ impl Room {
             unread: Cell::new(false),
         }
     }
+
+    /// Spend `nodes`, or `None` where fewer are left.
+    fn take(&self, nodes: usize) -> Option<()> {
+        let nodes = u32::try_from(nodes).ok()?;
+        self.nodes.set(self.nodes.get().checked_sub(nodes)?);
+        Some(())
+    }
 }
 
 /// Whether a union's members hold the top, a member that is a union read as
@@ -933,7 +952,7 @@ fn holds_the_top(members: &[Schema]) -> bool {
 /// empty set, and a union, a meet and a complement to the union, intersection
 /// and complement of their members' sets [FCB08, Def. 4.1].
 fn descend(schema: &Schema, pool: &dyn Constants, budget: &Room, depth: u32) -> Option<Descr> {
-    budget.nodes.set(budget.nodes.get().checked_sub(1)?);
+    budget.take(1)?;
     let depth = match depth.checked_sub(1) {
         Some(depth) => depth,
         None if starts_a_build(schema) => return None,
@@ -967,7 +986,7 @@ fn descend(schema: &Schema, pool: &dyn Constants, budget: &Room, depth: u32) -> 
         Schema::Union(members) => {
             let mut constants = members.iter().filter(|m| matches!(m, Schema::Literal(_)));
             if constants.nth(1).is_some() {
-                a_union_of_constants(members, pool, budget, depth)
+                a_union_of_constants(members.iter(), pool, budget, depth)
             } else {
                 joined_in_rounds(
                     members,
@@ -981,6 +1000,15 @@ fn descend(schema: &Schema, pool: &dyn Constants, budget: &Room, depth: u32) -> 
         // A meet starts from its first member: met with every value it is itself,
         // and the top of every kind is what building that value costs.
         Schema::Intersection(members) => {
+            if members
+                .iter()
+                .filter_map(constant_left_out)
+                .nth(1)
+                .is_some()
+            {
+                return a_meet_leaving_constants_out(members, pool, budget, depth)
+                    .or_else(|| refinements_within_the_rest(members, pool, budget, depth));
+            }
             let mut rest = members.iter();
             let Some(first) = rest.next() else {
                 return Some(Descr::anything());
@@ -1536,42 +1564,102 @@ fn names_a_wide_key(key: &Schema, pool: &dyn Constants) -> bool {
     }
 }
 
-/// The union of `members`, two of them constants or more, the words of a kind among them
-/// read as one set: an enumeration of names is one table built once
+/// The numbers of a list one node of [`BUDGET`] reads.
+///
+/// **This bound is cost.** A list's numbers are read into one sorted set
+/// ([`a_union_of_constants`]), at some 300 instructions a number where a node alone takes
+/// up to twenty thousand, so a list spends by what it costs and one of thousands is read.
+pub(crate) const NUMBERS_A_NODE: usize = 64;
+
+/// The union of `members`, two of them constants or more, the constants of a kind among
+/// them read as one set: an enumeration of names is one table built once
 /// ([`Descr::of_words`]), where a table a name, joined two at a time, minimizes about four
-/// a name.
+/// a name; and one of numbers is one sorted list of intervals [LN26, §6.1], where a
+/// list a number is sorted again at every join.
 ///
 /// The same set spelled the same way: every constant is met with the one class its kind's
-/// values are exactly, so the lines of two words differ in their words alone and are one
-/// line of the union.
+/// values are exactly, so the lines of two words, or of two numbers, differ in their
+/// structure alone and are one line of the union.
 #[inline(never)]
-fn a_union_of_constants(
-    members: &[Schema],
+fn a_union_of_constants<'a>(
+    members: impl ExactSizeIterator<Item = &'a Schema>,
     pool: &dyn Constants,
     budget: &Room,
     depth: u32,
 ) -> Option<Descr> {
-    let mut held = Vec::with_capacity(members.len());
+    let mut held = Vec::with_capacity(members.len().min(BUDGET as usize));
     let mut words: Vec<(Kind, Vec<Vec<u8>>)> = Vec::new();
+    let (mut integers, mut floats) = (Vec::new(), Vec::new());
     for member in members {
         let Schema::Literal(index) = member else {
             held.push(descend(member, pool, budget, depth)?);
             continue;
         };
-        budget.nodes.set(budget.nodes.get().checked_sub(1)?);
-        match pool.constant(*index)? {
-            Operand::Word(word, kind) => match words.iter_mut().find(|(of, _)| *of == kind) {
-                Some((_, beside)) => beside.push(word),
-                None => words.push((kind, vec![word])),
-            },
-            constant => held.push(singleton(&constant)?),
+        let constant = pool.constant(*index)?;
+        match constant {
+            Operand::Integer(value) => integers.push(value),
+            Operand::Float(value) => floats.push(value),
+            constant => {
+                budget.take(1)?;
+                match constant {
+                    Operand::Word(word, kind) => match words.iter_mut().find(|(of, _)| *of == kind)
+                    {
+                        Some((_, beside)) => beside.push(word),
+                        None => words.push((kind, vec![word])),
+                    },
+                    constant => held.push(singleton(&constant)?),
+                }
+            }
         }
+    }
+    budget.take((integers.len() + floats.len()).div_ceil(NUMBERS_A_NODE))?;
+    if !integers.is_empty() {
+        held.push(exactly(&Descr::of_integers(&integers), Kind::Int)?);
+    }
+    if !floats.is_empty() {
+        held.push(exactly(&Descr::of_floats(&floats), Kind::Float)?);
     }
     for (kind, mut of_the_kind) in words {
         of_the_kind.sort_unstable();
         held.push(exactly(&words_in_halves(&of_the_kind, kind)?, kind)?);
     }
     held_joined_in_rounds(held, |a, b| a.union(&b))
+}
+
+/// The constant a member of a meet leaves out, where it is the complement of one.
+fn constant_left_out(member: &Schema) -> Option<&Schema> {
+    match member {
+        Schema::Complement(inner) if matches!(**inner, Schema::Literal(_)) => Some(inner),
+        _ => None,
+    }
+}
+
+/// The meet of `members`, two of them complements of a constant or more: the others met,
+/// and the constants left out of that at once.
+///
+/// `¬k₁ ∩ … ∩ ¬kₙ` is `¬(k₁ ∪ … ∪ kₙ)` [FCB08, Lem. 6.2], one complement of the one set
+/// their list is, where a complement each splits the line it meets and meets the pieces.
+#[inline(never)]
+fn a_meet_leaving_constants_out(
+    members: &[Schema],
+    pool: &dyn Constants,
+    budget: &Room,
+    depth: u32,
+) -> Option<Descr> {
+    let left_out: Vec<&Schema> = members.iter().filter_map(constant_left_out).collect();
+    let left_out = a_union_of_constants(left_out.into_iter(), pool, budget, depth)?.complement();
+    let mut beside = members
+        .iter()
+        .filter(|member| constant_left_out(member).is_none());
+    let Some(first) = beside.next() else {
+        return Some(left_out);
+    };
+    let first = descend(first, pool, budget, depth)?;
+    beside
+        .try_fold(first, |whole, member| {
+            whole.intersect(&descend(member, pool, budget, depth)?)
+        })?
+        .intersect(&left_out)
 }
 
 /// The set of `words`, in order, in as few tables as hold them: past the
