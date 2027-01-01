@@ -553,10 +553,11 @@ its table:
   their words, one for the integers, one for the texts and one for the floats,
   with the addresses of the pooled constants behind them;
 - the record each constant names, for unions of at least three records that
-  each, or the record each narrows, require one key pinned to `int` or `str`
-  constants, or to the words a pattern lists, no two records sharing one, with
-  the addresses of the pooled `str` constants (`TaggedPlan`; two records read in
-  turn cost less than the tag read twice);
+  each, or the record each narrows, require one key pinned to `int`, `float` or
+  `str` constants, or to the words a pattern lists, no two records sharing one,
+  with the addresses of the pooled `str` and `int` constants (`TaggedPlan`; two
+  records read in turn cost less than the tag read twice, and so do three told
+  apart by `float`s alone, which no address finds);
 - compiled patterns per pattern constraint;
 - the memo's plan: the unions, meets and clause lists two of whose members reach
   a definition in common, and which definitions hand a value to another
@@ -627,9 +628,11 @@ literal and is in a pattern's language by its text, so its members are read in t
 its bits, the two zeros under one name since they are equal (`float_name`), and a `nan`
 among the constants is held by none, since it equals no value
 (`union_plan_decide_agrees_with_the_linear_scan`). The tagged plan
-answers only for an exact dict whose tag is an exact int or str: the tag names
-the one record the dict can belong to, or none, and the deciding walk walks that
-record alone where the scan reads the tag once a record -- a lookup and then one
+answers only for an exact dict whose tag is an exact int, float or str: the tag
+names the one record the dict can belong to, or none, a number by its type and its
+value, since `1` and `1.0` are two constants
+(`test_a_number_tags_its_record_in_each_spelling_the_record_pins`), and the deciding
+walk walks that record alone where the scan reads the tag once a record -- a lookup and then one
 branch, the shape of `pydantic-core`'s tagged union. The explaining walk takes
 only its *yes*: the record the tag names is decided first, and one that admits
 the dict answers for the union with no other branch decided; one that refuses it
