@@ -246,7 +246,7 @@ jobs:
           toolchain: stable
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2.9.3
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-nextest,cargo-llvm-cov@0.9.4
       # Run the workspace tests under nextest and enforce the core's coverage
@@ -316,7 +316,7 @@ jobs:
           # is `.venv/bin/python` whichever build stands behind it, so a cache
           # saved on another release would link this lane against that one.
           key: python-3.13
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-llvm-cov@0.9.4
         # The version-gated reading of a list is live below 3.14, so coverage
@@ -506,7 +506,7 @@ jobs:
       # The sweeps that carry it run `-m "not repository"`, so without it here
       # no lane runs them. One leg is enough: the listing is the source's,
       # not the interpreter's. Pinned as the sweeps pin it.
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         if: ${{ matrix.os == 'ubuntu-26.04' && matrix.python-version == env.FLOOR }}
         with:
           tool: cargo-mutants@27.1.0
@@ -826,7 +826,7 @@ jobs:
         run: |
           uv venv --python "$UV_PYTHON" .pypy
           # The maturin `uv.lock` resolves, as every build of the extension.
-          VIRTUAL_ENV=.pypy uv pip install maturin==1.17.1
+          VIRTUAL_ENV=.pypy uv pip install maturin==1.17.3
           VIRTUAL_ENV=.pypy .pypy/bin/maturin build --release --out dist-pypy \
             -i "$(uv python find "$UV_PYTHON")"
           VIRTUAL_ENV=.pypy uv pip install --no-index dist-pypy/*.whl
@@ -1240,7 +1240,7 @@ jobs:
           # The version `uv.lock` resolves. Unnamed, the action resolves the
           # build requirement against a manifest it fetches on the day, and the
           # wheel is built by whichever maturin is newest.
-          maturin-version: "1.17.1"
+          maturin-version: "1.17.3"
           # The interpreters the release's row for this image names, which
           # `tests/test_release_matrix.py` holds equal. With no name maturin looks
           # only for a `python3` on PATH, which the manylinux container does not
@@ -1331,7 +1331,7 @@ jobs:
         with:
           toolchain: stable
       # The sweeps' own release: the listing names the functions they examine.
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-mutants@27.1.0
       - name: List the Rust files the diff touches
@@ -1449,9 +1449,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
       # Pinned for the reason the nightly sweep gives: the mutant set is compared
       # against a committed baseline.
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
-          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.154
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.155
       - name: List the Rust files the diff touches
         id: diff
         # Both values reach the script through the environment rather than
@@ -1602,7 +1602,7 @@ jobs:
           key: python-3.13
       # Pinned for the reason the nightly sweep gives: the mutant set is compared
       # against a committed baseline.
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-mutants@27.1.0
         # A mutation sweep can only kill a mutant on a branch its interpreter
@@ -1881,7 +1881,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           key: python-${{ env.FLOOR }}
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-llvm-cov@0.9.4
       - uses: $/.github/actions/setup-uv
@@ -1935,7 +1935,7 @@ jobs:
       # A prebuilt cargo-fuzz, pinned: the action has no cargo-fuzz of its own and
       # falls back to cargo-binstall, so the version is what makes the fetch
       # reproducible. See the fuzz-build lane for the whole argument.
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-fuzz@0.13.2
       # `--target` forces the host (gnu) triple: the prebuilt cargo-fuzz is a
@@ -2179,9 +2179,9 @@ jobs:
       # `--locked` pins only the deps of, not the tool). Pinned by version: the
       # sweep's survivors are compared against a committed baseline, so a mutant
       # set that moves with the tool moves the baseline under the ratchet.
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
-          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.154
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.155
       - name: Mutation report over the core
         run: |
           # cargo-mutants exit codes: 0 clean, 2 missed mutants, 3 timeouts,
@@ -2397,7 +2397,7 @@ jobs:
           # is `.venv/bin/python` whichever build stands behind it, so a cache
           # saved on another release would link this lane against that one.
           key: python-3.13
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-mutants@27.1.0
       # The membership walk is the product's hottest correctness surface and the
@@ -2553,7 +2553,7 @@ jobs:
           # is `.venv/bin/python` whichever build stands behind it, so a cache
           # saved on another release would link this lane against that one.
           key: python-3.13
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-mutants@27.1.0
       # The interpreter the verdict is about, pinned as the walk sweep pins it:
@@ -2681,7 +2681,7 @@ jobs:
       # falls back to cargo-binstall, which fetches a GitHub release and says so.
       # Unpinned, that fallback installs whatever is newest, and the toolchain
       # pinned in FUZZ_NIGHTLY buys nothing while the fuzzer driving it floats.
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-fuzz@0.13.2
       - name: Test the fuzz harness
@@ -2713,7 +2713,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@v2.91.11
+      - uses: taiki-e/install-action@v2.91.15
         with:
           tool: cargo-deny@0.22.3
       - uses: $/.github/actions/setup-uv
@@ -2747,7 +2747,7 @@ jobs:
         # addition to the static ones.
         env:
           GH_TOKEN: ${{ github.token }}
-        run: uvx zizmor==1.33.1 .github/
+        run: uvx zizmor==1.34.0 .github/
       # `.github/workflows/actions.lock` names the commit every action a workflow
       # runs resolves to, an action another action calls included, and the runner
       # runs that commit. This reads the file against the workflows and against
