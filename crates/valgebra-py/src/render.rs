@@ -1,7 +1,9 @@
 //! Render a compiled schema back to a readable annotation/combinator string.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
+use std::iter;
 use std::mem::{Discriminant, discriminant, replace};
 use std::ops::RangeInclusive;
 
@@ -25,7 +27,7 @@ use crate::oracle::keeps;
 /// it, so a chain of definitions nests deeper than any one tree may
 /// (`MAX_SCHEMA_DEPTH`), and Python's own parser refuses a text of more than
 /// 200 brackets one inside the other: past that a render reads back as nothing.
-/// Past this the schema prints as [`named`] writes it. The bound is also the
+/// Past this the schema prints as [`least`] writes it. The bound is also the
 /// native frames [`Writer`] descends, one per definition open.
 const MAX_RENDER_DEPTH: usize = 200;
 
@@ -37,7 +39,7 @@ const MAX_RENDER_DEPTH: usize = 200;
 /// twenty-one such links, a hundred bytes each, are two hundred megabytes. What
 /// is counted is the text, not the nodes, since a constant prints whole and one
 /// long pattern named a thousand times is a thousand copies of it. Past this
-/// the schema prints as [`named`] writes it, each definition once.
+/// the schema prints as [`least`] writes it, each definition once.
 const MAX_REPEATED_TEXT: usize = 1 << 20;
 
 /// What the renderer prints where it has no expression to give: for a `Ref`
@@ -89,7 +91,7 @@ const MARKS: RangeInclusive<char> = REFERENCE..=ESCAPE;
 /// rebuilds the schema. A definition named twice is written out twice, since an
 /// expression has no other way to say it; where that would nest past
 /// [`MAX_RENDER_DEPTH`] or repeat more than [`MAX_REPEATED_TEXT`], each
-/// definition is written once, under a name ([`named`]).
+/// definition is written once, under a name ([`least`]).
 ///
 /// Each tree is printed once, whichever form is written: what a class or a
 /// constant prints by is asked once per place it holds in the schema, and the
@@ -104,6 +106,24 @@ pub(crate) fn render(
     pool: &[Py<PyAny>],
     defs: &[Schema],
 ) -> PyResult<String> {
+    let whole = printed(py, schema, pool, defs)?;
+    let (root, bodies, _) = &whole;
+    let mut text = String::with_capacity(root.text.len());
+    if !Writer::new(bodies, None).write(root, 0, &mut text) {
+        text = least(py, schema, pool, defs, whole)?;
+    }
+    name_binders(py, text)
+}
+
+/// A schema printed, its definitions in the order it reaches them, and which those are.
+type Whole = (Printed, Vec<Printed>, Reached);
+
+fn printed(
+    py: Python<'_>,
+    schema: &Schema,
+    pool: &[Py<PyAny>],
+    defs: &[Schema],
+) -> PyResult<Whole> {
     let reached = Reached::default();
     let root = Printed::of(py, schema, pool, defs, &reached)?;
     let mut bodies = Vec::new();
@@ -116,17 +136,7 @@ pub(crate) fn render(
             },
         });
     }
-    let text = if bodies.is_empty() {
-        root.text
-    } else {
-        let mut text = String::with_capacity(root.text.len());
-        if Writer::new(&bodies, None).write(&root, 0, &mut text) {
-            text
-        } else {
-            named(&root, &bodies)
-        }
-    };
-    name_binders(py, text)
+    Ok((root, bodies, reached))
 }
 
 /// The definitions a render has met, each at the place its references are
@@ -239,7 +249,7 @@ impl<'a> Writer<'a> {
                 }
                 RUN_END => {
                     let run = runs.pop().unwrap_or_default();
-                    order_run(out, &run, self.names.is_some());
+                    order_run(out, &run);
                 }
                 _ => {
                     out.push(mark);
@@ -336,9 +346,8 @@ fn binder_mark(number: usize) -> String {
     format!("{BINDER}{number}{BINDER_END}")
 }
 
-/// Sort a run of items at the end of `out`, given where each starts and ends,
-/// and where each is wanted `once` keep one of those that print alike.
-fn order_run(out: &mut String, bounds: &[usize], once: bool) {
+/// Sort a run of items at the end of `out`, given where each starts and ends.
+fn order_run(out: &mut String, bounds: &[usize]) {
     let Some(start) = bounds.first().copied() else {
         return;
     };
@@ -350,9 +359,6 @@ fn order_run(out: &mut String, bounds: &[usize], once: bool) {
     };
     let mut items: Vec<&str> = bounds.chunks(2).map(part).collect();
     items.sort_unstable();
-    if once {
-        items.dedup();
-    }
     let joint = bounds.get(1..3).map_or("", part);
     out.push_str(&items.join(joint));
 }
@@ -363,28 +369,91 @@ fn order_run(out: &mut String, bounds: &[usize], once: bool) {
 /// `where` is no Python, so the form reads back as no schema, and it is as long
 /// as the schema where the expression is as long as its unfolding.
 ///
-/// The names are the schema's own and not its table's, which is numbered in the
-/// order construction met the definitions: two equal validators number them
-/// apart and print alike. Definitions the text does not tell apart are one
-/// equation, and members of one union that name it are one member, the least
-/// system denoting the same trees, which is reached as a finite automaton is
-/// minimized [AC93, §4.1.4]. All definitions start under one number, and each
-/// round numbers them by the text they print under the last one's numbers, in
-/// its order, until no round parts two. A name then goes by where the text first
-/// mentions it.
-fn named(root: &Printed, bodies: &[Printed]) -> String {
-    let written = |tree: &Printed, names: &[usize]| {
-        let mut text = String::new();
-        Writer::new(bodies, Some(names)).write(tree, 0, &mut text);
-        text
+/// Definitions the text does not tell apart are one equation, so the schema is built
+/// again with those merged, in its normal form ([`Schema::identified`]), and read again:
+/// two members that name one equation are one member, and what holds it may then be told
+/// apart no more. Each reading leaves fewer definitions, and the last merges none, the
+/// least system denoting the same trees [AC93, §4.1.4].
+fn least(
+    py: Python<'_>,
+    schema: &Schema,
+    pool: &[Py<PyAny>],
+    defs: &[Schema],
+    mut whole: Whole,
+) -> PyResult<String> {
+    let (mut schema, mut defs) = (Cow::Borrowed(schema), Cow::Borrowed(defs));
+    let mut text = String::new();
+    // No reading is asked for past the definitions there are, since each leaves one fewer.
+    for _ in 0..=defs.len() {
+        let (root, bodies, reached) = &whole;
+        let (names, equations) = classes(bodies);
+        text = system(root, bodies, &names, &equations);
+        // What each definition is: the first of its class, or of the class its equation names.
+        let first = |place: usize| {
+            let class = named_by(*names.get(place)?, &equations);
+            names.iter().position(|name| *name == class)
+        };
+        let firsts: Vec<Option<usize>> = (0..bodies.len()).map(first).collect();
+        if firsts
+            .iter()
+            .enumerate()
+            .all(|(place, first)| *first == Some(place))
+        {
+            break;
+        }
+        let mut table = vec![None; defs.len()];
+        for (place, first) in firsts.into_iter().enumerate() {
+            if let Some(own) = reached.definition(place)
+                && let Some(slot) = table.get_mut(own.get())
+            {
+                *slot = first.and_then(|first| reached.definition(first));
+            }
+        }
+        let read = |tree: &Schema| tree.identified(&table, &defs);
+        let root = read(&schema);
+        let bodies: Vec<Schema> = defs.iter().map(read).collect();
+        whole = printed(py, &root, pool, &bodies)?;
+        (schema, defs) = (Cow::Owned(root), Cow::Owned(bodies));
+    }
+    Ok(text)
+}
+
+/// The class of the definitions numbered `name`: another where their equation is its name
+/// alone, as a union's is whose members became one.
+fn named_by(name: usize, equations: &[String]) -> usize {
+    let alone = |equation: &String| {
+        let number = equation.strip_prefix(BINDER)?.strip_suffix(BINDER_END)?;
+        number.parse().ok()
     };
+    iter::successors(Some(name), |name| equations.get(*name).and_then(alone))
+        .take(equations.len())
+        .last()
+        .unwrap_or(name)
+}
+
+/// Each tree written with its references by the numbers their definitions have.
+fn written(tree: &Printed, bodies: &[Printed], names: &[usize]) -> String {
+    let mut text = String::new();
+    Writer::new(bodies, Some(names)).write(tree, 0, &mut text);
+    text
+}
+
+/// The number of each definition's class and the equation of each class, as a finite
+/// automaton is minimized [AC93, §4.1.4].
+///
+/// The numbers are the schema's own and not its table's, which is numbered in the
+/// order construction met the definitions: two equal validators number them
+/// apart and print alike. All definitions start under one number, and each
+/// round numbers them by the text they print under the last one's numbers, in
+/// its order, until no round parts two.
+fn classes(bodies: &[Printed]) -> (Vec<usize>, Vec<String>) {
     let mut names = vec![0; bodies.len()];
-    let equations = loop {
+    loop {
         let mut texts: Vec<(usize, String, usize)> = bodies
             .iter()
             .zip(&names)
             .enumerate()
-            .map(|(place, (body, name))| (*name, written(body, &names), place))
+            .map(|(place, (body, name))| (*name, written(body, bodies, &names), place))
             .collect();
         texts.sort_unstable();
         let mut next = names.clone();
@@ -398,11 +467,16 @@ fn named(root: &Printed, bodies: &[Printed]) -> String {
         }
         if next == names {
             texts.dedup_by_key(|(name, _, _)| *name);
-            break texts;
+            return (names, texts.into_iter().map(|(_, text, _)| text).collect());
         }
         names = next;
-    };
-    let mut parts = vec![written(root, &names)];
+    }
+}
+
+/// The root and the equations it reaches, in the order the text first mentions them,
+/// which is what a name goes by.
+fn system(root: &Printed, bodies: &[Printed], names: &[usize], equations: &[String]) -> String {
+    let mut parts = vec![written(root, bodies, names)];
     let mut met = FxHashSet::default();
     let mut read = 0;
     while let Some(part) = parts.get(read) {
@@ -410,7 +484,7 @@ fn named(root: &Printed, bodies: &[Printed]) -> String {
         let mut rest = part.as_str();
         while let Some((number, after)) = split_binder(rest, &mut String::new()) {
             if met.insert(number)
-                && let Some((_, equation, _)) = equations.get(number)
+                && let Some(equation) = equations.get(number)
             {
                 found.push(format!("{} = {equation}", binder_mark(number)));
             }

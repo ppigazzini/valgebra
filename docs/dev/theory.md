@@ -655,15 +655,18 @@ references" [LN26, App. B.2]. The print is Moore's refinement read over text: ev
 definition starts in one class, and a round parts those that print apart under the
 last one's classes, until none does. The classes are then numbered in the order their
 texts sort in, which no table's numbering enters, so equal validators, whose
-definitions differ by a renaming, print alike. A union's order is the text's too, and
-two members that are one class are one member. The paper then inlines a node where that
+definitions differ by a renaming, print alike. A union's order is the text's too. What is
+printed is the schema over one definition of each class, in its normal form: two members
+that are one class are one member, and a set met with what becomes its own complement is
+empty. Merging the definitions of a schema is building it over the merged ones, so the
+constructors say what it is. The paper then inlines a node where that
 shortens the text; here the expression is written wherever it is within the bounds, and
 nothing is inlined past them.
 **[LOAD-BEARING: a-schema-is-the-least-system-of-its-equations]**
 
-IMPLEMENTED-BY: valgebra-py/src/render.rs::named
+IMPLEMENTED-BY: ir/transform.rs::Schema::identified, valgebra-py/src/render.rs::classes, valgebra-py/src/render.rs::least
 
-HELD-BY: test_equal_validators_print_alike_in_both_forms, test_definitions_the_text_does_not_tell_apart_are_one_equation
+HELD-BY: merging_definitions_is_building_over_the_merged, test_equal_validators_print_alike_in_both_forms, test_definitions_the_text_does_not_tell_apart_are_one_equation
 
 **Amadio & Cardelli, "Subtyping Recursive Types" (1993).** Subtyping between
 recursive types is decided coinductively over a **trail** of address pairs:

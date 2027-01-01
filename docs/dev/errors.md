@@ -209,9 +209,13 @@ the full one. `test_a_meet_reports_each_failure_as_often_as_a_member_does` draws
   [LN26, App. B.2]. Each tree is printed once, with marks where a definition's text or
   a run's order waits on another definition, and `Writer` puts either form together
   from that text, so a class or a constant is asked what it prints by once a place.
-  The equations are numbered by what they print, round by round until none parts, and
-  named in the order the text meets them (`named`), so a table's numbering shows in
-  neither form. `where` is a syntax error, so the form cannot read back as a different
+  The equations are numbered by what they print, round by round until none parts
+  (`classes`), and named in the order the text meets them (`system`), so a table's
+  numbering shows in neither form. Definitions that print alike are one equation, and
+  the schema over the merged ones is built again in its normal form
+  (`Schema::identified`) and printed again (`least`): two members that name one equation
+  are one member, with no `union(...)` or `intersection(...)` around it. `where` is a
+  syntax error, so the form cannot read back as a different
   schema; `...` is only ever an annotation's own spelling, `tuple[T, ...]`. `<...>`
   (`GAVE_UP` in `render.rs`) is the reference `recursive` hands its builder, which has
   no definition yet.

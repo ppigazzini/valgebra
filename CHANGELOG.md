@@ -19,6 +19,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a long list of numbers as one set
 - fix: read a refinement its kind cannot answer as empty -- internal
 - fix: check the branch a search finds against the terms -- internal
+- fix: print a system of equations in its normal form
 
 -->
 
@@ -41,6 +42,11 @@ answer of its own, or a repair to a change not yet released.
   `"not_subset"` of the literals of 0 to 4,999, on `5000`, and the integers from 0 to 1,999 that are
   no `bool` are of those of 0 to 1,998. From about a thousand numbers on, 0.0.46 answers
   `"undecided"`. A list of up to 65,536 numbers is read.
+- **A `repr` written as equations states them in normal form.** A schema too long for an expression
+  prints as `X where X = {...}`, and two definitions that say the same are one equation. For `A` and
+  `B` two such, `intersection(complement([A]), complement([B]))` prints as `complement(list[X])`, where
+  0.0.46 writes `intersection(complement(list[X]))`, which reads back as a schema that prints
+  otherwise. `intersection(A, complement(B))` prints as `nothing`.
 
 ### Changed
 
