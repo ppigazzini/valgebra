@@ -21,6 +21,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: check the branch a search finds against the terms -- internal
 - fix: print a system of equations in its normal form
 - fix: read an alias written bare as its defaults in any form
+- fix: read a generic base written bare as its defaults
 
 -->
 
@@ -35,6 +36,10 @@ answer of its own, or a repair to a change not yet released.
   a parameter no default stands for is refused by its name there, as it is alone.
 
 ### Fixed
+
+- **A generic class written as a bare base gives its defaults.** For `Base` generic in `T`, whose default
+  is `int`, `class Child(Base)` holds an `int` where `Base` declares a `T`, as PEP 696 reads it. 0.0.46
+  refuses `Child` and names no class. Where `T` has no default, the refusal names `Child`, `Base` and `T`.
 
 - **A set that holds no value is below every set, whatever predicate it runs.** For predicates `f`
   and `g`, the strings `f` takes and the integers `g` takes share no value with the patterns `a` and

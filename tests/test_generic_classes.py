@@ -437,6 +437,85 @@ def test_a_default_naming_an_earlier_parameter_reads_its_binding() -> None:
         assert not Validator(Same).is_valid(Same(["s"]))
 
 
+def test_a_base_written_bare_takes_its_defaults() -> None:
+    """`class Child(Base)` derives from `Base` at its defaults, as PEP 696 reads it.
+
+    The default may name a parameter before it, and a `TypeVar` the two classes
+    share is the child's own in the child and the base's in the base.
+    """
+    extensions = pytest.importorskip("typing_extensions")
+    first = extensions.TypeVar("first", default=int)
+    second = extensions.TypeVar("second", default=list[first])
+
+    @dataclasses.dataclass
+    class Base(typing.Generic[first, second]):
+        a: first
+        b: second
+
+    @dataclasses.dataclass
+    class Child(Base):
+        c: str = ""
+
+    @dataclasses.dataclass
+    class Shares(Base, typing.Generic[first]):
+        d: first
+
+    # Below 3.12 `typing`'s own keeps no record of a base written bare.
+    class Keys(extensions.TypedDict, typing.Generic[first, second]):
+        a: first
+        b: second
+
+    class More(Keys):
+        c: str
+
+    refused: typing.Any = "x"
+    assert Validator(Child).is_valid(Child(1, [2]))
+    assert not Validator(Child).is_valid(Child(refused, [2]))
+    assert not Validator(Child).is_valid(Child(1, [refused]))
+    assert Validator(Shares[str]).is_valid(Shares(1, [2], "x"))
+    assert not Validator(Shares[str]).is_valid(Shares(refused, [2], "x"))
+    assert not Validator(Shares[str]).is_valid(Shares(1, [2], 3))
+    assert Validator(More).is_valid({"a": 1, "b": [2], "c": ""})
+    assert not Validator(More).is_valid({"a": "x", "b": [2], "c": ""})
+    assert not Validator(More).is_valid({"a": 1, "b": ["x"], "c": ""})
+
+
+def test_a_base_written_bare_with_no_default_is_refused_by_its_name() -> None:
+    """PEP 484 reads the parameter as `Any`, which names no field's type."""
+
+    @dataclasses.dataclass
+    class Base(typing.Generic[T]):
+        item: list[T]
+
+    @dataclasses.dataclass
+    class Child(Base):
+        pass
+
+    @dataclasses.dataclass
+    class Shares(Base, typing.Generic[T]):
+        own: T
+
+    @dataclasses.dataclass
+    class Free(typing.Generic[T]):
+        count: int
+
+    class Counts(Free):
+        pass
+
+    @dataclasses.dataclass
+    class Applied(Base[T], typing.Generic[T]):
+        pass
+
+    for read, name in ((Child, "Child"), (Shares, "Shares"), (Shares[int], "Shares")):
+        said = rf"{name} derives from Base, written bare, .*Base's T.*Base\[\.\.\.\]"
+        with pytest.raises(NotImplementedError, match=said):
+            Validator(read)
+    with pytest.raises(NotImplementedError, match="Applied is generic in T"):
+        Validator(Applied)
+    # A parameter no field is declared with names nothing, so it is free.
+    assert Validator(Counts).is_valid(Counts(1))
+
+
 def test_a_generic_typeddict_and_named_tuple_applied_read_their_arguments() -> None:
     """A generic `TypedDict` and `NamedTuple` read as the dataclass does.
 

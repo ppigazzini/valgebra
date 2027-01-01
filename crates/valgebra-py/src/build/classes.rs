@@ -725,6 +725,36 @@ fn defaulted<'py>(
         .then_some(default))
 }
 
+/// What each of `parameters` stands for where `class` is applied to `applied` or
+/// written bare: the argument written for it, else its default, and the
+/// parameter itself where it has neither.
+fn bound_to<'py>(
+    class: &Bound<'py, PyType>,
+    parameters: &Bound<'py, PyTuple>,
+    applied: Option<&Bound<'py, PyTuple>>,
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let mut arguments = Vec::with_capacity(parameters.len());
+    if let Some(applied) = applied {
+        no_qualifier_among(class, applied)?;
+    }
+    for (at, parameter) in parameters.iter().enumerate() {
+        let written = applied.and_then(|args| args.get_item(at).ok());
+        let argument = match defaulted(&parameter, written.as_ref())? {
+            Some(default) => {
+                let role = format!("the default of {}", super::declared_name(&parameter)?);
+                no_qualifier_as(class, &default, &role)?;
+                super::substitute(&default, parameters, &arguments)?
+            }
+            None => written.unwrap_or_else(|| parameter.clone()),
+        };
+        if !argument.is(&parameter) {
+            one_type_each(class, parameters)?;
+        }
+        arguments.push(argument);
+    }
+    Ok(arguments)
+}
+
 /// What the parameters of a generic class and of each class it derives from
 /// stand for in the class read: the class's own, bound to the arguments it is
 /// applied to or their defaults, and each base's, bound to the arguments it was
@@ -752,6 +782,9 @@ struct Scope<'py> {
     class: Bound<'py, PyType>,
     parameters: Bound<'py, PyTuple>,
     arguments: Vec<Bound<'py, PyAny>>,
+    /// Whether a class deriving from it writes it bare, so that a parameter with
+    /// no default stands for no type.
+    bare: bool,
 }
 
 impl<'py> Scopes<'py> {
@@ -775,7 +808,8 @@ impl<'py> Scopes<'py> {
     ///
     /// A parameter of the class read that nothing bound is that class written
     /// bare, and an item declared with it names no one type: refused, with
-    /// `item` naming what declares it.
+    /// `item` naming what declares it. So is one of a base written bare, which
+    /// PEP 484 reads as `Any`, and the base is named.
     fn bind(
         &self,
         class: Option<&Bound<'py, PyAny>>,
@@ -786,16 +820,33 @@ impl<'py> Scopes<'py> {
         let scope = class.map_or(read, |class| self.of_class(class));
         let hint = super::substitute(hint, &scope.parameters, &scope.arguments)?;
         let named = parameters_named(&hint)?;
-        for (parameter, argument) in read.parameters.iter().zip(&read.arguments) {
-            if argument.is(&parameter) && named.iter().any(|variable| variable.is(&parameter)) {
-                return Err(not_implemented(format!(
-                    "{class} is generic in {variable}, and {item} is declared with it: \
-                     write {class}[...] with the type {variable} stands for",
-                    class = super::declared_name(read.class.as_any())?,
-                    variable = super::declared_name(&parameter)?,
-                    item = item()?,
-                )));
-            }
+        let unbound = |scope: &Scope<'py>| {
+            let bound = scope.parameters.iter().zip(&scope.arguments);
+            let mut left = bound.filter(|(parameter, argument)| argument.is(parameter));
+            left.find(|(parameter, _)| named.iter().any(|variable| variable.is(parameter)))
+                .map(|(parameter, _)| parameter)
+        };
+        if scope.bare
+            && let Some(parameter) = unbound(scope)
+        {
+            return Err(not_implemented(format!(
+                "{class} derives from {base}, written bare, and {item} is declared with \
+                 {base}'s {variable}, which has no default: derive from {base}[...] \
+                 with the type {variable} stands for",
+                class = super::declared_name(read.class.as_any())?,
+                base = super::declared_name(scope.class.as_any())?,
+                variable = super::declared_name(&parameter)?,
+                item = item()?,
+            )));
+        }
+        if let Some(parameter) = unbound(read) {
+            return Err(not_implemented(format!(
+                "{class} is generic in {variable}, and {item} is declared with it: \
+                 write {class}[...] with the type {variable} stands for",
+                class = super::declared_name(read.class.as_any())?,
+                variable = super::declared_name(&parameter)?,
+                item = item()?,
+            )));
         }
         Ok(hint)
     }
@@ -805,25 +856,7 @@ impl<'py> Scopes<'py> {
     /// stands for itself.
     fn of(ty: &Bound<'py, PyType>, applied: Option<&Bound<'py, PyTuple>>) -> PyResult<Self> {
         let parameters = parameters_of(ty)?;
-        let mut arguments = Vec::with_capacity(parameters.len());
-        if let Some(applied) = applied {
-            no_qualifier_among(ty, applied)?;
-        }
-        for (at, parameter) in parameters.iter().enumerate() {
-            let written = applied.and_then(|args| args.get_item(at).ok());
-            let argument = match defaulted(&parameter, written.as_ref())? {
-                Some(default) => {
-                    let role = format!("the default of {}", super::declared_name(&parameter)?);
-                    no_qualifier_as(ty, &default, &role)?;
-                    super::substitute(&default, &parameters, &arguments)?
-                }
-                None => written.unwrap_or_else(|| parameter.clone()),
-            };
-            if !argument.is(&parameter) {
-                one_type_each(ty, &parameters)?;
-            }
-            arguments.push(argument);
-        }
+        let arguments = bound_to(ty, &parameters, applied)?;
         // Past the parameters, once each is known to take one type: a list of
         // types takes any count, and is refused above for its kind.
         if let Some(applied) = applied
@@ -840,6 +873,7 @@ impl<'py> Scopes<'py> {
                 class: ty.clone(),
                 parameters,
                 arguments,
+                bare: false,
             },
             bases: Vec::new(),
         };
@@ -849,34 +883,32 @@ impl<'py> Scopes<'py> {
             let mut reached = Vec::new();
             for (base, written) in written_bases(&class)? {
                 let own = parameters_of(&base)?;
-                let arguments = match written {
-                    Some(written) => {
-                        one_type_each(&base, &own)?;
-                        no_qualifier_among(&base, &written)?;
-                        let mut arguments = Vec::with_capacity(written.len());
-                        for (at, argument) in written.iter().enumerate() {
-                            let parameter = own.get_item(at).ok();
-                            let default = match &parameter {
-                                Some(parameter) => defaulted(parameter, Some(&argument))?,
-                                None => None,
-                            };
-                            arguments.push(match default {
-                                Some(default) => super::substitute(&default, &own, &arguments)?,
-                                None => super::substitute(
-                                    &argument,
-                                    &scope.parameters,
-                                    &scope.arguments,
-                                )?,
-                            });
-                        }
-                        arguments
+                let bare = written.is_none();
+                let arguments = if let Some(written) = written {
+                    one_type_each(&base, &own)?;
+                    no_qualifier_among(&base, &written)?;
+                    let mut arguments = Vec::with_capacity(written.len());
+                    for (at, argument) in written.iter().enumerate() {
+                        let parameter = own.get_item(at).ok();
+                        let default = match &parameter {
+                            Some(parameter) => defaulted(parameter, Some(&argument))?,
+                            None => None,
+                        };
+                        arguments.push(match default {
+                            Some(default) => super::substitute(&default, &own, &arguments)?,
+                            None => {
+                                super::substitute(&argument, &scope.parameters, &scope.arguments)?
+                            }
+                        });
                     }
-                    None => own.iter().collect(),
+                    arguments
+                } else {
+                    bound_to(&base, &own, None)?
                 };
-                reached.push((base, arguments));
+                reached.push((base, arguments, bare));
             }
-            for (base, arguments) in reached {
-                if scopes.reach(ty, &base, arguments)? {
+            for (base, arguments, bare) in reached {
+                if scopes.reach(ty, &base, arguments, bare)? {
                     pending.push(base);
                 }
             }
@@ -901,6 +933,7 @@ impl<'py> Scopes<'py> {
         ty: &Bound<'py, PyType>,
         class: &Bound<'py, PyType>,
         arguments: Vec<Bound<'py, PyAny>>,
+        bare: bool,
     ) -> PyResult<bool> {
         if let Some(seen) = self.bases.iter().find(|scope| scope.class.is(class)) {
             let held = seen.parameters.iter().zip(&seen.arguments).zip(&arguments);
@@ -932,6 +965,7 @@ impl<'py> Scopes<'py> {
             class: class.clone(),
             parameters,
             arguments,
+            bare,
         });
         Ok(true)
     }
