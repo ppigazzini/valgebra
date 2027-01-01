@@ -16223,6 +16223,11 @@ fn a_value_a_class_derives_from_has_copies_without_end() {
             true,
         ),
         (
+            Schema::meet([Schema::set(Schema::Int), sized(Schema::set(Schema::Int))]),
+            true,
+            true,
+        ),
+        (
             Schema::union([Schema::NoneType, tuple(Schema::Int)]),
             true,
             true,
@@ -16284,6 +16289,35 @@ fn a_reference_is_counted_as_its_body_and_a_hypothesis_finds_no_copy() {
     assert!(!holds_copies(&unchosen, Of::AnyKind, &mut cx));
     drop(open);
     assert!(holds_copies(&unchosen, Of::AnyKind, &mut cx));
+}
+
+/// A reference holds the copies a branch of its body does, though another branch asks a
+/// predicate and so the body whole reads no value by its storage.
+#[test]
+fn a_reference_holds_the_copies_one_branch_of_its_body_does() {
+    let chosen = Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+    let defs = [
+        Schema::union([chosen.clone(), Schema::Int]),
+        Schema::union([chosen, Schema::NoneType]),
+    ];
+    let budget = Budget::new(DECISION_BUDGET);
+    for (at, held) in [(0, true), (1, false)] {
+        let named = Schema::Ref(DefIx::new(at));
+        let mut cx = Cx::new(&Kinded, &defs, &budget);
+        assert_eq!(holds_copies(&named, Of::AnyKind, &mut cx), held, "{at}");
+    }
+}
+
+/// The least a set holds on every answer of its callbacks is what is left without the
+/// branches that ask one, and a set that asks one of every value is bounded by nothing.
+#[test]
+fn the_least_of_a_set_is_what_it_holds_on_every_answer() {
+    let chosen = || Schema::refine(Schema::Str, vec![Constraint::Predicate(PredIx::new(0))]);
+    let budget = Budget::new(DECISION_BUDGET);
+    let cx = Cx::new(&Kinded, &[], &budget);
+    let either = Schema::union([Schema::Int, chosen()]);
+    assert_eq!(cx.at_the_least(&either), Some(Schema::Int));
+    assert_eq!(cx.at_the_least(&chosen()), None);
 }
 
 /// A copy holds its first's storage and is of a class of its own, so a schema takes both
@@ -16490,6 +16524,16 @@ fn the_exact_empty_container_is_held_refused_or_unread() {
         refined(Schema::ANYTHING, Constraint::MaxLen(0)).holds_the_exact_empty(Kind::List),
         Some(true)
     );
+    // A sequence holds its kind's empty one where no position is required of it.
+    for (shape, held) in [
+        (SeqShape::homogeneous(Schema::Int), true),
+        (SeqShape::fixed(Vec::new()), true),
+        (SeqShape::fixed(vec![Schema::Int]), false),
+    ] {
+        let tuple = Schema::tuple(shape);
+        assert_eq!(tuple.holds_the_exact_empty(Kind::Tuple), Some(held));
+        assert_eq!(tuple.holds_the_exact_empty(Kind::List), Some(false));
+    }
     assert_eq!(Schema::Int.holds_the_exact_empty(Kind::Set), Some(false));
     assert_eq!(
         Schema::Union(vec![Schema::Int, called.clone(), Schema::set(Schema::Str)].into())
