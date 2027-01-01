@@ -784,7 +784,8 @@ impl Schema {
     /// The kinds this schema may hold a value of, `int`'s its values that are no boolean
     /// ([`cells`]); a kind outside it is one the
     /// schema holds none of. An atom may hold its kind's values and no
-    /// other's [FCB08, (5)], a refinement no more than its base, a class
+    /// other's [FCB08, (5)], a refinement no more than its base and than the
+    /// kinds its constraints can be asked of ([`kinds_asked`]), a class
     /// what the oracle says it lays down, a union what any branch may, a meet
     /// no more than each member may [FCB08, Def. 4.1], and a complement every
     /// kind its inner schema does not hold whole. The same walk as
@@ -2134,7 +2135,7 @@ pub(super) struct KindWalk<'a> {
     oracle: &'a dyn LeafRelations,
     defs: &'a [Schema],
     classes: bool,
-    left: u32,
+    pub(super) left: u32,
     /// The kinds of each combination read in more than [`READ_AGAIN`] nodes, by where its
     /// members are and by its [`Reading`]: one word where none is, as in most readings.
     pub(super) kept: Option<Box<FxHashMap<usize, Kinds>>>,
@@ -2241,6 +2242,24 @@ fn whole(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
     }
 }
 
+/// The kinds each of `constraints` can be asked of, outside which a refinement holds none.
+///
+/// A constraint asked of another kind is not well sorted [JV20, Fig. 3.3], and the walk reads
+/// the question as a non-match. A pattern is matched by a `str` alone, so by no value of no
+/// kind either. `None` and a boolean have no length, and no class derives from their types.
+/// Every other kind keeps its bit under a length: a class may derive `int` or `float` and
+/// write a `__len__`, and so may one of no kind, for which the containers' bits stand. An
+/// order bound and a step are read by the operand, which is the oracle's to name.
+pub(super) fn kinds_asked(constraints: &[Constraint]) -> Kinds {
+    constraints
+        .iter()
+        .fold(EVERY_KIND, |kinds, constraint| match constraint {
+            Constraint::Regex(_) => kinds & bit(Kind::Str),
+            Constraint::MinLen(_) | Constraint::MaxLen(_) => kinds & !FINITE_KINDS,
+            _ => kinds,
+        })
+}
+
 /// [`Schema::kinds_possibly_held`], on the same walk as [`whole`].
 pub(super) fn possibly(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
     // A literal may hold its constant's kind, read without a node.
@@ -2266,7 +2285,13 @@ pub(super) fn possibly(schema: &Schema, walk: &mut KindWalk<'_>) -> Kinds {
                 .fold(EVERY_KIND, |held, member| held & possibly(member, walk))
         }),
         Schema::Complement(inner) => EVERY_KIND & !whole(inner, walk),
-        Schema::Refine { base, .. } => possibly(base, walk),
+        // A base of one kind is told where it stands. Constraints that leave that kind out
+        // leave the refinement empty, which its own verdict says, and here they leave it an
+        // upper bound: read at every pattern, they cost a relation of patterns 0.4%.
+        Schema::Refine { base, constraints } => match base.type_tag() {
+            Some(kind) if kind != Kind::Int => bit(kind),
+            _ => possibly(base, walk) & kinds_asked(constraints),
+        },
         Schema::Ref(at) => walk
             .defs
             .get(at.get())

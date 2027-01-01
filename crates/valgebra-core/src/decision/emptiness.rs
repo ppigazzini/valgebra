@@ -41,7 +41,7 @@ use super::constraints::{
 use super::copies::{Of, holds_copies};
 use super::held::{Hypotheses, Keyed};
 use super::literals::{FiniteMeet, a_meet_read_by_its_constants, misses_a_fresh_object};
-use super::readings::EVERY_KIND;
+use super::readings::{EVERY_KIND, kinds_asked};
 use super::records::{
     empty_without_the_maps_unread, holds_a_map, keyed_map_meet_verdict, keyed_map_minus_keyed_maps,
     maps_apart_at_a_type, maps_meeting_in_nothing_beside_a_member, the_required_names_verdict,
@@ -2761,7 +2761,9 @@ pub(super) fn class_with_attributes(members: &[Schema]) -> Option<(ClassIx, &[At
 /// What a refinement's emptiness is, read from its base and its constraints.
 ///
 /// A refinement is a subset of its base, so an empty base empties it and so
-/// does a bound conjunction nothing satisfies. Inhabitance is the harder half:
+/// does a bound conjunction nothing satisfies, or a constraint that can be asked
+/// of no kind of the base ([`kinds_asked`]), which is read last, where every
+/// other reading leaves the verdict open. Inhabitance is the harder half:
 /// a satisfiable bound over an inhabited base proves nothing in general, since
 /// whether any value of the base survives the constraints is what the bounds
 /// check declines to say.
@@ -2804,6 +2806,20 @@ pub(super) fn refinement_verdict(
                 .map(|branch| refinement_verdict(branch, constraints, cx)),
         );
     }
+    a_kind_narrowed(base, constraints, cx).or_else(|| {
+        let asked = kinds_asked(constraints);
+        if asked != EVERY_KIND && base.kinds_possibly_held(cx.oracle, cx.defs) & asked == 0 {
+            Verdict::Empty
+        } else {
+            Verdict::Unknown
+        }
+    })
+}
+
+/// What the readings of each kind say of `base` under constraints that neither
+/// contradict one another nor miss its shape: [`refinement_verdict`] past its
+/// general checks, of a base that is no union.
+fn a_kind_narrowed(base: &Schema, constraints: &[Constraint], cx: &mut Cx<'_>) -> Verdict {
     // The integers are their own case: they are unbounded both ways and
     // discrete, so an order bound over them is met by an integer the oracle can
     // be asked to name. Read before the length bounds below, which are a

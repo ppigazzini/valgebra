@@ -4331,6 +4331,148 @@ fn two_length_bounds_six_hundred_elements_long_are_compared() {
     );
 }
 
+// THEORY: a-refinement-narrows-its-base
+/// A refinement that asks what no value of its base's kind has is empty, and empties a meet
+/// whatever the other members are: a pattern over what is no `str`, and a length over `None`
+/// or a boolean. `is_empty`, the relation below the empty set and the equivalence with it
+/// answer alike beside a constant no reading resolves and a reference. A class may derive
+/// `int` and write a `__len__`, so a length over `int` stays open.
+#[test]
+fn a_refinement_that_asks_what_its_kind_lacks_empties_a_meet() {
+    let (most, least) = (Constraint::MaxLen(6), Constraint::MinLen(1));
+    let (pattern, predicate) = (
+        Constraint::Regex("a+".to_owned()),
+        Constraint::Predicate(PredIx::new(0)),
+    );
+    let refined = |base: Schema, constraints: &[Constraint]| Schema::Refine {
+        base: base.into(),
+        constraints: constraints.into(),
+    };
+    let defs = [Schema::ANYTHING];
+    let meet = |refined: Schema| {
+        let members = [
+            refined,
+            Schema::Literal(ConstIx::new(0)),
+            Schema::Ref(DefIx::new(0)),
+        ];
+        Schema::Intersection(members.into())
+    };
+    // The empty set under a predicate, which the rules read by its base.
+    let nothing = refined(Schema::Nothing, std::slice::from_ref(&predicate));
+    let asked = |schema: &Schema| {
+        let below = |set| schema.is_subtype_of_under(set, &NoLeafRelations, &defs);
+        let equal = |set| schema.is_equivalent_under(set, &NoLeafRelations, &defs);
+        [
+            schema.is_empty_under(&defs),
+            below(&Schema::Nothing),
+            below(&nothing),
+            equal(&Schema::Nothing),
+            equal(&nothing),
+        ]
+    };
+    let ints = || SeqShape::homogeneous(Schema::Int);
+    for (base, under_a_length) in [
+        (Schema::NoneType, true),
+        (Schema::Bool, true),
+        (Schema::Int, false),
+        (Schema::Float, false),
+        (Schema::Bytes, false),
+        (Schema::Str, false),
+        (Schema::list(ints()), false),
+        (Schema::set(Schema::Int), false),
+        (Schema::record(Vec::new(), Openness::Open), false),
+    ] {
+        let under_a_pattern = base != Schema::Str;
+        for (constraints, empty) in [
+            (vec![pattern.clone()], under_a_pattern),
+            (vec![pattern.clone(), predicate.clone()], under_a_pattern),
+            (vec![most.clone()], under_a_length),
+            (vec![least.clone()], under_a_length),
+            (vec![least.clone(), predicate.clone()], under_a_length),
+        ] {
+            let set = refined(base.clone(), &constraints);
+            let verdict = set.verdict();
+            assert_eq!(verdict == Verdict::Empty, empty, "{set:?} by the rules");
+            assert_eq!(asked(&set), [empty; 5], "{set:?}");
+            assert_eq!(asked(&meet(set.clone())), [empty; 5], "{set:?} in a meet");
+        }
+    }
+}
+
+// THEORY: a-refinement-narrows-its-base
+/// A meet holds no kind a constraint of a member cannot be asked of: a length over `int`, or
+/// over every value, met with `bool` is empty, and a pattern over every value met with what
+/// holds no `str`. A value of no builtin kind may have a length, so a length over every value
+/// met with the complement of every kind is not read empty.
+#[test]
+fn a_meet_holds_no_kind_a_constraint_cannot_be_asked_of() {
+    let under = |base: Schema, constraint: Constraint| Schema::Refine {
+        base: base.into(),
+        constraints: [constraint].into(),
+    };
+    let meet = |members: &[Schema]| Schema::Intersection(members.into());
+    let defs = [Schema::ANYTHING];
+    let length = || Constraint::MaxLen(0);
+    let pattern = || Constraint::Regex("a+".to_owned());
+    let reference = || Schema::Ref(DefIx::new(0));
+    let none_or_bool = || Schema::Union([Schema::NoneType, Schema::Bool].into());
+    let kinds = [
+        Schema::NoneType,
+        Schema::Int,
+        Schema::Float,
+        Schema::Str,
+        Schema::Bytes,
+        Schema::list(SeqShape::homogeneous(Schema::ANYTHING)),
+        Schema::tuple(SeqShape::homogeneous(Schema::ANYTHING)),
+        Schema::set(Schema::ANYTHING),
+        Schema::frozen_set(Schema::ANYTHING),
+        Schema::keyed_map(
+            Vec::new(),
+            vec![MapClause::of(Schema::ANYTHING, Schema::ANYTHING)],
+        ),
+    ];
+    let of_no_kind = || Schema::Union(kinds.clone().into()).complement();
+    for (members, empty) in [
+        (vec![under(Schema::Int, length()), Schema::Bool], true),
+        (
+            vec![under(Schema::ANYTHING, length()), none_or_bool()],
+            true,
+        ),
+        (vec![under(Schema::Int, length()), Schema::Int], false),
+        (
+            vec![under(Schema::ANYTHING, pattern()), none_or_bool()],
+            true,
+        ),
+        (vec![under(Schema::ANYTHING, pattern()), Schema::Int], true),
+        (vec![under(Schema::ANYTHING, pattern()), of_no_kind()], true),
+        (vec![under(Schema::ANYTHING, length()), of_no_kind()], false),
+    ] {
+        let mut beside = members.clone();
+        beside.push(reference());
+        for schema in [meet(&members), meet(&beside)] {
+            assert_eq!(schema.is_empty_under(&defs), empty, "{schema:?}");
+            let below = schema.is_subtype_of_under(&Schema::Nothing, &NoLeafRelations, &defs);
+            assert_eq!(below, empty, "{schema:?} below nothing");
+            let equal = schema.is_equivalent_under(&Schema::Nothing, &NoLeafRelations, &defs);
+            assert_eq!(equal, empty, "{schema:?} and nothing");
+        }
+    }
+    // Two bounds of `int` beside each other, one a branch of a union, and a set no value is in.
+    let bounded = under(Schema::Int, Constraint::Ge(OperandIx::new(0)));
+    let subject = meet(&[
+        Schema::Union([bounded].into()),
+        meet(&[under(Schema::Int, length()), Schema::Bool]),
+    ]);
+    let nothing = meet(&[
+        Schema::set(Schema::Bool).complement(),
+        Schema::Complement(Schema::ANYTHING.into()),
+    ]);
+    for (sub, sup) in [(&subject, &nothing), (&nothing, &subject)] {
+        let below = sub.subtype_relation_under(sup, &NoLeafRelations, &defs);
+        assert_eq!(below, Relation::Holds, "{sub:?} below {sup:?}");
+    }
+}
+
 /// A bound is satisfiable in the abstract and still empty over its base, which
 /// is why a refinement is unknown in general. The bases a length bound is
 /// *written* for are the exception: a string and a bytes take any length, and a
@@ -18863,9 +19005,8 @@ fn a_member_shaped_past_the_bounds_beside_it_empties_the_meet() {
 /// holds none of refutes the pair on that value: `Annotated[int | str,
 /// MaxLen(1)]` holds `""`, so it is no subset of `int` and not empty, and
 /// `Annotated[str | bytes, MaxLen(256)]` is no subset of `bytes`. Below `str`
-/// the short word is no witness, `str` holding it. `int` below the refined
-/// union is not refuted, its every value being an integer the
-/// union's `int` branch holds where the bound reads it. A union of a
+/// the short word is no witness, `str` holding it. `int` is no subset of the
+/// refined union, on a boolean, which is an integer and has no length. A union of a
 /// one-element tuple and a record of at most one key holds no value of two.
 #[test]
 fn a_refined_union_holds_what_its_refined_branches_hold() {
@@ -18889,7 +19030,7 @@ fn a_refined_union_holds_what_its_refined_branches_hold() {
         words.subtype_relation_under(&Schema::Bytes, &NoLeafRelations, &[]),
         Relation::Fails
     );
-    assert_ne!(
+    assert_eq!(
         Schema::Int.subtype_relation_under(&int_or_str, &NoLeafRelations, &[]),
         Relation::Fails
     );
@@ -27465,6 +27606,26 @@ mod a_tower_over_itself {
         };
         assert_eq!(named(READ_AGAIN), EVERY_KIND);
         assert_eq!(named(READ_AGAIN + 1), of(&[Kind::Bytes]));
+    }
+
+    /// A refinement of a base of one kind is told in one node, whatever it asks, and any
+    /// other is its base read and kept to the kinds its constraints ask.
+    #[test]
+    fn a_refinement_of_one_kind_is_told_where_it_stands() {
+        use super::readings::{KindWalk, possibly};
+        let read = |base: Schema, constraint: Constraint| {
+            let mut walk = KindWalk::new(&Shifted, &[], false);
+            let before = walk.left;
+            let kinds = possibly(&Schema::refine(base, vec![constraint]), &mut walk);
+            (kinds, before - walk.left)
+        };
+        let text = || Constraint::Regex("a+".into());
+        assert_eq!(read(Schema::Str, text()), (of(&[Kind::Str]), 1));
+        assert_eq!(read(Schema::Bytes, text()), (of(&[Kind::Bytes]), 1));
+        let either = Schema::Union(vec![Schema::Str, Schema::Bytes].into());
+        assert_eq!(read(either, text()), (of(&[Kind::Str]), 4));
+        let least = Constraint::Ge(OperandIx::new(0));
+        assert_eq!(read(Schema::Int, least), (of(&[Kind::Int]), 2));
     }
 
     // THEORY: kinds-decompose-emptiness
