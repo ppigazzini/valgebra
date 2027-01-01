@@ -27850,11 +27850,27 @@ mod a_tower_over_itself {
         assert!(!holds(&a, &[meet(&[&a, &b]), union]));
     }
 
+    // THEORY: lattice-theory
+    /// A meet keeps the value of each branch of a union, in whatever order the union holds
+    /// them: of the integers, and of a word, a meet with the strings keeps the word.
+    #[test]
+    fn a_meet_keeps_each_branch_of_a_union_out_of_order() {
+        let meet = |members: &[Schema]| Schema::Intersection(members.into());
+        let integers = meet(&[Schema::Int]);
+        let word = meet(&[Schema::ANYTHING, Schema::Literal(ConstIx::new(1))]);
+        for branches in [[integers.clone(), word.clone()], [word, integers]] {
+            let schema = meet(&[Schema::Str, Schema::Union(branches.into())]);
+            assert!(!schema.is_empty_with(&Kinded, &[]), "{schema:?}");
+            let below = schema.subtype_relation_under(&Schema::Nothing, &Kinded, &[]);
+            assert_ne!(below, Relation::Holds, "{schema:?}");
+        }
+    }
+
     proptest! {
         // THEORY: lattice-theory
         /// The search finds a branch held exactly where a reading of every pair does: by a
         /// branch that is a member of it, by branches that are all of a member, or by a meet
-        /// of fewer of its members.
+        /// of fewer of its members. Of a union out of order it finds no branch more.
         #[test]
         fn a_branch_is_searched_for_as_every_pair_is_read(
             drawn in proptest::collection::vec((1_usize..32, 0_usize..32, 0_usize..32), 1..12),
@@ -27891,6 +27907,8 @@ mod a_tower_over_itself {
                     }
                 })
                 .collect();
+            let drawn = branches.clone();
+            let unsorted = Branches::of(&drawn);
             branches.sort();
             branches.dedup();
             let read = Branches::of(&branches);
@@ -27910,6 +27928,7 @@ mod a_tower_over_itself {
                         if parts.iter().all(|part| branches.contains(part)))
                 });
                 prop_assert_eq!(read.one_beside_holds(branch), held, "{:?}", branch);
+                prop_assert!(held || !unsorted.one_beside_holds(branch), "{:?}", branch);
             }
         }
     }

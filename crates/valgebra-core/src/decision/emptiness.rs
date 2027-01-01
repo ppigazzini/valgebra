@@ -2471,7 +2471,10 @@ impl<'a> Branches<'a> {
     ///
     /// The branches are sorted, as a normal form keeps them, so each is searched for: a
     /// union of hundreds of meets is read in the steps they count and not in their pairs.
-    /// Of a list out of order a branch may be missed, and is then distributed.
+    /// Of a list out of order a branch may be missed, and is then distributed. The search
+    /// finds and the terms decide: a member is found by equality, and the members of a meet
+    /// found by halves are each asked of `branch`, since halves of a list out of order may
+    /// end at any of it.
     pub(super) fn one_beside_holds(&self, branch: &Schema) -> bool {
         let Schema::Intersection(conjuncts) = branch else {
             return false;
@@ -2484,28 +2487,37 @@ impl<'a> Branches<'a> {
             Schema::Union(parts) => parts.iter().all(beside),
             conjunct => beside(conjunct),
         }) || (self.fewest < conjuncts.len()
-            && a_meet_of_fewer(&self.meets, 0, conjuncts, conjuncts.len()))
+            && a_meet_of_fewer(&self.meets, 0, conjuncts, conjuncts.len())
+                .is_some_and(|fewer| fewer.iter().all(|held| conjuncts.contains(held))))
     }
 }
 
-/// Whether one of `meets`, sorted and alike in the first `read` of their members, has fewer
+/// The one of `meets`, sorted and alike in the first `read` of their members, that has fewer
 /// than `most` and none past those `read` but some of `left`. The meets that go on alike
 /// stand together, so each member of `left` narrows them to a run.
-fn a_meet_of_fewer(meets: &[&[Schema]], read: usize, mut left: &[Schema], most: usize) -> bool {
+fn a_meet_of_fewer<'a>(
+    meets: &[&'a [Schema]],
+    read: usize,
+    mut left: &[Schema],
+    most: usize,
+) -> Option<&'a [Schema]> {
     #[cfg(test)]
     super::goal_tests::goals::asked_a_rule("a meet of fewer");
-    if read < most && meets.first().is_some_and(|meet| meet.len() == read) {
-        return true;
+    if read < most
+        && let Some(meet) = meets.first()
+        && meet.len() == read
+    {
+        return Some(meet);
     }
     while let (Some((next, rest)), false) = (left.split_first(), meets.is_empty()) {
         let (_, from) = meets.split_at(meets.partition_point(|meet| meet.get(read) < Some(next)));
         let (alike, _) = from.split_at(from.partition_point(|meet| meet.get(read) == Some(next)));
-        if a_meet_of_fewer(alike, read + 1, rest, most) {
-            return true;
+        if let found @ Some(_) = a_meet_of_fewer(alike, read + 1, rest, most) {
+            return found;
         }
         left = rest;
     }
-    false
+    None
 }
 
 /// The complements a meet holds from which `is_empty` asks the set

@@ -18,6 +18,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a container of nothing as the empty one of its kind
 - fix: read a long list of numbers as one set
 - fix: read a refinement its kind cannot answer as empty -- internal
+- fix: check the branch a search finds against the terms -- internal
 
 -->
 
