@@ -662,7 +662,8 @@ answers `"undecided"`.
   code point, and the sets read one up to about 250 code points or 2,000 bytes before
   its table passes the state bound; past 4,094 the bound is refused before it is built.
   A pattern on a `str` is read against a bound by the least and the most length of its
-  strings instead, at any bound: `Annotated[str, Regex("[a-f0-9]{24}")]` is `subset` of
+  strings instead, so the bound may be any number, and the pattern's own table is what
+  has to fit the state bound: `Annotated[str, Regex("[a-f0-9]{24}")]` is `subset` of
   `Annotated[str, MaxLen(n)]` for every `n` from 24, and
   `Annotated[str, Regex(".*-x")]` is `not_subset` of every `MaxLen`, on a string past
   it. A pattern beside a length is read for a string between the two at any length too,
@@ -1588,6 +1589,28 @@ the shape. What is left below is what the descriptor cannot hold.
     assert Validator(Annotated[str, Regex("a")]).relation_to(wide) == "not_subset"
     assert Validator(Annotated[str, Regex("abc|abcd")]).relation_to(wide) == "subset"
     assert Validator(wide).relation_to(nothing) == "not_subset"
+    ```
+
+    A count alone may be as large. A repeat takes the states of its class once for
+    each time it counts, one for `[a-z]` and eleven for `[^\n]`, whose letters are of
+    one to four bytes. So `[a-z]{1,4000}` is `subset` of the length it writes and
+    `[^\n]{1,1000}` is `undecided` below its own, where a shorter length still refutes
+    it. A `MaxLen` beside an uncounted repeat is the same set of strings, and is decided
+    at any length:
+
+    ```python
+    from typing import Annotated
+
+    from annotated_types import MaxLen
+
+    from valgebra import Regex, Validator
+
+    counted = Validator(Annotated[str, Regex(r"[^\n]{1,1000}")])
+    assert counted.relation_to(Annotated[str, MaxLen(1000)]) == "undecided"
+    assert counted.relation_to(Annotated[str, MaxLen(999)]) == "not_subset"
+
+    bounded = Validator(Annotated[str, Regex(r"[^\n]+"), MaxLen(1000)])
+    assert bounded.relation_to(Annotated[str, MaxLen(1000)]) == "subset"
     ```
 
 - **A schema too large to build.** The descriptor is bounded three ways: the
