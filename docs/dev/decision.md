@@ -3416,6 +3416,21 @@ reads a union's refined branch the same
 way, with what narrows the union. Neither folds a term, and
 [the schema IR page](schema-ir.md) says why the constructor does not.
 
+**A refinement holds no kind its constraints cannot be asked of** (`kinds_asked` in
+`decision/readings.rs`). `re` matches a `str`, so a pattern over an integer, a list or a
+dict holds nothing, and a length over `None` or a boolean holds nothing, `len()` raising on
+each and no class deriving either. A class may derive `int` or `float` and write a
+`__len__`, and so may one of no builtin kind, so a length over those stays open. The set
+representation draws the same lines (`unanswered` in `descr/lower.rs`), and the rules draw
+them where it cannot be asked: a member no set holds, such as a constant no reading
+resolves, leaves a meet with no set of its own. `refinement_verdict` reads a refinement
+empty where no kind is left, after every other reading. `kinds_possibly_held` reads one
+whose base holds several kinds as those less the ones left out, and a meet holds no kind a
+member does not [FCB08, Def. 4.1], so an `int` under a length met with `bool` holds nothing,
+and `int` is no subset of `int | str` under one. The annotation frontend refuses a
+refinement that can be asked of no kind of its base, and the bindings read the pair of `int`
+by its values, so these serve the sets the core builds.
+
 **A Boolean term of length bounds over one base is read as its lengths**
 (`decision/lengths.rs`). `MinLen` and `MaxLen` over a `str`, a `bytes`, or a
 list or a tuple of one element type with no prefix hold the values of the base
