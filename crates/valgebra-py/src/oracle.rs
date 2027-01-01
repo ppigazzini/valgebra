@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use num_bigint::BigInt;
 use pyo3::PyTypeInfo;
-use pyo3::exceptions::PyBaseException;
+use pyo3::exceptions::{PyBaseException, PyOverflowError};
 use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::{MutexExt, PyOnceLock};
@@ -32,7 +32,7 @@ use rustc_hash::FxHashMap;
 use valgebra_core::descr::classes::{Attributes, Class, Hook, Member, Namespace, Reach};
 use valgebra_core::descr::lower::{Constants, Operand, WIDE_BITS};
 use valgebra_core::descr::wide::WideInt;
-use valgebra_core::{ClassIx, ConstIx, Kind, LeafRelations, OperandIx, Schema};
+use valgebra_core::{ClassIx, ConstIx, Constraint, Kind, LeafRelations, OperandIx, Schema};
 
 use crate::check::{
     Ctx, Unwritten, ValidatorIndex, WalkMode, WalkState, build_index, forget_unindexed, member,
@@ -415,6 +415,49 @@ fn as_the_walk_orders<'py>(
 pub(crate) fn is_the_decimal_class(ty: &Bound<'_, PyType>) -> PyResult<bool> {
     let py = ty.py();
     is_stdlib_class(ty, intern!(py, "decimal"), intern!(py, "Decimal"))
+}
+
+/// Values of `class` next to a bound's `operand`, for a bound its own value is
+/// outside: each is offered to the walk, which says whether the bounds hold of it.
+///
+/// A date, a moment or a span is one `resolution` from the next, and one past the
+/// last is none. The infinities are `Decimal`s past every finite bound, which the
+/// thread's context rounds no sum to, and an `int` bound is the `Decimal` of its
+/// number, read up to a machine word so that no long one is converted.
+fn values_beside<'py>(
+    class: &Bound<'py, PyAny>,
+    operand: &Bound<'py, PyAny>,
+) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let py = operand.py();
+    if let Ok(class) = class.cast::<PyType>()
+        && is_the_decimal_class(class)?
+    {
+        let mut beside = vec![class.call1(("Infinity",))?, class.call1(("-Infinity",))?];
+        if operand.is_exact_instance_of::<PyInt>()
+            && let Ok(number) = operand.extract::<i64>()
+        {
+            beside.push(class.call1((number,))?);
+        }
+        return Ok(beside);
+    }
+    let ty = operand.get_type();
+    for name in [
+        intern!(py, "date"),
+        intern!(py, "datetime"),
+        intern!(py, "timedelta"),
+    ] {
+        if is_stdlib_class(&ty, intern!(py, "datetime"), name)? {
+            let step = ty.getattr(intern!(py, "resolution"))?;
+            let past = [operand.add(&step), operand.sub(&step)];
+            return past
+                .into_iter()
+                .filter(
+                    |value| !matches!(value, Err(err) if err.is_instance_of::<PyOverflowError>(py)),
+                )
+                .collect();
+        }
+    }
+    Ok(Vec::new())
 }
 
 /// Whether `ty` is exactly the class `name` the standard-library `module`
@@ -2535,6 +2578,37 @@ impl LeafRelations for PoolRelations<'_, '_> {
     /// `schema`, so a pattern compiles once for the question rather than once
     /// a text. A probe a fatal signal stopped has answered nothing, and so has
     /// one whose walk of a text stopped ([`Self::is_member_under`]).
+    fn holds_a_value_of_its_bounds(&self, refinement: &Schema, other: Option<&Schema>) -> bool {
+        let Schema::Refine { base, constraints } = refinement else {
+            return false;
+        };
+        let Schema::Instance(class) = &**base else {
+            return false;
+        };
+        let Some(class) = self.literals.get(class.get()) else {
+            return false;
+        };
+        let class = class.bind(self.py);
+        constraints.iter().any(|constraint| {
+            let (Constraint::Ge(at) | Constraint::Gt(at) | Constraint::Le(at) | Constraint::Lt(at)) =
+                constraint
+            else {
+                return false;
+            };
+            let Some(operand) = self.literals.get(at.get()) else {
+                return false;
+            };
+            let operand = operand.bind(self.py);
+            let beside = self.heard(values_beside(class, operand));
+            core::iter::once(operand.clone())
+                .chain(beside.into_iter().flatten())
+                .any(|value| {
+                    self.is_member(refinement, &value) == Some(true)
+                        && other.is_none_or(|other| self.is_member(other, &value) == Some(false))
+                })
+        })
+    }
+
     fn strings_admitted(&self, schema: &Schema, texts: &[&str]) -> Option<Vec<bool>> {
         let index = build_index(self.py, schema, self.definitions, self.literals);
         texts

@@ -347,7 +347,12 @@ answers `"undecided"`.
   leaves the kinds beside it undecided, since the operand's type is asked too. A
   length empties `None` and `bool`, which no class derives from: `Annotated[bool |
   str, MinLen(1)]` is `Annotated[str, MinLen(1)]`, and a class deriving from `int`
-  may write a `__len__`. A base that is neither the whole numbers nor the floats
+  may write a `__len__`. A **class under bounds** of its own values is refuted on a
+  value a bound gives: `Annotated[date, Ge(d)]` holds `d`, which is no `str`, and
+  `Annotated[date, Gt(d)]` the day after it. So is one of `datetime`, `timedelta`,
+  `Decimal` and, under a closed bound, of any class ordered against its own
+  instances. Where no bound gives one the relation stays `undecided`: two strict
+  bounds on one `time`, or on two days that follow each other. A base that is neither the whole numbers nor the floats
   alone, once those kinds are left out, stays undecided, because narrowing it to
   one component would give a smaller set than the schema denotes:
   `Annotated[object, Ge(0)]` holds a `Fraction` too.

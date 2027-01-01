@@ -2847,6 +2847,15 @@ fn a_kind_narrowed(base: &Schema, constraints: &[Constraint], cx: &mut Cx<'_>) -
             None => Verdict::Unknown,
         };
     }
+    // A class is an order the core does not know, and its bounds are values of it.
+    if matches!(base, Schema::Instance(_)) {
+        let refinement = Schema::refine(base.clone(), constraints.to_vec());
+        return if holds_a_bound_outside(&refinement, None, cx) {
+            Verdict::Inhabited
+        } else {
+            Verdict::Unknown
+        };
+    }
     let lengths_only = constraints
         .iter()
         .all(|c| matches!(c, Constraint::MinLen(_) | Constraint::MaxLen(_)));
@@ -2898,6 +2907,19 @@ fn a_kind_narrowed(base: &Schema, constraints: &[Constraint], cx: &mut Cx<'_>) -
         return Verdict::Unknown;
     }
     verdict
+}
+
+/// Whether `schema`, a class under bounds, holds a value its bounds give, outside `other`
+/// where one is given
+/// ([`LeafRelations::holds_a_value_of_its_bounds`](crate::LeafRelations)):
+/// a refined type is its base's values its predicate holds of [JV20, §3.2].
+/// A class whose `isinstance` is code, and a predicate on either side, answer as they
+/// like at each asking, so a value of one asking is no proof.
+pub(super) fn holds_a_bound_outside(schema: &Schema, other: Option<&Schema>, cx: &Cx<'_>) -> bool {
+    matches!(schema, Schema::Refine { base, .. } if matches!(**base, Schema::Instance(_)))
+        && cx.denotes_a_set(schema)
+        && other.is_none_or(|other| cx.denotes_a_set(other))
+        && cx.oracle.holds_a_value_of_its_bounds(schema, other)
 }
 
 /// Whether a union's fold stops after the members read so far, whose verdict and

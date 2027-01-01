@@ -1,4 +1,6 @@
 import copy
+import datetime as dt
+import decimal
 import enum
 import functools
 import inspect
@@ -11,6 +13,7 @@ import subprocess
 import sys
 import types
 import typing
+import uuid
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -1403,3 +1406,89 @@ def test_a_refused_chain_runs_its_leaf_predicate_once() -> None:
 def _refused(schema: Validator, value: object, *, limit: int | None = None) -> None:
     with pytest.raises(ValidationError):
         schema.validate(value, limit=limit)
+
+
+class _Version:
+    """A class of the caller's, ordered against itself alone."""
+
+    def __init__(self, number: int) -> None:
+        self.number = number
+
+    def __ge__(self, other: object) -> bool:
+        if isinstance(other, _Version):
+            return self.number >= other.number
+        return NotImplemented
+
+
+_DAY = dt.date(2020, 1, 1)
+
+
+# THEORY: a-refinement-narrows-its-base
+@pytest.mark.parametrize(
+    "bounded",
+    [
+        Annotated[dt.date, at.Ge(_DAY)],
+        Annotated[dt.date, at.Gt(_DAY), at.Lt(dt.date(2030, 1, 1))],
+        Annotated[dt.datetime, at.Gt(dt.datetime(2020, 1, 1, tzinfo=dt.UTC))],
+        Annotated[dt.time, at.Le(dt.time(12))],
+        Annotated[dt.timedelta, at.Gt(dt.timedelta(0))],
+        Annotated[decimal.Decimal, at.Gt(0)],
+        Annotated[decimal.Decimal, at.Ge(0), at.Le(100)],
+        Annotated[uuid.UUID, at.Ge(uuid.UUID(int=0))],
+        Annotated[_Version, at.Ge(_Version(3))],
+    ],
+)
+def test_a_class_under_bounds_is_refuted_by_the_value_a_bound_gives(
+    bounded: typing.Any,
+) -> None:
+    """The bound, or the value next to a strict one, is in the set and in no `str`."""
+    assert Validator(bounded).relation_to(str) == "not_subset"
+    assert Validator(list[bounded]).relation_to(list[str]) == "not_subset"
+    record = {"at": bounded, "n": int}
+    assert Validator(record).relation_to({"at": bounded, "n": str}) == "not_subset"
+
+
+def test_a_class_under_bounds_that_name_no_value_stays_undecided() -> None:
+    """No day lies between two days, and a predicate answers as it likes."""
+    between = Annotated[dt.date, at.Gt(_DAY), at.Lt(dt.date(2020, 1, 2))]
+    past = Annotated[dt.date, at.Gt(dt.date.max)]
+    chosen = Annotated[dt.date, at.Ge(_DAY), at.Predicate(bool)]
+    for schema in (between, past, chosen):
+        assert Validator(schema).relation_to(str) == "undecided"
+
+
+_BOUND_ON_DAYS = st.tuples(
+    st.sampled_from((at.Ge, at.Gt, at.Le, at.Lt)), st.integers(min_value=0, max_value=6)
+)
+
+
+def _days_within(bounds: list[tuple[typing.Any, int]]) -> set[int]:
+    keeps = {at.Ge: operator.ge, at.Gt: operator.gt, at.Le: operator.le}
+    return {
+        day
+        for day in range(-9, 16)
+        if all(keeps.get(kind, operator.lt)(day, number) for kind, number in bounds)
+    }
+
+
+# THEORY: a-refinement-narrows-its-base
+@given(
+    st.lists(_BOUND_ON_DAYS, min_size=1, max_size=3),
+    st.lists(_BOUND_ON_DAYS, min_size=1, max_size=3),
+)
+def test_a_relation_of_bounded_days_is_the_one_of_their_days(
+    ours: list[tuple[typing.Any, int]], theirs: list[tuple[typing.Any, int]]
+) -> None:
+    """Over drawn bounds, an answer given is the inclusion of the days they keep."""
+
+    def bounded(bounds: list[tuple[typing.Any, int]]) -> typing.Any:
+        marks = [kind(_DAY + dt.timedelta(days=number)) for kind, number in bounds]
+        return Annotated[(dt.date, *marks)]
+
+    mine, other = _days_within(ours), _days_within(theirs)
+    told = Validator(bounded(ours)).relation_to(bounded(theirs))
+    assert told in ("undecided", "subset" if mine <= other else "not_subset")
+    below = Validator(bounded(ours)).relation_to(str)
+    assert below in ("undecided", "not_subset" if mine else "subset")
+    if any(kind in (at.Ge, at.Le) and number in mine for kind, number in ours):
+        assert below == "not_subset"

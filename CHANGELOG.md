@@ -24,6 +24,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a generic base written bare as its defaults
 - fix: tell a record of a union by a tag that is None
 - feat: read the layout of every class off its size
+- feat: refute a class under bounds by the value a bound gives
 
 -->
 
@@ -45,6 +46,11 @@ answer of its own, or a repair to a change not yet released.
   shares none either with `ZoneInfo`, `OrderedDict`, `re.Pattern`, `io.BytesIO` or `itertools.count`.
   0.0.46 reads the layout of a type made at run time off its `__slots__`, which such a type does not
   list, and answers `"undecided"`. On CPython 3.11 and PyPy such a pair stays `"undecided"`.
+- **A class under bounds is refuted below a set by the value a bound gives.** `Annotated[date, Ge(d)]`
+  holds `d`, which is no `str`, so it is `"not_subset"` of `str`, and so is a list or a record of it
+  below the one of `str`. A strict bound gives the next value: the day after a `date`, the next moment
+  of a `datetime` or a `timedelta`, and an infinity of `Decimal`. A closed bound gives its own for any
+  class, as `UUID`. Each pair is `"undecided"` in 0.0.46.
 
 ### Fixed
 

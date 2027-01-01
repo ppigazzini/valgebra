@@ -5072,7 +5072,8 @@ impl Schema {
     /// ([`read_by_length`](Self::read_by_length)): a refinement whose length is
     /// at most zero is the empty container, a sequence or a set shape holds one
     /// longer than a supertype's maximum, and a record's required fields alone
-    /// may be a length it refuses. Last because the pairs it reads are
+    /// may be a length it refuses; and a class under bounds holds a value a bound
+    /// gives, which the supertype refuses. Last because the pairs it reads are
     /// rare and every pair before them would pay for asking first: on the
     /// matrix workload, asked beside `shorter_than`, it cost 0.95% of the
     /// instructions, and asked here, 0.27%.
@@ -5162,6 +5163,13 @@ impl Schema {
                 ) {
                     self.read_by_length(other, cx)
                         .or_else(|| self.below_at_each_length(std::slice::from_ref(other), cx))
+                        .or_else(|| {
+                            if emptiness::holds_a_bound_outside(self, Some(other), cx) {
+                                Relation::Fails
+                            } else {
+                                Relation::Unknown
+                            }
+                        })
                 } else {
                     Relation::Unknown
                 }

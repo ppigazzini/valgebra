@@ -1477,6 +1477,15 @@ corpus of its own driving every question below
   numeric type answers by its own rules. The answer carries to the values only
   where `%` reads a value and both steps as one kind of number, which the rule
   reads from the base and `operand_kind` before it asks;
+- `holds_a_value_of_its_bounds` — does this class under bounds hold a value its
+  bounds give, outside another set where one is given. An operand is offered to the
+  walk of the refinement, and the value next to it for a strict bound (`values_beside`
+  in `oracle.rs`): a `resolution` further for a `date`, a `datetime` and a
+  `timedelta`, an infinity for a `Decimal`, and the `Decimal` of an `int` bound. One
+  the walk admits is a value of the set [JV20, §3.2], and one the walk of the other
+  set refuses refutes the inclusion, so a value offered in vain costs an answer and
+  never makes one wrong. `no` says that no bound names a value, not that there is
+  none. Asked where neither set runs a callback (`holds_a_bound_outside`);
 - `operand_kind` — which kind does this bound's or step's value have, read as
   `literal_kind` reads a constant and at any size: an `int` past the machine
   word is an `int`, which the pooled operand cannot carry;

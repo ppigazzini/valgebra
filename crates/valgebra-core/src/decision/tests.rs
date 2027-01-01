@@ -16291,6 +16291,92 @@ fn a_reference_is_counted_as_its_body_and_a_hypothesis_finds_no_copy() {
     assert!(holds_copies(&unchosen, Of::AnyKind, &mut cx));
 }
 
+/// A class of slot 0 whose bounds give a value that no kind but `bytes` holds, one of
+/// slot 1 whose `isinstance` is code, and any other whose bounds give none.
+struct Bounded;
+impl Constants for Bounded {}
+
+impl LeafRelations for Bounded {
+    fn leaf_subtype(&self, _: &Schema, _: &Schema) -> Option<bool> {
+        None
+    }
+    fn atom_denotes_a_set(&self, atom: &Schema) -> Option<bool> {
+        Some(*atom != Schema::Instance(ClassIx::new(1)))
+    }
+    fn holds_a_value_of_its_bounds(&self, refinement: &Schema, other: Option<&Schema>) -> bool {
+        let of_the_first = matches!(
+            refinement,
+            Schema::Refine { base, .. } if **base != Schema::Instance(ClassIx::new(2))
+        );
+        of_the_first && other != Some(&Schema::Bytes)
+    }
+}
+
+// THEORY: a-refinement-narrows-its-base
+/// A class under bounds holds the value a bound gives, which refutes it below a set
+/// that leaves the value out. A callback on either side answers as it likes at each
+/// asking, so a value of one asking proves nothing there.
+#[test]
+fn a_class_under_bounds_is_refuted_by_the_value_a_bound_gives() {
+    let least = || Constraint::Ge(OperandIx::new(0));
+    let chosen = || Constraint::Predicate(PredIx::new(0));
+    let class =
+        |slot, constraints| Schema::refine(Schema::Instance(ClassIx::new(slot)), constraints);
+    let budget = Budget::new(DECISION_BUDGET);
+    let asked = |schema: &Schema, other: &Schema| {
+        let mut cx = Cx::new(&Bounded, &[], &budget);
+        (
+            schema.verdict_rec(&mut cx),
+            schema.is_subtype_rec(other, &mut cx),
+        )
+    };
+    let chosen_bytes = Schema::refine(Schema::Bytes, vec![chosen()]);
+    for (schema, other, verdict, relation) in [
+        (
+            class(0, vec![least()]),
+            Schema::Str,
+            Verdict::Inhabited,
+            Relation::Fails,
+        ),
+        (
+            class(0, vec![least()]),
+            Schema::Bytes,
+            Verdict::Inhabited,
+            Relation::Unknown,
+        ),
+        (
+            class(0, vec![least()]),
+            chosen_bytes,
+            Verdict::Inhabited,
+            Relation::Unknown,
+        ),
+        (
+            class(0, vec![least(), chosen()]),
+            Schema::Str,
+            Verdict::Unknown,
+            Relation::Unknown,
+        ),
+        (
+            class(1, vec![least()]),
+            Schema::Str,
+            Verdict::Unknown,
+            Relation::Unknown,
+        ),
+        (
+            class(2, vec![least()]),
+            Schema::Str,
+            Verdict::Unknown,
+            Relation::Unknown,
+        ),
+    ] {
+        assert_eq!(
+            asked(&schema, &other),
+            (verdict, relation),
+            "{schema:?} {other:?}"
+        );
+    }
+}
+
 /// A reference holds the copies a branch of its body does, though another branch asks a
 /// predicate and so the body whole reads no value by its storage.
 #[test]

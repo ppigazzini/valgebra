@@ -331,6 +331,18 @@ pub trait LeafRelations: Constants {
     fn answers_equal_values_alike(&self, _operand: OperandIx) -> bool {
         false
     }
+
+    /// Whether `refinement`, a class under bounds, holds a value the bounds give
+    /// -- an operand of one, or a value next to it -- that is outside `other`,
+    /// where one is given. `false` where none is found, which says nothing of the
+    /// values no bound names.
+    ///
+    /// A value the walk of `refinement` admits is the proof that it holds one, and
+    /// the walk of `other` refusing it the refutation of the inclusion:
+    /// `Annotated[date, Ge(d)]` holds `d`, which is no `str`.
+    fn holds_a_value_of_its_bounds(&self, _refinement: &Schema, _other: Option<&Schema>) -> bool {
+        false
+    }
 }
 
 /// The trivial [`LeafRelations`] that decides nothing — the core default, under
