@@ -2745,9 +2745,11 @@ A branch that adds nothing is passed over, by two readings of the terms that ask
 none of the kinds the members beside the union share meets nothing there [FCB08, (5)]. And a
 branch another holds is no branch of its own: a meet lies in each of its members, so `A & B`
 beside `A` leaves the union the same set (`Branches::one_beside_holds`), as a node its context makes
-redundant leaves its tree [LN26, §3.3]. The branches are kept sorted, so the one that holds
-another is searched for, and a union of hundreds of meets is not read pair by pair
-(`a_branch_is_searched_for_as_every_pair_is_read`). Both are what a set nested in itself by reference is made
+redundant leaves its tree [LN26, §3.3]. A normal form keeps the branches sorted, so the one that
+holds another is searched for, and a union of hundreds of meets is not read pair by pair. What
+the search finds is asked of the branch itself, member by member, so a union that stands out of
+order loses the shortcut and no value (`a_branch_is_searched_for_as_every_pair_is_read`,
+`a_meet_keeps_each_branch_of_a_union_out_of_order`). Both are what a set nested in itself by reference is made
 of, each level `A | (A & B)` over the level below, which JSON Schema writes as `anyOf` of a
 definition and an `allOf` holding it. Such a tower is a term of as many nodes as it has levels and
 a tree that doubles at each, and it is distributed in steps its levels count
