@@ -1547,16 +1547,17 @@ for a class this oracle does not trust, and for a question it declined.
 **A layout is the class that laid it down.** The snapshot a class enters the
 core with carries, beside its ancestors, the class whose instance layout it has:
 the first on its `__base__` chain that lays one down, which is one of the nine
-builtins, a class whose own `__slots__` added a slot -- `__dict__` and
-`__weakref__` add none, and neither does an empty `__slots__` -- or a static
-type defined in C whose instance is larger than its base's, by `__basicsize__`
-or `__itemsize__`, the test CPython's `solid_base` puts to a static type
-(`lays_down_its_own` in `oracle.rs`). So `complex` lays one down and meets no
-kind, and `Exception` lays none, its instance being `BaseException`'s, so
-`ValueError` and `TypeError` meet in the class deriving from both. A heap type
-defined in C -- `collections.deque`, and `decimal.Decimal` from 3.13 -- is read
-by its own `__slots__`, as a class defined in Python is; PyPy names no size, so
-there a type defined in C is read by its slots alone. A type defined in C can
+builtins, or a class whose instance is larger than its base's, by
+`__basicsize__` or `__itemsize__`, the test CPython's `solid_base` puts to every
+class from 3.12 on (`lays_down_its_own` in `oracle.rs`). So `complex` and
+`collections.deque` lay one down each and share no instance, a class whose own
+`__slots__` add a slot lays one down -- `__dict__` and `__weakref__` add none, and
+neither does an empty `__slots__` -- and `Exception` lays none, its instance being
+`BaseException`'s, so `ValueError` and `TypeError` meet in the class deriving from
+both. Below 3.12 the size of a class made at run time counts the two pointers,
+so such a class is read by its own `__slots__` there, and one made by C code,
+which lists none, is read as laying down nothing: a pair of two is `undecided`.
+PyPy names no size, and reads every class that way. A type defined in C can
 derive from a builtin off that chain: `numpy.float64` has `floating` for its
 `__base__`, `float` on its order and a `float`'s storage. So a class with no builtin
 on the chain takes its kind from a builtin its order names. The two readings are
@@ -1565,10 +1566,9 @@ CPython's `mro_check` refuses one that adds a base whose layout the class does n
 extend, so what an order names the instance holds. All of it is read off what
 Python built rather than off attributes code assigns: `__base__`, the flags and
 the sizes through `type`'s own descriptors, the chain Python lays an instance
-out along and the one a metaclass's `mro()` does not rewrite, and a slot off the
-member descriptor Python made for it when it made the class, since a `__slots__`
-named afterwards lays nothing down. A slot whose descriptor an assignment
-replaced is read as the value that replaced it. Python builds a class deriving
+out along and the one a metaclass's `mro()` does not rewrite, and a slot, where it
+is asked for, off the member descriptor Python made for it when it made the class,
+since a `__slots__` named afterwards lays nothing down. Python builds a class deriving
 from two others only where the layout one carries extends the other's, and a
 layout extends another when the class that laid it down derives from the class
 that laid down the other. So two classes are disjoint exactly when both carry a
@@ -1581,8 +1581,8 @@ of this decorator on user-defined classes". A class deriving from two decorated
 classes exists if someone writes it, and a meet called empty on the strength of
 the decorator would refuse a value that exists. `tests/test_classes.py` holds
 the layout rule to the interpreter over drawn class orders -- a meet is empty
-exactly where `type("E", (C, D), {})` raises -- and holds the decorator to
-nothing.
+exactly where `type("E", (C, D), {})` raises -- and over pairs of the standard
+library's classes, and holds the decorator to nothing.
 
 `NoLeafRelations` is the core's default and decides nothing: it declines every
 question, and that is the contract rather than an omission, because an answer

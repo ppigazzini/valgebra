@@ -1467,25 +1467,30 @@ fn is_own_slot(value: &Bound<'_, PyAny>, ty: &Bound<'_, PyAny>) -> PyResult<bool
     Ok(value.get_type().is(member) && value.getattr(intern!(py, "__objclass__"))?.is(ty))
 }
 
+/// Whether the size of a class made at run time counts the `__dict__` and
+/// `__weakref__` pointers of its instances. From 3.12 on they stand before the
+/// object, and `shape_differs` in `CPython` compares the sizes alone; below it
+/// `extra_ivars` takes them off by offsets no attribute names together.
+#[cfg(not(PyPy))]
+const SIZE_COUNTS_POINTERS: bool = cfg!(not(Py_3_12));
+
 /// Whether a class lays down an instance layout of its own over the one its
 /// base carries.
 ///
-/// A class defined in Python does where its own `__slots__` add a slot
-/// ([`adds_slots`]). A type defined in C as a static type does where its
-/// instance is larger than its base's, by `__basicsize__` or by
-/// `__itemsize__`: that is the test `CPython` puts to a static type in
-/// `solid_base`, in `Objects/typeobject.c`, on every release this crate builds
-/// for, and the layout Python refuses to combine with one that neither extends
-/// nor is extended by it. `complex` lays down one, so no class derives
-/// from it and from `int`; `Exception` lays down none, its instance being the
-/// one `BaseException` lays down, so `class Both(ValueError, TypeError)` builds
-/// and the two share instances.
+/// It does where its instance is larger than its base's, by `__basicsize__` or
+/// by `__itemsize__`: that is the test `CPython` puts to a type in
+/// `solid_base`, in `Objects/typeobject.c`, and the layout Python refuses to
+/// combine with one that neither extends nor is extended by it. `complex` and
+/// `collections.deque` lay down one each, so no class derives from both;
+/// `Exception` lays down none, its instance being the one `BaseException` lays
+/// down, so `class Both(ValueError, TypeError)` builds and the two share
+/// instances. A slot a class defined in Python adds is a pointer more of its
+/// size.
 ///
-/// A type defined in C as a heap type -- `collections.deque`, and
-/// `decimal.Decimal` from 3.13 -- is read as a class defined in Python is, by
-/// its own `__slots__`, and lays down nothing here: the size of a heap type
-/// counts the `__dict__` and `__weakref__` pointers before 3.12, which lay down
-/// nothing.
+/// Below 3.12 a class made at run time, in Python or in C, is read by its own
+/// `__slots__` instead ([`adds_slots`]): its size counts the `__dict__` and
+/// `__weakref__` pointers there ([`SIZE_COUNTS_POINTERS`]), which lay down
+/// nothing, so a C one is read as laying down nothing.
 ///
 /// The flags, the base and the two sizes are the ones Python laid down, read
 /// through `type`'s own descriptors ([`read_by_type`]) as `solid_base` reads
@@ -1495,7 +1500,7 @@ fn lays_down_its_own(ty: &Bound<'_, PyType>) -> PyResult<bool> {
     static TYPE_BASICSIZE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
     static TYPE_ITEMSIZE: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
     let py = ty.py();
-    if is_heap_type(ty)? {
+    if SIZE_COUNTS_POINTERS && is_heap_type(ty)? {
         return adds_slots(ty);
     }
     let Some(base) = base_of(ty)? else {

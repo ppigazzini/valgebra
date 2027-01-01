@@ -359,14 +359,15 @@ def test_a_fatal_signal_in_a_relation_query_propagates(
 def test_a_signal_while_a_relation_reads_a_class_propagates(
     signal: type[BaseException],
 ) -> None:
-    """A relation reads a class's `__eq__` and its `__slots__`, which run code.
+    """A relation reads a class's `__eq__`, and on some releases its `__slots__`.
 
     Whether two constants of a class are two values is read off the class's
     `__eq__` where `==` finds it, in the class's own namespace, and a
     descriptor there runs as it would for `==`; where a class's instances lie
-    is read off the `__slots__` it declares, by iterating them. Folding what
-    either raises into an answer gives `undecided` for the pair of constants,
-    and a verdict for the class, with the signal gone.
+    is read off the `__slots__` it declares, by iterating them, below CPython
+    3.12 and on PyPy, and off its size elsewhere. Folding what either raises into
+    an answer gives `undecided` for the pair of constants, and a verdict for the
+    class, with the signal gone.
     """
 
     class Raising:
@@ -396,8 +397,11 @@ def test_a_signal_while_a_relation_reads_a_class_propagates(
     class Slotted:
         __slots__ = Names()
 
-    with pytest.raises(signal):
-        Validator(Slotted).relation_to(int)
+    if sys.version_info >= (3, 12) and sys.implementation.name == "cpython":
+        assert Validator(Slotted).relation_to(int) == "not_subset"
+    else:
+        with pytest.raises(signal):
+            Validator(Slotted).relation_to(int)
 
 
 def test_a_signal_while_the_forms_are_first_read_is_raised_and_not_kept() -> None:

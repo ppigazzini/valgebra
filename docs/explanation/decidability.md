@@ -168,10 +168,11 @@ answers `"undecided"`.
   every builtin kind. An empty `__slots__`, or one naming only `__dict__` and
   `__weakref__`, lays down nothing. A type defined in C lays down a layout
   where its instance is larger than its base's, as Python reads it: `complex`
-  meets no JSON kind and is below the complement of each, and `ValueError`
-  meets `TypeError`, both carrying the layout `BaseException` lays down. PyPy
-  names no size, so there a type defined in C is read by its slots alone and
-  such a pair is `undecided`. The `@disjoint_base` decorator of PEP 800
+  meets no JSON kind and is below the complement of each, `collections.deque`
+  meets no `array.array`, and `ValueError` meets `TypeError`, both carrying the
+  layout `BaseException` lays down. Python 3.11 counts other pointers in the size
+  of a type C code makes at run time, as `deque` is, and PyPy names no size, so
+  there such a pair is `undecided`. The `@disjoint_base` decorator of PEP 800
   is a promise to a checker that the runtime does not enforce, and it is not
   read.
 - **A meet holding a literal.** A meet holding a literal, or a union of them,

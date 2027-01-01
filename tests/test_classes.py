@@ -1,13 +1,18 @@
 import abc
+import array
 import collections
 import dataclasses
 import datetime as dt
 import decimal
 import enum
+import fractions
+import functools
+import io
 import itertools
 import numbers
 import pathlib
 import platform
+import random
 import re
 import subprocess
 import sys
@@ -15,6 +20,7 @@ import textwrap
 import types
 import typing
 import uuid
+import zoneinfo
 from collections.abc import Iterator
 from typing import (
     Annotated,
@@ -1673,6 +1679,56 @@ def test_two_classes_laying_down_slots_of_their_own_share_no_instance() -> None:
     assert Validator(Slotted).relation_to(complement(int)) == "subset"
     assert Validator(Slotted).is_valid(Slotted())
     assert Validator(intersection(Slotted, complement(Other))).is_valid(Slotted())
+
+
+#: Classes of the standard library and of Python code, one of each way a layout is
+#: laid down or carried: static and run-time types of C, exceptions, and classes with
+#: and without slots over each.
+_LAID_DOWN: tuple[type, ...] = (
+    *(int, float, complex, str, bytes, bytearray, tuple, list, dict, set, frozenset),
+    *(array.array, collections.deque, collections.OrderedDict, collections.Counter),
+    *(dt.date, dt.datetime, dt.time, dt.timedelta),
+    *(decimal.Decimal, fractions.Fraction, uuid.UUID, zoneinfo.ZoneInfo, pathlib.Path),
+    *(ValueError, TypeError, OSError, KeyError, StopIteration, UnicodeDecodeError),
+    *(enumerate, property, random.Random, functools.partial, io.BytesIO, io.StringIO),
+    type("Plain", (), {}),
+    type("Slotted", (), {"__slots__": ("a",)}),
+    type("Empty", (), {"__slots__": ()}),
+    type("Pointers", (), {"__slots__": ("__dict__", "__weakref__")}),
+    type("BelowInt", (int,), {}),
+    type("BelowDeque", (collections.deque,), {}),
+    type("SlottedDeque", (collections.deque,), {"__slots__": ("w",)}),
+    type("SlottedList", (list,), {"__slots__": ("q",)}),
+)
+
+
+@pytest.mark.parametrize("one", _LAID_DOWN, ids=lambda one: one.__qualname__)
+def test_two_classes_share_no_instance_exactly_where_python_builds_none(
+    one: type,
+) -> None:
+    """A class deriving from both is refused, or the meet is not empty.
+
+    Below 3.12 and on PyPy the layout of a class C code made at run time is not read,
+    so an empty meet may stay unproved there, and none is proved that Python builds.
+    `Fraction` is an abstract class, which any other may be registered with, so its
+    instances are not those of the classes deriving from it and nothing is proved.
+    """
+    reads_every_size = (
+        sys.version_info >= (3, 12) and sys.implementation.name == "cpython"
+    )
+    for other in _LAID_DOWN:
+        try:
+            abc.ABCMeta("Both", (one, other), {})
+        except TypeError as refused:
+            if "lay-out conflict" not in str(refused):
+                continue
+            builds = False
+        else:
+            builds = True
+        empty = intersection(one, other).is_empty()
+        assert not (empty and builds), other
+        told = reads_every_size and abc.ABCMeta not in (type(one), type(other))
+        assert empty or builds or not told, other
 
 
 def test_a_layout_a_class_extends_is_not_a_conflict() -> None:

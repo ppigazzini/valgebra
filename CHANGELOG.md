@@ -23,6 +23,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: read an alias written bare as its defaults in any form
 - fix: read a generic base written bare as its defaults
 - fix: tell a record of a union by a tag that is None
+- feat: read the layout of every class off its size
 
 -->
 
@@ -35,6 +36,15 @@ answer of its own, or a repair to a change not yet released.
   each the other way; from 0.0.21 on, so do the fields of a generic class. An alias naming itself bare
   in its own body, `type Steps[N = int] = N | list[Steps]`, is read by the same rule. A bare alias with
   a parameter no default stands for is refused by its name there, as it is alone.
+
+### Added
+
+- **Two types of C that no class can derive from both share no value.** `collections.deque` and
+  `array.array` each lay their instances out in their own way, and Python refuses a class of the two,
+  so `intersection(deque, array)` is empty and `deque` is `"subset"` of `complement(array)`. `deque`
+  shares none either with `ZoneInfo`, `OrderedDict`, `re.Pattern`, `io.BytesIO` or `itertools.count`.
+  0.0.46 reads the layout of a type made at run time off its `__slots__`, which such a type does not
+  list, and answers `"undecided"`. On CPython 3.11 and PyPy such a pair stays `"undecided"`.
 
 ### Fixed
 

@@ -553,6 +553,9 @@
     "argparse": {
       "since": "3.11"
     },
+    "array": {
+      "since": "3.11"
+    },
     "ast": {
       "since": "3.11"
     },
