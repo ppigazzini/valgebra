@@ -368,6 +368,7 @@ _TAGS = (
     '"c"',
     '"d"',
     "1",
+    "1.0",
     "true",
     "null",
     "1.5",
@@ -412,8 +413,10 @@ class _TagC(TypedDict):
 def test_a_document_of_a_tagged_union_agrees_with_its_object_path(doc: str) -> None:
     # A parsed array of a union of records one key tags is read off each
     # object's tag; it must reach the verdict the json.loads of the same text
-    # reaches on the object path, a repeated tag keeping its last value.
-    v = Validator(list[_TagA | _TagB | _TagC])
+    # reaches on the object path, a repeated tag keeping its last value. A number is
+    # a tag in each of its spellings, `1` and `1.0`.
+    number = {"t": union(1, 1.0), "x": None}
+    v = Validator([union(_TagA, _TagB, _TagC, number), ...])
     assert v.is_valid_json(doc) == v.is_valid(json.loads(doc))
 
 

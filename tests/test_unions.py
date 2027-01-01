@@ -143,7 +143,7 @@ class _Mapping(dict):
 
 
 #: Tag constants, each owned by at most one record of a drawn union.
-_TAGS: list[object] = ["a", "b", "c", 0, 1, 2]
+_TAGS: list[object] = ["a", "b", "c", 0, 1, 2, 1.0, 0.5]
 
 
 @st.composite
@@ -166,7 +166,7 @@ def _tagged_union(draw: st.DrawFn) -> list[dict[str, object]]:
 _VALUES = st.fixed_dictionaries(
     {},
     optional={
-        "kind": st.sampled_from([*_TAGS, "zz", 9, True, 1.0, _Tag("a"), None]),
+        "kind": st.sampled_from([*_TAGS, "zz", 9, True, -0.0, 2.5, _Tag("a"), None]),
         "v": st.sampled_from([1, "x", None]),
         "w": st.just(0),
     },
@@ -190,6 +190,30 @@ def test_a_tagged_union_admits_what_some_record_does(
     else:
         with pytest.raises(ValidationError):
             schema.validate(value)
+
+
+def test_a_number_tags_its_record_in_each_spelling_the_record_pins() -> None:
+    """`1` and `1.0` are two constants, and a document's number may be either."""
+    records: list[dict[str, object]] = [
+        {"kind": union(1, 1.0), "v": int},
+        {"kind": Literal[2], "v": str},
+        {"kind": union(2.0, 0.5), "v": None},
+        {"kind": union(0.0, "a"), "v": bool},
+    ]
+    schema = Validator(union(*records))
+    listed = Validator([schema, ...])
+    admitted = []
+    for kind in (0, 0.0, -0.0, 0.5, 1, 1.0, 1.5, 2, 2.0, 2**70, float(2**70), "a"):
+        for v in (3, "x", None, True):
+            value = {"kind": kind, "v": v}
+            held = any(Validator(record).is_valid(value) for record in records)
+            assert schema.is_valid(value) == held
+            assert listed.is_valid([value]) == held
+            assert listed.is_valid_json(json.dumps([value])) == held
+            if held:
+                admitted.append(repr(kind))
+    named = ["0.0", "-0.0", "0.5", "1", "1.0", "2", "2.0", "'a'"]
+    assert list(dict.fromkeys(admitted)) == named
 
 
 #: Words that lists of them share, each spelling a regex would read otherwise.

@@ -1367,10 +1367,11 @@ program that builds validators per request, and to no validation call.
   them a constant, 9.2% fewer.
 - **A tagged union's tag is found by its address, too.** A union of three or
   more records that one required key pins to constants no two share reads that
-  key once and walks the record it names (`TaggedPlan`). Up to eight `str`
-  constants are kept by address beside a 64-bit mask of their addresses, so a
-  tag that is the constant itself names its record without its text read, and
-  one parsed from JSON text is turned away by the mask: `is_valid` on
+  key once and walks the record it names (`TaggedPlan`). Up to eight `str` and
+  `int` constants are kept by address beside a 64-bit mask of their addresses, so
+  a tag that is the constant itself, as a small integer always is, names its
+  record without its value read, and a text parsed from JSON is turned away by
+  the mask: `is_valid` on
   sixty-four values of a union of three `TypedDict`s costs 14% fewer
   instructions (`--binding-tagged`) and `validate` 13% fewer, and on the
   profile-guided build, over values `json.loads` parsed, 0.26% more. A branch may
@@ -1378,7 +1379,12 @@ program that builds validators per request, and to no validation call.
   `intersection(str, Literal["circle"])` is: the tag names the branch all the same,
   so on the profiled CPython 3.15 wheel a tag none of twenty records takes is refused
   in 53 ns with a rule over one of them, where reading the records in turn takes 600,
-  and the rules over the others never run. A union that begins with no literal asks the
+  and the rules over the others never run. A `float` is held by its value, so a number a
+  record pins in both its spellings, `union(1, 1.0)`, tags it in either. Of forty records
+  told apart so, on the same wheel, a dict of the last is decided in 84 ns and one no
+  record pins is refused in 50, where read in turn they take 480 and 560. Three records
+  told apart by `float`s alone are read in turn, which costs a member no more than the
+  lookup would. A union that begins with no literal asks the
   validator whether it holds a table for one (`tables_past_literals` in
   `check/index.rs`) before it reads its first member's kind, so a union of scalars in a
   validator with none pays one test: with the first member's kind asked first, against

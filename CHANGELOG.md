@@ -66,6 +66,13 @@ answer of its own, or a repair to a change not yet released.
   Annotated[int, Ge(1), Le(3)] | Annotated[float, Ge(1), Le(3)], complement(bool))`. `is_valid(2.0)`
   takes 58 ns where 0.0.46 takes 135, and of a record with such a field 80 where it takes 135. A list
   of such a set is read so in 0.0.46 already.
+- **A number tells a record of a union from the others however it is written.** Where each of three
+  records or more pins one key to constants of its own, the value's constant names the one record to
+  read. 0.0.46 reads the records in turn where a constant is a `float`. Of forty records whose
+  `"version"` is `union(n, float(n))`, `is_valid` answers of a dict of the last in 84 ns, where 0.0.46
+  takes 480, and of a version none has in 50, where it takes 560. Among up to eight constants an `int`
+  is found by its address, as a `str` is: of three records told by an `int`, a dict of one is read in
+  75 ns where it takes 94.
 - **A number is looked up among many floats and among many ranges.** Among 200 literals of floats,
   `is_valid` finds one in 80 ns, where 0.0.46 compares it with each in turn and takes 2,600. In 200
   ranges of integers it finds one in 65 ns, where 0.0.46 takes 6,800.

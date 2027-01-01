@@ -714,6 +714,56 @@ mod interpreter {
         });
     }
 
+    /// A number names its record by its type and its value: a record pinned to a number
+    /// JSON writes two ways holds both constants, two records may pin `2` and `2.0`, and the
+    /// zeros are one `float`. A parsed document's tag is read as the object it parses to.
+    #[test]
+    fn a_number_names_the_record_that_pins_it() {
+        Python::attach(|py| {
+            let int = |number: i64| PyInt::new(py, number).into_any();
+            let float = |number: f64| PyFloat::new(py, number).into_any();
+            let constants = [
+                int(1),
+                float(1.0),
+                int(2),
+                float(2.0),
+                float(-0.0),
+                float(0.5),
+            ];
+            let pool: Vec<Py<PyAny>> = constants.map(Bound::unbind).into();
+            let literal = |slot: usize| Schema::Literal(ConstIx::new(slot));
+            let one = Schema::Union(vec![literal(0), literal(1)].into());
+            let members = [one, literal(2), literal(3), literal(4)].map(kind_record);
+            let plan = tagged_union_plan(py, &members, &pool).expect("one key pins every record");
+            for (tag, parsed, named) in [
+                (int(1), JsonValue::Int(1), Tagged::Branch(0)),
+                (float(1.0), JsonValue::Float(1.0), Tagged::Branch(0)),
+                (int(2), JsonValue::Int(2), Tagged::Branch(1)),
+                (float(2.0), JsonValue::Float(2.0), Tagged::Branch(2)),
+                (float(0.0), JsonValue::Float(0.0), Tagged::Branch(3)),
+                (int(0), JsonValue::Int(0), Tagged::Nothing),
+                (float(1.5), JsonValue::Float(1.5), Tagged::Nothing),
+                (float(f64::NAN), JsonValue::Float(f64::NAN), Tagged::Nothing),
+            ] {
+                assert_eq!(plan.branch(&tag), Some(named), "{tag}");
+                let entries = [(Cow::Borrowed("kind"), parsed)];
+                assert_eq!(plan.parsed_branch(&entries), Some(named), "{tag}");
+            }
+            // Three records told apart by floats alone are read in turn, and four are not.
+            let floats = [1, 3, 4, 5].map(|slot| kind_record(literal(slot)));
+            assert!(tagged_union_plan(py, &floats[..3], &pool).is_none());
+            assert!(tagged_union_plan(py, &floats, &pool).is_some());
+            let one_int = [0, 3, 4].map(|slot| kind_record(literal(slot)));
+            assert!(tagged_union_plan(py, &one_int, &pool).is_some());
+            let words = ["a", "b", "c"].map(|word| kind_record(patterned(&format!("^{word}$"))));
+            assert!(tagged_union_plan(py, &words, &pool).is_some());
+            let shared = [0, 2, 2].map(|slot| kind_record(literal(slot + 1)));
+            assert!(tagged_union_plan(py, &shared, &pool).is_none());
+            let other = [literal(1), literal(3), Schema::Float].map(kind_record);
+            assert!(tagged_union_plan(py, &other, &pool).is_none());
+        });
+    }
+
     /// A `str` refined by `pattern`.
     fn patterned(pattern: &str) -> Schema {
         Schema::Refine {
@@ -846,11 +896,12 @@ mod interpreter {
         });
     }
 
-    /// A tag that is a pooled `str` constant names its record by the constant's
-    /// address, which the plan holds for each such constant alone, beside the
-    /// bit each address sets, and for none past [`TAGGED_POOLED_MAX`] of them.
-    /// The bit turns an address away before any is compared, and a constant
-    /// pinned twice keeps its bit.
+    /// A tag that is a pooled `str` or `int` constant names its record by the
+    /// constant's address, which the plan holds for each of them, beside the bit
+    /// each address sets, for the `str`s alone where the two are past
+    /// [`TAGGED_POOLED_MAX`], and for none where the `str`s are. The bit turns an
+    /// address away before any is compared, and a constant pinned twice keeps
+    /// its bit.
     #[test]
     fn a_tagged_plan_finds_its_constants_by_address() {
         Python::attach(|py| {
@@ -865,7 +916,7 @@ mod interpreter {
             let both = Schema::Union(vec![literal(1), literal(2)].into());
             let three = [record(literal(0)), record(both), record(literal(3))];
             let plan = tagged_union_plan(py, &three, &pool).expect("one key pins every record");
-            let found = [(0, 0), (2, 1), (3, 2)].map(|(slot, position)| {
+            let found = [(0, 0), (2, 1), (3, 2), (1, 1)].map(|(slot, position)| {
                 let constant = pool[slot].bind(py);
                 assert_eq!(plan.branch(constant), Some(Tagged::Branch(position)));
                 let address = constant.as_ptr() as usize;
@@ -874,7 +925,7 @@ mod interpreter {
             });
             assert_eq!(*plan.pooled, found);
             let bits = found.map(|(address, _)| address_bit(address));
-            assert_eq!(plan.pooled_bits, bits[0] | bits[1] | bits[2]);
+            assert_eq!(plan.pooled_bits, bits.iter().fold(0, |all, bit| all | bit));
 
             // Past the most addresses a plan compares, a tag is read by its text.
             let words: Vec<Py<PyAny>> = (0..=TAGGED_POOLED_MAX)
@@ -891,6 +942,22 @@ mod interpreter {
                 .expect("one key pins every record");
             assert!(wide.pooled.is_empty());
             assert_eq!(wide.pooled_bits, 0);
+            // An `int` past the most is left out, and the `str`s are found as before.
+            let mut beside: Vec<Py<PyAny>> = words.iter().map(|word| word.clone_ref(py)).collect();
+            beside[TAGGED_POOLED_MAX] = PyInt::new(py, 1).into_any().unbind();
+            let mixed = tagged_union_plan(py, &records(beside.len()), &beside)
+                .expect("one key pins every record");
+            assert_eq!(*mixed.pooled, *full.pooled);
+            beside.swap(0, TAGGED_POOLED_MAX);
+            let most = tagged_union_plan(py, &records(TAGGED_POOLED_MAX), &beside)
+                .expect("one key pins every record");
+            assert_eq!(most.pooled.len(), TAGGED_POOLED_MAX);
+            assert_eq!(most.constant_at(beside[0].as_ptr() as usize), Some(0));
+            beside.swap(0, TAGGED_POOLED_MAX);
+            assert_eq!(
+                mixed.branch(beside[TAGGED_POOLED_MAX].bind(py)),
+                Some(Tagged::Branch(2))
+            );
             for (at, position) in [(0, 0), (1, 1), (TAGGED_POOLED_MAX, 2)] {
                 assert_eq!(
                     wide.branch(words[at].bind(py)),
@@ -906,6 +973,7 @@ mod interpreter {
                 key: PyString::intern(py, "kind").unbind(),
                 name: "kind".into(),
                 ints: FxHashMap::default(),
+                floats: FxHashMap::default(),
                 strs: ByText::default(),
                 pooled: found.into(),
                 pooled_bits: 0,
@@ -922,9 +990,10 @@ mod interpreter {
             ];
             let pinned = [record(twice), record(literal(1)), record(literal(2))];
             let doubled = tagged_union_plan(py, &pinned, &ints).expect("one key pins every record");
-            let constant = ints[0].bind(py).as_ptr() as usize;
-            assert_eq!(doubled.pooled_bits, address_bit(constant));
-            assert_eq!(doubled.constant_at(constant), Some(0));
+            let addresses = [0, 1, 2].map(|slot: usize| ints[slot].as_ptr() as usize);
+            let bits = addresses.map(address_bit);
+            assert_eq!(doubled.pooled_bits, bits[0] | bits[1] | bits[2]);
+            assert_eq!(doubled.constant_at(addresses[0]), Some(0));
         });
     }
 
