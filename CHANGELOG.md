@@ -92,29 +92,29 @@ answer of its own, or a repair to a change not yet released.
 - **A set nested in itself is read in steps its levels count.** Start from the records whose `"k"` is a
   string, and let each level be `union(v, intersection(v, F))` over the level `v` below, for `F` what is
   no dict or has one field more. Each level doubles the time a question of it takes in 0.0.46. Met with
-  the JSON values, ten levels are read by `is_empty()` in 1.2 ms, where 0.0.46 takes 71, and are told
-  from another record in 1.3, where it takes 72. Ten levels over `list[int]`, each asking one item
-  more, take 0.04 ms where they take 2.2.
+  the JSON values, ten levels are read by `is_empty()` in 0.8 ms, where 0.0.46 takes 66, and are told
+  from another record in 0.9, where it takes 66. Ten levels over `list[int]`, each asking one item
+  more, take 0.02 ms where they take 2.3.
 - **A relation over a long list of constants costs what the list holds.** 0.0.46 compares each constant
   of one list with each of the other, so a list twice as long takes four times as long. For two
-  lists of 2,000 integers, `is_empty()` of what they share takes 0.4 ms where 0.0.46 takes 51, and
+  lists of 2,000 integers, `is_empty()` of what they share takes 0.4 ms where 0.0.46 takes 49, and
   of a range less the integers in it 0.8 where it takes 1,700. The integers of one list, or what is
-  no integer, less half of the list are related to the list in 0.19 seconds, where 0.0.46 takes 23.
+  no integer, less half of the list are related to the list in 0.18 seconds, where 0.0.46 takes 22.
 - **A set of numbers is read by the value's type wherever it stands.** Take the numbers from 1 to 3
   with no fraction, written `1` or `1.0`: `intersection(int | Annotated[float, MultipleOf(1)],
   Annotated[int, Ge(1), Le(3)] | Annotated[float, Ge(1), Le(3)], complement(bool))`. `is_valid(2.0)`
-  takes 58 ns where 0.0.46 takes 135, and of a record with such a field 80 where it takes 135. A list
+  takes 48 ns where 0.0.46 takes 96, and of a record with such a field 79 where it takes 133. A list
   of such a set is read so in 0.0.46 already.
 - **A number tells a record of a union from the others however it is written.** Where each of three
   records or more pins one key to constants of its own, the value's constant names the one record to
   read. 0.0.46 reads the records in turn where a constant is a `float`. Of forty records whose
-  `"version"` is `union(n, float(n))`, `is_valid` answers of a dict of the last in 84 ns, where 0.0.46
-  takes 480, and of a version none has in 50, where it takes 560. Among up to eight constants an `int`
+  `"version"` is `union(n, float(n))`, `is_valid` answers of a dict of the last in 78 ns, where 0.0.46
+  takes 495, and of a version none has in 47, where it takes 589. Among up to eight constants an `int`
   is found by its address, as a `str` is: of three records told by an `int`, a dict of one is read in
-  75 ns where it takes 94.
+  70 ns where it takes 82.
 - **A number is looked up among many floats and among many ranges.** Among 200 literals of floats,
-  `is_valid` finds one in 80 ns, where 0.0.46 compares it with each in turn and takes 2,600. In 200
-  ranges of integers it finds one in 65 ns, where 0.0.46 takes 6,800.
+  `is_valid` finds the last in 66 ns, where 0.0.46 compares it with each in turn and takes 2,700. In
+  200 ranges of integers it finds one of the last in 52 ns, where 0.0.46 takes 4,700.
 
 ## [0.0.46] - 2026-12-29
 

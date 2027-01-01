@@ -2763,7 +2763,7 @@ of, each level `A | (A & B)` over the level below, which JSON Schema writes as `
 definition and an `allOf` holding it. Such a tower is a term of as many nodes as it has levels and
 a tree that doubles at each, and it is distributed in steps its levels count
 (`a_tower_is_distributed_in_steps_its_levels_count`): of ten levels beside the JSON values, each
-adding a field, `is_empty` reads no value for want of one in 1.2 ms, and in 71 with every branch
+adding a field, `is_empty` reads no value for want of one in 0.8 ms, and in 66 with every branch
 distributed. The law is read here and not built, as
 [construction is no decision procedure](#construction-is-not-a-decision-procedure).
 

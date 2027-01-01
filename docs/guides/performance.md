@@ -1003,7 +1003,7 @@ program that builds validators per request, and to no validation call.
 - **A union of ranges is one sorted list.** What a union of bounded numbers leaves of one
   exact type is the sorted list of disjoint ranges it admits [LN26, §6.1], and a number is
   looked up by halves (`Leaf::gathered` in `check/index.rs`). Among two hundred ranges of
-  integers one is found or refused in 70 ns, where a range at a time takes 6.8 us.
+  integers one is found or refused in 52 ns, where a range at a time takes 4.7 us.
 - **The first member of a meet is walked with no question.** A meet walks a member again
   where one before it entered a definition, and the first has none before it, so its walk
   asks nothing (`check_intersection` in `check/walk.rs`). That pays for the word a meet
@@ -1327,9 +1327,9 @@ program that builds validators per request, and to no validation call.
   `Literal["a"] | None` -- is compiled once into value-keyed sets, one for its integer literals and one for its string
   literals (`UnionPlan` in `crates/valgebra-py/src/check/index.rs`), beside one of its
   floats. An exact `int`, `str` or `float` value is one set lookup, so the cost stops
-  growing with the number of literals: among two hundred floats one is found in 80 ns, and
-  a document that is one is read in 110, where a comparison with each in turn takes 2,600
-  and 4,700. The integer set is consulted only for an exact `int`
+  growing with the number of literals: among two hundred floats one is found in 66 ns, and
+  a document that is one is read in 89, where a comparison with each in turn takes 2,700
+  and 4,300 for the last. The integer set is consulted only for an exact `int`
   (never a `bool`) and the string set only for an exact `str`. A parsed JSON
   string or machine integer is the exact `str` or `int` `json.loads` would
   build of it, and the same sets answer it, where the walk compared it with
@@ -1381,8 +1381,8 @@ program that builds validators per request, and to no validation call.
   in 53 ns with a rule over one of them, where reading the records in turn takes 600,
   and the rules over the others never run. A `float` is held by its value, so a number a
   record pins in both its spellings, `union(1, 1.0)`, tags it in either. Of forty records
-  told apart so, on the same wheel, a dict of the last is decided in 84 ns and one no
-  record pins is refused in 50, where read in turn they take 480 and 560. Three records
+  told apart so, on the same wheel, a dict of the last is decided in 78 ns and one no
+  record pins is refused in 47, where read in turn they take 495 and 589. Three records
   told apart by `float`s alone are read in turn, which costs a member no more than the
   lookup would. A union that begins with no literal asks the
   validator whether it holds a table for one (`tables_past_literals` in
@@ -1975,7 +1975,7 @@ as a list against a length-bounded list of the same element.
 - **A table is asked of the oracle whole.** Whether the constants of one list are apart from
   those of another is one pass over the two, and one constant at a time is a pass for each
   (`are_out` in `decision/literals.rs`, `long_unions_disjoint` in `decision/readings.rs`).
-  Two lists of 2,000 integers are met in 0.4 ms, where a constant at a time takes 51.
+  Two lists of 2,000 integers are met in 0.4 ms, where a constant at a time takes 49.
 - **Two patterns are told apart by a word one writes.** Whether a string under one
   pattern is outside another is asked of every two pattern keys of two records. The word
   the first pattern's syntax writes is tried against the second's table, and the
@@ -1993,7 +1993,7 @@ as a list against a length-bounded list of the same element.
   with one set more, `union(v, intersection(v, F))`, is the set `v`, and a tower of them is a
   term of as many nodes as it has levels and a tree that doubles at each. A meet is distributed
   over the branches no other holds, so ten levels over a record, met with the JSON values, are
-  read for a value in 1.2 ms, where every branch distributed takes 71.
+  read for a value in 0.8 ms, where every branch distributed takes 66.
 - **Branches apart at one part are asked as one.** A record below its split at one field is
   the field below its split, once the two halves are joined there, where the split rule reads
   each other field against each branch and the sets build the whole pair. So the halves are
