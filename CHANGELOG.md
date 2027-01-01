@@ -53,6 +53,14 @@ answer of its own, or a repair to a change not yet released.
   lists of 2,000 integers, `is_empty()` of what they share takes 0.4 ms where 0.0.46 takes 51, and
   of a range less the integers in it 0.8 where it takes 1,700. The integers of one list, or what is
   no integer, less half of the list are related to the list in 0.19 seconds, where 0.0.46 takes 23.
+- **A set of numbers is read by the value's type wherever it stands.** Take the numbers from 1 to 3
+  with no fraction, written `1` or `1.0`: `intersection(int | Annotated[float, MultipleOf(1)],
+  Annotated[int, Ge(1), Le(3)] | Annotated[float, Ge(1), Le(3)], complement(bool))`. `is_valid(2.0)`
+  takes 58 ns where 0.0.46 takes 135, and of a record with such a field 80 where it takes 135. A list
+  of such a set is read so in 0.0.46 already.
+- **A number is looked up among many floats and among many ranges.** Among 200 literals of floats,
+  `is_valid` finds one in 80 ns, where 0.0.46 compares it with each in turn and takes 2,600. In 200
+  ranges of integers it finds one in 65 ns, where 0.0.46 takes 6,800.
 
 ## [0.0.46] - 2026-12-29
 

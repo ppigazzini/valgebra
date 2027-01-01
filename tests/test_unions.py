@@ -454,6 +454,8 @@ class _Level(enum.IntEnum):
         (_Hue.RED, _Hue.BLUE),
         (_Level.LOW, 2),
         ("red", _Hue.RED),
+        (1, 1.0, 2.5, "a"),
+        (0.0, True),
     ],
     ids=repr,
 )
@@ -466,7 +468,8 @@ def test_a_union_of_constants_holds_each_and_no_other(
     # explained; and every one JSON spells, parsed and in place.
     schema = Validator(Literal[constants] | None if beside else Literal[constants])  # ty: ignore[invalid-type-form]
     listed = Validator(list[schema])  # ty: ignore[invalid-type-form]
-    values: list[object] = [None, True, False, 0, 1, 2, 3, 1.0, 2**70, [], {}]
+    values: list[object] = [None, True, False, 0, 1, 2, 3, 2**70, [], {}]
+    values += [1.0, 2.5, 2.25, 0.0, -0.0, 1e300]
     values += ["a", "b", "red", "zz", b"raw", b"no", *_Hue, *_Level]
     for value in values:
         held = (beside and value is None) or any(

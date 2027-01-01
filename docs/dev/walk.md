@@ -32,8 +32,8 @@ unreachable by construction, and a document reaches the same codes with the same
 [the error model page](../guides/error-model.md) promises. The in-place path exists for
 the question whose answer is no object, the one that answers a `bool`. It builds
 the object `json.loads` would give only for a node that reads one -- an instance
-or attribute check, a refinement's constraint, a literal beside a float, an array,
-an object or an integer past a machine word -- and only where no reading of the
+or attribute check, a refinement's constraint, a literal beside an array, an
+object or an integer past a machine word -- and only where no reading of the
 parsed value settles it first. A literal beside any other scalar is compared where
 the value lies (`parsed_literal_matches`). A bound is asked of a parsed number that fits
 a machine word or a double and of a parsed text in the same way (`parsed_bounds_hold`):
@@ -550,7 +550,8 @@ its table:
 - declared-field lookups and interned keys per record;
 - interned attribute names per attribute record;
 - value sets for unions whose members are all literals or patterns that list
-  their words, with the addresses of the pooled constants behind them;
+  their words, one for the integers, one for the texts and one for the floats,
+  with the addresses of the pooled constants behind them;
 - the record each constant names, for unions of at least three records that
   each, or the record each narrows, require one key pinned to `int` or `str`
   constants, or to the words a pattern lists, no two records sharing one, with
@@ -560,8 +561,9 @@ its table:
 - the memo's plan: the unions, meets and clause lists two of whose members reach
   a definition in common, and which definitions hand a value to another
   (`MemoPlan` in `check/memo.rs`);
-- what each leaf a list holds answers for each exact builtin type, and each
-  definition read as a tree of scalars (`LeafPlan` and `TreePlan`,
+- what each leaf a list holds, or the walk meets by itself (`LeafIndex`), answers
+  for each exact builtin type, and each definition read as a tree of scalars
+  (`LeafPlan` and `TreePlan`,
   [below](#a-leaf-is-decided-by-a-values-type-and-number)), beside a mark on
   each list of a tagged union (`ListPlan`).
 
@@ -618,10 +620,13 @@ where none does. A schema a query builds is made of its validators' own
 patterns, so it compiles none of them: `str` met with eleven patterns, each in
 or complemented, is 2,048 schemas over eleven programs. An oracle that walked
 nothing touches no thread-local when it goes (`walked`). The literal-union plan
-answers for an exact int or str either way, and for any other object only where
-it is one of the constants: a `str` subclass equals no literal and is in a
-pattern's language by its text, so its members are read in turn
-(`test_a_pattern_listing_its_words_holds_each_and_no_other`). The tagged plan
+answers for an exact int, str or float, for `None` and for a boolean either way, and
+for any other object only where it is one of the constants: a `str` subclass equals no
+literal and is in a pattern's language by its text, so its members are read in turn
+(`test_a_pattern_listing_its_words_holds_each_and_no_other`). A float is looked up by
+its bits, the two zeros under one name since they are equal (`float_name`), and a `nan`
+among the constants is held by none, since it equals no value
+(`union_plan_decide_agrees_with_the_linear_scan`). The tagged plan
 answers only for an exact dict whose tag is an exact int or str: the tag names
 the one record the dict can belong to, or none, and the deciding walk walks that
 record alone where the scan reads the tag once a record -- a lookup and then one
@@ -632,8 +637,8 @@ keeps its refusal in that record's place, and the scan decides and reports the
 rest, so every report is the scan's. The literal plan's deciding walk takes its
 answer either way; the explaining walk takes only its *yes*, for the elements of
 a list of the union (`literal_list_matches`), and walks every other element. A
-parsed JSON string, or integer that fits a machine word, is the exact `str` or
-`int` `json.loads` builds of it, and a `null` or a boolean the one object of its
+parsed JSON string, float, or integer that fits a machine word, is the exact `str`,
+`float` or `int` `json.loads` builds of it, and a `null` or a boolean the one object of its
 value, so the deciding walk asks the literal plan of it as of that object
 (`UnionPlan::decide_parsed`), and the explaining walk scans it; in a parsed
 array of the union the deciding walk finds the plan once for the array and asks
@@ -1818,6 +1823,31 @@ union absorb, and what is left is a constant, or the test of the number --
 `float`. The general walk spends a frame on each node around the same tests,
 and for the complement a settling walk of its own.
 
+What a union of ranges leaves of one exact type is one sorted list of disjoint
+ranges, the form [LN26, §6.1] gives a component of intervals (`Leaf::gathered`, over
+`Leaf::IntSpans` and `Leaf::FloatSpans`): ranges that overlap are joined, and so are two
+of integers with none between them, so a number is looked up by halves where a range at a
+time asks each. An open end of a range of floats is the float beside it, which the range
+holds, so every end is closed. A step is no range and stays a test of its own
+(`a_union_of_ranges_is_one_sorted_list`, `ranges_that_touch_are_one`).
+
+A leaf the walk meets by itself -- the whole schema, a record's field, an attribute, a
+branch, a position of a tuple -- is read the same way (`leaf_alone` in `walk/scalar.rs`).
+The index holds the plan of the outermost leaf of each place (`LeafIndex`, filled by
+`Leaves::hold`), a refinement's, a meet's and a complement's by its node's address, and a
+union's by its members', since the union's tables are asked there. Only the arms of those
+four nodes ask for a plan, behind one word that says whether the validator holds any, so a
+scalar, a record and a list ask nothing. A leaf is read where the levels to its deepest
+type test are free below its own, and an explaining walk takes only its *yes*: a refusal is
+walked, which reports it. A union that begins with a scalar kind asks the kinds' type tests
+first, and holds the plans of its other branches rather than one of the whole. A
+refinement every value of a container is read against has the container's reader, and holds
+none. `a_leaf_standing_alone_is_read_as_the_walk_reads_it` holds the reading to the walk at
+the root, in a field, among tagged records and in an attribute, for every value of the
+corpus below, in every mode and from starts near the walk's bound, and a parsed record's
+answer beside them, and `a_leaf_in_a_field_is_read_where_it_stands` holds where it is
+taken.
+
 A list of a leaf is read by each element's exact type and, where the type
 leaves it open, its number (`leaf_list_read` in `walk/sequence.rs`, asked from
 the list arm's reader after the readers of a union of scalars and of a named
@@ -1836,9 +1866,11 @@ signal and the report to the general loop's for each leaf of a corpus over every
 exact type, subclasses and numbers at the edges of a word, of the floats and of a
 step, and a list that moves, and `a_list_of_leaves_is_read_where_its_levels_are_free`
 where it declines. In `tests/test_universe.py`,
-`test_a_list_of_numbers_answers_as_the_walk_of_the_same_set` holds a list of
-every number set the universe's tests build to the walk of the same set spelled
-with a member that keeps the reading away.
+`test_a_list_of_numbers_holds_what_its_numbers_set_holds` holds a list of
+every number set the universe's tests build to its members, computed from the set's
+bounds, steps and connectives by Python's operators, and
+`test_a_number_set_holds_its_values_wherever_it_stands` holds the set to them at the
+root, in a field, at a position, among branches and in a container.
 
 A parsed array of a leaf is read the same way (`leaf_array_read`, behind the
 parsed array's test of its element's tag, a meet and a complement among the
@@ -1907,8 +1939,8 @@ type, subclasses, containers, cycles, chains to 128 deep, values that move, and
 parsed arrays -- from starts at both bounds in every mode, and
 `a_leaf_holding_a_tree_is_read_where_its_walk_could_not_stop` holds where each of
 the three readers declines. In `tests/test_universe.py`,
-`test_a_list_of_numbers_met_with_the_universe_answers_as_the_walk` holds a list of
-every number set met with the JSON values, and its complement, to the walk.
+`test_a_list_of_numbers_met_with_the_universe_holds_what_both_hold` holds a list of
+every number set met with the JSON values, and its complement, to the members of both.
 
 ## A tree of scalars is read by each value's type
 

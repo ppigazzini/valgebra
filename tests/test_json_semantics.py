@@ -2,8 +2,8 @@
 
 The JSON fast path validates a parsed JSON value without materializing Python
 objects for the structure it walks, but a node that reads a Python object (a
-refinement's constraint, an instance or attribute check, a literal beside a float
-or a large integer) materializes the value there. Both must reach the same decision
+refinement's constraint, an instance or attribute check, a literal beside a large
+integer) materializes the value there. Both must reach the same decision
 as validating ``json.loads`` of the same document; every case asserts that
 equivalence and the expected verdict.
 """

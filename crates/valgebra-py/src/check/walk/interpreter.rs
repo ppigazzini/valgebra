@@ -17,7 +17,9 @@ use super::record::{
     RecordReading, SMALL_OBJECT, Undeclared, keyed_map_matches_json, resolves_through_the_plan,
     scan_dict,
 };
-use super::scalar::{float_range, floats_compared, is_compared_as_it_stands, machine_range};
+use super::scalar::{
+    float_range, floats_compared, is_compared_as_it_stands, leaf_alone, machine_range,
+};
 use super::sequence::{leaf_array_read, leaf_list_read, refined_scalar_list, scan_list};
 use super::tags::DEFINITIONS_UNFOLDED;
 use super::tree::TO_AN_ELEMENT;
@@ -6720,12 +6722,12 @@ fn the_constant_itself_is_its_literal() {
     });
 }
 
-/// A parsed JSON string, integer, boolean or null is compared with a literal
+/// A parsed JSON string, integer, float, boolean or null is compared with a literal
 /// where it lies, and answers as the object `json.loads` builds of it does:
 /// against a constant of its own type and of every other, a `str` subclass, a
 /// `str` holding a lone surrogate, an integer past a machine word and the
-/// members of a `StrEnum` and an `IntEnum`. A float, an integer past a machine
-/// word, an array and an object are left to be built. Walked to each constant
+/// members of a `StrEnum` and an `IntEnum`. An integer past a machine word, an
+/// array and an object are left to be built. Walked to each constant
 /// as a `Literal`, deciding and explaining, every one of them answers as the
 /// built object does, and one the literal admits is reported nowhere.
 #[test]
@@ -6742,7 +6744,8 @@ fn a_parsed_scalar_is_compared_with_its_literal_where_it_lies() {
               class Level(enum.IntEnum):\n\
               \x20   ONE = 1\n\
               CONSTANTS = ['red', '', '\\u00e9', Text('red'), '\\ud800', 0, 1, -1,\n\
-              \x20   2**62, 2**70, True, False, None, 1.0, b'red', Color.RED, Level.ONE]\n",
+              \x20   2**62, 2**70, True, False, None, 1.0, b'red', Color.RED, Level.ONE,\n\
+              \x20   0.0, float('nan'), type('F', (float,), {})(1.0)]\n",
             c"constants.py",
             c"constants",
         )
@@ -6755,8 +6758,10 @@ fn a_parsed_scalar_is_compared_with_its_literal_where_it_lies() {
             .iter()
             .collect();
         let scalars = JsonValue::parse(
-            r#"["red", "", "\u00e9", 0, 1, -1, 4611686018427387904, true, false, null]"#.as_bytes(),
-            false,
+            r#"["red", "", "\u00e9", 0, 1, -1, 4611686018427387904, true, false, null, 1.0, -0.0,
+                1.5, NaN]"#
+                .as_bytes(),
+            true,
         )
         .expect("the JSON parses");
         let JsonValue::Array(scalars) = scalars else {
@@ -6788,11 +6793,15 @@ fn a_parsed_scalar_is_compared_with_its_literal_where_it_lies() {
             }
         }
         assert_eq!(
-            admitted, 10,
-            "each scalar admitted by its own constant alone"
+            admitted, 12,
+            "each scalar admitted by its own constant alone, a zero by the other, \
+             and `1.5` and `nan` by none"
         );
-        let built = JsonValue::parse(b"[1.0, 1.5, 100000000000000000000000, [], {}]", false)
-            .expect("the JSON parses");
+        let built = JsonValue::parse(
+            b"[1180591620717411303424, 100000000000000000000000, [], {}]",
+            false,
+        )
+        .expect("the JSON parses");
         let JsonValue::Array(built) = built else {
             panic!("an array")
         };
@@ -6806,7 +6815,10 @@ fn a_parsed_scalar_is_compared_with_its_literal_where_it_lies() {
                 admitted += usize::from(compared);
             }
         }
-        assert_eq!(admitted, 1, "the float admitted by its own constant alone");
+        assert_eq!(
+            admitted, 1,
+            "the integer admitted by its own constant alone"
+        );
     });
 }
 
@@ -13612,8 +13624,9 @@ fn top_leaves() -> [Schema; 3] {
 
 /// The leaves [`leaves`] holds beside the numbers of the JSON values: a float in an interval,
 /// which order bounds alone make two comparisons, and the top and the bottom as parts of a
-/// leaf, which construction folds away and a term built by hand keeps.
-fn built_leaves() -> [Schema; 3] {
+/// leaf and as the meet of no set, which construction folds away and a term built by hand
+/// keeps.
+fn built_leaves() -> [Schema; 4] {
     let not_bool = || Schema::Complement(Arc::new(Schema::Bool));
     [
         Schema::Union(
@@ -13634,6 +13647,7 @@ fn built_leaves() -> [Schema; 3] {
             vec![Schema::Anything(valgebra_core::Spelling::Any), not_bool()].into(),
         ),
         Schema::Union(vec![Schema::Nothing, Schema::Complement(Arc::new(Schema::Str))].into()),
+        Schema::Intersection(Vec::new().into()),
     ]
 }
 
@@ -13758,6 +13772,171 @@ fn a_list_of_leaves_is_read_as_the_walk_reads_it() {
             }
         }
     });
+}
+
+/// Unions of ranges of numbers, over the operands of [`LEAF_VALUES`]: of `int` apart,
+/// touching, one inside another and written out of order; of `float` with open ends, one
+/// ending where it starts; and of both beside a step and `None`.
+fn unions_of_ranges() -> Vec<Schema> {
+    let refined = |base: &Schema, constraints: &[Constraint]| Schema::Refine {
+        base: Arc::new(base.clone()),
+        constraints: constraints.into(),
+    };
+    let union = |members: Vec<Schema>| Schema::Union(members.into());
+    let at = OperandIx::new;
+    let (int, float) = (Schema::Int, Schema::Float);
+    let point =
+        |base: &Schema, n: usize| refined(base, &[Constraint::Ge(at(n)), Constraint::Le(at(n))]);
+    let apart = |base: &Schema| {
+        vec![
+            refined(base, &[Constraint::Ge(at(5)), Constraint::Lt(at(3))]),
+            refined(base, &[Constraint::Lt(at(4))]),
+            point(base, 2),
+        ]
+    };
+    let whole = Schema::Refine {
+        base: Arc::new(Schema::Float),
+        constraints: [Constraint::MultipleOf(at(0))].into(),
+    };
+    let mut every = apart(&int);
+    every.extend(apart(&float));
+    every.extend([whole, Schema::NoneType]);
+    vec![
+        union(apart(&int)),
+        union(vec![point(&int, 0), point(&int, 2)]),
+        union(vec![
+            refined(&int, &[Constraint::Ge(at(4)), Constraint::Le(at(3))]),
+            point(&int, 0),
+        ]),
+        union(apart(&float)),
+        union(vec![
+            refined(&float, &[Constraint::Gt(at(2)), Constraint::Lt(at(0))]),
+            refined(&float, &[Constraint::Gt(at(0))]),
+            refined(&float, &[Constraint::Lt(at(2))]),
+        ]),
+        // What no float is above, and what none is below.
+        union(vec![
+            refined(&float, &[Constraint::Lt(at(1))]),
+            point(&float, 6),
+            point(&float, 1),
+        ]),
+        union(every),
+    ]
+}
+
+/// Where `leaf` stands alone: at the root, in a record's field, required and optional, in
+/// the records of a union told by a tag, and in an attribute, with the source of the
+/// function that puts a value there.
+fn where_a_leaf_stands(leaf: &Schema) -> [(Schema, &'static str); 4] {
+    let field = |name: &str, schema: &Schema, required| Field {
+        name: name.into(),
+        schema: schema.clone(),
+        required,
+    };
+    let record = |fields: Vec<Field>| Schema::record(fields, valgebra_core::Openness::Closed);
+    let tagged = |tag: &Schema| record(vec![field("a", leaf, true), field("t", tag, true)]);
+    let attribute = Schema::AttrRecord {
+        fields: [Attribute {
+            name: "a".into(),
+            schema: leaf.clone(),
+        }]
+        .into(),
+    };
+    [
+        (leaf.clone(), "lambda v: v"),
+        (
+            record(vec![field("a", leaf, true), field("b", leaf, false)]),
+            "lambda v: {'a': v, 'b': v}",
+        ),
+        (
+            Schema::Union(vec![tagged(&Schema::Str), tagged(&Schema::Bytes)].into()),
+            "lambda v: {'a': v, 't': 'tag'}",
+        ),
+        (
+            attribute,
+            "lambda v: __import__('types').SimpleNamespace(a=v)",
+        ),
+    ]
+}
+
+/// A leaf standing alone is read by the value's type and number where the walk stands, and
+/// answers as the walk does wherever it stands ([`where_a_leaf_stands`]), for every value
+/// and mode, from starts near the walk's bound: the verdict, the stop, the moves, the fatal
+/// signal and the report. A parsed value's answer is the walk's too.
+#[test]
+fn a_leaf_standing_alone_is_read_as_the_walk_reads_it() {
+    Python::attach(|py| {
+        let module = PyModule::from_code(py, LEAF_VALUES, c"leaf_alone.py", c"leaf_alone")
+            .expect("the corpus compiles");
+        let listed = |name: &str| -> Vec<Bound<'_, PyAny>> {
+            let held = module.getattr(name).expect("the corpus");
+            let items = held.try_iter().expect("a list");
+            items.map(|item| item.expect("an element")).collect()
+        };
+        let pool: Vec<Py<PyAny>> = listed("OPERANDS").into_iter().map(Bound::unbind).collect();
+        let values = listed("VALUES");
+        let dumps = evaluate(py, "__import__('json').dumps");
+        let refined = |constraint: Constraint| Schema::Refine {
+            base: Arc::new(Schema::Int),
+            constraints: [constraint].into(),
+        };
+        let every = leaves()
+            .into_iter()
+            .chain(built_leaves())
+            .chain(unions_of_ranges())
+            .chain([
+                refined(Constraint::Ge(OperandIx::new(4))),
+                refined(Constraint::MultipleOf(OperandIx::new(0))),
+            ]);
+        for (schema, holding) in every.flat_map(|leaf| where_a_leaf_stands(&leaf)) {
+            let (read, walked) = read_and_walked(py, &schema, &[], &pool);
+            let tree = (&schema, &[][..], &pool[..]);
+            let holding = evaluate(py, holding);
+            for value in &values {
+                let object = holding.call1((value,)).expect("a value");
+                for (below, mode) in [0, 1, 3, 5].into_iter().flat_map(|below| {
+                    [WalkMode::Fast, WalkMode::Explain, WalkMode::Settle].map(|mode| (below, mode))
+                }) {
+                    // From the root, and from `below` levels above the walk's bound.
+                    let depth = if below == 0 {
+                        0
+                    } else {
+                        MAX_WALK_DEPTH - below
+                    };
+                    let (by_type, by_walk) = (
+                        walked_in(&read, tree, &object, (depth, 0), mode),
+                        walked_in(&walked, tree, &object, (depth, 0), mode),
+                    );
+                    assert_eq!(by_type, by_walk, "{schema:?} at {object:?} in {mode:?}");
+                }
+                // The values a document writes, `nan` and the infinities among them.
+                if let Ok(document) = dumps.call1((&object,)) {
+                    let text: String = document.extract().expect("a document");
+                    let parsed = JsonValue::parse(text.as_bytes(), true).expect("a document");
+                    let admitted = |index| parsed_admitted(index, tree, &Value::Json(py, &parsed));
+                    assert_eq!(admitted(&read), admitted(&walked), "{schema:?} at {text}");
+                }
+            }
+        }
+    });
+}
+
+/// Whether the walk over `index` admits a parsed value.
+fn parsed_admitted(
+    index: &ValidatorIndex,
+    (schema, defs, pool): (&Schema, &[Schema], &[Py<PyAny>]),
+    value: &Value<'_, '_>,
+) -> bool {
+    let state = WalkState::new();
+    let ctx = Ctx {
+        pool,
+        defs,
+        index,
+        state: &state,
+        mode: WalkMode::Fast,
+    };
+    let (mut path, mut out) = (Vec::new(), Vec::new());
+    member(schema, value, &mut Frame::new(&mut path, &mut out, ctx))
 }
 
 /// The reader of a list of leaves reads where the levels to the leaf's
@@ -14047,6 +14226,7 @@ fn a_leaf_holding_a_tree_is_read_where_its_walk_could_not_stop() {
         let holding = leaves_holding_a_tree().swap_remove(1);
         let scalars = leaves().swap_remove(3);
         let list = PyList::new(py, [1, 2]).expect("a list");
+        let one = &list.get_item(0).expect("an element");
         let dict = evaluate(py, "{'a': 1, 'b': 2}");
         let dict = dict.cast::<PyDict>().expect("a dict");
         let items = [JsonValue::Int(1), JsonValue::Int(2)];
@@ -14074,7 +14254,8 @@ fn a_leaf_holding_a_tree_is_read_where_its_walk_could_not_stop() {
                 unreachable!("a list and a mapping")
             };
             let element = listed.tail.as_deref().expect("a tail");
-            assert_eq!(index.leaf(element).map(|plan| plan.trees), Some(trees));
+            let plan = index.leaf(element).expect("a leaf");
+            assert_eq!(plan.trees, trees);
             let starts = [
                 (MAX_WALK_DEPTH - levels, MAX_RECURSION_DEPTH - 1, false),
                 (MAX_WALK_DEPTH - levels + 1, 0, false),
@@ -14100,12 +14281,18 @@ fn a_leaf_holding_a_tree_is_read_where_its_walk_could_not_stop() {
                 let read = || {
                     let (mut path, mut out) = (Vec::new(), Vec::new());
                     let frame = &mut Frame::new(&mut path, &mut out, ctx);
-                    (
+                    let listed = [
                         leaf_list_read(&list, &[], element, &Value::Py(list.as_any()), frame)
                             .is_some(),
                         leaf_dict_read(defaults, dict, frame).is_some(),
                         leaf_array_read(element, py, &items, frame).is_some(),
-                    )
+                    ];
+                    // One standing alone is asked with its own level open.
+                    state.depth.set(depth + 1);
+                    let alone = [Value::Py(one), Value::Json(py, &items[0])]
+                        .map(|value| leaf_alone(plan, &value, ctx).is_some());
+                    state.depth.set(depth);
+                    (listed, alone)
                 };
                 let answered = if armed {
                     state.memo.armed(read)
@@ -14116,7 +14303,7 @@ fn a_leaf_holding_a_tree_is_read_where_its_walk_could_not_stop() {
                 let reads = free && (!trees || (height < MAX_RECURSION_DEPTH && !armed));
                 assert_eq!(
                     answered,
-                    (reads, reads, reads),
+                    ([reads; 3], [reads; 2]),
                     "{element:?} from {depth} at {height}, armed {armed}"
                 );
             }

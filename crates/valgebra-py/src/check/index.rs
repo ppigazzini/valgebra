@@ -182,8 +182,9 @@ pub(crate) type RecordIndex = FxHashMap<usize, RecordPlan>;
 
 /// A precomputed decision table for one union whose members are all literals, or
 /// `None` and literals: the `int`-typed literal values that fit a machine integer,
-/// and the `str`-typed literal values. An exact `int`/`str` value's membership is
-/// then a single set lookup instead of a scan of every branch.
+/// and the `str`-typed and the `float`-typed literal values. An exact `int`, `str`
+/// or `float` value's membership is then a single set lookup instead of a scan of
+/// every branch.
 ///
 /// And the addresses of the pooled constants behind those values, so the
 /// constant itself -- an interned string, a cached small integer, which is what
@@ -193,9 +194,13 @@ pub(crate) type RecordIndex = FxHashMap<usize, RecordPlan>;
 /// meanwhile, and an exact `int` or `str` is equal to itself: an address found
 /// here is a value the set beside it holds. So are `None`, a `bool` and an exact
 /// `bytes`, which are found by their address alone.
+///
+/// A `float` constant is held by its number ([`float_name`]) and by no address: a
+/// `nan` is not equal to itself.
 pub(crate) struct UnionPlan {
     ints: FxHashSet<i64>,
     strs: ByText<()>,
+    floats: FxHashSet<u64>,
     pooled: Pooled,
     /// Whether the union holds `None`, `True` and `False`, asked of a parsed value,
     /// which has no address.
@@ -282,14 +287,15 @@ pub(crate) const UNION_POOLED_MAX: usize = 8;
 impl UnionPlan {
     /// Decide membership of `value` if the value's exact type is one this plan
     /// covers, else `None` to defer to the linear scan. Only an exact `int`
-    /// matches `int` literals and only an exact `str` matches `str` literals
-    /// (Python's cross-type equality is excluded by the same-type literal rule),
-    /// so the set lookup is authoritative for those two types. `None`, a boolean,
-    /// a `bytes` and an enumeration's member are answered where they are a constant
-    /// the plan holds. Any of them that is none, a float, a big integer, another
-    /// subclass instance, or a JSON value returns `None` and is scanned linearly,
-    /// matching `literal_matches` exactly; a parsed value is asked of
-    /// [`UnionPlan::decide_parsed`] apart.
+    /// matches `int` literals, only an exact `str` matches `str` literals and only
+    /// an exact `float` matches `float` literals (Python's cross-type equality is
+    /// excluded by the same-type literal rule), so the set lookup is authoritative
+    /// for those three types. `None` and a boolean are each the one object of their
+    /// value, so an address decides them. A `bytes` and an enumeration's member are
+    /// answered where they are a constant the plan holds. One that is none, a big
+    /// integer, another subclass instance, or a JSON value returns `None` and is
+    /// scanned linearly, matching `literal_matches` exactly; a parsed value is asked
+    /// of [`UnionPlan::decide_parsed`] apart.
     pub(crate) fn decide(&self, value: &Value<'_, '_>) -> Option<bool> {
         let Value::Py(v) = value else { return None };
         self.decide_object(v)
@@ -301,21 +307,23 @@ impl UnionPlan {
     /// object: its text is valid UTF-8, so no literal the `str` set leaves out --
     /// one holding a lone surrogate -- equals it, and no big-integer literal
     /// equals a machine word. A `null` and a boolean are the one object of their
-    /// value. Any other parsed value is scanned.
+    /// value, and a float is the exact `float` of its number. Any other parsed value
+    /// is scanned.
     #[inline]
     pub(crate) fn decide_parsed(&self, json: &JsonValue<'_>) -> Option<bool> {
         match json {
             JsonValue::Str(text) => Some(self.strs.contains(text.as_ref())),
             JsonValue::Int(number) => Some(self.ints.contains(number)),
-            _ => self.decide_parsed_singleton(json),
+            _ => self.decide_parsed_other(json),
         }
     }
 
-    /// [`UnionPlan::decide_parsed`] for a `null` or a boolean. Out of line, so an array
-    /// of strings or integers reads the two sets in place.
+    /// [`UnionPlan::decide_parsed`] for a `null`, a boolean or a float. Out of line, so an
+    /// array of strings or integers reads the two sets in place.
     #[inline(never)]
-    fn decide_parsed_singleton(&self, json: &JsonValue<'_>) -> Option<bool> {
+    fn decide_parsed_other(&self, json: &JsonValue<'_>) -> Option<bool> {
         match json {
+            JsonValue::Float(number) => Some(self.floats.contains(&float_name(*number))),
             JsonValue::Null => Some(self.null),
             JsonValue::Bool(true) => Some(self.truth),
             JsonValue::Bool(false) => Some(self.falsity),
@@ -364,17 +372,31 @@ impl UnionPlan {
             let s = v.cast::<PyString>().ok()?.to_str().ok()?;
             return Some(self.strs.contains(s));
         }
-        self.is_a_compared_constant(v).then_some(true)
+        self.decide_any_other(v)
     }
 
-    /// Whether `v` is a constant the plan asks its own `==` and equals itself, as the
-    /// branch of that constant admits it. An error is no answer, and the scan meets it
-    /// again. Out of line: a list of strings or integers is read through
-    /// [`UnionPlan::decide_object`] and pays nothing for it.
+    /// Decide a constant the plan asks its own `==`, where it equals itself, as the branch
+    /// of that constant admits it: an error is no answer, and the scan meets it again. Then
+    /// a `float`, by its number, and `None` and a boolean, each the one object of its value,
+    /// which its address would have found. Out of line: a list of strings or integers is
+    /// read through [`UnionPlan::decide_object`] and pays nothing for it.
     #[inline(never)]
-    fn is_a_compared_constant(&self, v: &Bound<'_, PyAny>) -> bool {
-        self.compared.contains(&(v.as_ptr() as usize)) && v.eq(v).is_ok_and(|equal| equal)
+    fn decide_any_other(&self, v: &Bound<'_, PyAny>) -> Option<bool> {
+        if self.compared.contains(&(v.as_ptr() as usize)) {
+            return v.eq(v).is_ok_and(|equal| equal).then_some(true);
+        }
+        if let Ok(number) = v.cast_exact::<PyFloat>() {
+            return Some(self.floats.contains(&float_name(number.value())));
+        }
+        (v.is_none() || v.is_exact_instance_of::<PyBool>()).then_some(false)
     }
+}
+
+/// The bits a `float` is looked up by among a union's constants, which name one number for
+/// each two that are equal: the zeros are one, and no other two numbers are.
+#[inline]
+fn float_name(number: f64) -> u64 {
+    (number + 0.0).to_bits()
 }
 
 /// Whether `value` is the pooled `literal` object itself, of a builtin type
@@ -563,6 +585,12 @@ pub(crate) enum Leaf {
     Ints(i64, i64),
     /// A refinement of `float`: every test holds of the number.
     Floats(Box<[FloatTest]>),
+    /// A union of refinements of `int`, as the sorted list of disjoint ranges they admit.
+    /// A plan holds it alone ([`Leaf::gathered`]).
+    IntSpans(Box<[(i64, i64)]>),
+    /// A union of refinements of `float` by order bounds, as `IntSpans` is of `int`: the
+    /// ends of each range are numbers it holds.
+    FloatSpans(Box<[(f64, f64)]>),
     /// A complement.
     Not(Box<Leaf>),
     /// A meet: the top, `anything`, where it has no member.
@@ -726,7 +754,7 @@ impl Leaf {
     fn levels(&self) -> usize {
         match self {
             Leaf::Kind(_) => 1,
-            Leaf::Ints(..) | Leaf::Floats(_) => 2,
+            Leaf::Ints(..) | Leaf::Floats(_) | Leaf::IntSpans(_) | Leaf::FloatSpans(_) => 2,
             Leaf::Not(inner) => 1 + inner.levels(),
             Leaf::All(parts) | Leaf::Any(parts) => {
                 1 + parts.iter().map(Leaf::levels).max().unwrap_or_default()
@@ -744,7 +772,12 @@ impl Leaf {
             Leaf::Tree(_) => true,
             Leaf::Not(inner) => inner.reaches_a_tree(),
             Leaf::All(parts) | Leaf::Any(parts) => parts.iter().any(Leaf::reaches_a_tree),
-            Leaf::Kind(_) | Leaf::Ints(..) | Leaf::Floats(_) | Leaf::Walk => false,
+            Leaf::Kind(_)
+            | Leaf::Ints(..)
+            | Leaf::Floats(_)
+            | Leaf::IntSpans(_)
+            | Leaf::FloatSpans(_)
+            | Leaf::Walk => false,
         }
     }
 
@@ -764,7 +797,9 @@ impl Leaf {
             Leaf::Kind(kind) => constant(kind.admits(exact)),
             Leaf::Ints(least, most) if Exact::Int.admits(exact) => Leaf::Ints(*least, *most),
             Leaf::Floats(tests) if exact == Exact::Float => Leaf::Floats(tests.clone()),
-            Leaf::Ints(..) | Leaf::Floats(_) => constant(false),
+            Leaf::Ints(..) | Leaf::Floats(_) | Leaf::IntSpans(_) | Leaf::FloatSpans(_) => {
+                constant(false)
+            }
             Leaf::Not(inner) => match inner.specialized(exact) {
                 inner if inner.constant().is_some() => constant(inner.constant() == Some(false)),
                 inner => Leaf::Not(Box::new(inner)),
@@ -791,11 +826,52 @@ impl Leaf {
                 None => left.push(part),
             }
         }
+        if deciding {
+            left = Leaf::gathered(left);
+        }
         match (left.len(), deciding) {
             (1, _) => left.pop().unwrap_or_else(|| Leaf::Any(Box::default())),
             (_, false) => Leaf::All(left.into()),
             (_, true) => Leaf::Any(left.into()),
         }
+    }
+
+    /// The parts of a union over one exact type, with its ranges of numbers one sorted list
+    /// of disjoint ranges [LN26, §6.1]. A number is looked up among them by halves, where a
+    /// range at a time asks each.
+    fn gathered(parts: Vec<Leaf>) -> Vec<Leaf> {
+        let ranges = |part: &Leaf| matches!(part, Leaf::Ints(..)) || Interval::of(part).is_some();
+        if parts.iter().filter(|part| ranges(part)).count() < 2 {
+            return parts;
+        }
+        let (mut ints, mut floats, mut left) = (Vec::new(), Vec::new(), Vec::new());
+        for part in parts {
+            match (&part, Interval::of(&part)) {
+                (Leaf::Ints(least, most), _) => ints.push((*least, *most)),
+                (_, Some(range)) => floats.extend(range.closed()),
+                _ => left.push(part),
+            }
+        }
+        // Two ranges of integers with none between them are one.
+        let ints = spans(ints, |end, next| next <= end.saturating_add(1));
+        let floats = spans(floats, |end, next| next <= end);
+        match ints[..] {
+            [] => {}
+            [(least, most)] => left.push(Leaf::Ints(least, most)),
+            _ => left.push(Leaf::IntSpans(ints.into())),
+        }
+        match floats[..] {
+            [] => {}
+            [(least, most)] => left.push(Leaf::Floats(
+                [
+                    FloatTest::Order(CompareOp::Ge, least),
+                    FloatTest::Order(CompareOp::Le, most),
+                ]
+                .into(),
+            )),
+            _ => left.push(Leaf::FloatSpans(floats.into())),
+        }
+        left
     }
 
     /// What this answers whatever the number: a meet of no part admits, and a
@@ -819,6 +895,12 @@ impl Leaf {
             Leaf::Floats(tests) => {
                 matches!(number, Number::Float(number) if tests.iter().all(|test| test.holds(number)))
             }
+            Leaf::IntSpans(spans) => {
+                matches!(number, Number::Int(number) if lies_in(spans, number))
+            }
+            Leaf::FloatSpans(spans) => {
+                matches!(number, Number::Float(number) if lies_in(spans, number))
+            }
             Leaf::Not(inner) => !inner.holds(exact, number),
             Leaf::All(parts) => parts.iter().all(|part| part.holds(exact, number)),
             Leaf::Any(parts) => parts.iter().any(|part| part.holds(exact, number)),
@@ -827,6 +909,36 @@ impl Leaf {
             Leaf::Tree(_) | Leaf::Walk => false,
         }
     }
+}
+
+/// `ranges` as a sorted list of ranges no two of which `touch`, the ones holding no number
+/// dropped. No end is `nan`.
+fn spans<T: Copy + PartialOrd>(
+    mut ranges: Vec<(T, T)>,
+    touch: impl Fn(T, T) -> bool,
+) -> Vec<(T, T)> {
+    ranges.retain(|(least, most)| least <= most);
+    ranges.sort_unstable_by(|left, right| {
+        let order = left.0.partial_cmp(&right.0);
+        order.unwrap_or(std::cmp::Ordering::Equal)
+    });
+    ranges.dedup_by(|next, held| {
+        let one = touch(held.1, next.0);
+        if one && held.1.partial_cmp(&next.1) == Some(std::cmp::Ordering::Less) {
+            held.1 = next.1;
+        }
+        one
+    });
+    ranges
+}
+
+/// Whether `number` lies in one of `spans`, sorted and disjoint: in the last that starts at
+/// or below it, or in none. A `nan` starts past none and lies in none.
+fn lies_in<T: Copy + PartialOrd>(spans: &[(T, T)], number: T) -> bool {
+    let past = spans.partition_point(|(least, _)| *least <= number);
+    past.checked_sub(1)
+        .and_then(|at| spans.get(at))
+        .is_some_and(|(_, most)| number <= *most)
 }
 
 /// A [`Leaf`] with what it answers for each exact type it decides without the
@@ -949,6 +1061,22 @@ impl Interval {
             }
             _ => None,
         }
+    }
+
+    /// The least and the greatest number the interval admits, or `None` where it admits none:
+    /// an open end is the float beside it, and an infinity has none past it.
+    fn closed(self) -> Option<(f64, f64)> {
+        if self.least_open && self.least == f64::INFINITY
+            || self.most_open && self.most == f64::NEG_INFINITY
+        {
+            return None;
+        }
+        let end =
+            |open: bool, end: f64, beside: fn(f64) -> f64| if open { beside(end) } else { end };
+        Some((
+            end(self.least_open, self.least, f64::next_up),
+            end(self.most_open, self.most, f64::next_down),
+        ))
     }
 
     /// This interval narrowed by one test, or `None` where it is no order bound.
@@ -1341,6 +1469,9 @@ pub(crate) struct ValidatorIndex {
     /// validator with neither pays one test, where a test of its first member for
     /// each kind that may begin a table reads five instructions more a union.
     pub(crate) tables_past_literals: bool,
+    /// The leaves the walk reads by themselves, or none where it meets none: one word, which
+    /// a meet, a complement and a refinement of a number each ask.
+    pub(crate) leaves: Option<Box<LeafIndex>>,
     /// Compiled string patterns, keyed by the address of the pattern's own
     /// text in the schema; the refinement walk reads it for a `Regex(...)`
     /// constraint instead of recompiling.
@@ -1367,6 +1498,20 @@ pub(crate) struct ValidatorIndex {
     /// Not built on `PyPy`, whose walk asks its own stack probe at every level
     /// a reading would pass.
     readings: Option<Box<Readings>>,
+}
+
+/// The plan of each leaf the walk meets by itself: the whole schema, a record's field, an
+/// attribute, a branch, a member. Nothing below one holds another, and a container's
+/// elements are read by the container's own reader ([`Readings::leaves`]).
+#[derive(Default)]
+pub(crate) struct LeafIndex {
+    /// A refinement's, a meet's and a complement's, keyed by the node's address: two
+    /// refinements of two kinds may share their constraints, and a meet and a union their
+    /// members.
+    nodes: FxHashMap<usize, LeafPlan>,
+    /// A union's that begins with a refinement or a meet, which the union's tables are asked
+    /// for, keyed by its members' address, as [`ValidatorIndex::unions`] is.
+    unions: FxHashMap<usize, LeafPlan>,
 }
 
 /// The leaves the validator reads by a value's type, the lists of a tagged
@@ -1432,6 +1577,21 @@ impl ValidatorIndex {
         }
     }
 
+    /// The plan of the refinement, meet or complement `schema`, where it is a leaf the walk
+    /// reads by itself.
+    #[inline]
+    pub(crate) fn leaf_node(&self, schema: &Schema) -> Option<&LeafPlan> {
+        let nodes = &self.leaves.as_ref()?.nodes;
+        nodes.get(&(std::ptr::from_ref(schema) as usize))
+    }
+
+    /// The plan of the union of `members`, where it is a leaf the walk reads by itself.
+    #[inline]
+    pub(crate) fn leaf_union(&self, members: &[Schema]) -> Option<&LeafPlan> {
+        let unions = &self.leaves.as_ref()?.unions;
+        unions.get(&(members.as_ptr() as usize))
+    }
+
     /// How a list's `element` is read, where it is a union, a meet or a
     /// complement of leaves, or a union of records one key tags.
     #[inline]
@@ -1459,6 +1619,7 @@ impl ValidatorIndex {
     #[cfg(all(test, feature = "interpreter-tests"))]
     pub(crate) fn forget_readings(&mut self) {
         self.readings = None;
+        self.leaves = None;
     }
 
     /// Drop every tagged union's plan, so the walk reads each such union by
@@ -1579,7 +1740,9 @@ pub(crate) fn build_index_from(
     order_alternatives(schema, defs, &mut index);
     index.memo = memo::plan(schema, defs);
     if !cfg!(PyPy) {
-        index.readings = readings(schema, defs, pool, py, &index.tagged);
+        index.readings = readings(schema, defs, pool, py, &mut index.leaves, &index.tagged);
+        let unions = index.leaves.as_ref().map(|leaves| &leaves.unions);
+        index.tables_past_literals |= unions.is_some_and(|unions| !unions.is_empty());
     }
     index
 }
@@ -1595,6 +1758,7 @@ fn readings(
     defs: &[Schema],
     pool: &[Py<PyAny>],
     py: Python<'_>,
+    alone: &mut Option<Box<LeafIndex>>,
     tagged: &FxHashMap<usize, TaggedPlan>,
 ) -> Option<Box<Readings>> {
     let mut readings = Readings::default();
@@ -1603,14 +1767,31 @@ fn readings(
         .enumerate()
         .map(|(def, body)| TreePlan::of(def, body, pool, py))
         .collect();
+    let mut leaves = Leaves {
+        pool,
+        py,
+        trees: &trees,
+        tagged,
+        readings: &mut readings,
+        alone,
+    };
     for node in std::iter::once(schema).chain(defs) {
-        hold_leaves(node, pool, py, &trees, tagged, &mut readings);
+        leaves.hold(node);
     }
     if trees.iter().any(Option::is_some) {
         readings.trees = trees;
     }
     (!readings.trees.is_empty() || !readings.leaves.is_empty() || !readings.rests.is_empty())
         .then(|| Box::new(readings))
+}
+
+/// Whether `schema` is a kind or a refinement of one that holds no number, neither of which
+/// holds a plan.
+fn holds_no_plan(schema: &Schema) -> bool {
+    match schema {
+        Schema::Refine { base, .. } => matches!(**base, Schema::Str | Schema::Bytes),
+        _ => is_a_kind(schema),
+    }
 }
 
 /// Whether a key schema is one scalar kind, which the walk reads by a type test.
@@ -1653,34 +1834,125 @@ fn rest_of(defaults: &[MapClause]) -> Option<usize> {
     })
 }
 
-/// Hold the plan of each list's element below `schema` that is a union, a
-/// meet or a complement of leaves, or a union of records `tagged` holds a plan
-/// of, by the element's address. A union of scalar kinds has a reader of its
-/// own, and holds none: a validator holding no plan keeps the list's tail call
-/// to that reader.
-fn hold_leaves(
-    schema: &Schema,
-    pool: &[Py<PyAny>],
-    py: Python<'_>,
-    trees: &[Option<TreePlan>],
-    tagged: &FxHashMap<usize, TaggedPlan>,
-    readings: &mut Readings,
-) {
-    if let Schema::KeyedMap { defaults, .. } = schema
-        && let Some(rest) = rest_of(defaults)
-    {
-        readings.rests.insert(defaults.as_ptr() as usize, rest);
+/// What holding the leaves of a schema reads and writes.
+struct Leaves<'a, 'py> {
+    pool: &'a [Py<PyAny>],
+    py: Python<'py>,
+    trees: &'a [Option<TreePlan>],
+    tagged: &'a FxHashMap<usize, TaggedPlan>,
+    readings: &'a mut Readings,
+    /// Made where the first plan is held, since most validators hold none.
+    alone: &'a mut Option<Box<LeafIndex>>,
+}
+
+impl Leaves<'_, '_> {
+    /// Hold the plan of `schema`, where the walk reads it by itself and it is a leaf, or the
+    /// plans below it. Below a refinement of a scalar kind there is nothing to hold.
+    fn hold(&mut self, schema: &Schema) {
+        let ends = matches!(schema, Schema::Refine { base, .. } if is_a_kind(base));
+        if !self.hold_alone(schema) && !ends {
+            self.hold_below(schema);
+        }
     }
-    let leaves = &mut readings.leaves;
-    // A list's element, or the value a mapping of `str` keys holds.
-    let held = match schema {
+
+    /// Hold the plan of `schema` where it is a leaf the walk asks for by itself: whether it
+    /// is one. A scalar kind is read by its type test, and a union that begins with one asks
+    /// those tests first, so it holds none of the whole. What is no leaf is told before one
+    /// is built of its members.
+    fn hold_alone(&mut self, schema: &Schema) -> bool {
+        let asked = match schema {
+            Schema::Refine { .. } | Schema::Intersection(_) | Schema::Complement(_) => true,
+            Schema::Union(members) => matches!(
+                members.first(),
+                Some(Schema::Refine { .. } | Schema::Intersection(_))
+            ),
+            _ => false,
+        };
+        if !asked || !is_a_leaf(schema, self.trees) {
+            return false;
+        }
+        let Some(plan) = LeafPlan::of(schema, self.pool, self.py, self.trees) else {
+            return false;
+        };
+        let alone = self.alone.get_or_insert_default();
+        match schema {
+            Schema::Union(members) => alone.unions.insert(members.as_ptr() as usize, plan),
+            _ => alone
+                .nodes
+                .insert(std::ptr::from_ref(schema) as usize, plan),
+        };
+        true
+    }
+
+    /// Hold the plan of each leaf below `schema`: of a list's element, by its address, where
+    /// it is a union, a meet or a complement of leaves, or a union of records `tagged` holds
+    /// a plan of, and of each other child as [`Leaves::hold`] does. A union of scalar kinds
+    /// has a reader of its own, and holds none: a validator holding no plan keeps the list's
+    /// tail call to that reader. So has a refinement each value of a container is read
+    /// against.
+    fn hold_below(&mut self, schema: &Schema) {
+        if let Schema::KeyedMap { defaults, .. } = schema
+            && let Some(rest) = rest_of(defaults)
+        {
+            let map = defaults.as_ptr() as usize;
+            self.readings.rests.insert(map, rest);
+        }
+        let read = listed(schema).filter(|element| self.hold_listed(schema, element));
+        let looped = match schema {
+            Schema::Seq { shape, .. } => shape.prefix.is_empty(),
+            Schema::Coll { .. } => true,
+            Schema::KeyedMap { fields, .. } => fields.is_empty(),
+            _ => false,
+        };
+        for_each_child(schema, &mut |child| {
+            if holds_no_plan(child) || read.is_some_and(|element| std::ptr::eq(element, child)) {
+                return;
+            }
+            if looped && matches!(child, Schema::Refine { .. }) {
+                self.hold_below(child);
+            } else {
+                self.hold(child);
+            }
+        });
+    }
+
+    /// Hold how the elements of the list, or the values of the mapping, `schema` are read,
+    /// where a leaf's plan reads them: whether one does, so nothing below holds another.
+    fn hold_listed(&mut self, schema: &Schema, element: &Schema) -> bool {
+        let node = std::ptr::from_ref(element) as usize;
+        match element {
+            Schema::Union(members)
+                if matches!(schema, Schema::Seq { .. })
+                    && self.tagged.contains_key(&(members.as_ptr() as usize)) =>
+            {
+                self.readings.leaves.insert(node, ListPlan::Tagged);
+                return false;
+            }
+            Schema::Union(members) if members.iter().all(is_a_kind) => return false,
+            Schema::Union(_) | Schema::Intersection(_) | Schema::Complement(_) => {}
+            _ => return false,
+        }
+        if !is_a_leaf(element, self.trees) {
+            return false;
+        }
+        let Some(plan) = LeafPlan::of(element, self.pool, self.py, self.trees) else {
+            return false;
+        };
+        let plan = ListPlan::Leaf(Box::new(plan));
+        self.readings.leaves.insert(node, plan);
+        true
+    }
+}
+
+/// A list's element, or the value a mapping of `str` keys holds. Open to its other keys or
+/// not, a mapping's values under a `str` key are the clause's.
+fn listed(schema: &Schema) -> Option<&Schema> {
+    match schema {
         Schema::Seq {
             container: SeqKind::List,
             shape,
         } if shape.prefix.is_empty() => shape.tail.as_deref(),
         Schema::KeyedMap { fields, defaults } if fields.is_empty() => match &defaults[..] {
-            // Open to its other keys or not, a mapping's values under a `str` key are
-            // the clause's.
             [
                 MapClause {
                     key: Schema::Str,
@@ -1700,26 +1972,34 @@ fn hold_leaves(
             _ => None,
         },
         _ => None,
-    };
-    if let Some(element @ Schema::Union(members)) = held
-        && matches!(schema, Schema::Seq { .. })
-        && tagged.contains_key(&(members.as_ptr() as usize))
-    {
-        leaves.insert(std::ptr::from_ref(element) as usize, ListPlan::Tagged);
-    } else if let Some(
-        element @ (Schema::Union(_) | Schema::Intersection(_) | Schema::Complement(_)),
-    ) = held
-        && !matches!(element, Schema::Union(members) if members.iter().all(|m| matches!(m, Schema::NoneType | Schema::Bool | Schema::Int | Schema::Float | Schema::Str | Schema::Bytes)))
-        && let Some(plan) = LeafPlan::of(element, pool, py, trees)
-    {
-        leaves.insert(
-            std::ptr::from_ref(element) as usize,
-            ListPlan::Leaf(Box::new(plan)),
-        );
     }
-    for_each_child(schema, &mut |child| {
-        hold_leaves(child, pool, py, trees, tagged, readings);
-    });
+}
+
+/// Whether every node of `schema` is one a [`Leaf`] reads: only an operand may leave it none.
+fn is_a_leaf(schema: &Schema, trees: &[Option<TreePlan>]) -> bool {
+    match schema {
+        Schema::Refine { base, constraints } => match **base {
+            Schema::Int | Schema::Anything(_) => constraints.iter().all(is_an_order_bound),
+            Schema::Float => constraints
+                .iter()
+                .all(|c| is_an_order_bound(c) || matches!(c, Constraint::MultipleOf(_))),
+            _ => false,
+        },
+        Schema::Union(members) | Schema::Intersection(members) => {
+            members.iter().all(|member| is_a_leaf(member, trees))
+        }
+        Schema::Complement(inner) => is_a_leaf(inner, trees),
+        Schema::Ref(id) => trees.get(id.get()).is_some_and(Option::is_some),
+        _ => is_a_kind(schema),
+    }
+}
+
+/// Whether `constraint` bounds a value by the order.
+fn is_an_order_bound(constraint: &Constraint) -> bool {
+    matches!(
+        constraint,
+        Constraint::Ge(_) | Constraint::Gt(_) | Constraint::Le(_) | Constraint::Lt(_)
+    )
 }
 
 fn collect(py: Python<'_>, schema: &Schema, pool: &[Py<PyAny>], index: &mut ValidatorIndex) {
@@ -1968,7 +2248,7 @@ fn words_of(schema: &Schema) -> Option<Vec<Box<str>>> {
 }
 
 /// Build a [`UnionPlan`] when every union member is `None`, a literal or a pattern
-/// listing its words ([`words_of`]), bucketing the `int` and `str` literal values
+/// listing its words ([`words_of`]), bucketing the `int`, `str` and `float` literal values
 /// and the words; returns `None` (so the union stays a linear scan) when any
 /// member is neither. A big-integer or other-typed literal is not bucketed —
 /// values of those types are scanned linearly, and so is a `str` subclass, which a
@@ -1976,6 +2256,7 @@ fn words_of(schema: &Schema) -> Option<Vec<Box<str>>> {
 fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) -> Option<UnionPlan> {
     let mut ints = FxHashSet::default();
     let mut strs = ByText::default();
+    let mut floats = FxHashSet::default();
     let mut pooled = Vec::new();
     let mut compared = FxHashSet::default();
     let (mut null, mut truth, mut falsity) = (false, false, false);
@@ -2019,6 +2300,14 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
             }
             strs.insert(s, ());
             pooled.push(constant.as_ptr() as usize);
+        } else if let Ok(number) = constant.cast_exact::<PyFloat>() {
+            // `nan` equals no value, itself included.
+            if !number.value().is_nan() {
+                if floats.is_empty() {
+                    floats.reserve(members.len());
+                }
+                floats.insert(float_name(number.value()));
+            }
         } else if is_the_constant(constant, constant) {
             null |= constant.is_none();
             if let Ok(boolean) = constant.cast::<PyBool>() {
@@ -2037,6 +2326,7 @@ fn literal_union_plan(py: Python<'_>, members: &[Schema], pool: &[Py<PyAny>]) ->
         levels: 1 + usize::from(holds_a_pattern),
         ints,
         strs,
+        floats,
         pooled: Pooled::of(&pooled),
         null,
         truth,

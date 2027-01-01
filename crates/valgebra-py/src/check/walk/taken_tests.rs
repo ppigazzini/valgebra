@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use jiter::JsonValue;
 use pyo3::types::{PyDict, PyInt, PyModule};
-use valgebra_core::{ConstIx, Constraint, Field, MapClause, Openness, OperandIx, SeqShape};
+use valgebra_core::{
+    Attribute, ConstIx, Constraint, Field, MapClause, Openness, OperandIx, SeqShape,
+};
 
 use super::record::{RecordReading, SMALL_OBJECT, keyed_map_matches_json};
 use super::scalar::parsed_bounds_hold;
@@ -1155,7 +1157,9 @@ fn bounds_are_asked_where_a_parsed_value_lies_and_once_for_a_container() {
     Python::attach(|py| {
         let pool = vec![evaluated(py, None, "0").unbind()];
         for (schema, source, alone, parsed_once, loaded_once) in &documents_under_bounds() {
-            let index = build_index(py, schema, &[], &pool);
+            // Without a leaf's plan, which reads a bounded number before its bounds are asked.
+            let mut index = build_index(py, schema, &[], &pool);
+            index.leaves = None;
             let parsed = JsonValue::parse(source.as_bytes(), false).expect("a document");
             let loads = py.import("json").and_then(|json| json.getattr("loads"));
             let loaded = loads
@@ -1296,6 +1300,100 @@ fn a_list_asks_the_readers_of_readings_only_where_the_index_holds_one() {
                 (true, 0),
                 "{schema:?} with no reading"
             );
+        }
+    });
+}
+
+/// A leaf in a record's field is read there by the value's type, declared, among
+/// alternatives and optional alike, in a parsed record too, and so is one an attribute
+/// holds and one that is the whole schema, a complement and a union among them; a field
+/// of one kind, of a union of kinds and of a container is not. A walk that explains reads
+/// a leaf that admits the value so too.
+#[test]
+fn a_leaf_in_a_field_is_read_where_it_stands() {
+    Python::attach(|py| {
+        let not = |schema: Schema| Schema::Complement(Arc::new(schema));
+        let union = |members: Vec<Schema>| Schema::Union(members.into());
+        let leaf = || Schema::Intersection(vec![not(Schema::Bool), not(Schema::Str)].into());
+        let record = |fields: &[(&str, Schema)]| {
+            let fields = fields.iter().map(|(name, schema)| Field {
+                name: (*name).into(),
+                schema: schema.clone(),
+                required: *name != "o",
+            });
+            Schema::record(fields.collect(), valgebra_core::Openness::Closed)
+        };
+        let list = Schema::list(SeqShape::homogeneous(Schema::Int));
+        let among = union(vec![
+            record(&[("a", leaf()), ("t", Schema::Str)]),
+            record(&[("a", leaf()), ("t", Schema::Bytes)]),
+        ]);
+        let attribute = |schema: Schema| Schema::AttrRecord {
+            fields: [Attribute {
+                name: "real".into(),
+                schema,
+            }]
+            .into(),
+        };
+        let kinds = union(vec![Schema::Int, Schema::NoneType]);
+        let pool = [0i64.into_pyobject(py).unwrap().into_any().unbind()];
+        let from_zero = |base: Schema| Schema::Refine {
+            base: base.into(),
+            constraints: [Constraint::Ge(OperandIx::new(0))].into(),
+        };
+        for (schema, source, read) in [
+            (leaf(), "1", 1),
+            (not(Schema::Str), "1", 1),
+            (from_zero(Schema::Int), "1", 1),
+            (from_zero(Schema::Float), "1.5", 1),
+            (
+                union(vec![from_zero(Schema::Int), from_zero(Schema::Float)]),
+                "1.5",
+                1,
+            ),
+            (record(&[("a", leaf())]), "{'a': 1}", 1),
+            (record(&[("a", leaf()), ("o", leaf())]), "{'a': 1}", 1),
+            (
+                record(&[("a", leaf()), ("o", leaf())]),
+                "{'a': 1, 'o': 2}",
+                2,
+            ),
+            (among, "{'a': 1, 't': 'x'}", 1),
+            (record(&[("a", Schema::Int)]), "{'a': 1}", 0),
+            (record(&[("a", kinds)]), "{'a': 1}", 0),
+            (record(&[("a", list)]), "{'a': [1]}", 0),
+            (attribute(leaf()), "1", 1),
+            (attribute(Schema::Int), "1", 0),
+        ] {
+            let index = build_index(py, &schema, &[], &pool);
+            let value = evaluated(py, None, source);
+            let walk = (&schema, &[][..], &pool[..]);
+            let mode = WalkMode::Fast;
+            let (admitted, asked) = taken(Reading::LeafAlone, walk, &index, &value, mode);
+            assert!(admitted, "{schema:?}");
+            assert_eq!(asked, read, "{schema:?}");
+            if !matches!(schema, Schema::Union(_) | Schema::KeyedMap { .. }) {
+                let explained = taken(Reading::LeafAlone, walk, &index, &value, WalkMode::Explain);
+                assert_eq!(explained, (true, read), "{schema:?} explained");
+            }
+            if source.starts_with('{') {
+                let document = source.replace('\'', "\"");
+                let parsed = JsonValue::parse(document.as_bytes(), false).expect("a document");
+                let state = WalkState::new();
+                let ctx = Ctx {
+                    pool: &pool,
+                    defs: &[],
+                    index: &index,
+                    state: &state,
+                    mode,
+                };
+                let (admitted, asked) = counted(Reading::LeafAlone, || {
+                    let (mut path, mut out) = (Vec::new(), Vec::new());
+                    let frame = &mut Frame::new(&mut path, &mut out, ctx);
+                    member(&schema, &Value::Json(py, &parsed), frame)
+                });
+                assert_eq!((admitted, asked), (true, read), "{schema:?} parsed");
+            }
         }
     });
 }
@@ -1897,8 +1995,8 @@ fn a_pooled_tag_is_found_by_its_address() {
 }
 
 /// An exact `str` under a union of patterns that list their words is answered by
-/// the union's table, a member or none, and so is one a list holds. A `str`
-/// subclass, a member by its text, and a value of another type are read by the
+/// the union's table, a member or none, and so is one a list holds, and a number the
+/// table refuses. A `str` subclass, a member by its text, and a list are read by the
 /// patterns, and so is a union one of whose patterns lists nothing.
 #[test]
 fn a_union_of_listed_patterns_is_read_by_its_table() {
@@ -1926,7 +2024,8 @@ fn a_union_of_listed_patterns_is_read_by_its_table() {
             (&listed, "S('green')", true, 0),
             (&listed, "S('gree')", false, 0),
             (&listed, "1", false, 1),
-            (&listed, "1.5", false, 0),
+            (&listed, "1.5", false, 1),
+            (&listed, "[]", false, 0),
             (&list, "['green', 'blue', 'zz', 'red']", false, 0),
             (&other, "'green'", true, 0),
             (&other, "'c'", false, 0),
@@ -1945,7 +2044,7 @@ fn a_union_of_listed_patterns_is_read_by_its_table() {
     });
 }
 
-/// A parsed string, machine integer, boolean or `null` under a union of literals is
+/// A parsed string, machine integer, float, boolean or `null` under a union of literals is
 /// answered by the union's table in a deciding walk, once for each element the walk reads,
 /// and its answer is the walk's: in a list it stops at the first the table
 /// refuses, and a list is read by the table found once for it. An item the
@@ -1993,7 +2092,8 @@ fn a_parsed_word_under_a_union_of_literals_is_answered_by_its_table() {
             (&words, r#"["red", "blue", 7, "red"]"#, true, 4, 1),
             (&words, r#"["red", "green", "blue"]"#, false, 2, 1),
             (&words, r#"["red", 8]"#, false, 2, 1),
-            (&words, r#"["red", 7.0]"#, false, 1, 1),
+            (&words, r#"["red", 7.0]"#, false, 2, 1),
+            (&words, r#"["red", []]"#, false, 1, 1),
             (&words, r#"["red", null, true]"#, false, 2, 1),
             (&words, r#"["red", true, 7]"#, false, 2, 1),
             (&words, "[]", true, 0, 1),
