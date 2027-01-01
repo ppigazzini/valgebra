@@ -81,6 +81,12 @@ and are not read: `Bounded[str]` from `type Bounded[T: int] = list[T]` is
 `list[str]`. A `ParamSpec` or a `TypeVarTuple` parameter stands for no single
 type and is refused.
 
+An alias written bare inside another alias's body, or a generic class's field,
+is its defaults there too, also where the two are declared with one `TypeVar`.
+An alias that is a plain assignment, `Rows = list[Row] | dict[str, T]`, is the
+exception: `Rows[str]` is Python's own substitution, which hands `str` to the
+bare `Row` before valgebra reads the form. Write `Row[int]` there.
+
 A recursive generic alias ties one fixpoint per list of arguments it meets.
 `Tree[int]` is a fresh object at every read, and the body it substitutes to
 names an equal `Tree[int]`, which is the back edge:

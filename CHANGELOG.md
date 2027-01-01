@@ -20,8 +20,19 @@ answer of its own, or a repair to a change not yet released.
 - fix: read a refinement its kind cannot answer as empty -- internal
 - fix: check the branch a search finds against the terms -- internal
 - fix: print a system of equations in its normal form
+- fix: read an alias written bare as its defaults in any form
 
 -->
+
+### Security
+
+- **An alias written bare inside a generic form is its defaults.** Let `T` be a `TypeVar` whose default
+  is `int`, `Box` the alias of `dict[str, T]`, and `Rows` the alias of `list[Box] | dict[str, T]`, both
+  declared with `T`. PEP 696 reads the bare `Box` as `Box[int]`, so `Rows[str]` refuses `[{"a": "x"}]`
+  and takes `[{"a": 1}]`. Releases 0.0.18 to 0.0.46 hand `Box` the `str` written for `Rows`, and answer
+  each the other way; from 0.0.21 on, so do the fields of a generic class. An alias naming itself bare
+  in its own body, `type Steps[N = int] = N | list[Steps]`, is read by the same rule. A bare alias with
+  a parameter no default stands for is refused by its name there, as it is alone.
 
 ### Fixed
 
