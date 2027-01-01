@@ -1118,7 +1118,12 @@ fn may_hold_a_table(members: &[Schema]) -> bool {
 /// none before it decides.
 #[inline]
 fn check_union(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
-    if matches!(members.first(), Some(Schema::Literal(_))) {
+    // A union of nothing is `Nothing` in the normal form. Told here, no reading below asks
+    // again whether there is a first branch.
+    let Some(first) = members.first() else {
+        return union_by_mode(members, value, frame);
+    };
+    if matches!(first, Schema::Literal(_)) {
         literal_union(members, value, frame)
     } else {
         union_past_literals(members, value, frame)

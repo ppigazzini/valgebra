@@ -2525,12 +2525,10 @@ fn tuple_matches(
         copied = storage;
         &copied
     };
-    if !SeqArity::of(prefix.len(), tail).admits(tuple.len()) {
-        return seq_length_fail(len_code, kind_word, prefix, tail, value, frame);
-    }
     // The list arm's reasoning, for the immutable container: `tuple[int, ...]`
     // tests one scalar at every position, so the walk's per-element bookkeeping
-    // is paid once for the tuple.
+    // is paid once for the tuple. A tuple of fixed positions repeats none, so its
+    // length is one comparison and no reading of a tail is asked of it.
     //
     // Both arms borrow their elements rather than owning them. An owned handle
     // is a reference-count increment when it is made and a decrement when it
@@ -2541,16 +2539,27 @@ fn tuple_matches(
     // tuple and for no mutable container.
     // An explaining walk reads a homogeneous tuple through the positions reader
     // below, which walks a position that fails.
-    if let Some((kind, _)) = homogeneous_scalar(prefix, tail, ctx).filter(|_| !ctx.mode.explains())
-    {
-        return tuple
-            .iter_borrowed()
-            .all(|item| scalar_admits(kind, &Value::Py(&item)));
-    }
-    if let Some(union @ Schema::Union(members)) = tail
-        && let Some(ok) = scalar_union_tuple_matches(tuple, prefix, union, members, frame)
-    {
-        return ok;
+    if let Some(element) = tail {
+        if tuple.len() < prefix.len() {
+            return seq_length_fail(len_code, kind_word, prefix, tail, value, frame);
+        }
+        if let Some((kind, _)) =
+            homogeneous_scalar(prefix, tail, ctx).filter(|_| !ctx.mode.explains())
+        {
+            for item in tuple.iter_borrowed() {
+                if !scalar_admits(kind, &Value::Py(&item)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if let Schema::Union(members) = element
+            && let Some(ok) = scalar_union_tuple_matches(tuple, prefix, element, members, frame)
+        {
+            return ok;
+        }
+    } else if tuple.len() != prefix.len() {
+        return seq_length_fail(len_code, kind_word, prefix, tail, value, frame);
     }
     if let Some(ok) = scalar_positions_tuple_matches(tuple, prefix, tail, frame) {
         return ok;

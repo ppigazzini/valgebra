@@ -5625,6 +5625,51 @@ fn the_two_readings_agree_at_the_walks_depth_bound() {
     });
 }
 
+/// A union of no branch holds no value, which no walk answers from a first branch: the
+/// deciding walks refuse, and the explaining one reports the refusal it gives.
+#[test]
+fn a_union_of_no_branch_refuses_every_value() {
+    Python::attach(|py| {
+        let none = Schema::Union(Vec::new().into());
+        let value = PyInt::new(py, 1i64).into_any();
+        assert!(!holds(py, &none, &value, &[], &[]));
+        for mode in [WalkMode::Settle, WalkMode::Explain] {
+            let (admitted, told) = explain_in(py, &none, &value, &[], &[], mode);
+            assert!(!admitted);
+            assert_eq!(told.len(), usize::from(mode.explains()));
+        }
+    });
+}
+
+/// A tuple is as long as its positions where it repeats nothing, and at least so where it
+/// does, in the walk that decides and in the one that explains.
+#[test]
+fn a_tuple_has_the_length_its_positions_and_its_tail_give() {
+    Python::attach(|py| {
+        let of = |positions: usize, tail: Option<Schema>| {
+            let prefix = vec![Schema::Int; positions];
+            Schema::tuple(match tail {
+                Some(tail) => SeqShape::prefix_tail(prefix, tail),
+                None => SeqShape::fixed(prefix),
+            })
+        };
+        let nullable = || Schema::union([Schema::Int, Schema::NoneType]);
+        let lists = || Schema::list(SeqShape::homogeneous(Schema::Int));
+        for positions in 0..3 {
+            for held in 0..4_usize {
+                let value = PyTuple::new(py, vec![1i64; held]).expect("a tuple builds");
+                let fits = |schema: &Schema| decide(py, schema, value.as_any(), &[], &[]);
+                assert_eq!(fits(&of(positions, None)), held == positions);
+                for tail in [Schema::Int, nullable()] {
+                    assert_eq!(fits(&of(positions, Some(tail))), held >= positions);
+                }
+                // No integer past the positions is a list of them.
+                assert_eq!(fits(&of(positions, Some(lists()))), held == positions);
+            }
+        }
+    });
+}
+
 /// A set subclass is walked over the members it holds, not the ones it yields.
 ///
 /// A set has no positions, so it is read through an iterator -- and an iterator

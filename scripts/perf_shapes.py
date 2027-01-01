@@ -253,6 +253,12 @@ def _shapes() -> dict[str, Callable[[], tuple[Callable[..., object], object]]]:
             ).is_valid,
             {"x": 1.5, "y": 2.5, "z": 3},
         ),
+        # A set of numbers read by itself, whole and in a record's field.
+        "integer": lambda: (v(integer).is_valid, 7),
+        "integer_field": lambda: (
+            v({"a": integer, "b": str}).is_valid,
+            {"a": 7, "b": "x"},
+        ),
         "pattern": lambda: (
             v(list[Annotated[str, vg.Regex(r"[0-9a-f]{8}")]]).is_valid,
             ["deadbeef"] * 200,

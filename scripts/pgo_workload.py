@@ -575,6 +575,23 @@ def _scalars() -> None:
         _membership(validator, [ok, bad], 12000)
 
 
+def _numbers() -> None:
+    # A set of numbers read by itself, decided by the value's type and number: the
+    # whole schema, and each field of a record, held or parsed. The leaf's readers are
+    # called from the arms of a refinement and of a meet, and untrained each is a call
+    # with a frame of its own: a record of three bounded fields reads 1.8% more
+    # instructions than through the constraints.
+    at_least = Annotated[int, _AtLeast(0)]
+    integer = intersection(int | Annotated[float, _Step(1)], complement(bool))
+    _run(Validator(integer).is_valid, [1, 2.0, 2.5, "x"], 2000)
+    _run(Validator(at_least).is_valid, [1, -1], 2000)
+    bounded = Annotated[float, _AtLeast(0)]
+    record = Validator({"a": integer, "b": at_least, "c": bounded})
+    held = {"a": 1, "b": 2, "c": 1.5}
+    _run(record.is_valid, [held, {**held, "b": -1}], 4000)
+    _run(record.is_valid_json, [json.dumps(held)], 1000)
+
+
 def main(argv: list[str]) -> None:
     parser = arguments(__doc__)
     parser.parse_args(argv)
@@ -586,6 +603,7 @@ def main(argv: list[str]) -> None:
     _unions()
     _mappings()
     _scalars()
+    _numbers()
     _relations()
     _json_documents()
     _sets()
