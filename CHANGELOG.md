@@ -13,20 +13,25 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
-- fix: relate a pair by the most and the least its callbacks leave it
-- fix: distribute a set nested in itself in steps its levels count
-- fix: read a container of nothing as the empty one of its kind
-- fix: read a long list of numbers as one set
-- fix: read a refinement its kind cannot answer as empty -- internal
-- fix: check the branch a search finds against the terms -- internal
-- fix: print a system of equations in its normal form
-- fix: read an alias written bare as its defaults in any form
-- fix: read a generic base written bare as its defaults
-- fix: tell a record of a union by a tag that is None
-- feat: read the layout of every class off its size
-- feat: refute a class under bounds by the value a bound gives
-
 -->
+
+## [0.0.47] - 2027-01-01
+
+A release that repairs one wrong answer and reads long lists of numbers, unions nested in themselves and
+tagged records for less. A type alias whose parameter has a default, written bare inside another generic
+form, is the alias of that default, as PEP 696 says: 0.0.46 reads it as the alias of the argument the
+form was given, and so admits a value the schema excludes. It stands under Security.
+
+More pairs are related. Two types of C that no class can derive from both share no value, a class under
+bounds is told from a set by the value a bound gives, and a set that holds no value is below every set,
+whatever predicate it runs. A range is told from a list of up to 65,536 numbers. A record of a union is
+told by a tag that is `None`, so a report names the field that is wrong in the record the value is of.
+
+No shape of the fifty-five of `scripts/perf_shapes.py` is dearer than in 0.0.46 by more than 0.15%.
+Counted by `scripts/perf_inspect.py count` on profiled wheels of the two for CPython 3.15.2, JSON
+Schema's `integer` reads 29% fewer instructions and a record's field of it 16%, a list whose items JSON
+Schema's `minimum` bounds 7%, a list nested twenty-five deep 2.7%, a record of refined fields 2.4% and a
+tuple 1.8%.
 
 ### Security
 
@@ -57,7 +62,6 @@ answer of its own, or a repair to a change not yet released.
 - **A generic class written as a bare base gives its defaults.** For `Base` generic in `T`, whose default
   is `int`, `class Child(Base)` holds an `int` where `Base` declares a `T`, as PEP 696 reads it. 0.0.46
   refuses `Child` and names no class. Where `T` has no default, the refusal names `Child`, `Base` and `T`.
-
 - **A set that holds no value is below every set, whatever predicate it runs.** For predicates `f`
   and `g`, the strings `f` takes and the integers `g` takes share no value with the patterns `a` and
   `b` at once, so `is_empty()` is `True` of `Annotated[Annotated[str, Predicate(f)] | Annotated[int,
@@ -80,7 +84,6 @@ answer of its own, or a repair to a change not yet released.
   `B` two such, `intersection(complement([A]), complement([B]))` prints as `complement(list[X])`, where
   0.0.46 writes `intersection(complement(list[X]))`, which reads back as a schema that prints
   otherwise. `intersection(A, complement(B))` prints as `nothing`.
-
 - **A record of a union is told by a tag that is `None`.** Take the union of `{"error": None, "a": int,
   "b": int}` and `{"error": Literal["blocked"], "by": str}`. `{"error": "blocked", "a": 1, "b": 2}` is
   reported against the second record: `by` is missing, and `a` and `b` are unexpected. A tag no record
@@ -6973,7 +6976,8 @@ the support matrix.
   baseline against pydantic-core and jsonschema, and a deterministic
   instruction-count CI regression gate.
 
-[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.46...HEAD
+[Unreleased]: https://github.com/ppigazzini/valgebra/compare/v0.0.47...HEAD
+[0.0.47]: https://github.com/ppigazzini/valgebra/compare/v0.0.46...v0.0.47
 [0.0.46]: https://github.com/ppigazzini/valgebra/compare/v0.0.45...v0.0.46
 [0.0.45]: https://github.com/ppigazzini/valgebra/compare/v0.0.44...v0.0.45
 [0.0.44]: https://github.com/ppigazzini/valgebra/compare/v0.0.43...v0.0.44
