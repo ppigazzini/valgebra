@@ -455,12 +455,12 @@ fn default_of<'py>(parameter: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, 
 
 /// Substitute `arguments` for the `parameters` they stand for in `value`.
 ///
-/// A parameter is replaced outright, and a form naming one is indexed by its
-/// own `__parameters__`, each replaced by its argument. A form naming none of
-/// them is left as written, and so is a class: the `__parameters__` of a
-/// generic one are its own, the same `TypeVar` objects where the two share a
-/// module, and indexing it by them would read `Box`, written bare for `Box`
-/// with its defaults, as an application of it.
+/// A parameter is replaced outright, and a form naming one is made again of its
+/// parts, each substituted. A form naming none of them is left as written, and
+/// so is a generic class or alias written bare: its `__parameters__` are its
+/// own, the same `TypeVar` objects where the two share a module, and it is read
+/// with their defaults (PEP 696). Indexed by them, as `typing` substitutes, a
+/// form hands an alias it holds bare the argument written for its own parameter.
 ///
 /// A string a parameter stands for is a forward reference, and is refused
 /// where it is substituted, whole or into a form. Only a default is one: an
@@ -474,48 +474,91 @@ fn substitute<'py>(
     parameters: &Bound<'py, PyTuple>,
     arguments: &[Bound<'py, PyAny>],
 ) -> PyResult<Bound<'py, PyAny>> {
+    substituted(value, parameters, arguments, 1)
+}
+
+/// [`substitute`] of a part `depth` forms down, refused past the depth an
+/// annotation may nest: the walk recurses once a form.
+fn substituted<'py>(
+    form: &Bound<'py, PyAny>,
+    parameters: &Bound<'py, PyTuple>,
+    arguments: &[Bound<'py, PyAny>],
+    depth: usize,
+) -> PyResult<Bound<'py, PyAny>> {
     let argument_for = |variable: &Bound<'py, PyAny>| {
         parameters
             .iter()
             .position(|parameter| parameter.is(variable))
             .and_then(|at| arguments.get(at))
     };
-    if let Some(argument) = argument_for(value) {
+    if let Some(argument) = argument_for(form) {
         if argument.is_instance_of::<PyString>() {
             return Err(forward_reference(argument)?);
         }
         return Ok(argument.clone());
     }
-    if value.is_instance_of::<PyType>() {
-        return Ok(value.clone());
-    }
-    let Some(variables) = value.getattr_opt(intern!(value.py(), "__parameters__"))? else {
-        return Ok(value.clone());
-    };
-    let Ok(variables) = variables.cast_into::<PyTuple>() else {
-        return Ok(value.clone());
+    let py = form.py();
+    // A class and an alias written bare hold no parts, and a form whose
+    // parameters are none of these is as it is written.
+    let (Some(variables), Some(parts)) = (
+        tuple_at(form, intern!(py, "__parameters__"))?,
+        tuple_at(form, intern!(py, "__args__"))?,
+    ) else {
+        return Ok(form.clone());
     };
     if !variables
         .iter()
         .any(|variable| argument_for(&variable).is_some())
     {
-        return Ok(value.clone());
+        return Ok(form.clone());
     }
-    let replaced: Vec<Bound<'py, PyAny>> = variables
+    within_the_depth(depth)?;
+    let parts = parts
         .iter()
-        .map(|variable| argument_for(&variable).cloned().unwrap_or(variable))
-        .collect();
-    // A string substituted is a forward reference, refused before `typing`
-    // reads it: it makes a `ForwardRef` of the text, and raises `SyntaxError`
-    // where the text is no expression, as `type A[T] = list[T]` does at
-    // `A[""]`.
-    if let Some(reference) = replaced
-        .iter()
-        .find(|argument| argument.is_instance_of::<PyString>())
-    {
-        return Err(forward_reference(reference)?);
+        .map(|part| substituted(&part, parameters, arguments, depth + 1))
+        .collect::<PyResult<Vec<_>>>()?;
+    made_of(form, parts)
+}
+
+/// The tuple `form` holds at `name`, or `None` where it holds none.
+fn tuple_at<'py>(
+    form: &Bound<'py, PyAny>,
+    name: &Bound<'py, PyString>,
+) -> PyResult<Option<Bound<'py, PyTuple>>> {
+    let held = form.getattr_opt(name)?;
+    Ok(held.and_then(|held| held.cast_into::<PyTuple>().ok()))
+}
+
+/// `form` made again of `parts` in place of its own.
+///
+/// The alias a builtin's subscript makes is made as one, and taken out of its
+/// unpacking where it was unpacked. A union is `Union` of its members: joined
+/// with `|`, two constants are the number Python makes of their bits. A form of
+/// `typing`'s is made by its own `copy_with`, which keeps what it holds beside
+/// its parts, as `Annotated` holds its metadata.
+fn made_of<'py>(
+    form: &Bound<'py, PyAny>,
+    parts: Vec<Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = form.py();
+    let forms = forms(py)?;
+    let parts = PyTuple::new(py, parts)?;
+    if form.is_instance(forms.generic_alias.bind(py))? {
+        let origin = form.getattr(intern!(py, "__origin__"))?;
+        let alias = forms.generic_alias.bind(py).call1((origin, parts))?;
+        let unpacked = form.getattr_opt(intern!(py, "__unpacked__"))?;
+        if let Some(unpacked) = unpacked
+            && unpacked.is_truthy()?
+            && let Some(unpacked) = alias.try_iter()?.next()
+        {
+            return unpacked;
+        }
+        return Ok(alias);
     }
-    value.get_item(PyTuple::new(value.py(), replaced)?)
+    if form.is_instance(forms.union_type.bind(py))? {
+        return forms.union.bind(py).get_item(parts);
+    }
+    form.call_method1(intern!(py, "copy_with"), (parts,))
 }
 
 /// Refuse a body that applies its own alias to an argument nesting one of
@@ -570,20 +613,22 @@ fn refuse_a_growing_argument(
     Ok(())
 }
 
-/// Whether `argument` names one of `parameters` anywhere inside it.
+/// Whether `argument` names one of `parameters` in itself or a part of it. A
+/// class and an alias written bare hold no parts: what they list is their own.
 fn names_a_parameter(
     argument: &Bound<'_, PyAny>,
     parameters: &Bound<'_, PyTuple>,
 ) -> PyResult<bool> {
-    let Some(variables) = argument.getattr_opt(intern!(argument.py(), "__parameters__"))? else {
-        return Ok(false);
-    };
-    let Ok(variables) = variables.cast_into::<PyTuple>() else {
-        return Ok(false);
-    };
-    Ok(variables
-        .iter()
-        .any(|variable| parameters.iter().any(|parameter| parameter.is(&variable))))
+    let mut parts = vec![argument.clone()];
+    while let Some(part) = parts.pop() {
+        if parameters.iter().any(|parameter| parameter.is(&part)) {
+            return Ok(true);
+        }
+        if let Some(held) = tuple_at(&part, intern!(part.py(), "__args__"))? {
+            parts.extend(held.iter());
+        }
+    }
+    Ok(false)
 }
 
 /// The most levels of schema nesting the frontend descends while compiling.
@@ -651,14 +696,9 @@ impl BuildGuard {
             build.descents.set(descents);
             (depth, descents, build.held.get())
         });
-        if depth > MAX_BUILD_DEPTH {
+        if let Err(refused) = within_the_depth(depth) {
             BUILD.with(|build| build.depth.set(depth - 1));
-            return Err(PyValueError::new_err(format!(
-                "schema nesting is too deep: reading this annotation descends past \
-                 {MAX_BUILD_DEPTH} levels, one more than the limit of \
-                 {MAX_SCHEMA_DEPTH} a schema may nest. Express structural \
-                 recursion with recursive(...) instead of nesting schemas."
-            )));
+            return Err(refused);
         }
         if before > MAX_SCHEMA_NODES {
             BUILD.with(|build| build.depth.set(depth - 1));
@@ -670,6 +710,26 @@ impl BuildGuard {
             walked: None,
         })
     }
+}
+
+/// Refuse a step `depth` levels into an annotation where that is past [`MAX_BUILD_DEPTH`].
+#[inline]
+fn within_the_depth(depth: usize) -> PyResult<()> {
+    if depth > MAX_BUILD_DEPTH {
+        return Err(too_deep());
+    }
+    Ok(())
+}
+
+/// The refusal of an annotation nested past [`MAX_BUILD_DEPTH`].
+#[cold]
+fn too_deep() -> PyErr {
+    PyValueError::new_err(format!(
+        "schema nesting is too deep: reading this annotation descends past \
+         {MAX_BUILD_DEPTH} levels, one more than the limit of \
+         {MAX_SCHEMA_DEPTH} a schema may nest. Express structural \
+         recursion with recursive(...) instead of nesting schemas."
+    ))
 }
 
 /// The refusal of a build holding `held` nodes, out of the descent's line: it

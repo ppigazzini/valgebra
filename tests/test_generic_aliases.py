@@ -14,9 +14,15 @@ source, and `typing_extensions` spells the same aliases on every release.
 
 from __future__ import annotations
 
+import dataclasses
+import functools
 import sys
+import typing
 
 import pytest
+from annotated_types import MinLen
+from hypothesis import given
+from hypothesis import strategies as st
 
 from valgebra import Validator
 
@@ -179,3 +185,166 @@ def test_an_unpacked_alias_splices_the_tuple_it_stands_for() -> None:
     assert Validator(tuple[str, unpack[tail]]).is_valid(("a", 1, 2))  # ty: ignore[invalid-type-form]
     with pytest.raises(NotImplementedError, match="nothing may follow the tail"):
         Validator(tuple[unpack[tail], unpack[tail]])  # ty: ignore[invalid-type-form]
+
+
+#: One `TypeVar` a module's aliases and classes share, as they did before PEP 695.
+_extensions = pytest.importorskip("typing_extensions")
+_item = _extensions.TypeVar("_item", default=int)
+_other = _extensions.TypeVar("_other", default=list[_item])
+_plain = typing.TypeVar("_plain")
+_Box = _extensions.TypeAliasType("_Box", dict[str, _item], type_params=(_item,))
+_Two = _extensions.TypeAliasType(
+    "_Two", tuple[_item, _other], type_params=(_item, _other)
+)
+
+
+def _applied(body: typing.Any) -> typing.Any:
+    """Give an alias of `body` in the parameter its aliases share, applied to `str`."""
+    alias = _extensions.TypeAliasType("alias", body, type_params=(_item,))
+    return Validator(alias[str])
+
+
+def test_an_alias_written_bare_takes_no_argument_of_the_form_around_it() -> None:
+    """`list[_Box] | _item` at `str` holds lists of `_Box[int]`, as mypy reads it."""
+    held = _applied(list[_Box] | dict[str, _item])
+    assert held.is_valid([{"a": 1}])
+    assert not held.is_valid([{"a": "x"}])
+    assert held.is_valid({"k": "v"})
+    assert not held.is_valid({"k": 1})
+    # Applied, or written out, the parameter is the form's own.
+    for written in (_Box[_item], dict[str, _item]):
+        own = _applied(list[written] | dict[str, _item])
+        assert own.is_valid([{"a": "x"}])
+        assert not own.is_valid([{"a": 1}])
+
+
+def test_an_alias_written_bare_in_a_class_keeps_its_defaults() -> None:
+    @dataclasses.dataclass
+    class Data(typing.Generic[_item]):
+        boxes: list[_Box]
+        own: _item
+
+    class Keyed(typing.TypedDict, typing.Generic[_item]):
+        box: _Box
+        boxes: typing.NotRequired[list[_Box]]
+        own: _item
+
+    boxes: typing.Any = [{"a": "x"}]
+    assert Validator(Data[str]).is_valid(Data([{"a": 1}], "s"))
+    assert not Validator(Data[str]).is_valid(Data(boxes, "s"))
+    keyed = Validator(Keyed[str])
+    assert keyed.is_valid({"box": {"a": 1}, "boxes": [{"a": 1}], "own": "s"})
+    assert not keyed.is_valid({"box": {"a": "x"}, "own": "s"})
+    assert not keyed.is_valid({"box": {}, "boxes": boxes, "own": "s"})
+
+
+@needs_a_default_in_it
+def test_an_alias_written_bare_in_its_own_body_is_its_defaults() -> None:
+    aliases = _aliases("type Steps[N = int] = N | list[Steps]\n")
+    steps = Validator(aliases["Steps"][str])  # ty: ignore[not-subscriptable]
+    for value, held in (("a", True), ([1, [2]], True), (["a"], False), (1, False)):
+        assert steps.is_valid(value) == held
+
+
+@needs_a_default_in_it
+def test_an_alias_recurring_on_itself_written_bare_is_tied() -> None:
+    """`Nest[list[Nest]]` nests no parameter: the bare `Nest` is `Nest[int]`."""
+    aliases = _aliases("type Nest[N = int] = N | list[Nest[list[Nest]]]\n")
+    nest = Validator(aliases["Nest"][str])  # ty: ignore[not-subscriptable]
+    for value, held in (("a", True), (1, False), ([[1]], True), ([["a"]], False)):
+        assert nest.is_valid(value) == held
+
+
+def test_an_alias_no_default_stands_for_is_refused_inside_a_form() -> None:
+    lone = _extensions.TypeAliasType("lone", list[_plain], type_params=(_plain,))
+    around = _extensions.TypeAliasType(
+        "around", tuple[_plain, list[lone]], type_params=(_plain,)
+    )
+    with pytest.raises(NotImplementedError, match=r"write lone\[\.\.\.\]"):
+        Validator(around[int])
+
+
+def test_a_form_nested_past_the_bound_around_a_bare_alias_is_refused() -> None:
+    nested: typing.Any = _Box
+    for _ in range(2_000):
+        nested = list[nested]
+    with pytest.raises(ValueError, match="nesting is too deep"):
+        _applied(tuple[_item, nested])
+
+
+def test_a_repeating_part_stays_one_where_its_parameter_is_replaced() -> None:
+    """A tuple's `*tuple[T, ...]` at `str` is any number of strings, not one tuple."""
+    spread = _applied(tuple[int, _extensions.Unpack[tuple[_item, ...]]])
+    starred = _applied(tuple[(int, *tuple[_item, ...])])
+    for read in (spread, starred):
+        for value, held in (((1,), True), ((1, "a", "b"), True), ((1, ("a",)), False)):
+            assert read.is_valid(value) == held
+
+
+def test_a_constant_a_union_is_applied_to_stays_the_constant() -> None:
+    """`(a | b)[3, 4]` holds 3 and 4, and not 7, the number `3 | 4` is."""
+    first = typing.TypeVar("first")
+    second = typing.TypeVar("second")
+
+    def made(body: typing.Any) -> typing.Any:
+        alias = _extensions.TypeAliasType("alias", body, type_params=(first, second))
+        return alias  # noqa: RET504 - a checker reads an alias where it is assigned
+
+    either = made(first | second)
+    assert Validator(either[3, 4]) == Validator(typing.Literal[3, 4])
+    assert Validator(either[None, 3]) == Validator(typing.Literal[3] | None)
+    assert Validator(either[None, None]) == Validator(None)
+    listed = Validator(made(first | list[second])[3, 4])
+    for value, held in ((3, True), ([4], True), (7, False), ([3], False), (4, False)):
+        assert listed.is_valid(value) == held
+
+
+#: What a part may be: the parameter, an alias bare, one applied to its defaults (each
+#: beside the other) and one applied to the parameter.
+_LEAVES: list[tuple[object, object]] = [
+    (_item, _item),
+    (_Box, _Box[int]),
+    (_Two, _Two[int, list[int]]),
+    (_Box[_item], _Box[_item]),
+    (typing.Literal["a"], typing.Literal["a"]),
+    (None, None),
+]
+#: The forms a part may stand in, each of the classes `typing` has for one.
+_FORMS: list[typing.Callable[..., object]] = [
+    lambda a: list[a],
+    lambda a: typing.List[a],  # noqa: UP006 - the alias `typing` has for it
+    lambda a: dict[str, a],
+    lambda a: frozenset[a],
+    lambda a: tuple[a, ...],
+    lambda a: tuple[int, _extensions.Unpack[tuple[a, ...]]],
+    lambda a: tuple[(*tuple[a, int], str)],
+    lambda a: typing.Annotated[list[a], MinLen(1)],
+    lambda a: typing.Optional[a],  # noqa: UP045 - a `typing` union below 3.14
+]
+
+
+@given(
+    st.lists(
+        st.tuples(
+            st.sampled_from(_LEAVES), st.lists(st.sampled_from(_FORMS), max_size=3)
+        ),
+        min_size=1,
+        max_size=4,
+    ),
+    st.booleans(),
+)
+def test_an_alias_written_bare_is_one_applied_to_its_defaults(
+    drawn: list[tuple[tuple[object, object], list[typing.Callable[..., typing.Any]]]],
+    joined: bool,  # noqa: FBT001 - drawn
+) -> None:
+    """Wherever a form holds an alias bare, it stands for its defaults (PEP 696)."""
+
+    def form(side: int) -> typing.Any:
+        parts = [
+            functools.reduce(lambda part, around: around(part), forms, leaf[side])
+            for leaf, forms in drawn
+        ]
+        whole: typing.Any = typing.Union if joined else tuple
+        return whole[(_item, *parts)]
+
+    assert _applied(form(0)) == _applied(form(1))

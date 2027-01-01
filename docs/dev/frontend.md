@@ -603,17 +603,19 @@ checks none of them: `Pair[int, str]` builds. So the arm refuses a parameter
 that is no `TypeVar`, asked by exact type, which is one comparison and is
 what every type variable either module builds is; counts the arguments
 against the parameters; fills a missing one from its default, which may name
-an earlier parameter; and substitutes through the body's own `__parameters__`,
-which lists its type variables in the order the body first names them -- in
-the alias's order `type Swap[T, U] = dict[U, T]` comes out transposed. A string
-it would substitute is refused as the forward reference it is, before `typing`
-reads it: `typing` makes a `ForwardRef` of the text and raises `SyntaxError`
-where the text is no expression, as `Keyed[""]` does. A string for a parameter
-the body does not name is never read. A form
-naming none of the alias's parameters is left as written, since a generic
-class carries `__parameters__` of its own and indexing it would apply it. A
-bare generic alias is its defaults, and refused naming `Pair[...]` where a
-parameter has none. Bounds and constraints are not read.
+an earlier parameter; and makes the body again of its parts, each parameter
+replaced by its argument (`substitute`). The body is not indexed, as `typing`
+substitutes: a generic class or alias written bare lists parameters of its own
+in `__parameters__`, the same `TypeVar` objects where a module shares one, so
+`list[Box] | dict[str, T]` indexed by `str` applies `Box` to `str`, and PEP 696
+gives a bare `Box` its defaults
+(`test_an_alias_written_bare_is_one_applied_to_its_defaults` in
+`tests/test_generic_aliases.py`). A union is made by `typing.Union` and not by
+`|`, since `3 | 4` is 7. A string it would substitute is refused as the forward
+reference it is. A string for a parameter the body does not name is never read,
+and a form naming none of the alias's parameters is left as written. A bare
+generic alias is its defaults, and refused naming `Pair[...]` where a parameter
+has none. Bounds and constraints are not read.
 
 **The forms are resolved without waiting on another thread's import.** On 3.15
 `typing` serves `ForwardRef` through its module `__getattr__`, which reaches

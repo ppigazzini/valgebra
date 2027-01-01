@@ -3724,6 +3724,40 @@ fn a_default_written_as_a_string_is_refused_as_a_forward_reference() {
     });
 }
 
+/// A form is substituted a level down for each form it stands in, so one whose parts are past
+/// the bound is refused where the substitution begins that deep.
+#[test]
+fn a_substitution_counts_the_forms_it_stands_in() {
+    Python::attach(|py| {
+        let variable = py
+            .eval(c"__import__('typing').TypeVar('T')", None, None)
+            .expect("a type variable");
+        let parameters = PyTuple::new(py, [&variable]).expect("a tuple");
+        let list = py.get_type::<pyo3::types::PyList>();
+        let one = list.get_item(&variable).expect("a list form");
+        let two = list.get_item(&one).expect("a list form");
+        let int = py.get_type::<pyo3::types::PyInt>().into_any();
+        let at = |form, depth| substituted(form, &parameters, std::slice::from_ref(&int), depth);
+        assert!(
+            at(&one, MAX_BUILD_DEPTH)
+                .expect("one form")
+                .eq(list.get_item(&int).expect("a list form"))
+                .expect("==")
+        );
+        assert!(at(&two, MAX_BUILD_DEPTH - 1).is_ok());
+        assert!(at(&two, MAX_BUILD_DEPTH).is_err());
+    });
+}
+
+/// A step at the bound is taken, and the next one refused.
+#[test]
+fn a_step_past_the_depth_an_annotation_may_nest_is_refused() {
+    assert!(within_the_depth(1).is_ok() && within_the_depth(MAX_BUILD_DEPTH).is_ok());
+    for depth in [MAX_BUILD_DEPTH + 1, 2 * MAX_BUILD_DEPTH] {
+        assert!(within_the_depth(depth).is_err(), "{depth}");
+    }
+}
+
 /// A dict literal's field wrapped past the wrappers its qualifier reading reads
 /// is refused as nesting too deep, never built with the qualifier under them
 /// dropped; one layer short of the bound, the qualifier is read and refused.

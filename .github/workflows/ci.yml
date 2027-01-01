@@ -1753,6 +1753,7 @@ jobs:
         run: >
           uv run --no-sync pytest -n auto --dist worksteal
           tests/test_completeness_ledger.py
+          tests/test_generic_aliases.py
           tests/test_necessary_properties.py
           tests/test_decision_adversarial.py
           tests/test_denotation.py
