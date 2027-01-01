@@ -253,6 +253,33 @@ pub(super) fn tree_json_leaf_admits(plan: &LeafPlan, value: &JsonValue<'_>) -> O
     }
 }
 
+/// What a leaf the walk stands at answers for `value`, by its type and number, or `None`
+/// where the walk must read it: where the levels below the leaf's own are not free to its
+/// deepest type test, the value is one no plan settles ([`exact_of`]), or the walk explains
+/// and the leaf refuses, which the walk reports.
+///
+/// The walk of a leaf opens a level a node around tests the value's type answers, and a
+/// complement in one is a settling walk of its own. A list's elements are read so by
+/// [`leaf_list_read`](super::sequence::leaf_list_read), the plan found once for the list.
+/// Out of line: the arms that ask it are walked by schemas that hold no leaf.
+#[inline(never)]
+pub(super) fn leaf_alone(plan: &LeafPlan, value: &Value<'_, '_>, ctx: Ctx<'_>) -> Option<bool> {
+    // The leaf's own level is open.
+    if !ctx.room_for(plan.levels.saturating_sub(1)) || !leaf_reads_here(plan, ctx) {
+        return None;
+    }
+    let admitted = match value {
+        Value::Py(value) => tree_leaf_admits(plan, value, exact_of(value)?),
+        Value::Json(_, value) => tree_json_leaf_admits(plan, value),
+    }?;
+    let told = admitted || !ctx.mode.explains();
+    #[cfg(test)]
+    if told {
+        super::taken::note(super::taken::Reading::LeafAlone);
+    }
+    told.then_some(admitted)
+}
+
 /// What [`member`] answers at the root of a walk for a schema that is one scalar
 /// kind, or `None` for any other schema.
 ///
@@ -642,14 +669,14 @@ fn parsed_literal_check(
 /// built and compared.
 ///
 /// A JSON string builds an exact `str`, an integer that fits a machine word an
-/// exact `int`, `true` and `false` a `bool`, and `null` is `None`. So the
-/// literal's type is that type or the value is not its member, and within the
-/// type `==` is the text, the number, the truth or identity: no `__eq__` of the
-/// literal's runs, since an exact `str`, `int` or `bool` has none of its own,
-/// and no object is built to be compared and dropped. A literal `str` holding a
-/// lone surrogate has no UTF-8 text and equals no parsed string, which is
-/// valid UTF-8. A float, an integer past a machine word, an array and an object
-/// are built, as before.
+/// exact `int`, a number with a fraction or an exponent an exact `float`, `true`
+/// and `false` a `bool`, and `null` is `None`. So the literal's type is that type
+/// or the value is not its member, and within the type `==` is the text, the
+/// number, the truth or identity: no `__eq__` of the literal's runs, since an
+/// exact `str`, `int`, `float` or `bool` has none of its own, and no object is
+/// built to be compared and dropped. A literal `str` holding a lone surrogate has
+/// no UTF-8 text and equals no parsed string, which is valid UTF-8. An integer
+/// past a machine word, an array and an object are built.
 pub(super) fn parsed_literal_matches(
     json: &JsonValue<'_>,
     literal: &Bound<'_, PyAny>,
@@ -665,6 +692,13 @@ pub(super) fn parsed_literal_matches(
         JsonValue::Bool(truth) => literal
             .cast_exact::<PyBool>()
             .is_ok_and(|constant| constant.is_true() == *truth),
+        #[expect(
+            clippy::float_cmp,
+            reason = "a literal's equality is `==`, which joins the two zeros and no `nan`"
+        )]
+        JsonValue::Float(number) => literal
+            .cast_exact::<PyFloat>()
+            .is_ok_and(|constant| constant.value() == *number),
         JsonValue::Null => literal.is_none(),
         _ => return None,
     })
@@ -778,29 +812,32 @@ fn has_still_to_run(returned: &Bound<'_, PyAny>) -> PyResult<bool> {
 /// changed the value; a parsed value runs none, so it is not asked again
 /// ([`parsed_for_constraints`]).
 ///
-/// Which bases have elements is a property of the node, so a refinement of a
-/// scalar -- asked once per element of a list of them -- pays one comparison
-/// of the base's variant, and a scalar base that admits the value is its type
-/// test ([`scalar_member`]) rather than a walk; one that refuses it is walked,
-/// which records where. The loop is the one place [`check_constraint`]
-/// is called, which is what keeps it inlined here: a second call site moves it
-/// out of line and costs a list of refined elements 7% of its instructions.
+/// A scalar base that admits the value is its type test ([`scalar_member`])
+/// rather than a walk, and is told first: it has no elements, so a refinement
+/// of one, asked once per element of a list of them, pays nothing for the
+/// lengths, and a container's pays nothing for the type test. A scalar base
+/// that refuses the value is walked, which records where. The loop is the one
+/// place [`check_constraint`] is called, which is what keeps it inlined here: a
+/// second call site moves it out of line and costs a list of refined elements
+/// 7% of its instructions.
 pub(super) fn check_refine(
     base: &Schema,
     constraints: &[Constraint],
     value: &Value<'_, '_>,
     frame: &mut Frame<'_, '_>,
 ) -> bool {
-    if matches!(
-        base,
-        Schema::Seq { .. } | Schema::Coll { .. } | Schema::KeyedMap { .. }
-    ) && !lengths_before_elements(base, constraints, value, frame)
-    {
-        return false;
-    }
-    if !(scalar_member(base, value, frame.ctx, frame.ctx.room_to_descend()) == Some(true)
-        || member(base, value, frame))
-    {
+    let holds = if scalar_of(base).is_some() {
+        scalar_member(base, value, frame.ctx, frame.ctx.room_to_descend()) == Some(true)
+            || member(base, value, frame)
+    } else {
+        let has_elements = matches!(
+            base,
+            Schema::Seq { .. } | Schema::Coll { .. } | Schema::KeyedMap { .. }
+        );
+        (!has_elements || lengths_before_elements(base, constraints, value, frame))
+            && member(base, value, frame)
+    };
+    if !holds {
         return false;
     }
     // A Python value is borrowed for the whole check, as the bound is: the walk

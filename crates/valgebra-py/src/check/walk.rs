@@ -76,7 +76,8 @@ use record::{
 };
 use scalar::{
     admit, at_the_predicates, check_literal, check_refine, exact_of, homogeneous_scalar,
-    is_of_its_kind, predicates_hold, refused_by_predicate, scalar_admits, scalar_member, scalar_of,
+    is_of_its_kind, leaf_alone, predicates_hold, refused_by_predicate, scalar_admits,
+    scalar_member, scalar_of,
 };
 use sequence::{check_frozenset, check_seq, check_set};
 use tags::read_the_tags;
@@ -660,11 +661,33 @@ pub(crate) fn member(schema: &Schema, value: &Value<'_, '_>, frame: &mut Frame<'
             check_keyed_map_apart(fields, defaults, value, frame)
         }
         Schema::Union(members) => check_union(members, value, frame),
-        Schema::Intersection(members) => check_intersection(members, value, frame),
-        Schema::Complement(inner) => check_complement(inner, value, frame),
+        Schema::Intersection(members) => {
+            if ctx.index.leaves.is_some()
+                && let Some(admitted) = told_as_a_leaf(schema, value, frame)
+            {
+                return admitted;
+            }
+            check_intersection(members, value, frame)
+        }
+        Schema::Complement(inner) => {
+            if ctx.index.leaves.is_some()
+                && let Some(admitted) = told_as_a_leaf(schema, value, frame)
+            {
+                return admitted;
+            }
+            check_complement(inner, value, frame)
+        }
         Schema::Instance(index) => check_instance(*index, value, frame),
         Schema::AttrRecord { fields } => check_attr_record(fields, value, frame),
-        Schema::Refine { base, constraints } => check_refine(base, constraints, value, frame),
+        Schema::Refine { base, constraints } => {
+            if ctx.index.leaves.is_some()
+                && matches!(**base, Schema::Int | Schema::Float)
+                && let Some(admitted) = told_as_a_leaf(schema, value, frame)
+            {
+                return admitted;
+            }
+            check_refine(base, constraints, value, frame)
+        }
         // Every definition entered is counted, and once a node has armed the
         // memo one it may remember is answered there ([`remembered_ref`]).
         // The question is asked here rather than in `check_ref`, which stays
@@ -692,6 +715,15 @@ pub(crate) fn member(schema: &Schema, value: &Value<'_, '_>, frame: &mut Frame<'
             check_ref(*id, value, frame)
         }
     }
+}
+
+/// What `schema`, a refinement, a meet or a complement, answers for `value` where it is a
+/// leaf the validator holds the plan of ([`leaf_alone`]). Out of line, and called where the
+/// validator holds a plan: a validator holding none pays the one test at each such node. It
+/// takes the frame, since a context handed on by value is copied at every [`member`].
+#[inline(never)]
+fn told_as_a_leaf(schema: &Schema, value: &Value<'_, '_>, frame: &Frame<'_, '_>) -> Option<bool> {
+    leaf_alone(frame.ctx.index.leaf_node(schema)?, value, frame.ctx)
 }
 
 /// What a scan over a container the walk does not own produced.
@@ -1178,7 +1210,23 @@ fn decided_by_a_table(
     } else {
         tabled_member(members, value, frame)
     };
-    decided.unwrap_or_else(|| scanned(members, value, frame))
+    match decided {
+        Some(admitted) => admitted,
+        None => past_the_tables(members, value, frame),
+    }
+}
+
+/// [`check_union`] of a union no table settles `value` for: by its plan where it is a leaf
+/// ([`leaf_alone`]), and by the scan. A call of its own, so a union its table answers saves
+/// no register for the scan.
+#[inline(never)]
+fn past_the_tables(members: &[Schema], value: &Value<'_, '_>, frame: &mut Frame<'_, '_>) -> bool {
+    if let Some(plan) = frame.ctx.index.leaf_union(members)
+        && let Some(admitted) = leaf_alone(plan, value, frame.ctx)
+    {
+        return admitted;
+    }
+    scanned(members, value, frame)
 }
 
 /// The branches of a union of `members` read in turn, in a fast walk.
@@ -2304,16 +2352,21 @@ fn check_intersection(
     let entered = ctx.state.memo.entered();
     let start = frame.out.len();
     let mut rest = members.iter();
-    for member_schema in rest.by_ref() {
-        if member_of_a_meet(members, member_schema, value, entered, frame) {
-            continue;
-        }
-        if !stop(ctx.mode, frame) && !rejected_the_value(frame.out.get(start..), frame.path.len()) {
-            explain_the_rest(members, rest.as_slice(), value, entered, start, frame);
-        }
-        return false;
+    let Some(first) = rest.next() else {
+        return true;
+    };
+    // The first member is walked after none that entered a definition.
+    let mut held = member(first, value, frame);
+    while held {
+        let Some(next) = rest.next() else {
+            return true;
+        };
+        held = member_of_a_meet(members, next, value, entered, frame);
     }
-    true
+    if !stop(ctx.mode, frame) && !rejected_the_value(frame.out.get(start..), frame.path.len()) {
+        explain_the_rest(members, rest.as_slice(), value, entered, start, frame);
+    }
+    false
 }
 
 /// Walk one member of the meet of `members`: again ([`member_again`]) after one that

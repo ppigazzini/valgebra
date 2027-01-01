@@ -180,14 +180,19 @@ mod interpreter {
                 7i64.into_pyobject(py).unwrap().into_any().unbind(),
                 PyString::new(py, "ok").into_any().unbind(),
                 PyString::new(py, "yes").into_any().unbind(),
+                0.0f64.into_pyobject(py).unwrap().into_any().unbind(),
+                7.0f64.into_pyobject(py).unwrap().into_any().unbind(),
+                f64::NAN.into_pyobject(py).unwrap().into_any().unbind(),
             ];
             let members: Vec<Schema> = (0..pool.len())
                 .map(|i| Schema::Literal(ConstIx::new(i)))
                 .collect();
             let plan = literal_union_plan(py, &members, &pool).expect("every member is a literal");
+            let nan = pool.last().expect("a constant").bind(py).clone();
 
-            // Edge types the plan must defer on (returning `None`): a big
-            // integer outside i64, a bool (exact-type rule), a float, and a NaN.
+            // Types the plan must defer on (returning `None`): a big integer outside
+            // i64 and a bool (exact-type rule). A float is told by its number, one zero as
+            // the other, and `nan`, the constant itself among them, equals none.
             let candidates: Vec<Bound<'_, PyAny>> = vec![
                 1i64.into_pyobject(py).unwrap().into_any(),
                 7i64.into_pyobject(py).unwrap().into_any(),
@@ -195,7 +200,12 @@ mod interpreter {
                 (1i128 << 70).into_pyobject(py).unwrap().into_any(),
                 PyBool::new(py, true).to_owned().into_any(),
                 1.0f64.into_pyobject(py).unwrap().into_any(),
+                0.0f64.into_pyobject(py).unwrap().into_any(),
+                (-0.0f64).into_pyobject(py).unwrap().into_any(),
+                7.0f64.into_pyobject(py).unwrap().into_any(),
+                7.0f64.next_up().into_pyobject(py).unwrap().into_any(),
                 f64::NAN.into_pyobject(py).unwrap().into_any(),
+                nan,
                 PyString::new(py, "ok").into_any(),
                 PyString::new(py, "no").into_any(),
             ];
@@ -247,9 +257,10 @@ mod interpreter {
                 assert!(plan.pooled.holds(address(slot)), "{slot}");
                 assert_eq!(decided(&plan, pool[slot].bind(py)), Some(true));
             }
-            for slot in [3, 4] {
+            // The float by its number, and the integer past a machine word by the scan.
+            for (slot, by_value) in [(3, Some(true)), (4, None)] {
                 assert!(!plan.pooled.holds(address(slot)), "{slot}");
-                assert_eq!(decided(&plan, pool[slot].bind(py)), None);
+                assert_eq!(decided(&plan, pool[slot].bind(py)), by_value);
             }
             let copies = [
                 PyString::new(py, "ok").into_any(),
@@ -266,11 +277,12 @@ mod interpreter {
     }
 
     /// Every other constant a table can answer is answered where it is the value:
-    /// `None`, a boolean and a `bytes` by their address, and a member of an
-    /// enumeration by its address and its own `==`. The rest is left to the scan: an
+    /// `None`, a boolean and a `bytes` by their address, a member of an enumeration by
+    /// its address and its own `==`, and a float by its number. A float, a boolean and
+    /// `None` that are no constant are refused there too. The rest is left to the scan: an
     /// equal object at another address, a member of another class, a class with an
-    /// `__eq__` of its own, a float, and a member whose class was given one that
-    /// refuses it once the table was built.
+    /// `__eq__` of its own, and a member whose class was given one that refuses it once
+    /// the table was built.
     #[test]
     fn a_union_plan_answers_its_other_constants_where_they_are_the_value() {
         use pyo3::types::{PyList, PyModule};
@@ -287,13 +299,16 @@ mod interpreter {
                   \x20   YES = 'yes'\n\
                   class Bit(enum.Flag):\n\
                   \x20   ONE = 1\n\
+                  class F(float):\n\
+                  \x20   pass\n\
                   class Own:\n\
                   \x20   __hash__ = None\n\
                   \x20   def __eq__(self, other): return self is other\n\
                   BY_ADDRESS = [True, b'raw', 'text', 7]\n\
                   BY_EQUALITY = [Hue.RED, Level.THREE, Word.YES, Bit.ONE]\n\
-                  SCANNED = [Own(), 1.5]\n\
-                  OUTSIDE = [Hue.BLUE, False, bytes([114, 97, 119]), Own(), 2.5]\n\
+                  SCANNED = [Own()]\n\
+                  OUTSIDE = [Hue.BLUE, bytes([114, 97, 119]), Own(), F(1.5)]\n\
+                  REFUSED = [False, 2.5]\n\
                   def spoil():\n\
                   \x20   Hue.__eq__ = lambda self, other: False\n",
                 c"constants.py",
@@ -331,6 +346,11 @@ mod interpreter {
             for one in scanned.iter().chain(&listed("OUTSIDE")) {
                 assert_eq!(decided(&plan, one.bind(py)), None, "{one:?}");
             }
+            for one in &listed("REFUSED") {
+                assert_eq!(decided(&plan, one.bind(py)), Some(false), "{one:?}");
+            }
+            let without = literal_union_plan(py, &members[1..2], &pool).expect("a boolean");
+            assert_eq!(decided(&without, none.bind(py)), Some(false));
             module.call_method0("spoil").expect("the class takes it");
             let [red, three, ..] = &by_equality[..] else {
                 panic!("four members")
@@ -380,7 +400,7 @@ mod interpreter {
             let plan = literal_union_plan(py, &members, &pool).expect("every member is a literal");
             let parsed = JsonValue::parse(
                 r#"["ok", "", "\u00e9", "zz", "red", "no", 1, 7, 3, 42, -1,
-                    1180591620717411303424, true, false, null, 1.5, [], {}]"#
+                    1180591620717411303424, true, false, null, 1.5, 2.5, [], {}]"#
                     .as_bytes(),
                 false,
             )
@@ -398,7 +418,11 @@ mod interpreter {
                 let decided = plan.decide_parsed(json);
                 let answerable = matches!(
                     json,
-                    JsonValue::Str(_) | JsonValue::Int(_) | JsonValue::Bool(_) | JsonValue::Null
+                    JsonValue::Str(_)
+                        | JsonValue::Int(_)
+                        | JsonValue::Bool(_)
+                        | JsonValue::Null
+                        | JsonValue::Float(_)
                 );
                 assert_eq!(decided.is_some(), answerable, "{json:?}");
                 if let Some(decided) = decided {
@@ -408,10 +432,13 @@ mod interpreter {
                 }
             }
             assert_eq!(
-                committed, 14,
-                "every parsed value but the big integer, the float and the containers"
+                committed, 16,
+                "every parsed value but the big integer and the containers"
             );
-            assert_eq!(admitted, 7, "\"ok\", \"\", \"\u{e9}\", 1, 7, true and null");
+            assert_eq!(
+                admitted, 8,
+                "\"ok\", \"\", \"\u{e9}\", 1, 7, true, null and 1.5"
+            );
             let either = literal_union_plan(
                 py,
                 &[Schema::NoneType, members[0].clone()],
@@ -424,6 +451,167 @@ mod interpreter {
                 (JsonValue::Bool(true), false),
             ] {
                 assert_eq!(either.decide_parsed(&json), Some(held), "{json:?}");
+            }
+        });
+    }
+
+    /// What holds no plan is told by its nodes, before a plan is built of its members: over
+    /// operands a machine word and a float hold, a schema is told a leaf where it has a plan.
+    #[test]
+    fn a_leaf_is_told_before_its_plan_is_built() {
+        Python::attach(|py| {
+            let pool = [1i64.into_pyobject(py).unwrap().into_any().unbind()];
+            let at = OperandIx::new(0);
+            let refined = |base: &Schema, constraint: Constraint| Schema::Refine {
+                base: Arc::new(base.clone()),
+                constraints: [constraint].into(),
+            };
+            let kinds = [
+                Schema::ANYTHING,
+                Schema::Int,
+                Schema::Float,
+                Schema::Str,
+                Schema::Bool,
+                Schema::Literal(ConstIx::new(0)),
+                Schema::list(valgebra_core::SeqShape::homogeneous(Schema::Int)),
+            ];
+            let mut schemas = kinds.to_vec();
+            for base in &kinds {
+                for constraint in [
+                    Constraint::Ge(at),
+                    Constraint::Gt(at),
+                    Constraint::Le(at),
+                    Constraint::Lt(at),
+                    Constraint::MultipleOf(at),
+                    Constraint::MinLen(1),
+                ] {
+                    schemas.push(refined(base, constraint));
+                }
+            }
+            let (mut told, mut others) = (0, 0);
+            for schema in &schemas {
+                for schema in [
+                    schema.clone(),
+                    Schema::Complement(Arc::new(schema.clone())),
+                    Schema::Union([Schema::Bool, schema.clone()].into()),
+                    Schema::Intersection([schema.clone(), Schema::Int].into()),
+                ] {
+                    let leaf = is_a_leaf(&schema, &[]);
+                    let plan = LeafPlan::of(&schema, &pool, py, &[]);
+                    assert_eq!(leaf, plan.is_some(), "{schema:?}");
+                    *(if leaf { &mut told } else { &mut others }) += 1;
+                }
+            }
+            assert!(
+                told > 50 && others > 50,
+                "{told} leaves and {others} others"
+            );
+        });
+    }
+
+    /// The plan of the outermost leaf of each place is held where the walk asks for it: by
+    /// its node where it stands alone, by its members where it is a union the tables are
+    /// asked for, and by the element where a list or a mapping of `str` keys reads it. What
+    /// has a reader of its own holds none, and nor does what lies in a leaf.
+    #[test]
+    fn a_plan_is_held_for_the_outermost_leaf_of_each_place() {
+        use valgebra_core::{Attribute, DefIx, Field, Openness, SeqShape};
+        Python::attach(|py| {
+            let pool = [1i64.into_pyobject(py).unwrap().into_any().unbind()];
+            let refined = |base: Schema, constraint: Constraint| Schema::Refine {
+                base: Arc::new(base),
+                constraints: [constraint].into(),
+            };
+            let (at, one) = (OperandIx::new(0), || Constraint::Ge(OperandIx::new(0)));
+            let (bound, step) = (|| refined(Schema::Int, one()), Constraint::MultipleOf(at));
+            let not = |schema: Schema| Schema::Complement(Arc::new(schema));
+            let union = |members: Vec<Schema>| Schema::Union(members.into());
+            let meet = |members: Vec<Schema>| Schema::Intersection(members.into());
+            let integer = || {
+                let whole = refined(Schema::Float, Constraint::MultipleOf(at));
+                meet(vec![union(vec![Schema::Int, whole]), not(Schema::Bool)])
+            };
+            let list = |schema: Schema| Schema::list(SeqShape::homogeneous(schema));
+            let set = |schema: Schema| Schema::Coll {
+                container: valgebra_core::CollKind::Set,
+                element: Arc::new(schema),
+            };
+            let mapping = |schema: Schema| Schema::KeyedMap {
+                fields: Vec::new().into(),
+                defaults: vec![MapClause {
+                    key: Schema::Str,
+                    value: schema,
+                }]
+                .into(),
+            };
+            let field = |name: &str, schema: Schema| Field {
+                name: name.into(),
+                schema,
+                required: true,
+            };
+            let record = Schema::record(
+                vec![field("a", bound()), field("b", Schema::Str)],
+                Openness::Closed,
+            );
+            let attribute = Schema::AttrRecord {
+                fields: [Attribute {
+                    name: "a".into(),
+                    schema: integer(),
+                }]
+                .into(),
+            };
+            let defs = [
+                union(vec![Schema::Int, list(Schema::Ref(DefIx::new(0)))]),
+                union(vec![Schema::Int, set(Schema::Ref(DefIx::new(1)))]),
+            ];
+            let guarded = |def: usize| meet(vec![Schema::Ref(DefIx::new(def)), not(Schema::Str)]);
+            let ranges = || union(vec![bound(), refined(Schema::Float, one())]);
+            for (schema, nodes, unions, listed) in [
+                (bound(), 1, 0, 0),
+                (integer(), 1, 0, 0),
+                (not(Schema::Str), 1, 0, 0),
+                (ranges(), 0, 1, 0),
+                // A union that begins with a kind or a constant holds its branches' plans.
+                (union(vec![Schema::NoneType, bound()]), 1, 0, 0),
+                (
+                    union(vec![Schema::Literal(ConstIx::new(0)), bound()]),
+                    1,
+                    0,
+                    0,
+                ),
+                (union(vec![Schema::Int, Schema::Str]), 0, 0, 0),
+                // A container reads each value against a refinement by its own reader.
+                (list(bound()), 0, 0, 0),
+                (set(bound()), 0, 0, 0),
+                (mapping(bound()), 0, 0, 0),
+                (
+                    Schema::tuple(SeqShape::fixed([bound(), Schema::Str])),
+                    1,
+                    0,
+                    0,
+                ),
+                (list(integer()), 0, 0, 1),
+                (mapping(integer()), 0, 0, 1),
+                (set(integer()), 1, 0, 0),
+                (list(set(integer())), 1, 0, 0),
+                (refined(list(integer()), Constraint::MinLen(1)), 0, 0, 1),
+                (record, 1, 0, 0),
+                (attribute, 1, 0, 0),
+                (refined(Schema::Str, Constraint::MinLen(1)), 0, 0, 0),
+                (refined(Schema::Int, step.clone()), 0, 0, 0),
+                (refined(Schema::Float, step), 1, 0, 0),
+                // The first definition is a tree of scalars, and the second is not.
+                (guarded(0), 1, 0, 0),
+                (meet(vec![guarded(0), bound()]), 1, 0, 0),
+                (guarded(1), 1, 0, 0),
+                (meet(vec![guarded(1), bound()]), 2, 0, 0),
+            ] {
+                let index = build_index(py, &schema, &defs, &pool);
+                let held = index.leaves.as_ref();
+                let held = held.map_or((0, 0), |held| (held.nodes.len(), held.unions.len()));
+                let read = index.readings.as_ref().map_or(0, |held| held.leaves.len());
+                assert_eq!((held, read), ((nodes, unions), listed), "{schema:?}");
+                assert_eq!(index.tables_past_literals, unions > 0, "{schema:?}");
             }
         });
     }
@@ -1039,4 +1227,138 @@ mod alternatives {
             }
         });
     }
+}
+
+// THEORY: numbers-are-one-sorted-list
+/// A union of ranges of numbers is held as the sorted list of disjoint ranges they admit,
+/// whatever their order, and a number is looked up where a range at a time admits it: over
+/// every union of three ranges with ends in a small band, one that ends before it starts
+/// among them, and over floats with each end open or closed.
+#[test]
+fn a_union_of_ranges_is_one_sorted_list() {
+    let order = |op, number| FloatTest::Order(op, number);
+    let ends: Vec<(i64, i64)> = (0..7).flat_map(|a| (0..7).map(move |b| (a, b))).collect();
+    let probes = -1..9_i64;
+    for (at, first) in ends.iter().enumerate() {
+        for (by, second) in ends.iter().enumerate() {
+            let third = ends[(at * 5 + by * 3) % ends.len()];
+            let ranges = [*first, *second, third];
+            let ints = Leaf::gathered(ranges.map(|(a, b)| Leaf::Ints(a, b)).into());
+            // Each range of floats is open at an end its place in the draw names.
+            let float = |place: usize, (a, b): (i64, i64)| {
+                let (a, b) = (
+                    f64::from(i32::try_from(a).unwrap()),
+                    f64::from(i32::try_from(b).unwrap()),
+                );
+                let least = if (at + place).is_multiple_of(2) {
+                    CompareOp::Gt
+                } else {
+                    CompareOp::Ge
+                };
+                let most = if (by + place).is_multiple_of(3) {
+                    CompareOp::Lt
+                } else {
+                    CompareOp::Le
+                };
+                Leaf::Floats([order(least, a), order(most, b)].into())
+            };
+            let each: Vec<Leaf> = (0..3).map(|place| float(place, ranges[place])).collect();
+            let floats = Leaf::gathered(each.clone());
+            assert!(ints.len() < 2 && floats.len() < 2, "{ranges:?} is one part");
+            for probe in probes.clone() {
+                let number = Number::Int(probe);
+                let one = ranges.iter().any(|(a, b)| (*a..=*b).contains(&probe));
+                let all = ints.iter().any(|leaf| leaf.holds(Exact::Int, number));
+                assert_eq!(all, one, "{probe} in {ranges:?}");
+                let whole = f64::from(i32::try_from(probe).unwrap());
+                for number in [
+                    whole,
+                    whole.next_up(),
+                    whole.next_down(),
+                    whole + 0.5,
+                    f64::NAN,
+                ] {
+                    let number = Number::Float(number);
+                    let one = each.iter().any(|leaf| leaf.holds(Exact::Float, number));
+                    let all = floats.iter().any(|leaf| leaf.holds(Exact::Float, number));
+                    assert_eq!(all, one, "{ranges:?} drawn at {at}, {by}");
+                }
+            }
+        }
+    }
+}
+
+/// Two ranges of integers with none between them are one, to the last word a machine
+/// integer holds, one range alone is the range it was, and what is no range is left a part.
+#[test]
+fn ranges_that_touch_are_one() {
+    let gathered = |ranges: &[(i64, i64)]| {
+        Leaf::gathered(ranges.iter().map(|(a, b)| Leaf::Ints(*a, *b)).collect())
+    };
+    assert!(matches!(
+        gathered(&[(4, 6), (1, 3)])[..],
+        [Leaf::Ints(1, 6)]
+    ));
+    assert!(matches!(
+        gathered(&[(3, i64::MAX), (i64::MAX, i64::MAX)])[..],
+        [Leaf::Ints(3, i64::MAX)]
+    ));
+    assert!(matches!(gathered(&[(2, 1), (4, 3)])[..], []));
+    let [Leaf::IntSpans(spans)] = &gathered(&[(5, 6), (1, 3), (2, 2)])[..] else {
+        unreachable!("two ranges apart");
+    };
+    assert_eq!(spans[..], [(1, 3), (5, 6)]);
+    let float = |op, number| Leaf::Floats([FloatTest::Order(op, number)].into());
+    let floats = |parts: Vec<Leaf>| Leaf::gathered(parts);
+    let past = floats(vec![
+        float(CompareOp::Gt, f64::INFINITY),
+        float(CompareOp::Lt, f64::NEG_INFINITY),
+    ]);
+    assert!(past.is_empty(), "no float is past an infinity");
+    let ends = floats(vec![
+        float(CompareOp::Lt, f64::INFINITY),
+        float(CompareOp::Gt, f64::NEG_INFINITY),
+    ]);
+    let admits = |number| {
+        ends.iter()
+            .any(|leaf| leaf.holds(Exact::Float, Number::Float(number)))
+    };
+    assert!(admits(f64::INFINITY) && admits(f64::NEG_INFINITY) && admits(0.0) && !admits(f64::NAN));
+    assert!(matches!(ends[..], [Leaf::Floats(_)]), "one range");
+    // Two that share an end are one.
+    let between = |least, most| {
+        let order = |op, number| FloatTest::Order(op, number);
+        Leaf::Floats([order(CompareOp::Ge, least), order(CompareOp::Le, most)].into())
+    };
+    let shared = floats(vec![between(1.0, 2.0), between(0.0, 1.0)]);
+    assert!(matches!(shared[..], [Leaf::Floats(_)]), "one range");
+    // An infinity is a number a closed end holds.
+    let point = floats(vec![
+        between(f64::INFINITY, f64::INFINITY),
+        between(0.0, 1.0),
+    ]);
+    let [Leaf::FloatSpans(spans)] = &point[..] else {
+        unreachable!("two ranges apart");
+    };
+    assert_eq!(spans.len(), 2);
+    // A step is no range, and stands beside the list of them.
+    let step = || Leaf::Floats([FloatTest::Step(2.0)].into());
+    let beside = floats(vec![
+        float(CompareOp::Ge, 5.0),
+        step(),
+        float(CompareOp::Le, 1.0),
+    ]);
+    assert!(matches!(beside[..], [Leaf::Floats(_), Leaf::FloatSpans(_)]));
+    let alone = floats(vec![float(CompareOp::Ge, 5.0), step()]);
+    let [Leaf::Floats(bound), Leaf::Floats(_)] = &alone[..] else {
+        unreachable!("a range and a step");
+    };
+    let one = "one range alone is itself, where it stood";
+    assert!(matches!(bound[..], [FloatTest::Order(..)]), "{one}");
+    // A union's ranges are gathered, and a meet's are not.
+    let parts = [Leaf::Ints(1, 3), Leaf::Ints(5, 6)];
+    let union = Leaf::joined(&parts, Exact::Int, true);
+    assert!(matches!(union, Leaf::IntSpans(_)));
+    let meet = Leaf::joined(&parts, Exact::Int, false);
+    assert!(matches!(meet, Leaf::All(_)));
 }

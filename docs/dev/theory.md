@@ -1072,13 +1072,14 @@ list, once, and the constants a meet leaves out are the complement of one, a mee
 being the complement of the union [FCB08, Lem. 6.2]. Two lists are met in one pass over both: the
 interval that ends first meets no later one of the other, and each two of what is shared stand
 apart by a gap of one list, so what the pass leaves is in form. The search for a value outside a
-set reads the numbers its goals leave as one such list and looks a candidate up in it. The pass is
+set reads the numbers its goals leave as one such list and looks a candidate up in it, and the
+walk looks a value's number up in the list a union of ranges is. The pass is
 proved here and not cited, the work giving the form alone.
 **[LOAD-BEARING: numbers-are-one-sorted-list]**
 
-IMPLEMENTED-BY: descr/interval.rs::IntervalSet::intersect, descr/floats.rs::shared_spans, descr/lower.rs::a_union_of_constants, descr/lower.rs::a_meet_leaving_constants_out, valgebra-py/src/difference/numbers.rs
+IMPLEMENTED-BY: descr/interval.rs::IntervalSet::intersect, descr/floats.rs::shared_spans, descr/lower.rs::a_union_of_constants, descr/lower.rs::a_meet_leaving_constants_out, valgebra-py/src/difference/numbers.rs, valgebra-py/src/check/index.rs::Leaf::gathered
 
-HELD-BY: descr/interval/tests.rs::a_set_of_points_is_the_join_of_each, descr/floats/tests.rs::a_set_of_points_is_the_join_of_each, a_union_of_constants_is_the_join_of_each, a_union_of_constants_spends_by_what_it_reads, a_meet_leaving_constants_out_is_the_meet_of_each, a_number_is_left_where_each_goal_leaves_it, the_numbers_a_list_leaves_out_are_not_walked, a_goal_a_range_says_is_read_once, test_a_range_is_told_from_the_numbers_of_a_list
+HELD-BY: descr/interval/tests.rs::a_set_of_points_is_the_join_of_each, descr/floats/tests.rs::a_set_of_points_is_the_join_of_each, a_union_of_constants_is_the_join_of_each, a_union_of_constants_spends_by_what_it_reads, a_meet_leaving_constants_out_is_the_meet_of_each, a_number_is_left_where_each_goal_leaves_it, the_numbers_a_list_leaves_out_are_not_walked, a_goal_a_range_says_is_read_once, test_a_range_is_told_from_the_numbers_of_a_list, a_union_of_ranges_is_one_sorted_list
 
 **A multiple is found through the greatest common divisor.** `a*t` and `c` agree
 modulo `m` for some `t` exactly where `gcd(a, m)` divides `c`, since the divisor

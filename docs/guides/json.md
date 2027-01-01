@@ -298,10 +298,10 @@ stream answers differently from the tree on documents the tests hold. The
 document shape is a tree the walk reads once and drops.
 
 A node that reads a Python object — an instance or attribute check, a
-predicate, a `MultipleOf`, a literal beside a float or a container — materializes just
+predicate, a `MultipleOf`, a literal beside a container — materializes just
 the value at that node. Where the walk can read the parsed value itself, it builds
 nothing: a literal is compared with a string, an integer that fits a machine word, a
-boolean or `null` where the document holds it, and order bounds, length bounds and a
+float, a boolean or `null` where the document holds it, and order bounds, length bounds and a
 pattern are asked of the number or the text there. A length bound on an array or an object compares
 nothing, so it builds nothing: an array's items are counted, and an object's
 keys as the dict `json.loads` builds holds them, a repeated key once.

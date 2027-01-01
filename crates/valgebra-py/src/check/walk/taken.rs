@@ -44,6 +44,8 @@ pub(super) enum Reading {
     LeafList,
     /// The reader of a list of a tree's reference, asked.
     TreeList,
+    /// A leaf standing in a field or an attribute, answered by the value's type and number.
+    LeafAlone,
     /// A scalar a definition alone reads, answered by its type with no walk of the
     /// definition.
     ScalarTold,

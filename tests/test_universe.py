@@ -11,15 +11,19 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import operator
 import tomllib
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 import annotated_types as at
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from valgebra import (
+    ValidationError,
     Validator,
     anything,
     complement,
@@ -159,46 +163,110 @@ def _bounded(marker: at.BaseMetadata) -> Validator[Any]:
     )
 
 
-#: The sets a JSON frontend writes over the numbers: each admits both spellings.
-_NUMBER_SETS = [
-    NUMBER,
-    INTEGER,
-    _bounded(at.Ge(3)),
-    _bounded(at.Lt(3)),
-    _bounded(at.MultipleOf(3)),
-    union(Literal[3], Literal[3.0]),  # ty: ignore[invalid-type-form]
-    intersection(NUMBER, complement(_bounded(at.MultipleOf(3)))),
-    intersection(INTEGER, complement(_bounded(at.Ge(3)))),
+#: Whether a value is a member of a set, said in Python and by no validator.
+_Member = Callable[[object], bool]
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+#: Each marker, the name of its operand, and the question it asks of a value.
+_QUESTIONS: list[tuple[type, str, Callable[[Any, Any], object]]] = [
+    (at.Ge, "ge", operator.ge),
+    (at.Gt, "gt", operator.gt),
+    (at.Le, "le", operator.le),
+    (at.Lt, "lt", operator.lt),
+    (at.MultipleOf, "multiple_of", lambda value, step: value % step == 0),
 ]
 
 
-#: The sets a JSON frontend can build: a leaf of both spellings, or any connective.
-_number_sets = st.recursive(
+def _holds(marker: at.BaseMetadata, value: object) -> bool:
+    """Whether `value` satisfies one bound or step, as Python's operators read it.
+
+    A bound and a step read the number an instance of a subclass holds, and none of
+    the subclass's own operators.
+    """
+    if isinstance(value, float):
+        value = float.__add__(value, 0.0)
+    elif isinstance(value, int):
+        value = int.__add__(value, 0)
+    [(operand, asks)] = [
+        (getattr(marker, name), asks)
+        for kind, name, asks in _QUESTIONS
+        if isinstance(marker, kind)
+    ]
+    try:
+        return bool(asks(value, operand))
+    except (TypeError, OverflowError):
+        return False
+
+
+def _numbers_under(marker: at.BaseMetadata) -> tuple[Validator[Any], _Member]:
+    return _bounded(marker), lambda value: _is_number(value) and _holds(marker, value)
+
+
+def _anything_under(marker: at.BaseMetadata) -> tuple[Validator[Any], _Member]:
+    return Validator(Annotated[object, marker]), lambda value: _holds(marker, value)
+
+
+def _either(
+    a: tuple[Validator[Any], _Member], b: tuple[Validator[Any], _Member]
+) -> tuple[Validator[Any], _Member]:
+    return union(a[0], b[0]), lambda value: a[1](value) or b[1](value)
+
+
+def _both(
+    a: tuple[Validator[Any], _Member], b: tuple[Validator[Any], _Member]
+) -> tuple[Validator[Any], _Member]:
+    return intersection(a[0], b[0]), lambda value: a[1](value) and b[1](value)
+
+
+def _neither(
+    a: tuple[Validator[Any], _Member],
+) -> tuple[Validator[Any], _Member]:
+    return complement(a[0]), lambda value: not a[1](value)
+
+
+#: The sets a JSON frontend writes over the numbers, each with its members: each admits
+#: both spellings.
+_NUMBER_SETS: list[tuple[Validator[Any], _Member]] = [
+    (NUMBER, _is_number),
+    (INTEGER, lambda value: _is_number(value) and _holds(at.MultipleOf(1), value)),
+    _numbers_under(at.Ge(3)),
+    _numbers_under(at.Lt(3)),
+    _numbers_under(at.MultipleOf(3)),
+    (
+        union(Literal[3], Literal[3.0]),  # ty: ignore[invalid-type-form]
+        lambda value: type(value) in {int, float} and value == 3,
+    ),
+    _both((NUMBER, _is_number), _neither(_numbers_under(at.MultipleOf(3)))),
+]
+
+_orders = st.sampled_from([at.Ge, at.Gt, at.Le, at.Lt])
+_operands = st.sampled_from([-3, 0, 3, 2.5, 2**53, 1e300])
+
+#: The sets a JSON frontend can build, each with its members: a leaf of both spellings,
+#: or any connective.
+_numbers_and_members = st.recursive(
     st.one_of(
         st.sampled_from(_NUMBER_SETS),
-        st.builds(
-            lambda marker, bound: _bounded(marker(bound)),
-            st.sampled_from([at.Ge, at.Gt, at.Le, at.Lt]),
-            st.sampled_from([-3, 0, 3, 2.5, 2**53, 1e300]),
-        ),
+        st.builds(lambda order, n: _numbers_under(order(n)), _orders, _operands),
         # A bound over the top, which holds a number of either spelling.
+        st.builds(lambda order, n: _anything_under(order(n)), _orders, _operands),
         st.builds(
-            lambda marker, bound: Validator(Annotated[object, marker(bound)]),
-            st.sampled_from([at.Ge, at.Gt, at.Le, at.Lt]),
-            st.sampled_from([-3, 0, 3, 2.5, 2**53, 1e300]),
-        ),
-        st.builds(
-            lambda step: _bounded(at.MultipleOf(step)),
+            lambda step: _numbers_under(at.MultipleOf(step)),
             st.sampled_from([1, 2, 3, 1024, 0.5]),
         ),
     ),
     lambda inner: st.one_of(
-        st.builds(union, inner, inner),
-        st.builds(intersection, inner, inner),
-        st.builds(complement, inner),
+        st.builds(_either, inner, inner),
+        st.builds(_both, inner, inner),
+        st.builds(_neither, inner),
     ),
     max_leaves=6,
 )
+_number_sets = _numbers_and_members.map(lambda written: written[0])
 
 #: The floats an `int` compares equal to: every float at or past `2**53` is one, so
 #: the integers a float reaches are drawn too, and `-0.0` is the class of `0`.
@@ -261,44 +329,61 @@ _numbers = st.one_of(
 )
 
 
-@given(_number_sets, st.lists(_numbers, max_size=6))
-def test_a_list_of_numbers_answers_as_the_walk_of_the_same_set(
-    written: Validator[Any], values: list[object]
+@given(_numbers_and_members, _numbers)
+def test_a_number_set_holds_its_values_wherever_it_stands(
+    drawn: tuple[Validator[Any], _Member], value: object
 ) -> None:
-    """A list of a number set answers as a list of its twin, read by the walk.
+    """A number set holds what its bounds, its steps and its connectives say, anywhere.
 
-    A set built from the numbers' kinds, bounds and steps decides a value of an
-    exact builtin type by its type and its number, and a list of one is read
-    that way. The twin holds the same values and a member none of these is,
-    which keeps it from that reading.
+    A set built from the numbers' kinds, bounds and steps decides a value of an exact
+    builtin type by its type and its number, as the whole schema, in a field, at a
+    position, among branches and in a container alike. What it holds is computed here
+    from its parts by Python's own operators.
     """
-    twin = Validator([union(written, frozenset[int])]).is_valid(values)
-    assert Validator([written]).is_valid(values) == twin
-    assert (values in Validator([written])) == twin
+    written, holds = drawn
+    held = holds(value)
+    for schema, around in (
+        (written, value),
+        (Validator({"a": written, "b?": written}), {"a": value, "b": value}),
+        (Validator([str, written]), ["x", value]),
+        (union(written, frozenset[int]), value),
+        (Validator({str: written}), {"a": value, "b": value}),
+        (Validator([written]), [value, value]),
+    ):
+        assert schema.is_valid(around) == held
+        if held:
+            schema.validate(around)
+        else:
+            with pytest.raises(ValidationError):
+                schema.validate(around)
 
 
-class _Unheld:
-    """A class no drawn value is an instance of, and no leaf reads."""
-
-
-@given(_number_sets, st.lists(_numbers | documents | strangers, max_size=6))
-def test_a_list_of_numbers_met_with_the_universe_answers_as_the_walk(
-    written: Validator[Any], values: list[object]
+@given(_numbers_and_members, st.lists(_numbers, max_size=6))
+def test_a_list_of_numbers_holds_what_its_numbers_set_holds(
+    drawn: tuple[Validator[Any], _Member], values: list[object]
 ) -> None:
-    """A list of a number set met with the JSON values answers as its twin's walk.
+    written, holds = drawn
+    held = all(holds(value) for value in values)
+    assert Validator([written]).is_valid(values) == held
+    assert (values in Validator([written])) == held
+
+
+@given(_numbers_and_members, st.lists(_numbers | documents | strangers, max_size=6))
+def test_a_list_of_numbers_met_with_the_universe_holds_what_both_hold(
+    drawn: tuple[Validator[Any], _Member], values: list[object]
+) -> None:
+    """A list of a number set met with the JSON values holds what the two hold.
 
     The JSON values are a tree of scalars: a scalar is decided by its type and
     its number, the set's and the tree's together, and a list or a dict the tree
-    reads on is walked. The twin holds the same values and a class none of these
-    is an instance of, which keeps it from that reading; a member such as
-    `frozenset[int]` would hold the empty frozenset a stranger is.
+    reads on is walked. The set's members are computed from its parts, and the
+    universe's by the universe alone.
     """
+    written, holds = drawn
     met = intersection(written, JSON_VALUE)
-    twin = Validator([union(met, _Unheld)]).is_valid(values)
-    assert Validator([met]).is_valid(values) == twin
-    assert Validator([union(complement(met), _Unheld)]).is_valid(values) == (
-        Validator([complement(met)]).is_valid(values)
-    )
+    held = [holds(value) and JSON_VALUE.is_valid(value) for value in values]
+    assert Validator([met]).is_valid(values) == all(held)
+    assert Validator([complement(met)]).is_valid(values) == (not any(held))
 
 
 @given(

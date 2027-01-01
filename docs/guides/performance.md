@@ -985,6 +985,32 @@ program that builds validators per request, and to no validation call.
   memo is armed (`leaf_reads_here` in `check/walk/scalar.rs`). On the profiled CPython
   3.15 wheel a thousand values against that set count 89% fewer instructions than walked
   (`list_guarded` in `scripts/perf_shapes.py`).
+- **A leaf is asked for where only a leaf can stand.** A leaf that is the whole schema, a
+  field or an attribute is read by the same plan (`leaf_alone` in `check/walk/scalar.rs`),
+  which the index holds by its node's address. The question is in the arms of the four
+  nodes a leaf can be, behind one word, and not in the readers of a root, a record and an
+  attribute, where a scalar would pay for it: asked there, `int` reads 14 more
+  instructions a call and a record of two scalars 35. On the build without a profile,
+  CPython 3.15, `is_valid` of an integer against JSON Schema's `integer` runs 47% fewer of
+  the extension's instructions than walked, and of a float 52%; a record with such a field
+  28%, and a parsed one 25%. `Annotated[int, Ge(0)]` runs 10% fewer.
+- **A union of ranges is one sorted list.** What a union of bounded numbers leaves of one
+  exact type is the sorted list of disjoint ranges it admits [LN26, §6.1], and a number is
+  looked up by halves (`Leaf::gathered` in `check/index.rs`). Among two hundred ranges of
+  integers one is found or refused in 70 ns, where a range at a time takes 6.8 us.
+- **The first member of a meet is walked with no question.** A meet walks a member again
+  where one before it entered a definition, and the first has none before it, so its walk
+  asks nothing (`check_intersection` in `check/walk.rs`). That pays for the word a meet
+  asks of a leaf: a dataclass, the meet of its class and its attributes, reads as many
+  instructions with both as with neither.
+- **A refinement's base is told apart once.** A base that is a scalar kind has no elements,
+  and one that has elements is no scalar, so a refinement asks which it is and then one
+  question of the two (`check_refine` in `check/walk/scalar.rs`). That pays for the word a
+  refinement asks of a leaf.
+- **A function called from a hot one takes its frame by reference.** The walk's context is
+  56 bytes: handed on by value from one arm of `member`, it is copied on entry whichever
+  arm is taken, 4 to 6 instructions a node and 4% of a call that checks an `int`. A reference to
+  the frame that holds it costs nothing (`told_as_a_leaf` in `check/walk.rs`).
 - **A tree of scalars is read by each value's type.** A definition whose union
   holds only leaves refusing every list and dict, a list of the definition and a
   mapping of `str` keys to it -- the values `json.loads` returns, `int |
@@ -1279,9 +1305,11 @@ program that builds validators per request, and to no validation call.
 - **A union of literals is a table.** A union whose members are all literals, or
   `None` and literals -- a `Literal["a", "b", ...]`, a discriminator, a
   `Literal["a"] | None` -- is compiled once into value-keyed sets, one for its integer literals and one for its string
-  literals (`UnionPlan` in `crates/valgebra-py/src/check/index.rs`). An exact
-  `int` or `str` value is one set lookup, so the cost stops growing with the
-  number of literals. The integer set is consulted only for an exact `int`
+  literals (`UnionPlan` in `crates/valgebra-py/src/check/index.rs`), beside one of its
+  floats. An exact `int`, `str` or `float` value is one set lookup, so the cost stops
+  growing with the number of literals: among two hundred floats one is found in 80 ns, and
+  a document that is one is read in 110, where a comparison with each in turn takes 2,600
+  and 4,700. The integer set is consulted only for an exact `int`
   (never a `bool`) and the string set only for an exact `str`. A parsed JSON
   string or machine integer is the exact `str` or `int` `json.loads` would
   build of it, and the same sets answer it, where the walk compared it with
@@ -1299,9 +1327,9 @@ program that builds validators per request, and to no validation call.
   the build without a profile (`--binding-literal`, `--binding-literal-explain`).
   `None`, a `bool` or a `bytes` that is one of the constants is answered by its
   address, and a member of an enumeration by its address and its own `==`, where the
-  scan compared it with each member in turn; a parsed `null` or boolean is answered
-  either way. Any other value -- a `float`, a subclass instance, another parsed
-  value -- falls back to the scan, which remains the single source of truth, and tests
+  scan compares it with each member in turn; `None`, a boolean and a parsed `null` are
+  answered either way. Any other value -- a subclass instance, a container -- falls back
+  to the scan, which remains the single source of truth, and tests
   hold the two to one verdict over the cross-type cases. On the wheel built without a
   profile, on CPython 3.15, a list of `Literal["a", "b", "c", "d"] | None` reads 75%
   fewer instructions walked and 87% fewer through `validate` than read by the scan, a

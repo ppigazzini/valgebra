@@ -8,7 +8,7 @@
 //!
 //! Scalar membership and structural traversal are answered directly on each
 //! variant. A node that reads a Python object — an instance or attribute check,
-//! a refinement's constraint, a literal beside a float or a container —
+//! a refinement's constraint, a literal beside a container —
 //! materializes the value with [`Value::to_python`], where no reading of the
 //! parsed value settles it first; for a JSON value that builds the Python object
 //! the object path would have received from `json.loads`, so the decision matches.
