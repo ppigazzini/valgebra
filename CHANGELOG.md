@@ -22,6 +22,7 @@ answer of its own, or a repair to a change not yet released.
 - fix: print a system of equations in its normal form
 - fix: read an alias written bare as its defaults in any form
 - fix: read a generic base written bare as its defaults
+- fix: tell a record of a union by a tag that is None
 
 -->
 
@@ -63,6 +64,12 @@ answer of its own, or a repair to a change not yet released.
   `B` two such, `intersection(complement([A]), complement([B]))` prints as `complement(list[X])`, where
   0.0.46 writes `intersection(complement(list[X]))`, which reads back as a schema that prints
   otherwise. `intersection(A, complement(B))` prints as `nothing`.
+
+- **A record of a union is told by a tag that is `None`.** Take the union of `{"error": None, "a": int,
+  "b": int}` and `{"error": Literal["blocked"], "by": str}`. `{"error": "blocked", "a": 1, "b": 2}` is
+  reported against the second record: `by` is missing, and `a` and `b` are unexpected. A tag no record
+  holds is reported alone, at `error`, naming `None` and `"blocked"`. 0.0.46 reads no tag in such a
+  union: it reports both values at `error`, as the first record does, `expected None`.
 
 ### Changed
 

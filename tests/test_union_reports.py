@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 import annotated_types as at
 import pytest
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from valgebra import (
@@ -300,13 +300,16 @@ _FIELD_TYPES = (int, str, bytes, list[int], Annotated[str, at.MaxLen(2)], None)
         st.sampled_from(("a_kind", "kind", "zz_kind")), st.sampled_from(_TAGS)
     ),
     beside=st.booleans(),
+    void=st.integers(min_value=0, max_value=9),
 )
-def test_a_tagged_value_is_reported_by_the_record_its_tag_names(
+def test_a_tagged_value_is_reported_by_the_record_its_tag_names(  # noqa: PLR0913
+    *,
     shapes: list[tuple[Callable[[dict], object], dict]],
     named: int,
     fields: dict,
     tag: tuple[str, Callable[[str], object]],
-    beside: bool,  # noqa: FBT001
+    beside: bool,
+    void: int,
 ) -> None:
     """The union reports what the named record reports alone.
 
@@ -314,16 +317,17 @@ def test_a_tagged_value_is_reported_by_the_record_its_tag_names(
     own failures says what to change. The tag may sort before or after the field
     that fails, another record may admit more of the value, and a branch that is
     no record may stand beside them; `load` reports as `validate` does. A tag is a
-    constant, a pattern that lists its words, or a constant met with its type or
-    under a rule, and a branch is a record, or a meet or a rule over one.
+    constant, `None` among them, a pattern that lists its words, or a constant met
+    with its type or under a rule, and a branch is a record, or a meet or a rule
+    over one.
     """
     key, spelled = tag
     records = [
-        write({key: spelled(f"k{number}")} | shape)
+        write({key: None if number == void else spelled(f"k{number}")} | shape)
         for number, (write, shape) in enumerate(shapes)
     ]
     named %= len(records)
-    value = {key: f"k{named}", **fields}
+    value = {key: None if named == void else f"k{named}", **fields}
     alone = Validator(records[named])
     schema = union(*records, None) if beside else union(*records)
     assert schema.is_valid(value) == alone.is_valid(value)
@@ -399,13 +403,16 @@ _TOLD: tuple[tuple[object, object], ...] = (
     ),
     carried=st.sampled_from(("k9", "", 1, None, ["k0"], ...)),
     beside=st.sampled_from((..., *_BESIDE)),
+    void=st.integers(min_value=0, max_value=9),
 )
-def test_a_tag_no_record_holds_is_the_whole_report(
+def test_a_tag_no_record_holds_is_the_whole_report(  # noqa: PLR0913
+    *,
     shapes: list[tuple[Callable[[dict], object], dict]],
     fields: dict,
     tag: tuple[str, int],
     carried: object,
     beside: object,
+    void: int,
 ) -> None:
     """The union reports what the record of its joined tags reports alone.
 
@@ -414,19 +421,31 @@ def test_a_tag_no_record_holds_is_the_whole_report(
     hold. Nothing else is known wrong with it: another tag would hold it to other
     fields. A value without the key is outside that record too. A union that holds a
     dict outside that record, beside its records, names no tags: they are not all.
+    One record's tag may be `None`, and a key every record holds `None` at is one more
+    tag of theirs.
     """
     key, spelling = tag
+    assume(carried is not None or void >= len(shapes))
+
+    def pinned(spelled: Callable[[str], object], number: int) -> object:
+        return None if number == void else spelled(f"k{number}")
+
     records = [
-        write({key: _TAGS[spelling](f"k{number}")} | shape)
+        write({key: pinned(_TAGS[spelling], number)} | shape)
         for number, (write, shape) in enumerate(shapes)
     ]
-    tags = union(*(_JOINED[spelling](f"k{number}") for number in range(len(records))))
-    joined = Validator({key: tags, anything: anything})
+    tags = union(*(pinned(_JOINED[spelling], number) for number in range(len(records))))
+    shared = {
+        name: None
+        for name in ("a", "b", "y", "z")
+        if all(shape.get(name, int) is None for _, shape in shapes)
+    }
+    joined = Validator({key: tags, **shared, anything: anything})
     assert Validator(union(*records)).relation_to(joined) == "subset"
     schema = union(*records) if beside is ... else union(*records, beside)
     value = fields if carried is ... else {key: carried, **fields}
     expected = _errors(joined, value)
-    assert [item["path"] for item in expected] == [(key,)]
+    assert (key,) in [item["path"] for item in expected]
     if intersection(schema, dict).relation_to(joined) != "subset":
         assert beside not in (..., *_DICTLESS)
         assert Validator(schema).is_valid(value) or (
@@ -436,7 +455,19 @@ def test_a_tag_no_record_holds_is_the_whole_report(
     assert _errors(schema, value) == expected
     with pytest.raises(ValidationError) as first:
         Validator(schema).validate(value, limit=1)
-    assert list(first.value.errors) == expected
+    assert list(first.value.errors) == expected[:1]
+
+
+def test_none_is_a_tag_as_a_literal_is() -> None:
+    """`{"error": None}` is told by its `None`, a set of one value as `"blocked"` is."""
+    verdict = union(
+        {"error": None, "a": int, "b": int},
+        {"error": Literal["blocked"], "by": str},
+    )
+    held = _errors(verdict, {"error": "blocked", "a": 1, "b": 2})
+    assert [item["path"] for item in held] == [("by",), ("a",), ("b",)]
+    (unnamed,) = _errors(verdict, {"error": "other", "a": 1, "b": 2})
+    assert unnamed["path"] == ("error",)
 
 
 # THEORY: a-tag-no-record-holds

@@ -675,10 +675,11 @@ fn pins<'s>(fields: &'s [Field], ctx: Ctx<'s>) -> impl Iterator<Item = &'s Arc<s
 }
 
 /// The constants a field's value is one of, where its schema pins it to some:
-/// literals, and `str`s under a pattern that lists its words ([`pinned_to`]).
+/// literals, `None`, which is a set of one value as a literal is, and `str`s under
+/// a pattern that lists its words ([`pinned_to`]).
 fn pinned<'s>(schema: &'s Schema, ctx: Ctx<'_>) -> Option<&'s [Schema]> {
     pinned_to(schema, &|one| match one {
-        Schema::Literal(_) => true,
+        Schema::Literal(_) | Schema::NoneType => true,
         Schema::Refine { base, constraints } => match (base.as_ref(), &constraints[..]) {
             (Schema::Str, [Constraint::Regex(pattern)]) => ctx
                 .index

@@ -403,7 +403,8 @@ and reads a definition's tags, the same way. One report unfolds `DEFINITIONS_UNF
 definitions, and a branch past them may hold any dict.
 
 **Each branch is asked what it keeps at the key** (`Keeps`), its projection there
-[Cas23, (14)]. A record keeps the constants it pins. A mapping, a keyed map that names
+[Cas23, (14)]. A record keeps the constants it pins, `None` among them: it is a set of
+one value as a literal is. A mapping, a keyed map that names
 no field, pins no key and keeps at each the values of the clauses that claim it, so
 `dict[str, int]` refuses a tag that is a text. It is asked by the kinds of its clauses
 alone (`by_its_kind`), so reading a tag calls no predicate and walks no container; where

@@ -295,8 +295,8 @@ is no closer branch, so a single `union_error` is the honest report. A
 `complement` likewise reports one failure at its location.
 
 Of several **record** branches, one is explained. Where every record branch pins
-one key to constants — a tag — it is the record whose constants hold the value's
-entry there, however much of the value another admits: every other record refuses
+one key to constants, `None` among them — a tag — it is the record whose
+constants hold the value's entry there, however much of the value another admits: every other record refuses
 the tag itself. So a value tagged for one record of a union is reported against
 that record:
 
