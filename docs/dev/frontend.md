@@ -402,8 +402,13 @@ order of the questions, and each is asked of an attribute the runtime fills in:
    it shares with the class whose field it is: it is itself with its own
    defaults, whole (`substitute` in `build.rs`) as inside a form
    (`test_a_class_written_bare_keeps_its_own_default` in
-   `tests/test_generic_classes.py`). A class two bases reach under two arguments
-   is refused. The fields are not the raw `__annotations__` (see the reading
+   `tests/test_generic_classes.py`). So is a base written bare: `class
+   Child(Base)` derives from `Base` at its defaults, and a field declared with a
+   parameter of `Base` that has none is refused naming `Base[...]`, since PEP 484
+   reads it as `Any` (`test_a_base_written_bare_takes_its_defaults`). Below 3.12
+   `typing.TypedDict` keeps no record of a base written bare, and such a field is
+   refused as the type variable it is. A class two bases reach under two
+   arguments is refused. The fields are not the raw `__annotations__` (see the reading
    below): under `from __future__ import annotations` those are strings, so a
    `NotRequired[...]` is invisible to the class's own key sets, which read every
    such key as required. A qualifier on the resolved hint wins over the key
