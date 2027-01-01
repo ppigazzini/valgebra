@@ -1730,11 +1730,19 @@ impl Schema {
     /// The read-only companion of [`map_children`](Self::map_children): a walk
     /// that only looks does not need to rebuild what it looked at.
     pub(crate) fn push_children<'a>(&'a self, out: &mut Vec<&'a Schema>) {
+        self.children_into(out);
+    }
+
+    /// Extend `out` with each child schema of this node, in declaration order: the one reading
+    /// of what a node holds. It hands over a run at a time, so a buffer that keeps the children
+    /// grows once for them ([`push_children`](Self::push_children)), and a level that counts
+    /// its leaves keeps the others alone ([`Level`]).
+    fn children_into<'a>(&'a self, out: &mut impl Extend<&'a Schema>) {
         match self {
             Schema::Union(members) | Schema::Intersection(members) => out.extend(members.iter()),
-            Schema::Complement(inner) | Schema::Coll { element: inner, .. } => {
-                out.push(inner);
-            }
+            Schema::Complement(inner)
+            | Schema::Coll { element: inner, .. }
+            | Schema::Refine { base: inner, .. } => out.extend(Some(&**inner)),
             // The sequence's own element set, read from the shape rather than
             // restated here: where a sequence keeps an element is the shape's
             // to say.
@@ -1742,14 +1750,10 @@ impl Schema {
             Schema::KeyedMap { fields, defaults } => {
                 out.extend(fields.iter().map(|field| &field.schema));
                 for clause in defaults.iter() {
-                    out.push(&clause.key);
-                    out.push(&clause.value);
+                    out.extend([&clause.key, &clause.value]);
                 }
             }
-            Schema::AttrRecord { fields } => {
-                out.extend(fields.iter().map(|field| &field.schema));
-            }
-            Schema::Refine { base, .. } => out.push(base),
+            Schema::AttrRecord { fields } => out.extend(fields.iter().map(|field| &field.schema)),
             // The leaves: the scalars, the bounds, the pooled atoms and the two
             // reference forms hold no schema. Listed rather than caught by `_`,
             // so a variant that holds one is a compile error here as it is in
@@ -2044,10 +2048,11 @@ impl Schema {
     /// Read level by level against two buffers rather than by recursion. The
     /// obvious spelling asks each node for its `children`, which collects them
     /// into a vector of that node's own, so every node holding a child
-    /// allocates one and frees it; two buffers serve the whole walk, and a leaf
-    /// allocates neither. The walk is also iterative, so reading the depth off
-    /// a deep schema descends none of the native stack the depth bound is there
-    /// to protect. A level at a time, the depth is a count of levels and no
+    /// allocates one and frees it; two buffers serve the whole walk. A leaf is
+    /// counted where it stands and a level keeps the other nodes alone, so a
+    /// record of scalars is measured with neither. The walk is also iterative,
+    /// so reading the depth off a deep schema descends none of the native
+    /// stack the depth bound is there to protect. A level at a time, the depth is a count of levels and no
     /// node carries its own, as each would on a stack holding a pending node's
     /// depth beside it.
     ///
@@ -2057,8 +2062,9 @@ impl Schema {
     /// returns: the sweep spends its whole budget on it and reports no verdict,
     /// which `scripts/mutation_gate.py` reads as a rig fault rather than as a
     /// result, and the lane fails having judged nothing. Breaking out of a
-    /// `loop` reads the same condition and compiles to the same walk, and no
-    /// single edit to it removes the exit.
+    /// `loop` on a pattern reads the same condition and compiles to the same
+    /// walk, and no single edit to it removes the exit: of `leaves == 0` the
+    /// mutation is `leaves != 0`, which a finished walk never meets.
     #[must_use]
     pub fn measure<'a>(
         &'a self,
@@ -2078,19 +2084,16 @@ impl Schema {
         {
             Self::push_patterns(constraints, patterns);
         }
-        let mut level: Vec<&Schema> = Vec::new();
-        let mut next: Vec<&Schema> = Vec::new();
-        self.push_children(&mut level);
+        let mut level = Level::default();
+        let mut next = Level::default();
+        self.children_into(&mut level);
         loop {
-            if level.is_empty() {
+            if matches!((level.kept.len(), level.leaves), (0, 0)) {
                 break;
             }
             measure.depth += 1;
-            for node in level.drain(..) {
-                if node.is_a_leaf() {
-                    measure.nodes += 1;
-                    continue;
-                }
+            measure.nodes += std::mem::take(&mut level.leaves);
+            for node in level.kept.drain(..) {
                 measure.nodes += node.own_nodes();
                 measure.escaped_self_ref |= escapes(node);
                 if let Schema::Refine { constraints, .. } = node
@@ -2100,11 +2103,31 @@ impl Schema {
                 {
                     Self::push_patterns(constraints, patterns);
                 }
-                node.push_children(&mut next);
+                node.children_into(&mut next);
             }
             std::mem::swap(&mut level, &mut next);
         }
         measure
+    }
+}
+
+/// One level of the tree [`Schema::measure`] reads: how many leaves it holds, and the nodes
+/// that are none, which hold the next.
+#[derive(Default)]
+struct Level<'a> {
+    kept: Vec<&'a Schema>,
+    leaves: usize,
+}
+
+impl<'a> Extend<&'a Schema> for Level<'a> {
+    fn extend<T: IntoIterator<Item = &'a Schema>>(&mut self, children: T) {
+        for child in children {
+            if child.is_a_leaf() {
+                self.leaves += 1;
+            } else {
+                self.kept.push(child);
+            }
+        }
     }
 }
 

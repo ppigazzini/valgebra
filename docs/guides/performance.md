@@ -600,6 +600,12 @@ program that builds validators per request, and to no validation call.
   fewer instructions than through the dispatch, and one of fifty strings in 11% fewer. The pool indexes its
   constants by type and value or by address (`Pool::intern_keyed`), so interning
   one is a lookup rather than a scan.
+- **A measure keeps no leaf.** The depth and the nodes a schema is accepted on are read a
+  level at a time, and a leaf is counted where its parent hands it over, so only the nodes
+  that hold another are kept for the next level and a record of scalars takes no buffer
+  (`Schema::measure` in `ir.rs`). Composing validators takes 3.8% fewer instructions than
+  with every child kept (`--binding-compose`), and on the profiled wheel, CPython 3.15, a
+  union of five compiles in 1.1% fewer and a `TypedDict` of three fields in 0.7%.
 - **The `typing` forms are resolved once per interpreter** (`forms` in
   `build.rs`), and `dataclasses` is imported on the first dataclass a program
   compiles (`DATACLASS_READING` in `build/classes.rs`). Held among the forms,
@@ -1029,6 +1035,9 @@ program that builds validators per request, and to no validation call.
   The index holds the plans of leaves and trees behind one word, and the
   reference's arm asks whether it holds any and whether the value is a Python
   one, so a validator holding none pays a load and a comparison a reference.
+  Every scan of a tree's container ends at the first value refused, so how it ended is the
+  answer and no flag stands beside it (`closed` in `check/walk/tree.rs`), which is 0.4% of
+  the walk of a tree twelve deep.
 - **A list or a mapping of a tree is read by each value's type.** `list[J]` and
   `dict[str, J]`, the arrays and the objects of the JSON values `J`, read each value as
   the tree's reading does at the value's reference, the bounds asked once for the
@@ -1084,6 +1093,15 @@ program that builds validators per request, and to no validation call.
   either. A list nested twenty-five deep reads 9.8% fewer instructions (`--binding-deep`), a
   parsed document of nested arrays 4.0% (`--binding-json-deep`) and a list of records 1.6%
   (`--binding-record-list`).
+- **A kind is asked for before the level.** Whether an element is a scalar kind is one test
+  of the schema, and whether there is a level left to open reads the state of the call, so the
+  kind is asked first (`homogeneous_scalar` in `check/walk/scalar.rs`). A list nested
+  twenty-five deep, whose element is a list at every level, reads 3.3% fewer instructions on
+  the profiled wheel than with the level asked first.
+- **A tuple is split on its tail once.** One of fixed positions repeats none, so its length is
+  one comparison and no reading of a repeated element is asked of it (`tuple_matches` in
+  `check/walk/sequence.rs`). A `tuple[int, str, float]` reads 2.5% fewer instructions on the
+  profiled wheel than with both asked of every tuple.
 - **A list is read through a snapshot where that pays.** Reading a list element
   hands out an owned reference, a count written on the element twice; a tuple
   copy pays those writes in two loops inside the interpreter and none in the
@@ -1296,6 +1314,8 @@ program that builds validators per request, and to no validation call.
   that begins with a literal is a function apart, since its table is a lookup the registers are
   saved for. A list nested in a recursive schema reads 2.1% fewer instructions
   (`--binding-memo`), and a parsed array of a union of records 0.3% (`--binding-json-union`).
+  A union of no branch is told before that, so no reading asks again whether there is a first
+  one, and a union of scalars reads 0.8% fewer on the profiled wheel (`check_union`).
 - **A caller's code is asked last.** A union and an `intersection` hold their
   members in an order of their own, and what runs a predicate on the value sorts
   after what runs none (`Schema::asks_a_predicate` in `ir.rs`), as a predicate
@@ -2266,7 +2286,8 @@ plain release builds (`.github/workflows/release.yml` says why); what that buys,
 shapes it costs, is [measured above](#baseline-matrix). A path the training
 workload never enters is laid out by chance, so the workload reads lists of
 scalars, of literals, of one class, of tuples, of named tuples, of dataclasses
-and of records, records open and closed, the closed ones built two hundred times
+and of records, a set of numbers alone and in a record's fields, records open and
+closed, the closed ones built two hundred times
 each so the frontend holds counts of its own, a deeply nested list, scalars
 through `is_valid` and through `x in v`, the explaining walk, a JSON array of
 records and a recursive

@@ -511,7 +511,7 @@ types nor an exhaustive `match` can see: the compiler forces an arm per variant
 and cannot check that the arm moved anything. The
 child set holds the other half of that argument. It is written in two places,
 `mapped_children` for a walk that rebuilds (behind `Schema::map_children`) and
-`push_children` for one that only reads, both exhaustive, so a walk that only
+`children_into` for one that only reads, both exhaustive, so a walk that only
 descends inherits the child set instead of restating it, and
 `the_functor_and_the_traversal_describe_the_same_children` holds the two to one
 set. The rebuild is a functor on the children:

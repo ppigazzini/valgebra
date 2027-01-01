@@ -316,11 +316,12 @@ pub(super) fn homogeneous_scalar<'s>(
     tail: Option<&'s Schema>,
     ctx: Ctx<'_>,
 ) -> Option<(Scalar, &'s Schema)> {
-    if !prefix.is_empty() || !ctx.room_to_descend() {
+    if !prefix.is_empty() {
         return None;
     }
     let tail = tail?;
-    Some((scalar_of(tail)?, tail))
+    let kind = scalar_of(tail)?;
+    ctx.room_to_descend().then_some((kind, tail))
 }
 
 /// The branches of a union of scalars every position of a sequence takes:

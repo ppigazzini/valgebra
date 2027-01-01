@@ -110,12 +110,13 @@ fn opened(plan: &TreePlan, id: DefIx, container: &Bound<'_, PyAny>, ctx: Ctx<'_>
     }
 }
 
-/// Close the level [`opened`] opened at `depth`, and say what the scan read.
-fn closed(depth: usize, scan: &Scan, admitted: bool, ctx: Ctx<'_>) -> bool {
+/// Close the level [`opened`] opened at `depth`, and say what the scan read, which every
+/// scan here stops at the first value refused.
+fn closed(depth: usize, scan: &Scan, ctx: Ctx<'_>) -> bool {
     ctx.state.depth.set(depth);
     ctx.state.guard.borrow_mut().leave();
     match scan {
-        Scan::Complete => admitted,
+        Scan::Complete => true,
         Scan::Stopped => false,
         Scan::Unreadable => {
             record_move(ctx);
@@ -136,16 +137,14 @@ fn elements_read(
     let ctx = frame.ctx;
     let depth = opened(plan, id, list.as_any(), ctx)?;
     ctx.state.depth.set(depth + TO_AN_ELEMENT);
-    let mut admitted = true;
     let scan = scan_list(list, |_, item| {
-        admitted = held(plan, id, schema, item, frame);
-        if admitted {
+        if held(plan, id, schema, item, frame) {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
         }
     });
-    Some(closed(depth, &scan, admitted, ctx))
+    Some(closed(depth, &scan, ctx))
 }
 
 /// Whether every entry of `dict` is a member, a `str` key and a value of the
@@ -161,16 +160,14 @@ fn entries_read(
     let ctx = frame.ctx;
     let depth = opened(plan, id, dict.as_any(), ctx)?;
     ctx.state.depth.set(depth + TO_AN_ELEMENT);
-    let mut admitted = true;
     let scan = scan_dict(dict, ctx.state, |key, item| {
-        admitted = key.is_instance_of::<PyString>() && held(plan, id, schema, item, frame);
-        if admitted {
+        if key.is_instance_of::<PyString>() && held(plan, id, schema, item, frame) {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
         }
     });
-    Some(closed(depth, &scan, admitted, ctx))
+    Some(closed(depth, &scan, ctx))
 }
 
 /// Whether a value a container holds is a member, read here where its type
@@ -228,18 +225,16 @@ pub(super) fn tree_list_read(
     if !readable(plan, depth + 1, ctx.state.guard.borrow().height()) {
         return None;
     }
-    let mut admitted = true;
     let mut seen = Seen::default();
     let scan = scan_list(list, |_, item| {
-        admitted = element_read(plan, id, element, item, depth, frame, &mut seen);
-        if admitted {
+        if element_read(plan, id, element, item, depth, frame, &mut seen) {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
         }
     });
     Some(match scan {
-        Scan::Complete => admitted,
+        Scan::Complete => true,
         Scan::Stopped => false,
         Scan::Unreadable => mutated(value, frame),
     })
@@ -280,22 +275,21 @@ pub(super) fn tree_dict_read<const OPENED: bool>(
     if !readable(plan, depth + 1, ctx.state.guard.borrow().height()) {
         return None;
     }
-    let mut admitted = true;
     let mut seen = Seen::default();
     let scan = scan_dict(dict, ctx.state, |key, item| {
-        admitted = if key.is_instance_of::<PyString>() {
+        let held = if key.is_instance_of::<PyString>() {
             element_read(plan, id, value_schema, item, depth, frame, &mut seen)
         } else {
             OPENED
         };
-        if admitted {
+        if held {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
         }
     });
     Some(match scan {
-        Scan::Complete => admitted,
+        Scan::Complete => true,
         Scan::Stopped => false,
         Scan::Unreadable => {
             record_move(ctx);
@@ -399,10 +393,9 @@ fn kept_list_read(
     if !readable(plan, depth + 1, height) {
         return None;
     }
-    let (mut admitted, mut read) = (true, false);
+    let mut read = false;
     let scan = scan_list(list, |_, item| {
-        admitted = kept_element_read(plan, element, item, frame, &mut read);
-        if admitted {
+        if kept_element_read(plan, element, item, frame, &mut read) {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
@@ -412,7 +405,7 @@ fn kept_list_read(
         note_scalar_reach(id, (depth + 1, height), ctx);
     }
     Some(match scan {
-        Scan::Complete => admitted,
+        Scan::Complete => true,
         Scan::Stopped => false,
         Scan::Unreadable => mutated(value, frame),
     })
@@ -435,11 +428,11 @@ fn kept_dict_read(
     if !readable(plan, depth + 1, height) {
         return None;
     }
-    let (mut admitted, mut read) = (true, false);
+    let mut read = false;
     let scan = scan_dict(dict, ctx.state, |key, item| {
-        admitted = key.is_instance_of::<PyString>()
-            && kept_element_read(plan, value_schema, item, frame, &mut read);
-        if admitted {
+        if key.is_instance_of::<PyString>()
+            && kept_element_read(plan, value_schema, item, frame, &mut read)
+        {
             ControlFlow::Continue(())
         } else {
             ControlFlow::Break(())
@@ -449,7 +442,7 @@ fn kept_dict_read(
         note_scalar_reach(id, (depth + 1, height), ctx);
     }
     Some(match scan {
-        Scan::Complete => admitted,
+        Scan::Complete => true,
         Scan::Stopped => false,
         Scan::Unreadable => {
             record_move(ctx);

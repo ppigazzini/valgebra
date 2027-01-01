@@ -181,8 +181,9 @@ pub struct Validator {
     hash: OnceLock<u64>,
     /// The nodes the root schema spans, as [`Schema::node_count`] counts them,
     /// where [`checked`](Self::checked) measured the root; `None` for a
-    /// validator assembled without it ([`root_nodes`](Self::root_nodes)).
-    root_nodes: Option<usize>,
+    /// validator assembled without it ([`root_nodes`](Self::root_nodes)). A schema spans one
+    /// node at least, so no count is the zero that stands for none, and it takes one word.
+    root_nodes: Option<NonZeroUsize>,
 }
 
 impl Validator {
@@ -211,7 +212,7 @@ impl Validator {
             patterns,
             keys: PyOnceLock::new(),
             hash: OnceLock::new(),
-            root_nodes,
+            root_nodes: root_nodes.and_then(NonZeroUsize::new),
         }
     }
 
@@ -222,7 +223,8 @@ impl Validator {
     /// is not walked a second time for the frontend's node bound; counted
     /// where the validator was assembled without that measure.
     pub(crate) fn root_nodes(&self) -> usize {
-        self.root_nodes.unwrap_or_else(|| self.schema.node_count())
+        self.root_nodes
+            .map_or_else(|| self.schema.node_count(), NonZeroUsize::get)
     }
 
     /// The keys of this validator's pool, read once and shared after.
