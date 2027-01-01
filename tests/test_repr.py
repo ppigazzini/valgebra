@@ -1030,6 +1030,32 @@ def test_definitions_the_text_does_not_tell_apart_are_one_equation() -> None:
     rendered = repr(Validator([union(int, own, pair), _deep(int)]))
     assert rendered.startswith("[int | X, Y] where X = {'n': X, 'v': X}, Y = ")
 
+    # What holds them is then read in its normal form, as the constructors build it.
+    lists: tuple[Any, ...] = (Validator([own, ...]), Validator([pair, ...]))
+    longer: Any = union(*(Annotated[each, at.MinLen(1)] for each in lists))
+    for spelled, printed in [
+        (intersection(complement([own]), complement([pair])), "complement(list[X])"),
+        (union({"k": own}, {"k": pair}), "{'k': X}"),
+        (union(int, intersection([own], [pair])), "int | list[X]"),
+        (intersection(own, complement(pair)), "nothing"),
+        (union(own, complement(pair)), "anything"),
+        (complement(intersection(complement([own]), complement([pair]))), "list[X]"),
+        (
+            Annotated[longer, at.MaxLen(2)],
+            "Annotated[list[X], MinLen(1), MaxLen(2)]",
+        ),
+    ]:
+        assert repr(Validator([spelled, _deep(int)])).startswith(f"[{printed}, ")
+
+    # A definition whose members become one is that one, and no equation of its own.
+    def either(t: object) -> Validator:
+        once = recursive(lambda u: {"a": u, "b": u, "c": t})
+        inner = recursive(lambda u: {"a": u, "b": once, "c": t})
+        return union(once, recursive(lambda u: {"a": u, "b": inner, "c": t}))
+
+    rendered = repr(Validator([recursive(either), _deep(int)]))
+    assert rendered.startswith("[X, Y] where X = {'a': X, 'b': X, 'c': X}, Y = ")
+
     # An expression writes each member it holds, those the text does not tell apart too.
     ruled = [
         recursive(lambda t, by=by: {"n": t, "v": Annotated[int, at.Predicate(by)]})

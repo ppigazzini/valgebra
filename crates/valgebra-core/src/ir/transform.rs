@@ -437,6 +437,28 @@ impl Schema {
         self.map_children(&|child| child.renumbered(table))
     }
 
+    /// [`renumbered`](Self::renumbered) by a table that sends several of `definitions` to
+    /// one, built by the constructors: members of a union or of a meet that are one schema
+    /// once their definitions are one are a single member, and `A & ~B` is the empty set
+    /// once `A` and `B` are. The normal form of a schema whose equations are merged
+    /// [AC93, §4.1.4].
+    #[must_use]
+    pub fn identified(&self, table: &[Option<DefIx>], definitions: &[Schema]) -> Schema {
+        let read = |child: &Schema| child.identified(table, definitions);
+        match self {
+            Schema::Ref(_) => self.renumbered(table),
+            Schema::Union(members) => Schema::union_within(members.iter().map(read), definitions),
+            Schema::Intersection(members) => {
+                Schema::meet_within(members.iter().map(read), definitions)
+            }
+            Schema::Complement(inner) => read(inner).complement(),
+            Schema::Refine { base, constraints } => {
+                Schema::refine(read(base), constraints.to_vec())
+            }
+            other => other.map_children(&read),
+        }
+    }
+
     /// Rebuild this node with every child schema mapped through `f`, leaving the
     /// node's own payloads -- the container kind, a field's name and
     /// required-ness, a pooled index, a constraint -- exactly as they are.

@@ -125,6 +125,55 @@ fn canonical_indexed_schema() -> impl Strategy<Value = Schema> {
     })
 }
 
+/// The definitions [`merging`] sends each of four to, the first three to one.
+const MERGED: [usize; 4] = [0, 0, 0, 3];
+
+/// Four definitions, each a list of itself.
+fn four_definitions() -> Vec<Schema> {
+    (0..4)
+        .map(|at| Schema::list(SeqShape::homogeneous(Schema::Ref(DefIx::new(at)))))
+        .collect()
+}
+
+/// A schema over four definitions, as the constructors build it, beside the one they build
+/// where each reference names what [`MERGED`] sends it to.
+fn merging() -> impl Strategy<Value = (Schema, Schema)> {
+    type Pair = (Schema, Schema);
+    fn both(pair: Pair, build: impl Fn(Schema) -> Schema) -> Pair {
+        (build(pair.0), build(pair.1))
+    }
+    let set = |build: fn(Vec<Schema>, &[Schema]) -> Schema| {
+        move |members: Vec<Pair>| {
+            let (apart, merged) = members.into_iter().unzip();
+            let defs = four_definitions();
+            (build(apart, &defs), build(merged, &defs))
+        }
+    };
+    let reference = |at: usize| Schema::Ref(DefIx::new(at));
+    let leaf = prop_oneof![
+        1 => Just((Schema::Str, Schema::Str)),
+        4 => (0..4_usize).prop_map(move |at| (reference(at), reference(MERGED[at]))),
+    ];
+    leaf.prop_recursive(4, 24, 3, move |inner| {
+        let members = || proptest::collection::vec(inner.clone(), 1..4);
+        prop_oneof![
+            members().prop_map(set(Schema::union_within)),
+            members().prop_map(set(Schema::meet_within)),
+            inner.clone().prop_map(|one| both(one, Schema::complement)),
+            inner
+                .clone()
+                .prop_map(|one| both(one, |one| Schema::list(SeqShape::homogeneous(one)))),
+            inner.clone().prop_map(|one| both(one, |one| Schema::record(
+                vec![field(one)],
+                Openness::Closed
+            ))),
+            (inner.clone(), 0..3_usize).prop_map(|(one, least)| both(one, |one| {
+                Schema::refine(one, vec![Constraint::MinLen(least)])
+            })),
+        ]
+    })
+}
+
 /// The interning table that reverses the pool: slot `i` becomes `n - 1 - i`.
 ///
 /// The table two validators produce when one wrote its constants in the other's
@@ -316,6 +365,16 @@ proptest! {
         );
     }
 
+    // THEORY: a-schema-is-the-least-system-of-its-equations
+    /// Sending several definitions to one is building the schema over the one: a union or a
+    /// meet keeps a member once, a complement of a complement is what it stands on, and a
+    /// definition beside its own complement is everything or nothing.
+    #[test]
+    fn merging_definitions_is_building_over_the_merged((apart, over_one) in merging()) {
+        let table = MERGED.map(|at| Some(DefIx::new(at)));
+        prop_assert_eq!(apart.identified(&table, &four_definitions()), over_one);
+    }
+
     /// Interning through the identity table, with no definitions offset,
     /// leaves the schema alone.
     #[test]
@@ -327,4 +386,25 @@ proptest! {
             schema.clone()
         );
     }
+}
+
+/// What stands on a set whose members become one stands on the member, so the complement of
+/// a complement is the schema, and a refinement of a refinement is one.
+#[test]
+fn what_holds_a_merged_set_is_in_its_normal_form() {
+    let listed = |at| Schema::list(SeqShape::homogeneous(Schema::Ref(DefIx::new(at))));
+    let table = MERGED.map(|at| Some(DefIx::new(at)));
+    let merged = |schema: &Schema| schema.identified(&table, &four_definitions());
+
+    let neither = Schema::meet([listed(0).complement(), listed(1).complement()]);
+    assert_eq!(merged(&neither), listed(0).complement());
+    assert_eq!(merged(&neither.complement()), listed(0));
+
+    let longer = |at| Schema::refine(listed(at), vec![Constraint::MinLen(1)]);
+    let bounded = Schema::refine(
+        Schema::union([longer(0), longer(2)]),
+        vec![Constraint::MaxLen(2)],
+    );
+    let both = vec![Constraint::MinLen(1), Constraint::MaxLen(2)];
+    assert_eq!(merged(&bounded), Schema::refine(listed(0), both));
 }
