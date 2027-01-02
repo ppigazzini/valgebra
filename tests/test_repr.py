@@ -984,6 +984,28 @@ def test_a_render_repeats_no_more_than_its_bound(
     assert len(past) < size + 200
 
 
+def test_a_run_that_names_no_definition_counts_as_it_prints() -> None:
+    """Members put in order add nothing to the text a render writes again.
+
+    A definition holds two lists of one kind, and its text is the bound's size and then
+    a byte more: the first is written out twice, and the second once.
+    """
+    for size, unfolded in ((_REPEATED, True), (_REPEATED + 1, False)):
+        held = "a" * (
+            size - len("{'l': list[int] | list[str], 'n?': , 'v': Literal['']}") - 5
+        )
+        one = recursive(
+            lambda t, held=held: {
+                "l": union(list[int], list[str]),
+                "n?": t,
+                "v": Literal[held],  # ty: ignore[invalid-type-form]
+            }
+        )
+        # Named before it is asserted: a report would print the megabytes.
+        written_out = " where " not in repr(Validator([one, one]))
+        assert written_out is unfolded, size
+
+
 def test_a_definition_named_once_prints_as_an_expression_at_any_size() -> None:
     rendered = repr(Validator([_weighing(4 * _REPEATED), int]))
     unfolded = rendered.startswith("[recursive(lambda X: {'n?': X, 'v': Literal['aaa")
@@ -1063,6 +1085,39 @@ def test_definitions_the_text_does_not_tell_apart_are_one_equation() -> None:
     ]
     one = "recursive(lambda X: {'n': X, 'v': Annotated[int, Predicate(...)]})"
     assert repr(union(*ruled)) == f"{one} | {one}"
+
+
+def test_a_system_that_merges_nothing_is_read_once() -> None:
+    """A constant is asked for its `repr` once where no two definitions print alike.
+
+    The definitions are read again only where two became one.
+    """
+    asked = []
+
+    class Named:
+        def __repr__(self) -> str:
+            asked.append(self)
+            return "named"
+
+    schema = Validator([Literal[Named()], _deep(int)])  # ty: ignore[invalid-type-form]
+    assert repr(schema).startswith("[Literal[named], X] where X = ")
+    assert len(asked) == 1
+
+
+def test_members_are_ordered_by_a_reference_wherever_it_stands() -> None:
+    """A run is ordered by what its references print, those of a later member too.
+
+    Each list holds a meet whose first member names no definition and whose second does,
+    and the definitions are numbered against the order their texts sort in.
+    """
+    c, b, a = (recursive(lambda t, key=key: {key: t}) for key in "cba")
+    lists = [
+        Validator([intersection(union(int, str), union(*pair))])
+        for pair in ((c, b), (c, a), (b, a))
+    ]
+    members = " | ".join(sorted(map(repr, lists)))
+    whole = repr(Validator([c, b, a, union(*lists)]))
+    assert whole == f"[{c!r}, {b!r}, {a!r}, {members}]"
 
 
 #: A schema with fixpoints, as what builds it: a leaf, a reference to the fixpoint so
