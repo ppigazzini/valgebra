@@ -2346,15 +2346,11 @@ jobs:
     runs-on: ubuntu-26.04
     # Round-robin shards, merged and ratcheted by the job after them, as the
     # core and pytest sweeps are. The slower of the runner classes builds and
-    # tests a mutant at half the speed of the other, and an eighth of the
-    # binding's mutants was 34 to 59 minutes there, at the ceiling, and a
-    # sixteenth read 30 to 60 on 2026-11-29 and 30, one cut at the ceiling
-    # with its sweep done: the binding grew to 308 mutants a sixteenth. A
-    # thirty-second read 36 to 60 on 2026-12-28, 14 of them cut there, at 191
-    # mutants and a corpus of 37 seconds, half of it the dependencies run
-    # unoptimized. The dev profile optimizes them, which halves the corpus and
-    # leaves the shard its room.
-    timeout-minutes: 60
+    # tests a mutant at half the speed of the other, and a thirty-second of the
+    # binding's mutants, 227 of them, reads an hour there. The ceiling is twice
+    # that, the rule `docs/dev/tooling-ci.md` states: a shard canceled with its
+    # mutants judged uploads no report, and the ratchet then judges none of them.
+    timeout-minutes: 120
     # One seed for the baseline and every mutant of this sweep, drawn from the
     # run id as the core's nightly draws it; see `mutants-diff-core` for why
     # the two runs share one and a push fixes it.
