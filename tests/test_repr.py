@@ -770,12 +770,14 @@ def test_plain_nesting_never_reaches_the_renderer_s_bound() -> None:
 #: The shapes are chosen to reach the bound through *different* render arms --
 #: a union beside a sequence, a meet under a complement, a keyed mapping -- so
 #: an arm that stopped counting its own level shows up as a number that moved.
+#: A refined record opens three brackets for its two levels, the most any two open,
+#: so the last is the chain Python's parser refuses first: three links open 183.
 _CHAIN_SHAPES = {
     "a sequence in a union": (
         lambda inner: recursive(
             lambda body, i=inner: list[body] | i  # ty: ignore[invalid-type-form]
         ),
-        100,
+        64,
     ),
     "a meet under a complement": (
         lambda inner: recursive(
@@ -784,13 +786,30 @@ _CHAIN_SHAPES = {
                 complement(i),
             )
         ),
-        67,
+        43,
     ),
     "a keyed mapping": (
         lambda inner: recursive(lambda body, i=inner: {"a": body, "b": i}),
-        101,
+        65,
+    ),
+    "twenty refined records": (
+        lambda inner: recursive(lambda body, i=inner: _refined(20, body, i)),
+        4,
     ),
 }
+
+
+def _nonempty(schema: Validator) -> object:
+    """Refine `schema` to hold one entry at least."""
+    return Annotated[schema, at.MinLen(1)]  # ty: ignore[invalid-type-form]
+
+
+def _refined(records: int, body: object, inner: object) -> object:
+    """Build `records` refined records, one in the next, `body` and `inner` inmost."""
+    schema = Validator({"a": body, "b": inner})
+    for _ in range(records - 1):
+        schema = Validator({"a": _nonempty(schema)})
+    return _nonempty(schema)
 
 
 def _chain(shape: str, links: int) -> object:
@@ -806,11 +825,11 @@ def _chain(shape: str, links: int) -> object:
 def test_a_chain_one_link_short_of_the_bound_renders_whole(shape: str) -> None:
     """The longest chain that fits renders whole, and re-parses.
 
-    A single annotation cannot reach the renderer's bound -- the frontend
-    refuses past `MAX_SCHEMA_DEPTH`, which is lower -- but a chain composes:
-    the render descends into each definition in turn, so a hundred shallow
-    links reach a depth no one annotation can be written to. This is the side of
-    the bound where a render is an expression.
+    A single annotation cannot pass the renderer's bound, `MAX_SCHEMA_DEPTH`,
+    which the frontend refuses past -- but a chain composes: the render descends
+    into each definition in turn, so sixty-five shallow links reach a depth no one
+    annotation can be written to. This is the side of the bound where a render is
+    an expression, and Python's parser reads it.
     """
     schema = _chain(shape, _CHAIN_SHAPES[shape][1] - 1)
     rendered = repr(Validator(schema))
@@ -863,7 +882,7 @@ def test_one_link_further_names_each_definition(shape: str) -> None:
 #: whose field carries the chain body, so the render descends through the
 #: attribute record's own arm, which the shapes above never reach: their
 #: records are keyed mappings. Held at the edge, as theirs are.
-_ATTRIBUTE_CHAIN_BOUND = 67
+_ATTRIBUTE_CHAIN_BOUND = 43
 
 
 def _attribute_chain(links: int) -> object:
@@ -909,10 +928,11 @@ def _lists(depth: int) -> object:
 def test_the_depth_of_a_render_is_its_deepest_node() -> None:
     """The bound reads how deep a definition's own tree goes, wherever in it that is.
 
-    Fifty links stand a hundred levels deep and the lists a hundred and one, before a
-    field that is shallower. A tree beside the chain adds nothing to its depth.
+    Fifty links stand a hundred levels deep and the lists the last twenty-eight, or one
+    more, before a field that is shallower. A tree beside the chain adds nothing to
+    its depth.
     """
-    for depth, whole in ((99, True), (100, False)):
+    for depth, whole in ((27, True), (28, False)):
         schema: object = {"a": _lists(depth), "b": int}
         for _ in range(50):
             schema = recursive(lambda t, below=schema: {"a": t, "b": below})

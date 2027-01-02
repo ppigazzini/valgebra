@@ -108,8 +108,9 @@ equations instead, each recursive definition once under a name:
 `X where X = {'l?': Y, 'r?': Y}, Y = {'n?': Y, 'v': int}`.
 An expression writes a definition out at every reference to it, so a chain of
 definitions each naming the last twice doubles with each link; past a mebibyte of text
-written again, or 200 levels of nesting, which Python's parser
-refuses to read back, the render names its definitions and is as long as the schema.
+written again, or `MAX_SCHEMA_DEPTH` levels of nesting, past which Python's parser may
+refuse the brackets they open, the render names its definitions and is as long as the
+schema.
 `where` is no Python, so the form is a syntax error rather than another schema, and
 what it states is whole: a reader who writes each equation as a `recursive` has the
 schema back. Two definitions the text does not tell apart are one equation, as two are

@@ -2861,8 +2861,8 @@ PLANTS = (
         lambda tree: _edit(
             tree,
             "crates/valgebra-py/src/render.rs",
-            "const MAX_RENDER_DEPTH: usize = 200;",
-            "const MAX_RENDER_NESTING: usize = 200;",
+            "const MAX_RENDER_DEPTH: usize = MAX_SCHEMA_DEPTH;",
+            "const MAX_RENDER_NESTING: usize = MAX_SCHEMA_DEPTH;",
         ),
         trips=("test_every_marker_names_a_declared_bound",),
     ),

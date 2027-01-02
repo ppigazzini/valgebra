@@ -20,16 +20,19 @@ use crate::build::{Pool, build_root, declares_fields, declares_of_kind};
 use crate::equality::{Side, subtrees_equal};
 use crate::errors::{UNREPRESENTABLE, class_label, stored, unless_fatal};
 use crate::oracle::keeps;
+use crate::validator::MAX_SCHEMA_DEPTH;
 
 /// The deepest a schema unfolds in a render, counted in its nodes.
 ///
 /// A definition written out at each reference nests inside the one that names
 /// it, so a chain of definitions nests deeper than any one tree may
-/// (`MAX_SCHEMA_DEPTH`), and Python's own parser refuses a text of more than
+/// ([`MAX_SCHEMA_DEPTH`]), and Python's own parser refuses a text of more than
 /// 200 brackets one inside the other: past that a render reads back as nothing.
-/// Past this the schema prints as [`least`] writes it. The bound is also the
-/// native frames [`Writer`] descends, one per definition open.
-const MAX_RENDER_DEPTH: usize = 200;
+/// A node opens at most three brackets for two, as `Annotated[Validator({` does
+/// for a refinement and its record, so a render as deep as one tree may be keeps
+/// under 200. Past this the schema prints as [`least`] writes it. The bound is also
+/// the native frames [`Writer`] descends, one per definition open.
+const MAX_RENDER_DEPTH: usize = MAX_SCHEMA_DEPTH;
 
 /// The most text a render writes again, in bytes, each definition's first
 /// writing apart.

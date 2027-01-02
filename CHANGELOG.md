@@ -14,6 +14,7 @@ a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
 - fix: refuse three hyphens first in a class, a difference to re
+- fix: print a chain as equations before Python's parser refuses it
 
 -->
 
@@ -23,6 +24,12 @@ answer of its own, or a repair to a change not yet released.
   as a set difference, so `[---]` is an error there and `[----]` holds nothing. 0.0.47 builds both as the
   class of a hyphen, on every interpreter. Each raises a `ValueError` naming the place and what to write,
   `\-` for a hyphen. `[--]` is a hyphen to both and builds.
+- **A `repr` printed as an expression reads back however deep it nests.** Python's parser takes 200
+  brackets one inside the other, and a schema's levels open up to three for two. Take a chain of
+  definitions in which each is a record of the one before it under `MinLen(1)`. 0.0.47 prints 51 to 66 of
+  them as an expression no interpreter parses, and 100 plain records as one CPython 3.16 refuses. A chain
+  past `MAX_SCHEMA_DEPTH` levels, 128, prints as equations, `X where X = {...}`, and a shorter one as an
+  expression `eval` reads.
 
 ## [0.0.47] - 2027-01-01
 
