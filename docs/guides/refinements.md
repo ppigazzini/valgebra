@@ -569,7 +569,9 @@ What stands first in a class parts them too, with no warning from `re`. `&&` and
 `~~` are operators here in that place as in any other, so `[&&a]` would hold
 nothing, where `re` reads the characters `&` and `a`. And `re` reads a range from a
 first `-` or `]` with a `-` after it: `[--a]` is every character from `-` to `a`
-there, and would be `-` and `a` here. Each raises a `ValueError`. Write `[\--a]` for
+there, and would be `-` and `a` here. Three hyphens first are a hyphen and the
+operator `--` to `re` from CPython 3.16, where `[---]` is an error and `[----]` holds
+nothing, and would be one hyphen here. Each raises a `ValueError`. Write `[\--a]` for
 the range, and a hyphen that is a member last, `[a-]`, or escaped.
 
 Verbose mode parts the two the same quiet way. `re.VERBOSE` keeps a space and a

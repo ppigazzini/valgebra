@@ -242,6 +242,8 @@ def test_a_pattern_that_builds_is_read_as_re_reads_it(
         (r"(?x)\x4 1", "inside the escape"),
         ("[--a]", r"`\\-` for a hyphen"),
         ("[]-a]", "reads a range from it"),
+        ("[---]", "set difference from CPython 3.16"),
+        ("[^----]", r"`\\-` for a hyphen"),
         ("[&&a]", "set intersection"),
         ("[~~a]", "set symmetric difference"),
         ("[[:letter:]]", "nested set"),

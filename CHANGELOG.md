@@ -13,7 +13,16 @@ Every feat/fix commit this section accounts for, oldest first; held to
 a caller cannot see: a step of the set representation that changed no
 answer of its own, or a repair to a change not yet released.
 
+- fix: refuse three hyphens first in a class, a difference to re
+
 -->
+
+### Fixed
+
+- **A class that opens with three hyphens does not build.** From CPython 3.16 `re` reads the last two
+  as a set difference, so `[---]` is an error there and `[----]` holds nothing. 0.0.47 builds both as the
+  class of a hyphen, on every interpreter. Each raises a `ValueError` naming the place and what to write,
+  `\-` for a hyphen. `[--]` is a hyphen to both and builds.
 
 ## [0.0.47] - 2027-01-01
 

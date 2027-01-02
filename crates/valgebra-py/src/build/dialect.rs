@@ -29,7 +29,8 @@
 //! and `~~` are operators here there too, so `[&&a]` holds nothing here and `&`
 //! and `a` there. And a range `re` reads from a first `-` or `]` is the members it
 //! is spelled with here: `[--a]` is `-` and `a`, and there the fifty-three
-//! characters between.
+//! characters between. Three hyphens first are one hyphen here, and there, from
+//! `CPython` 3.16, a hyphen and the operator: `[---]` is refused and `[----]` is empty.
 //!
 //! Three escapes part the two outside a class, the same quiet way: `\<` and
 //! `\>` are the start and end of a word here and a literal `<` and `>` to `re`,
@@ -339,16 +340,16 @@ fn read_comment<I: Iterator<Item = (usize, char)>>(cursor: &mut I, pattern: &str
 /// This engine reads each as a member of its own. `re` reads one with a `-` after
 /// it as the start of a range, unless the class closes there: `[--a]` and `[]-a]`
 /// are ranges to it, and `[--]` and `[]-]` are two members to both. A `]` before
-/// `--` is left to the operator the two hyphens are here.
+/// `--` is left to the operator the two hyphens are here. After a first `-` they are
+/// members here, and the operator to `re` from `CPython` 3.16.
 fn first_members(members: &[char], pattern: &str, at: usize) -> PyResult<usize> {
-    let hyphens = members.iter().take_while(|&&member| member == '-').count();
     match members {
         [']', '-', end, ..] if !matches!(end, ']' | '-') => Err(range_from_first(']', pattern, at)),
         [']', ..] => Ok(1),
-        _ => match members.get(hyphens) {
-            Some(end) if hyphens > 1 && *end != ']' => Err(range_from_first('-', pattern, at)),
-            _ => Ok(hyphens),
-        },
+        ['-', '-', '-', ..] => Err(difference_from_first(pattern, at)),
+        ['-', '-', end, ..] if *end != ']' => Err(range_from_first('-', pattern, at)),
+        ['-', '-', ..] => Ok(2),
+        _ => Ok(0),
     }
 }
 
@@ -561,6 +562,16 @@ fn range_from_first(first: char, pattern: &str, index: usize) -> PyErr {
          `-` after it: `re` reads a range from it and this engine the characters \
          themselves, so the two read the pattern as different sets. Write \
          `\\{first}-` for the range, or `\\-` for a hyphen."
+    ))
+}
+
+/// The refusal for three hyphens first in a class.
+fn difference_from_first(pattern: &str, index: usize) -> PyErr {
+    PyValueError::new_err(format!(
+        "`---` first in the class at position {index} in {pattern:?}: `re` reads \
+         its last two as a set difference from CPython 3.16, and this engine reads \
+         hyphens, so the two read the pattern as different sets. Write `\\-` for a \
+         hyphen."
     ))
 }
 

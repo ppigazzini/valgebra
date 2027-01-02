@@ -200,10 +200,15 @@ fn a_form_read_apart_by_its_place_is_refused() {
         ("[--a]", "reads a range from it"),
         ("[^--a]", "reads a range from it"),
         ("[--/]", "reads a range from it"),
-        ("[---a]", "reads a range from it"),
         (r"[--\]]", "reads a range from it"),
         ("[]-a]", "reads a range from it"),
         ("[^]-a]", "reads a range from it"),
+        // Three hyphens first, which from CPython 3.16 `re` reads as one and the
+        // operator: `[---]` has no operand there, and `[----]` holds nothing.
+        ("[---]", "`---` first in the class at position 0"),
+        ("a[^---]", "a set difference from CPython 3.16"),
+        ("[----]", r"Write `\-` for a hyphen"),
+        ("[---a]", "a set difference from CPython 3.16"),
         // Whitespace is named by its own escape, which both engines read.
         ("(?x)[ a]", r"`\ ` or `\x20`"),
         ("(?x)[a\tb]", r"`\u0009`"),
@@ -262,7 +267,7 @@ fn a_form_the_two_engines_agree_on_is_left_alone() {
         // before anything but a hyphen, and one symbol of an operator.
         "[--]",
         "[^--]",
-        "[---]",
+        "[--]]",
         r"[]-]",
         "[^]-]",
         "[]a-]",
