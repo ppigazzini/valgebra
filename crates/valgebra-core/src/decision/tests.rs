@@ -20696,6 +20696,37 @@ mod an_empty_position {
         );
     }
 
+    /// The rule of a record, asked alone by leaves, leaves out what carries no entry: an
+    /// optional field of no value, and a clause whose value or whose key holds none. A
+    /// required field of no value is never absent, and a class may hold its name.
+    #[test]
+    fn the_rule_of_a_record_leaves_out_what_carries_no_entry() {
+        let (at, defs) = no_value();
+        let budget = Budget::new(DECISION_BUDGET);
+        let mut cx = Cx::new(&Pure, &defs, &budget);
+        cx.reads = Reads::Leaves;
+        let clause = |key: Schema, value: Schema| MapClause { key, value };
+        let of_a_class = [clause(Schema::Instance(ClassIx::new(0)), Schema::Bool)];
+        for (required, relation) in [(false, Relation::Holds), (true, Relation::Unknown)] {
+            let field = Field {
+                name: "a".into(),
+                schema: at.clone(),
+                required,
+            };
+            let read = records::keyed_map_subtype(&[field], &[], &[], &of_a_class, &mut cx);
+            assert_eq!(read, relation, "{required}");
+        }
+        for (key, value, relation) in [
+            (Schema::Str, at.clone(), Relation::Holds),
+            (at, Schema::Int, Relation::Holds),
+            (Schema::Str, Schema::Int, Relation::Fails),
+        ] {
+            let mine = [clause(key, value)];
+            let read = records::keyed_map_subtype(&[], &mine, &[], &[], &mut cx);
+            assert_eq!(read, relation, "{mine:?}");
+        }
+    }
+
     /// A position both hold of every value meets in nothing: each item of `μt.
     /// list[t]` is a list, which `int` is not. A list that may be empty shares `[]`
     /// with it, and a meet at a position past one prefix reads the other's tail.
@@ -23684,6 +23715,69 @@ mod readings_another_route_shadows {
             emptiness::value_count_bounds(&Schema::set(Schema::Int), &oracle),
             (1, usize::MAX)
         );
+    }
+
+    // THEORY: an-opaque-part-has-two-bounds
+    /// A pair read whole is proved by either half alone. No integer and no boolean equal
+    /// to a constant nothing resolves is a word, which the emptiness reads, of a
+    /// refinement over a meet and of a union of two. An entry of a class's keys to
+    /// integers and of one name to a string is in no mapping, which the bounds read where
+    /// the class may hold the name. An integer under a predicate is left open.
+    #[test]
+    fn a_pair_read_whole_is_proved_by_its_bounds_or_by_an_empty_subject() {
+        let ruled = |base: Schema| refine(base, Constraint::Predicate(PredIx::new(0)));
+        let matching = refine(word(0), Constraint::Regex("a".into()));
+        let no_word = |base: Schema| ruled(Schema::meet([base, matching.clone()]));
+        let of_the_keys = MapClause {
+            key: Schema::Instance(ClassIx::new(0)),
+            value: Schema::Int,
+        };
+        let of_one_name = Field {
+            name: "a".into(),
+            schema: Schema::Str,
+            required: false,
+        };
+        let no_entry = Schema::meet([
+            Schema::keyed_map(Vec::new(), vec![of_the_keys]),
+            Schema::keyed_map(vec![of_one_name], Vec::new()),
+            refine(Schema::ANYTHING, Constraint::MinLen(1)),
+        ]);
+        for (subject, supertype, relation) in [
+            (no_word(Schema::Int), Schema::Str, Relation::Holds),
+            (
+                Schema::union([no_word(Schema::Int), no_word(Schema::Bool)]),
+                Schema::Str,
+                Relation::Holds,
+            ),
+            (no_entry, Schema::Int, Relation::Holds),
+            (ruled(Schema::Int), Schema::Str, Relation::Unknown),
+        ] {
+            let pair = format!("{subject:?} below {supertype:?}");
+            let oracle = &NoLeafRelations;
+            let whole = subject.is_below_as_it_is_written(&supertype, None, oracle, &[]);
+            assert_eq!(whole, relation.holds(), "{pair}");
+            let read = subject.subtype_relation_under(&supertype, oracle, &[]);
+            assert_eq!(read, relation, "{pair}");
+        }
+    }
+
+    /// `nothing` counts no value, so a set of it is the empty one and below a length
+    /// of zero, which a set of integers is not.
+    #[test]
+    fn nothing_counts_no_value() {
+        assert_eq!(
+            emptiness::value_count_bounds(&Schema::Nothing, &a_plain_value::Table),
+            (0, 0)
+        );
+        let of_no_length = refine(Schema::ANYTHING, Constraint::MaxLen(0));
+        for (element, relation) in [
+            (Schema::Nothing, Relation::Holds),
+            (Schema::Int, Relation::Fails),
+        ] {
+            let set = Schema::set(element);
+            let read = set.subtype_relation_under(&of_no_length, &NoLeafRelations, &[]);
+            assert_eq!(read, relation, "{set:?}");
+        }
     }
 
     /// A set of an empty element holds the empty set alone, so a length of one
