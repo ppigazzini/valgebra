@@ -655,14 +655,14 @@ def test_a_validator_hashes_its_constants_once(monkeypatch: pytest.MonkeyPatch) 
     reads every pooled constant. Kept, the constants are asked once.
     """
     asked: list[int] = []
-    digest = uuid.UUID.__hash__
+    digest = Fraction.__hash__
 
-    def counted(self: uuid.UUID) -> int:
+    def counted(self: Fraction) -> int:
         asked.append(1)
         return digest(self)
 
-    validator = Validator(Literal[uuid.UUID(int=5)])  # ty: ignore[invalid-type-form]
-    monkeypatch.setattr(uuid.UUID, "__hash__", counted)
+    validator = Validator(Literal[Fraction(1, 5)])  # ty: ignore[invalid-type-form]
+    monkeypatch.setattr(Fraction, "__hash__", counted)
     first = hash(validator)
     assert hash(validator) == first
     assert {validator: 1}[validator] == 1
@@ -670,20 +670,24 @@ def test_a_validator_hashes_its_constants_once(monkeypatch: pytest.MonkeyPatch) 
 
 
 def _tables(monkeypatch: pytest.MonkeyPatch, *orders: Iterable[int]) -> list[Any]:
-    """Build a union of UUIDs in each order, then the list each `==` of two adds to."""
+    """Build a union of fractions in each order, then the list each `==` of two adds to.
+
+    A `Fraction` is a class written in Python, whose `==` is counted by replacing it: a
+    class written in C takes no other.
+    """
     # Built through `union` rather than one `Literal`, whose cache would hand
     # both sides the same constants and answer every pair by identity.
     tables: list[Any] = [
-        union(*[Validator(uuid.UUID(int=i)) for i in order]) for order in orders
+        union(*[Validator(Fraction(i, 211)) for i in order]) for order in orders
     ]
     asked: list[int] = []
-    equal = uuid.UUID.__eq__
+    equal = Fraction.__eq__
 
-    def counted(self: uuid.UUID, other: object) -> bool:
+    def counted(self: Fraction, other: object) -> bool:
         asked.append(1)
         return equal(self, other)
 
-    monkeypatch.setattr(uuid.UUID, "__eq__", counted)
+    monkeypatch.setattr(Fraction, "__eq__", counted)
     return [*tables, asked]
 
 

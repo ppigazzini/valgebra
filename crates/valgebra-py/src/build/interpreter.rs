@@ -2354,15 +2354,17 @@ fn a_comparison_writes_no_text_where_equality_reads_the_value() {
         let module = PyModule::from_code(
             py,
             c"
-import fractions, uuid
+from fractions import Fraction
+from ipaddress import IPv4Interface
 
 def refuses(self): raise KeyboardInterrupt
 
-kept = uuid.UUID.__repr__
-def refuse(): uuid.UUID.__repr__ = refuses
-def restore(): uuid.UUID.__repr__ = kept
-def one(): return uuid.UUID(int=1)
-def half(): return fractions.Fraction(1, 2)
+# A class written in Python, which takes another `__repr__`, and one no other
+# test prints, since each runs on a thread of this process.
+def refuse(): IPv4Interface.__repr__ = refuses
+def restore(): del IPv4Interface.__repr__
+def one(): return IPv4Interface('10.0.0.1/8')
+def half(): return Fraction(1, 2)
 
 class Raises:
     def __init__(self, signal): self.signal = signal
